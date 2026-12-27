@@ -15,19 +15,28 @@ enum QuestionKind: Hashable {
     case signature, geopoint, barcode, audio, file
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
+    /// Choices put in order, best first: the answer is the picked choices' values in that order.
+    case ranking
     /// A consent box with long text, a name in parts and an address in parts.
     case acknowledge, name, address
+    /// Choices drawn as pictures with their labels: the answer is the chosen value, or a list of values when `multi`.
+    case imageChoice
+    /// A picture with an optional caption. No answer.
+    case imageDisplay
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
     case unsupported
-    /// Never drawn: hidden values, display-only images.
+    /// Never drawn: hidden values.
     case skipped
 }
 
 struct FormChoice: Equatable {
     var value: String
     var label: String
+    /// An image choice's picture address as the author wrote it, and its alternate text.
+    var imageUrl: String?
+    var alt: String?
 }
 
 struct FormQuestion: Equatable {
@@ -61,6 +70,15 @@ struct FormQuestion: Equatable {
     var maxBytes: Int64?
     /// The author's chosen pick list, resolved at runtime. Nil when the choices are inline.
     var pickListId: String?
+    /// A ranking's cap on how many choices can be ranked; nil means all of them.
+    var maxRanked: Int?
+    /// An image choice's multiple selection, and its bounds on how many may be picked.
+    var multi = false
+    var minSelected: Int?
+    var maxSelected: Int?
+    /// An image display's picture address as the author wrote it, and its alternate text (its caption is `caption`).
+    var imageUrl: String?
+    var alt: String?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
@@ -157,7 +175,7 @@ enum FormModelParser {
         var choices: [FormChoice] = []
         if case .array(let raw)? = q["choices"] {
             for c in raw {
-                if case .object(let o) = c, let v = str(o["value"]) { choices.append(FormChoice(value: v, label: str(o["label"]) ?? v)) }
+                if case .object(let o) = c, let v = str(o["value"]) { choices.append(FormChoice(value: v, label: str(o["label"]) ?? v, imageUrl: str(o["imageUrl"]), alt: str(o["alt"]))) }
             }
         }
         let isRepeat = isTruthy(q["repeat"])
@@ -196,6 +214,12 @@ enum FormModelParser {
         question.agreeLabel = str(q["agreeLabel"])
         if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
+        question.maxRanked = int(q["maxRanked"])
+        if case .bool(true)? = q["multi"] { question.multi = true }
+        question.minSelected = int(q["minSelected"])
+        question.maxSelected = int(q["maxSelected"])
+        question.imageUrl = str(q["imageUrl"])
+        question.alt = str(q["alt"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
@@ -229,13 +253,17 @@ enum FormModelParser {
         case "acknowledge": return .acknowledge
         case "name": return .name
         case "address": return .address
+        case "ranking": return hasInlineChoices ? .ranking : .unsupported
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert
         case "nps": return .nps
         case "group": return isRepeat ? .repeatGroup : .group
         case "page": return insideRepeat ? .skipped : .page
-        case "hidden", "image-display": return .skipped
+        // An image choice has no pick list, so it is drawn as the web draws it, empty or not.
+        case "image-choice": return .imageChoice
+        case "image-display": return .imageDisplay
+        case "hidden": return .skipped
         // A calculated value on an otherwise unsupported type is still just a value to show.
         default: return hasCalculate ? .calculated : .unsupported
         }

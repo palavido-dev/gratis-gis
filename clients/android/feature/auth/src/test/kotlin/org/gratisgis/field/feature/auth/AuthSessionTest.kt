@@ -109,6 +109,22 @@ class AuthSessionTest {
   }
 
   @Test
+  fun aPortalThatRequiresItsProviderSendsTheHintAndAnOlderOneDoesNot() = runTest {
+    val engine = MockEngine { respond(discovery, HttpStatusCode.OK, jsonHeaders) }
+    val session = AuthSession(InMemoryTokenStore(), engine = engine)
+    val config = session.discover(issuer)
+    assertEquals("entra", session.beginSignIn(config, providerHint = "entra").parameters["kc_idp_hint"])
+    // The emergency local sign-in, an older portal and a blank alias all open the page as before.
+    assertNull(session.beginSignIn(config, providerHint = null).parameters["kc_idp_hint"])
+    assertNull(session.beginSignIn(config).parameters["kc_idp_hint"])
+    assertNull(session.beginSignIn(config, providerHint = "  ").parameters["kc_idp_hint"])
+    // Everything else about the request is unchanged by the hint.
+    val p = session.beginSignIn(config, providerHint = "entra").parameters
+    assertEquals("S256", p["code_challenge_method"])
+    assertEquals("openid offline_access", p["scope"])
+  }
+
+  @Test
   fun rejectsAMismatchedStateAndClearsThePendingSignIn() = runTest {
     val store = InMemoryTokenStore()
     val engine = MockEngine { respond(discovery, HttpStatusCode.OK, jsonHeaders) }

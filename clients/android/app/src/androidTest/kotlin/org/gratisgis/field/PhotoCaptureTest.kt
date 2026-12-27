@@ -9,7 +9,6 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -61,7 +60,7 @@ import java.util.UUID
 class PhotoCaptureTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
@@ -118,6 +117,117 @@ class PhotoCaptureTest {
     flow.openOnMap()
     flow.placePointAtCrosshair()
     waitFor(what = "form") { hasTag("form.submit") }
+  }
+
+  /** Holds the next camera save open until [release] is completed; [entered] says the save has started. */
+  private class HeldSave {
+    val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    fun install() {
+      org.gratisgis.field.feature.camera.CameraTestHooks.beforeSave = {
+        entered.complete(Unit)
+        release.await()
+      }
+    }
+  }
+
+  private fun openCameraAndShoot(held: HeldSave) {
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    held.install()
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "the save to start") { held.entered.isCompleted }
+  }
+
+  @After
+  fun clearHook() {
+    org.gratisgis.field.feature.camera.CameraTestHooks.beforeSave = null
+  }
+
+  @Test
+  fun aPhotoStillSavingWhenTheCameraIsLeftAndTheScreenRecreatedReachesTheFormOnce() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+
+    // The capture is over and the save is held open: the person leaves, and the phone is turned.
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+    scenario?.recreate()
+    held.release.complete(Unit)
+
+    waitFor(what = "the photo row") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    val id = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().id
+    waitFor(what = "the photo in the form") { hasTag("form.photo.photo.$id") }
+    assertEquals(1, compose.onAllNodes(hasTestTag("form.photo.photo.$id")).fetchSemanticsNodes().size)
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+  }
+
+  private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
+  @Test
+  fun submitPressedWhileTheSaveIsHeldWaitsAndSendsTheRecordWithItsPhoto() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    compose.onNodeWithTag("form.submit").performClick()
+    // Nothing is queued while the photo is still being saved.
+    Thread.sleep(1_500)
+    assertTrue("the record waits for the photo", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
+    held.release.complete(Unit)
+
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
+    }
+    val row = blobs().single()
+    assertEquals("released with the record", BlobStates.PENDING, row.state)
+    assertEquals("one record", 1, runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.size)
+  }
+
+  @Test
+  fun leavingTheFormDuringAHeldSaveKeepsThePhotoInTheDraft() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    compose.onNodeWithTag("form.back").performClick()
+    Thread.sleep(1_000)
+    assertTrue("the form waits for the photo", hasTag("capture.form"))
+    held.release.complete(Unit)
+    waitFor(what = "the form to close") { !hasTag("capture.form") }
+
+    val photo = blobs().single()
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    assertTrue("the draft names the photo", draft.responseJson.contains(photo.id))
+    assertEquals(draft.id, photo.globalId)
+  }
+
+  @Test
+  fun aSaveThatTakesLongerThanTheWaitGivesTheMessageAndWritesNothingElsewhere() {
+    openPhotoForm()
+    val held = HeldSave()
+    openCameraAndShoot(held)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+
+    // The form gives up waiting after ten seconds and goes on without the photo.
+    compose.onNodeWithTag("form.back").performClick()
+    waitFor(timeoutMs = 30_000, what = "the form to close after the wait") { !hasTag("capture.form") }
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.single()
+    held.release.complete(Unit)
+
+    waitFor(what = "the late photo to be removed") { blobs().isEmpty() }
+    assertEquals("the draft is as it was", draft.responseJson, runBlocking(Dispatchers.IO) { app.db.drafts().get(draft.id) }!!.responseJson)
+    assertTrue("the app-wide list holds nothing", app.photoResults.photos.value.values.all { it.isEmpty() })
+    assertTrue("nothing was queued", runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
   }
 
   @Test
@@ -907,6 +1017,88 @@ class PhotoCaptureTest {
     assertTrue(patchBodies(globalId).last().contains("fixture/"))
     assertEquals("one upload in all", 1, portal.requestsTo("presign-upload").size)
     assertTrue(blobsLeft().isEmpty())
+  }
+
+  private fun liveFeatureWith(version: String) =
+    """{"type":"Feature","id":"x","properties":{"_observation_id":"$version","pics":[$storedPhoto]}}"""
+
+  private fun reapplyRefused(globalId: String, row: org.gratisgis.field.core.database.QueueEntity = queuedRow(globalId)): Boolean =
+    try {
+      reapply(globalId, parkedPlan(globalId, """{"name":"B"}"""), row)
+      false
+    } catch (_: IllegalStateException) {
+      true
+    }
+
+  @Test
+  fun keepingMineAddsAQuestionsPhotosToTheOnesTheRecordHasAtTheVersionTheWriteIsBasedOn() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.setLiveFeature(globalId, liveFeatureWith("obs-theirs"))
+
+    assertFalse(reapplyRefused(globalId))
+
+    val body = patchBodies(globalId).last()
+    assertTrue("the photo the record had stays", body.contains("old.jpg"))
+    assertTrue("the new photo joins it", body.contains("fixture/"))
+    assertTrue(blobsLeft().isEmpty())
+  }
+
+  @Test
+  fun keepingMineSendsNothingWhenThePhotosChangedOnTheServerSinceThePlan() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.setLiveFeature(globalId, liveFeatureWith("obs-newer"))
+
+    assertTrue(reapplyRefused(globalId))
+
+    assertTrue("no write went out", patchBodies(globalId).isEmpty())
+    assertEquals("the row stays queued", 1, rowsOf(globalId).size)
+    assertEquals("the file stays on the phone", 1, blobsLeft().size)
+  }
+
+  @Test
+  fun keepingMineSendsNothingWhenThePhotosCannotBeReadAndNothingIsParked() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedBlob(globalId, "new", fieldKey = "pics")
+    seedInsert(globalId, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+
+    // The named error, which the Outbox turns into its translated notice, not a plain failure.
+    val named = try {
+      reapply(globalId, parkedPlan(globalId, """{"name":"B"}"""))
+      false
+    } catch (_: org.gratisgis.field.feature.sync.LiveRecordUnreadable) {
+      true
+    }
+    assertTrue(named)
+
+    assertTrue(patchBodies(globalId).isEmpty())
+    assertEquals(1, rowsOf(globalId).size)
+    assertEquals(1, blobsLeft().size)
+  }
+
+  @Test
+  fun aParkedVersionIsUsedForThePhotosOnlyWhenItIsTheVersionTheWriteIsBasedOn() {
+    FixtureSession.install(signedIn = true)
+    val same = UUID.randomUUID().toString()
+    seedBlob(same, "new", fieldKey = "pics")
+    seedInsert(same, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+    assertFalse(reapplyRefused(same, queuedRow(same).copy(conflictCurrentJson = liveFeatureWith("obs-theirs"))))
+    assertTrue(patchBodies(same).last().contains("old.jpg"))
+
+    val other = UUID.randomUUID().toString()
+    seedBlob(other, "new", fieldKey = "pics")
+    seedInsert(other, op = "update", properties = """{"name":"B"}""")
+    portal.failNext("features", 500, times = 5, method = "GET")
+    assertTrue(reapplyRefused(other, queuedRow(other).copy(conflictCurrentJson = liveFeatureWith("obs-older"))))
+    assertTrue(patchBodies(other).isEmpty())
   }
 
   @Test

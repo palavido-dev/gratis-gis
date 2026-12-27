@@ -29,6 +29,7 @@ import {
 } from './archive-format.js';
 import { stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
 import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
+import { endRepeatForMentionsIn } from '../data-layer/move-repeat-db.js';
 import type {
   ArchiveAttachmentRow,
   ArchiveGroup,
@@ -1207,8 +1208,12 @@ export class ArchiveImportService {
           const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
           for (let i = 0; i < fresh.length; i += BATCH) {
             const chunk = fresh.slice(i, i + BATCH);
+            // An imported item that names a layer already here ends that layer's repeat copy flag for good.
+            // The cleaned data is made once per item: making it twice would repeat its warnings in the report.
+            const cleaned = chunk.map(({ file: f }) => cleanData(f));
+            for (const [k, { file: f }] of chunk.entries()) await endRepeatForMentionsIn(tx, orgId, itemIdOf(f.id), cleaned[k]);
             await tx.item.createMany({
-              data: chunk.map(({ file: f }) => ({
+              data: chunk.map(({ file: f }, k) => ({
                 id: itemIdOf(f.id),
                 orgId,
                 ownerId: owner(f.ownerId),
@@ -1219,7 +1224,7 @@ export class ArchiveImportService {
                 thumbnailUrl: rewriteStr(f.thumbnailUrl),
                 thumbnailDesign: jsonOrNull(f.thumbnailDesign),
                 license: f.license,
-                data: cleanData(f),
+                data: cleaned[k]!,
                 storageRef: rewriteStr(f.storageRef),
                 access: f.access,
                 createdAt: new Date(f.createdAt),

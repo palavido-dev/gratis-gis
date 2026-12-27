@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">Le portail a refusé cette modification.</string>
     <string name="outbox_reason_unexpected">L\'application n\'a pas pu envoyer cette modification : %1$s</string>
+    <string name="outbox_reason_live_unreadable">La version actuelle de cet enregistrement sur le portail n\'a pas pu être lue, donc l\'enregistrement n\'a pas été modifié. Réessayez.</string>
     <string name="outbox_pass_timed_out">L\'envoi a pris trop de temps et a été arrêté. Il va réessayer.</string>
     <string name="outbox_reason_other">Le portail a donné une raison que cette version de l\'application ne sait pas afficher (%1$s).</string>
     <string name="outbox_your_edit">Votre modification</string>
@@ -75,6 +76,7 @@
     <string name="outbox_rescue_link">Enregistrer dans un fichier</string>
     <string name="outbox_rescue_save">Enregistrer</string>
     <string name="outbox_rescue_cancel">Pas maintenant</string>
+    <string name="outbox_focus_note">Les enregistrements et photos de la collection d\'où vous venez sont en premier.</string>
     <string name="outbox_photo_unplaced">Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$s dans %2$s %3$s. Gardez une copie hors du téléphone, puis supprimez-le.</string>
     <string name="outbox_keep_copy">Garder une copie</string>
     <string name="outbox_send_without">Envoyer sans le fichier manquant</string>

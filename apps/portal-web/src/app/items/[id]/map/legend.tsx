@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { List, X } from 'lucide-react';
 import type { MapLayer } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
@@ -160,7 +161,7 @@ function LayerSwatch({
   if (layer.source.kind === 'tile') {
     return <TileImageryLabel />;
   }
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
 
   // Categorical + graduated swatches shape to the layer's geometry
   // (circle for points, stripe for lines, square for polygons) so a
@@ -280,7 +281,7 @@ function SimpleSwatches({
   layer: MapLayer;
   geometryTypes?: Set<GeometryFamily>;
 }) {
-  const s = layer.style;
+  const s = layerStyleOrDefault(layer);
   const showAll = !geometryTypes || geometryTypes.size === 0;
   const showPolygon = showAll || geometryTypes.has('polygon');
   const showLine = showAll || geometryTypes.has('line');
@@ -344,10 +345,10 @@ function FallbackRow({
   // for points, line colour for lines, fill for polygons.
   const color =
     family === 'point'
-      ? layer.style.point.color
+      ? layerStyleOrDefault(layer).point.color
       : family === 'line'
-        ? layer.style.line.color
-        : layer.style.polygon.fillColor;
+        ? layerStyleOrDefault(layer).line.color
+        : layerStyleOrDefault(layer).polygon.fillColor;
   if (family === 'point') {
     return (
       <li className="flex items-center gap-2 text-xs">

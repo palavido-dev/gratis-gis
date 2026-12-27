@@ -29,6 +29,7 @@ import {
   validateObservation,
 } from '@gratis-gis/engine';
 import {
+  LOOSE_COMBINING_MARKS,
   LOOSE_FROM,
   LOOSE_TO,
   MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
@@ -36,6 +37,7 @@ import {
   looseText,
 } from '@gratis-gis/shared-types';
 
+import { childRefusal, exposureRefusal, repeatRefusal } from '../data-layer/move-repeat.js';
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
@@ -762,7 +764,7 @@ function compileAttrFilter(
  * Carrefour with an accent are one value (#1735).
  */
 function looseSql(expr: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}))`;
+  return Prisma.sql`lower(regexp_replace(replace(replace(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}), ${'\u00c6'}::text, ${'AE'}::text), ${'\u00e6'}::text, ${'ae'}::text), ${LOOSE_COMBINING_MARKS}::text, ${''}::text, ${'g'}::text))`;
 }
 
 /**
@@ -1205,6 +1207,9 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  */
 /** The most shape bytes one row hash page carries before it stops and hands back a cursor. */
 const HASH_PAGE_WKB_BYTES = 32 * 1024 * 1024;
+/** The row shapes read: the shapes of one call, and one shape, in bytes of two dimensional binary (GeoJSON at 15 places is about 3 times as large). */
+const SHAPES_BATCH_WKB_BYTES = 8 * 1024 * 1024;
+const SHAPES_ONE_WKB_BYTES = 8 * 1024 * 1024;
 
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
 
@@ -1526,6 +1531,17 @@ export class DataLayerEngine {
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
         }
+      }
+      // A repeat copy of a move's layer: the flag and the related layers are checked again under the same lock,
+      // so a phone read, a switch, or an edit to related records made while the copy ran rolls it back.
+      const dataNow = asItemData(locked.rows[0]?.data_json);
+      const layerRepeat = dataNow?.layers?.find((l) => l.id === args.layerId);
+      if (layerRepeat && layerRepeat.moveState !== undefined && layerRepeat.copyPoint !== undefined) {
+        const refused =
+          repeatRefusal(layerRepeat as never) ??
+          (await exposureRefusal((sql, params) => writer.query(sql, params) as never, args.itemId)) ??
+          (await childRefusal((sql, params) => writer.query(sql, params) as never, dataNow, args.layerId));
+        if (refused) throw new ConflictException(`${refused} Nothing was replaced.`);
       }
     }
     // The ids this load wrote are needed only to tell a replace which old
@@ -3882,6 +3898,64 @@ export class DataLayerEngine {
         .map((r) => ({ id: r.entity, cells: r.cells ?? {}, wkbHex: r.wkb_hex })),
       nextCursor: cutShort || scanned >= pageSize ? rows[rows.length - 1]!.entity : null,
     };
+  }
+
+  /**
+   * The shapes of a few named rows, for the move's shape check, read at full double precision: each entity's latest version at `asOf`, the
+   * two dimensional shape as GeoJSON with 15 decimal places (nothing is simplified or snapped; 15 places is within 6e-11 m of the stored
+   * value, which is not always bit for bit), and whether the stored shape has Z or M values (PostGIS zm flag: 0 none, 1 M, 2 Z, 3 both). An
+   * entity that is not live (no version, or its latest is a delete) is left out of the answer. Read only. The caller has already checked that
+   * the person may read every row of the layer.
+   *
+   * The answer is bounded, so a few huge polygons cannot take the server down. A shape whose two dimensional binary form is larger than
+   * `maxShapeBytes` is answered with `tooLarge` and no geometry. Shapes are added in id order until their binary sizes pass `maxBatchBytes`;
+   * the rest are answered with `notSent` and no geometry, and the caller asks for them again in a smaller call. The first shape that fits
+   * always comes, so asking again always makes progress. The text is only built for the shapes that are sent.
+   */
+  async readShapes(args: {
+    itemId: string;
+    layerId: string;
+    ids: string[];
+    asOf: Date;
+    maxBatchBytes?: number;
+    maxShapeBytes?: number;
+  }): Promise<Array<{ id: string; geometry: string | null; zmFlag: number | null; tooLarge: boolean; notSent: boolean }>> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const batchCap = Math.max(1, Math.floor(args.maxBatchBytes ?? SHAPES_BATCH_WKB_BYTES));
+    const shapeCap = Math.max(1, Math.floor(args.maxShapeBytes ?? SHAPES_ONE_WKB_BYTES));
+    const rows = await this.prisma.$queryRaw<
+      Array<{ entity: string; kind: string; g: string | null; zm: number | null; too_large: boolean; not_sent: boolean }>
+    >`
+      WITH heads AS (
+        SELECT DISTINCT ON (entity) entity, kind, geom
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          AND entity = ANY(${args.ids}::uuid[])
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      ),
+      sized AS (
+        SELECT h.*,
+               CASE WHEN h.geom IS NULL THEN 0 ELSE octet_length(ST_AsBinary(ST_Force2D(h.geom))) END AS len
+        FROM heads h
+      ),
+      running AS (
+        SELECT s.*,
+               SUM(CASE WHEN s.len <= ${shapeCap} THEN s.len ELSE 0 END) OVER (ORDER BY s.entity) AS used
+        FROM sized s
+      )
+      SELECT r.entity::text AS entity, r.kind,
+             CASE WHEN r.geom IS NULL OR r.len > ${shapeCap} OR (r.used > ${batchCap} AND r.used - r.len > 0) THEN NULL
+                  ELSE ST_AsGeoJSON(ST_Force2D(r.geom), 15)::text END AS g,
+             CASE WHEN r.geom IS NULL THEN NULL ELSE ST_Zmflag(r.geom)::int END AS zm,
+             (r.geom IS NOT NULL AND r.len > ${shapeCap}) AS too_large,
+             (r.geom IS NOT NULL AND r.len <= ${shapeCap} AND r.used > ${batchCap} AND r.used - r.len > 0) AS not_sent
+      FROM running r
+      ORDER BY r.entity
+    `;
+    return rows
+      .filter((r) => r.kind !== 'delete')
+      .map((r) => ({ id: r.entity, geometry: r.g, zmFlag: r.zm, tooLarge: r.too_large, notSent: r.not_sent }));
   }
 
   /**

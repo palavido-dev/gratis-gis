@@ -303,4 +303,18 @@ class FormSessionTest {
     val rebuilt = Json.parseToJsonElement("""{"visits":[{"note":"a"}]}""").jsonObject
     assertEquals(from, s.keepEntryFiles(from, rebuilt))
   }
+
+  @Test
+  fun aStoredValueMissingFromTheChoicesIsStillInTheAnswersAfterAnotherQuestionChanges() = runTest {
+    val withChoices = Json.parseToJsonElement(
+      """{"title":"T","questions":[
+        {"id":"a","type":"select-one","label":"A","choices":[{"value":"x","label":"Ex"}]},
+        {"id":"b","type":"text","label":"B"}
+      ]}""",
+    ).jsonObject
+    val s = FormSession(withChoices, FakeEngine())
+    val opened = s.open(buildJsonObject { put("a", "old") })
+    val next = s.set(opened, "b", JsonPrimitive("changed"))
+    assertEquals(JsonPrimitive("old"), next.response["a"])
+  }
 }

@@ -305,14 +305,32 @@ If a person's provider sign-in does not match their portal account (by
 username or email) they end up on a second, empty account, and the provider
 is linked to that empty one. To fix it:
 
+Removing the duplicate can lose work, so do these first, in order:
+
+1. **Unsent work.** While the person is still signed in as the duplicate on
+   their phone, they send everything waiting in the Outbox. Sending is the
+   point: do not discard or delete anything there. Whatever is still in the
+   Outbox when the duplicate is removed stays hidden on the phone for good.
+2. **Records already sent.** Records the duplicate has already sent stay on
+   the server, but afterwards the person cannot edit them as their own, and
+   they show a removed user. In the collection, filter by **Created by** to
+   see what the duplicate collected. They stay as they are: who created a
+   record can't be changed. The layer's owner and admins can still edit them.
+3. **Items and groups.** Move everything the duplicate owns, including what
+   is in the trash, to the original account. The portal refuses to remove a
+   person who still owns any.
+
+Then:
+
 1. Choose **Turn off**.
-2. In **Admin -> Users**, find the duplicate (it has none of their items)
-   and remove it. That also removes its link to the provider.
+2. In **Admin -> Users**, find the duplicate and remove it. That also
+   removes its link to the provider.
 3. Have the person sign in once through the provider and confirm their
    original portal password when asked. This links the provider to their
    original account. Their provider email or sign-in name must match the
    original account's email or username, otherwise the same thing happens
-   again; change the original account's email first if it differs.
+   again; change the original account's email first if it differs. Their
+   earlier phone work shows and sends again.
 4. Choose **Turn on** again.
 
 ### Turning it on
@@ -434,5 +452,24 @@ for the addresses your firewall should allow.
 
 The QGIS plugin signs in through the same page and keeps its session for
 up to 30 days of inactivity. That long session is held by Keycloak, not by
-your provider, so a brokered account works the same way. The Android field
-app will use the same mechanism.
+your provider, so a brokered account works the same way. The Android and
+iPhone field apps use the same mechanism.
+
+When your organization requires its identity provider (see below), the
+field apps go straight to it and show no password form. A person who still
+ends up with a password account is told in plain words to sign out and sign
+in again. The one emergency local admin signs in from the phone with
+**Emergency admin sign-in** on the sign-in screen, which appears after the
+phone has first seen the portal, so on a brand-new phone the button shows up
+only after one normal sign-in attempt. A portal that does not send the setting
+(an older portal) signs in exactly as before.
+
+Nobody should fear signing out because of this. Unsent work stays on the
+phone through a sign-out, a sign-in and a refused sign-in, and the refusal
+message says so. Work is kept per account. If someone comes back signed in
+as a **second, empty account** (for example their provider sign-in name did
+not match their portal username), their earlier work is hidden, not lost. It
+shows again once the admin links the accounts. The admin must follow the
+steps under "People who already have a portal password" above, in order:
+the person sends everything in the Outbox first, because removing the
+second account hides whatever is left there for good.

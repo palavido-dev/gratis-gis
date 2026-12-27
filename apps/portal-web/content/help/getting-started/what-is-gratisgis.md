@@ -63,6 +63,10 @@ Small to medium organizations who:
 
 Screen readers announce a successful copy even when the action has an icon
 instead of a visible label.
+## Reading release history
+
+The release history has a single main landmark for screen-reader
+navigation, both when signed in and when signed out.
 
 ## Where things live
 

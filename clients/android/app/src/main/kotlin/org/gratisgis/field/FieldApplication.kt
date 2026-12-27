@@ -81,6 +81,13 @@ class FieldApplication : Application() {
   /** Downloads started from the offline areas screen; they carry on when the screen closes. */
   val offlineJobs: OfflineJobs = OfflineJobs(appScope)
 
+  /**
+   * The move of pick lists from their old shared keys to each person's own: every read of a pick list waits for it. True
+   * when it succeeded; after a failure a read falls back to the shared copy for a collection its person owns.
+   */
+  @Volatile
+  var pickListsMigrated: kotlinx.coroutines.Deferred<Boolean> = kotlinx.coroutines.CompletableDeferred(true)
+
   /** What the offline areas and account screens need from the app. */
   val offlineEnvironment: OfflineEnvironment by lazy { AppOfflineEnvironment(this) }
 
@@ -207,6 +214,8 @@ class FieldApplication : Application() {
       onRevoked = ::onAccountRevoked,
     )
     db = FieldDatabase.open(this)
+    // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+    pickListsMigrated = appScope.async { org.gratisgis.field.feature.sync.PickListRefs.migrate(db) }
     startTrackLog()
     applyFieldPolicy()
     watchFieldPolicy()
@@ -350,7 +359,7 @@ class FieldApplication : Application() {
   /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
   @Volatile var heldRescueScope: AccountScope? = null
 
-  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore, pictures.keeper) }
   private val clearMutex = kotlinx.coroutines.sync.Mutex()
 
   /**
@@ -362,25 +371,50 @@ class FieldApplication : Application() {
     val scope = accountScope() ?: return
     val cfg = managedConfig()
     val host = runCatching { java.net.URI(settings.portalUrl).host }.getOrNull() ?: settings.portalUrl
-    settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker(
-      scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent,
-    ).encode()
+    // Added to the accounts still to clear, not written over them: another account's clear may be waiting on a download.
+    val marker = org.gratisgis.field.feature.offline.ClearingMarker(scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent)
+    changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.add(it, marker) }
     appScope.launch { resumeClearing() }
+  }
+
+  private val markerLock = Any()
+
+  /** Read, change and write the list of accounts to clear as one step, so two writers cannot lose each other's change. */
+  private fun changeMarkers(change: (List<org.gratisgis.field.feature.offline.ClearingMarker>) -> List<org.gratisgis.field.feature.offline.ClearingMarker>) {
+    synchronized(markerLock) {
+      settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker.encodeAll(change(org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson)))
+    }
   }
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
   private suspend fun resumeClearing() { clearMutex.withLock {
-    val marker = org.gratisgis.field.feature.offline.ClearingMarker.decode(settings.clearingJson) ?: return@withLock
-    val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
-    clearSessionCaches()
-    org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
-    org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
-    org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
-    var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
-    if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
-    saveHeld(list)
-    // The held record is saved before the marker goes, so a kill in between only repeats the clear.
-    settings.clearingJson = null
+    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass. Each is tried
+    // once per start: one whose clear keeps failing must not hold up the accounts behind it.
+    val tried = mutableListOf<org.gratisgis.field.feature.offline.ClearingMarker>()
+    while (true) {
+      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull { it !in tried } ?: break
+      tried += marker
+      try {
+        // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
+        org.gratisgis.field.ui.details.EditDrafts.settle()
+        val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+        clearSessionCaches()
+        org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+        org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+        org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+        var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+        if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+        changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // appScope has no exception handler, so a database error here would end the app at every start. The marker stays,
+        // the app opens, and the clear is tried again at the next start.
+        android.util.Log.w("FieldApplication", "clearing a removed account failed; it is tried again at the next start", e)
+      }
+    }
   } }
 
   private fun saveHeld(list: List<org.gratisgis.field.feature.offline.HeldWork>) {
@@ -409,6 +443,7 @@ class FieldApplication : Application() {
   suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) { clearMutex.withLock {
     if (held.clearUnsent) {
       // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+      org.gratisgis.field.ui.details.EditDrafts.settle()
       if (revokeClear.clearHeld(held)) saveHeld(org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, held.scope))
     } else {
       saveHeld(org.gratisgis.field.feature.offline.HeldWork.replace(heldWork.value, held.copy(dismissed = true)))
@@ -558,8 +593,34 @@ class FieldApplication : Application() {
     return connect(info)
   }
 
+  /**
+   * The pictures of image questions: kept per account under `filesDir/form-pictures`, read with a client that carries no
+   * credentials unless the address is under the portal's own API (then the signed-in client reads it).
+   */
+  val pictures: org.gratisgis.field.pictures.FormPictures by lazy {
+    val fetcher = org.gratisgis.field.core.network.PictureFetcher()
+    org.gratisgis.field.pictures.FormPictures(
+      org.gratisgis.field.pictures.PictureCache(
+        root = File(filesDir, "form-pictures"),
+        account = { accountScope()?.let { org.gratisgis.field.feature.sync.PictureAccount.key(it.userId, it.portal) } },
+        apiBaseUrl = { portal?.apiBaseUrl },
+        signedIn = { url, max ->
+          try {
+            portal?.getBytes(url, max)
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            null
+          }
+        },
+        plain = { url, max -> fetcher.fetch(url, max) },
+      ),
+    )
+  }
+
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
     org.gratisgis.field.ui.details.AttachedFiles.clear(this)
     File(cacheDir, "diagnostics/rescue").deleteRecursively()
@@ -635,8 +696,9 @@ class FieldApplication : Application() {
 class PortalSettings(context: Context) {
   private val prefs = context.getSharedPreferences("gratisgis.field.settings", Context.MODE_PRIVATE)
 
+  /** The portal this phone signs in to. Blank on a new install: the sign-in screen asks, and offers the public demo by name. */
   var portalUrl: String
-    get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
+    get() = prefs.getString("portalUrl", "") ?: ""
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
   /** Unsent work held after the portal removed accounts (see HeldWork), as a JSON list. */
@@ -803,8 +865,4 @@ class PortalSettings(context: Context) {
       prefs.edit().putInt("sendMinutes", v).apply()
       _sendMinutes.value = v
     }
-
-  companion object {
-    const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
-  }
 }

@@ -177,8 +177,8 @@ final class DownloadTests: XCTestCase {
 
         let form = try await db.form(id: "f1")
         XCTAssertEqual(form?.requiredEngineVersion, 3)
-        let pl1 = try await db.form(id: "picklist:pl1")
-        let pl2 = try await db.form(id: "picklist:pl2")
+        let pl1 = try await db.form(id: PickListRefs.key(scope, "pl1"))
+        let pl2 = try await db.form(id: PickListRefs.key(scope, "pl2"))
         XCTAssertNotNil(pl1, "named by a layer field")
         XCTAssertNotNil(pl2, "named by a form question inside a group")
 
@@ -221,7 +221,7 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(layers[0].addable)
         let form = try await db.form(id: "f1")
         XCTAssertNotNil(form)
-        let pl1 = try await db.form(id: "picklist:pl1")
+        let pl1 = try await db.form(id: PickListRefs.key(scope, "pl1"))
         XCTAssertNotNil(pl1)
         let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
         XCTAssertTrue(features.isEmpty)
@@ -412,6 +412,45 @@ final class DownloadTests: XCTestCase {
         XCTAssertNil(row?.downloadedAt, "no layer arrived, so it is not downloaded")
     }
 
+    private final class RecordingKeeper: PictureKeeper, @unchecked Sendable {
+        var kept: [(String, [String])] = []
+        func keep(collectionId: String, addresses: [String]) async { kept.append((collectionId, addresses)) }
+        func forget(collectionId: String, accountKey: String) async {}
+    }
+
+    func testAFormThatCouldNotBeReadLeavesTheCollectionsPictureEntryAlone() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let questions = #"{"requiredEngineVersion":3,"questions":[{"type":"image-display","imageUrl":"https://x/1.png"}]}"#
+        api.items["f1"] = item("f1", "form", questions)
+        let keeper = RecordingKeeper()
+        let engineDownloader = OfflineDownloader(api: api, db: db, supportDir: packageDir, schemaHash: { _ in "hash16" },
+                                             deltaNext: { try await (try! FieldEngine.load()).callJSON("sync.deltaNext", $0) },
+                                             pictures: keeper)
+        _ = try await engineDownloader.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(keeper.kept.count, 1)
+        XCTAssertEqual(keeper.kept.first?.1, ["https://x/1.png"])
+
+        // A re-download where the form cannot be read: the old entry is left as it was, not replaced by an empty one.
+        api.itemErrors["f1"] = PortalError.server(status: 503, message: "busy")
+        let final = try await engineDownloader.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(final.shortfalls.contains { $0.hasPrefix("form ") })
+        XCTAssertEqual(keeper.kept.count, 1, "no second keep")
+    }
+
+    func testLiveCaptureProvisioningKeepsNoPicturesAndLeavesAnEntryAlone() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.items["f1"] = item("f1", "form", #"{"requiredEngineVersion":3,"questions":[{"type":"image-display","imageUrl":"https://x/1.png"}]}"#)
+        let keeper = RecordingKeeper()
+        let d = OfflineDownloader(api: api, db: db, supportDir: packageDir, schemaHash: { _ in "hash16" },
+                                  deltaNext: { try await (try! FieldEngine.load()).callJSON("sync.deltaNext", $0) }, pictures: keeper)
+        _ = try await d.download(collection, scope: scope, schemasOnly: true) { _ in }
+        XCTAssertTrue(keeper.kept.isEmpty, "a collection drawn live from the portal keeps no pictures")
+        let form = try await db.form(id: "f1")
+        XCTAssertNotNil(form, "its forms are stored all the same")
+    }
+
     func testAnotherAccountsCopyIsDroppedFirst() async throws {
         let db = try FieldDatabase()
         try await db.upsert(CollectionRecord(id: "c1", title: "old", mapId: "m1", dataJson: "{}", downloadedAt: "2026-01-01T00:00:00Z",
@@ -538,7 +577,10 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(PickListRefs.fromFields("not json"), [])
         let qs = JSONValue.parse(#"[{"pickListId":"p2"},{"children":[{"pickListId":"p3"}]}]"#)
         XCTAssertEqual(PickListRefs.fromQuestions(qs), ["p2", "p3"])
-        XCTAssertEqual(PickListRefs.key("p1"), "picklist:p1")
+        let me = AccountScope(userId: "u1", portal: "https://p/api")
+        XCTAssertEqual(PickListRefs.key(me, "p1"), "plist/\(me.portal)/u1/p1")
+        XCTAssertNotEqual(PickListRefs.key(me, "p1"), PickListRefs.key(AccountScope(userId: "u2", portal: "https://p/api"), "p1"), "another person")
+        XCTAssertNotEqual(PickListRefs.key(me, "p1"), PickListRefs.key(AccountScope(userId: "u1", portal: "https://q/api"), "p1"), "another portal")
     }
 
     func testSchemaHashComesFromTheEngine() async throws {

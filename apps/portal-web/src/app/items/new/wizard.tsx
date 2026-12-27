@@ -2368,7 +2368,7 @@ export function NewItemWizard({
                   setIngestNavTarget(null);
                   startTransition(() => router.push(target));
                 }}
-                className="inline-flex h-7 items-center gap-1 rounded bg-danger px-2.5 text-xs font-medium text-white hover:opacity-90"
+                className="inline-flex h-7 items-center gap-1 rounded bg-danger px-2.5 text-xs font-medium text-danger-foreground hover:opacity-90"
               >
                 Continue to item
               </button>

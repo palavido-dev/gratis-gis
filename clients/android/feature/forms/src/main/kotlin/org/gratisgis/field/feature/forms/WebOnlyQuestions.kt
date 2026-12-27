@@ -15,8 +15,12 @@ import org.gratisgis.field.feature.forms.model.QuestionKind
  * if one was left blank. Hidden questions are not listed: the form is not asking them.
  */
 object WebOnlyQuestions {
-  /** [blocksSubmit]: the engine refuses the form until it has an answer, so it cannot be sent from the phone. */
-  data class Entry(val label: String, val required: Boolean, val blocksSubmit: Boolean)
+  /**
+   * [blocksSubmit]: the engine refuses the form until it has an answer, so it cannot be sent from the phone.
+   * [listMissing]: the question is a choice question whose pick list is not on the phone, so it may be answerable
+   * once the list is fetched.
+   */
+  data class Entry(val label: String, val required: Boolean, val blocksSubmit: Boolean, val listMissing: Boolean = false, val listIds: Set<String> = emptySet())
 
   /**
    * Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
@@ -33,6 +37,12 @@ object WebOnlyQuestions {
 
   /** What the person is told the form cannot be sent over: the names of the questions that block it. */
   fun blocking(entries: List<Entry>): List<String> = entries.filter { it.blocksSubmit }.map { it.label }
+
+  /** The names of the required questions that wait only for a pick list the phone does not hold. */
+  fun waitingForList(entries: List<Entry>): List<String> = entries.filter { it.blocksSubmit && it.listMissing }.map { it.label }
+
+  /** The pick lists the required questions in [waitingForList] are waiting for. */
+  fun listsWaitedFor(entries: List<Entry>): Set<String> = entries.filter { it.blocksSubmit && it.listMissing }.flatMap { it.listIds }.toSet()
 
   /** The names of the questions a saved record has no answer for, because the phone could not ask them. */
   fun leftBlank(entries: List<Entry>): List<String> = entries.filter { !it.blocksSubmit }.map { it.label }
@@ -58,7 +68,12 @@ object WebOnlyQuestions {
           val label = q.label.ifBlank { q.id }
           val blocks = required && q.type !in UNCAPTURABLE
           val before = out[label]
-          out[label] = Entry(label, required || before?.required == true, blocks || before?.blocksSubmit == true)
+          val listGone = q.pickListId != null && q.type in setOf("select-one", "select-many", "ranking")
+          out[label] = Entry(
+            label, required || before?.required == true, blocks || before?.blocksSubmit == true,
+            listMissing = listGone || before?.listMissing == true,
+            listIds = (before?.listIds ?: emptySet()) + listOfNotNull(q.pickListId.takeIf { listGone }),
+          )
         }
         else -> Unit
       }

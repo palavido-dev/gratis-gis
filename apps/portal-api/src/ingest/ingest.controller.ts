@@ -24,7 +24,9 @@ import {
   ArrayMinSize,
   IsArray,
   IsInt,
+  IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -80,6 +82,11 @@ import { assertNotV3DataLayer } from '../features/v3-guard.js';
 export class StartIngestUploadDto {
   @IsString() @MinLength(1) @MaxLength(255) fileName!: string;
   @IsInt() @Min(1) @Max(INGEST_MAX_UPLOAD_BYTES) sizeBytes!: number;
+  /**
+   * SHA-256 of the whole file, 64 hex digits. Optional. When given, the portal checks the finished file against it
+   * before anything is staged, so a resumed upload that mixed two versions of a file is refused.
+   */
+  @IsOptional() @Matches(/^[0-9a-fA-F]{64}$/) sha256?: string;
 }
 
 /** Body of the upload calls that only name an upload. */
@@ -362,7 +369,7 @@ export class IngestController {
     @Body() body: StartIngestUploadDto,
   ) {
     this.requireImportCapability(user);
-    return this.uploadService().start(user.id, user.orgId, body.fileName, body.sizeBytes);
+    return this.uploadService().start(user.id, user.orgId, body.fileName, body.sizeBytes, body.sha256);
   }
 
   /** Presigned part URLs, at most 100 per call. */

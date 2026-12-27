@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.forms
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.feature.forms.model.FormModelParser
+import org.gratisgis.field.feature.forms.model.QuestionKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +49,39 @@ class WebOnlyQuestionsTest {
     val response = Json.parseToJsonElement("""{"v":"kept"}""").jsonObject
     val snap = FormSnapshot(response = response, states = mapOf(state("v", true)))
     assertTrue(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snap)).isEmpty())
+  }
+
+  @Test
+  fun aRequiredChoiceQuestionWithNoListOnThePhoneWaitsForTheListAndAnOptionalOneDoesNot() {
+    val withLists = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[
+          {"id":"s","type":"select-one","label":"Soil","pickListId":"p1","choices":[]},
+          {"id":"o","type":"select-many","label":"Notes","pickListId":"p2","choices":[]},
+          {"id":"v","type":"video","label":"Clip"}
+        ]}""",
+      ).jsonObject,
+    )
+    val snap = FormSnapshot(states = mapOf(state("s", true), state("o", false), state("v", true)))
+    val entries = WebOnlyQuestions.of(withLists, snap)
+    assertEquals(listOf("Soil"), WebOnlyQuestions.waitingForList(entries))
+    assertEquals("only the list the required question waits for", setOf("p1"), WebOnlyQuestions.listsWaitedFor(entries))
+    assertEquals(listOf("Soil", "Clip"), WebOnlyQuestions.blocking(entries))
+  }
+
+  @Test
+  fun aRankingWhoseListIsNotOnThePhoneIsAWebRowThatWaitsForTheListAndKeepsItsSavedAnswer() {
+    val m = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[{"id":"r","type":"ranking","label":"Priorities","pickListId":"p1","choices":[]}]}""",
+      ).jsonObject,
+    )
+    assertEquals("never drawn as a ranking with no choices, so no saved value can look removed", QuestionKind.UNSUPPORTED, m.questions.single().kind)
+    val entries = WebOnlyQuestions.of(m, FormSnapshot(states = mapOf(state("r", true))))
+    assertEquals(listOf("Priorities"), WebOnlyQuestions.waitingForList(entries))
+    assertEquals(setOf("p1"), WebOnlyQuestions.listsWaitedFor(entries))
+    // A saved answer is still in the response and the question is not listed.
+    val saved = Json.parseToJsonElement("""{"r":["a","b"]}""").jsonObject
+    assertTrue(WebOnlyQuestions.of(m, FormSnapshot(response = saved, states = mapOf(state("r", true)))).isEmpty())
   }
 }

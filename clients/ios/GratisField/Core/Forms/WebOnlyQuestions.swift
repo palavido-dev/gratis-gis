@@ -10,6 +10,10 @@ enum WebOnlyQuestions {
         var label: String
         var required: Bool
         var blocksSubmit: Bool
+        /// A choice question whose pick list is not on the phone: answerable once the list is fetched.
+        var listMissing = false
+        /// The pick lists those questions wait for.
+        var listIds: Set<String> = []
     }
 
     /// Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
@@ -25,6 +29,14 @@ enum WebOnlyQuestions {
 
     /// What the person is told the form cannot be sent over: the names of the questions that block it.
     static func blocking(_ entries: [Entry]) -> [String] { entries.filter(\.blocksSubmit).map(\.label) }
+
+    /// The names of the required questions that wait only for a pick list the phone does not hold.
+    static func waitingForList(_ entries: [Entry]) -> [String] { entries.filter { $0.blocksSubmit && $0.listMissing }.map(\.label) }
+
+    /// The pick lists the required questions in `waitingForList` are waiting for.
+    static func listsWaitedFor(_ entries: [Entry]) -> Set<String> {
+        entries.filter { $0.blocksSubmit && $0.listMissing }.reduce(into: Set<String>()) { $0.formUnion($1.listIds) }
+    }
 
     /// The names of the questions a saved record has no answer for, because the phone could not ask them.
     static func leftBlank(_ entries: [Entry]) -> [String] { entries.filter { !$0.blocksSubmit }.map(\.label) }
@@ -49,11 +61,15 @@ enum WebOnlyQuestions {
                 let required = state?.required == true
                 let label = q.label.isEmpty ? q.id : q.label
                 let blocks = required && !uncapturable.contains(q.type)
+                let listGone = q.pickListId != nil && ["select-one", "select-many", "ranking"].contains(q.type)
                 if let at = out.firstIndex(where: { $0.label == label }) {
                     out[at].required = out[at].required || required
                     out[at].blocksSubmit = out[at].blocksSubmit || blocks
+                    out[at].listMissing = out[at].listMissing || listGone
+                    if listGone, let id = q.pickListId { out[at].listIds.insert(id) }
                 } else {
-                    out.append(Entry(label: label, required: required, blocksSubmit: blocks))
+                    out.append(Entry(label: label, required: required, blocksSubmit: blocks, listMissing: listGone,
+                                   listIds: listGone ? Set([q.pickListId].compactMap { $0 }) : []))
                 }
             default:
                 break

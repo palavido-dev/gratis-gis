@@ -15,7 +15,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import type { RegisterFeatureAttachmentInput } from '@gratis-gis/shared-types';
 
@@ -50,6 +50,8 @@ class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
   @IsString() @MaxLength(2048) storageUrl!: string;
   /** A copy job of the caller's on this layer that this file is part of. See FeatureAttachment.copyJobId. */
   @IsOptional() @IsUUID() copyJobId?: string;
+  /** SHA-256 of the file's bytes, lowercase hex. The uploader's word; it names the file in a move's ledger. */
+  @IsOptional() @Matches(/^[0-9a-f]{64}$/) sha256?: string;
 }
 
 /**
@@ -152,7 +154,10 @@ export class DataLayerAttachmentsController {
       dto,
       user.id,
       access,
-      dto.copyJobId ? { copyJobId: dto.copyJobId } : {},
+      {
+        ...(dto.copyJobId ? { copyJobId: dto.copyJobId } : {}),
+        ...(dto.sha256 ? { sha256: dto.sha256 } : {}),
+      },
     );
   }
 

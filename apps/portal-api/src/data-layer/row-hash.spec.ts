@@ -246,6 +246,63 @@ function lineWkb(vs: GP[]): Buffer {
   return Buffer.concat([header(2), ringWkb(vs)]);
 }
 
+/** Well known binary with extra ordinates (Z, M or both) after each x and y; `type` carries the dimension (1001, 2002, 3003 and so on). */
+function ordPoint(parts: Buffer[], g: GP, extra: number): void {
+  wkbPoint(parts, g);
+  for (let i = 0; i < extra; i++) {
+    const b = Buffer.alloc(8);
+    b.writeDoubleLE(12.5 + i, 0);
+    parts.push(b);
+  }
+}
+function ordPointWkb(type: number, p: GP, extra: number): Buffer {
+  const parts: Buffer[] = [header(type)];
+  ordPoint(parts, p, extra);
+  return Buffer.concat(parts);
+}
+function ordLineWkb(type: number, vs: GP[], extra: number): Buffer {
+  const parts: Buffer[] = [header(type), count(vs.length)];
+  for (const v of vs) ordPoint(parts, v, extra);
+  return Buffer.concat(parts);
+}
+function ordPolygonWkb(type: number, rings: GP[][], extra: number): Buffer {
+  const parts: Buffer[] = [header(type), count(rings.length)];
+  for (const r of rings) {
+    parts.push(count(r.length));
+    for (const v of r) ordPoint(parts, v, extra);
+  }
+  return Buffer.concat(parts);
+}
+/** A point as extended well known binary: the flag bits for an SRID, then the SRID. */
+function ewkbPointWkb(p: GP): Buffer {
+  const b = Buffer.alloc(9);
+  b.writeUInt8(1, 0);
+  b.writeUInt32LE((0x20000000 | 1) >>> 0, 1);
+  b.writeUInt32LE(4326, 5);
+  const parts: Buffer[] = [b];
+  wkbPoint(parts, p);
+  return Buffer.concat(parts);
+}
+function bigEndianPolygonWkb(rings: GP[][]): Buffer {
+  const parts: Buffer[] = [Buffer.from([0]), Buffer.alloc(4), Buffer.alloc(4)];
+  parts[1]!.writeUInt32BE(3, 0);
+  parts[2]!.writeUInt32BE(rings.length, 0);
+  for (const r of rings) {
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(r.length, 0);
+    parts.push(c);
+    for (const v of r) {
+      const b = Buffer.alloc(16);
+      b.writeDoubleBE(px(v[0]), 0);
+      b.writeDoubleBE(py(v[1]), 8);
+      parts.push(b);
+    }
+  }
+  return Buffer.concat(parts);
+}
+function multiLineWkb(lines: GP[][]): Buffer {
+  return Buffer.concat([header(5), count(lines.length), ...lines.map((l) => lineWkb(l))]);
+}
 const closed = (vs: GP[]): GP[] => [...vs, vs[0]!];
 const SQUARE: GP[] = closed([gp(0, 0), gp(100, 0), gp(100, 100), gp(0, 100)]);
 const HOLE: GP[] = closed([gp(20, 20), gp(20, 80), gp(80, 80), gp(80, 20)]);
@@ -408,6 +465,66 @@ const ATTR_CASES: AttrCase[] = [
   { name: 'text-null', fields: [{ name: 's', kind: 'text' }], portal: { s: ['null', null] } },
   { name: 'text-empty', note: 'the import stores blank text as null, so it equals text-null', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', ''] } },
   { name: 'text-lone-surrogate', note: 'does not fit', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'a\ud800'] } },
+  { name: 'text-emoji', note: 'a character outside the basic plane: one surrogate pair, four UTF-8 bytes', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'ok \u{1F600}'] } },
+  { name: 'text-lf', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'a\nb'] } },
+  { name: 'text-crlf', note: 'differs from text-lf: line breaks are kept as stored', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'a\r\nb'] } },
+  { name: 'text-trailing-newline', note: 'a trailing line break is part of the text', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'abc\n'] } },
+  { name: 'text-nbsp-only', note: 'blank for the import, so it equals text-null', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', '\u00a0\u00a0'] } },
+  { name: 'text-line-separator-only', note: 'blank for the import, so it equals text-null', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', '\u2028'] } },
+  { name: 'text-bom-only', note: 'blank for the import (JavaScript trims it, .NET does not), so it equals text-null', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', '\ufeff'] } },
+  { name: 'text-nel-only', note: 'NOT blank for the import (JavaScript does not trim U+0085, .NET does), so it is text', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', '\u0085'] } },
+  { name: 'text-fs-only', note: 'NOT blank for the import (U+001C is white space in .NET only), so it is text', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', '\u001c'] } },
+  { name: 'text-nul', note: 'does not fit: the portal cannot store a NUL', fields: [{ name: 's', kind: 'text' }], portal: { s: ['string', 'a\u0000b'] } },
+  { name: 'text-given-a-number', note: 'does not fit', fields: [{ name: 's', kind: 'text' }], portal: { s: ['number', '5'] } },
+  { name: 'int-given-a-string', note: 'does not fit', fields: [{ name: 'n', kind: 'int' }], portal: { n: ['string', '5'] } },
+  { name: 'int-negative-one', fields: [{ name: 'n', kind: 'int' }], portal: { n: ['number', '-1'] } },
+  { name: 'int-past-int64', note: 'does not fit', fields: [{ name: 'n', kind: 'int' }], portal: { n: ['number', '9223372036854775808'] } },
+  { name: 'double-0.1-plus-0.2', note: 'the shortest text that reads back to the double; C# must read it to the same bits', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '0.30000000000000004'] } },
+  { name: 'double-1e-7', note: 'JavaScript prints it as 1e-7, C# as 1E-07', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '1e-7'] } },
+  { name: 'double-small-negative', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '-1.5e-300'] } },
+  { name: 'double-2-pow-60', note: 'does not fit: a whole number past 2^53 in a double field', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '1152921504606846976'] } },
+  { name: 'double-minus-2-53', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['number', '-9007199254740992'] } },
+  { name: 'double-given-a-string', note: 'does not fit', fields: [{ name: 'd', kind: 'double' }], portal: { d: ['string', '1.5'] } },
+  { name: 'datetime-rounds-down-at-999', note: '.9996 is stored as .999: no carry into the next second', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01T12:00:00.9996Z'] } },
+  { name: 'datetime-rounds-half-up', note: '.0005 rounds up to .001', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01T12:00:00.0005Z'] } },
+  { name: 'datetime-offset-no-colon', note: 'same instant as 12:00:00-07:00 written as 19:00:00Z', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01T12:00:00-0700'] } },
+  { name: 'datetime-utc-written-as-z', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01T19:00:00Z'] } },
+  { name: 'datetime-space-separator-no-seconds', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01 12:00-07:00'] } },
+  { name: 'datetime-leap-day', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2024-02-29T00:00:00Z'] } },
+  { name: 'datetime-not-a-leap-day', note: 'does not fit', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2025-02-29T00:00:00Z'] } },
+  { name: 'datetime-hour-24', note: 'does not fit', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-06-01T24:00:00Z'] } },
+  { name: 'datetime-year-0001', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '0001-01-01T00:00:00Z'] } },
+  { name: 'datetime-year-9999', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '9999-12-31T23:59:59.999Z'] } },
+  { name: 'datetime-spring-forward-gap-with-offset', note: 'a wall time that does not exist in Pacific time, written with its offset: an instant like any other', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-03-08T02:30:00-08:00'] } },
+  { name: 'datetime-fall-back-first', note: 'the two readings of an overlap differ by an hour', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-11-01T01:30:00-07:00'] } },
+  { name: 'datetime-fall-back-second', fields: [{ name: 't', kind: 'datetime' }], portal: { t: ['string', '2026-11-01T01:30:00-08:00'] } },
+  { name: 'offset-zero-as-z', fields: [{ name: 't', kind: 'offsetdatetime' }], portal: { t: ['string', '2026-06-01T12:00:00Z'] } },
+  { name: 'offset-zero-as-plus-00-00', note: 'same bytes as offset-zero-as-z', fields: [{ name: 't', kind: 'offsetdatetime' }], portal: { t: ['string', '2026-06-01T12:00:00+00:00'] } },
+  { name: 'dateonly-bad-day', note: 'does not fit', fields: [{ name: 'd', kind: 'dateonly' }], portal: { d: ['string', '2026-02-30'] } },
+  { name: 'dateonly-given-a-time', note: 'does not fit', fields: [{ name: 'd', kind: 'dateonly' }], portal: { d: ['string', '2026-02-03T00:00:00Z'] } },
+  { name: 'time-only-no-seconds', fields: [{ name: 't', kind: 'timeonly' }], portal: { t: ['string', '09:05'] } },
+  { name: 'time-only-rounds-down-at-999', fields: [{ name: 't', kind: 'timeonly' }], portal: { t: ['string', '09:05:07.9996'] } },
+  { name: 'time-only-hour-24', note: 'does not fit', fields: [{ name: 't', kind: 'timeonly' }], portal: { t: ['string', '24:00:00'] } },
+  { name: 'guid-not-a-guid', note: 'does not fit', fields: [{ name: 'g', kind: 'guid' }], portal: { g: ['string', 'not-a-guid'] } },
+  { name: 'absent-key-is-null', note: 'a field the row does not carry reads as no value', fields: [{ name: 's', kind: 'text' }], portal: { s: null } },
+  {
+    name: 'mixed-row',
+    note: 'several kinds in one row, one of them null',
+    fields: [
+      { name: 'id', kind: 'int' },
+      { name: 'name', kind: 'text' },
+      { name: 'ratio', kind: 'double' },
+      { name: 'seen', kind: 'datetime' },
+      { name: 'note', kind: 'text' },
+    ],
+    portal: {
+      id: ['number', '42'],
+      name: ['string', 'Caf\u00e9 \u{1F600}'],
+      ratio: ['number', '0.1'],
+      seen: ['string', '2026-06-01T12:00:00-07:00'],
+      note: ['null', null],
+    },
+  },
   {
     name: 'field-order',
     note: 'by code unit: B, _x, a, then the accented letter',
@@ -479,6 +596,26 @@ const GEOM_CASES: GeomCase[] = [
     sameAs: 'point',
   },
   { name: 'point', build: () => pointWkb([OX, OY]) },
+  { name: 'point-z', note: 'a Z ordinate is read past, never hashed', build: () => ordPointWkb(1001, [OX, OY], 1), sameAs: 'point' },
+  { name: 'point-m', build: () => ordPointWkb(2001, [OX, OY], 1), sameAs: 'point' },
+  { name: 'point-zm', build: () => ordPointWkb(3001, [OX, OY], 2), sameAs: 'point' },
+  { name: 'point-z-extended-flag', note: 'the Z flag in the high bit of the type', build: () => { const b = ordPointWkb(1, [OX, OY], 1); b.writeUInt32LE((0x80000000 | 1) >>> 0, 1); return b; }, sameAs: 'point' },
+  { name: 'point-with-srid', note: 'extended well known binary with an SRID', build: () => ewkbPointWkb([OX, OY]), sameAs: 'point' },
+  { name: 'line-z', build: () => ordLineWkb(1002, [gp(0, 0), gp(10, 10), gp(20, 5)], 1), sameAs: 'line' },
+  { name: 'line-zm', build: () => ordLineWkb(3002, [gp(0, 0), gp(10, 10), gp(20, 5)], 2), sameAs: 'line' },
+  { name: 'polygon-z', build: () => ordPolygonWkb(1003, [SQUARE], 1), sameAs: 'polygon' },
+  { name: 'polygon-zm-with-hole', build: () => ordPolygonWkb(3003, [SQUARE, HOLE], 2), sameAs: 'polygon-with-hole' },
+  { name: 'polygon-big-endian', build: () => bigEndianPolygonWkb([SQUARE]), sameAs: 'polygon' },
+  { name: 'multiline', build: () => multiLineWkb([[gp(0, 0), gp(10, 10)], [gp(20, 5), gp(30, 30)]]) },
+  { name: 'multiline-swapped', build: () => multiLineWkb([[gp(20, 5), gp(30, 30)], [gp(0, 0), gp(10, 10)]]), sameAs: 'multiline' },
+  { name: 'multiline-of-one', build: () => multiLineWkb([[gp(0, 0), gp(10, 10), gp(20, 5)]]), sameAs: 'line' },
+  { name: 'multipoint-of-three', build: () => multiPointWkb([gp(1, 1), gp(2, 2), gp(3, 3)]) },
+  { name: 'multipoint-same-point-twice', note: 'a point written twice is counted twice', build: () => multiPointWkb([gp(5, 5), gp(5, 5)]), differsFrom: 'point' },
+  { name: 'empty-line', build: () => Buffer.concat([header(2), count(0)]) },
+  { name: 'empty-multipoint', build: () => Buffer.concat([header(4), count(0)]) },
+  { name: 'point-empty-nan', note: 'POINT EMPTY is written as NaN coordinates', build: () => { const b = Buffer.alloc(16); b.writeDoubleLE(NaN, 0); b.writeDoubleLE(NaN, 8); return Buffer.concat([header(1), b]); } },
+  { name: 'collection', note: 'a geometry collection is refused', build: () => Buffer.concat([header(7), count(0)]) },
+  { name: 'point-below-origin', note: 'left of the grid origin: refused', build: () => { const b = Buffer.alloc(16); b.writeDoubleLE(-400.5, 0); b.writeDoubleLE(py(OY), 8); return Buffer.concat([header(1), b]); } },
 ];
 
 function buildFixture(): unknown {
@@ -515,7 +652,7 @@ function buildFixture(): unknown {
     note:
       'Generated by apps/portal-api/src/data-layer/row-hash.spec.ts. Run that spec with UPDATE_ROW_HASH_FIXTURE=1 to write it. ' +
       'The Pro add-in test reads the same file. attributes[].portal is what the server reads (jsonb type word and text); ' +
-      'streamHex is the attribute stream and attr its SHA-256. geometry[].wkbHex is the stored shape (little endian, two dimensions) ' +
+      'streamHex is the attribute stream and attr its SHA-256. geometry[].wkbHex is the stored shape (usually little endian, two dimensions) ' +
       'and grid is the export grid it is hashed on.',
     grid: {
       xmin: GRID.xmin,
@@ -564,6 +701,21 @@ describe('row hash, shared fixture', () => {
     expect(attr('text-lone-surrogate').attr).toBe('unfit');
     expect(attr('datetime-before-1970').streamHex).toBe('05fffffffffffffffd');
     expect(attr('datetime-sql-0.007').streamHex).not.toBe(attr('datetime-sql-0.003').streamHex);
+    expect(attr('text-nbsp-only').streamHex).toBe(attr('text-null').streamHex);
+    expect(attr('text-line-separator-only').streamHex).toBe(attr('text-null').streamHex);
+    expect(attr('text-bom-only').streamHex).toBe(attr('text-null').streamHex);
+    expect(attr('text-nel-only').streamHex).not.toBe(attr('text-null').streamHex);
+    expect(attr('text-fs-only').streamHex).not.toBe(attr('text-null').streamHex);
+    expect(attr('text-crlf').streamHex).not.toBe(attr('text-lf').streamHex);
+    expect(attr('absent-key-is-null').streamHex).toBe(attr('text-null').streamHex);
+    expect(attr('datetime-offset-no-colon').streamHex).toBe(attr('datetime-utc-written-as-z').streamHex);
+    expect(attr('offset-zero-as-z').streamHex).toBe(attr('offset-zero-as-plus-00-00').streamHex);
+    expect(attr('datetime-fall-back-first').streamHex).not.toBe(attr('datetime-fall-back-second').streamHex);
+    for (const n of ['text-nul', 'text-given-a-number', 'int-given-a-string', 'int-past-int64', 'double-2-pow-60', 'double-given-a-string', 'datetime-not-a-leap-day', 'datetime-hour-24', 'dateonly-bad-day', 'dateonly-given-a-time', 'time-only-hour-24', 'guid-not-a-guid']) {
+      expect(attr(n).attr).toBe('unfit');
+    }
+    expect(geom('collection').geom).toBe('refused');
+    expect(geom('point-below-origin').geom).toBe('refused');
     for (const g of fx.geometry) {
       if (g.sameAs) expect(g.geom).toBe(geom(g.sameAs).geom);
       if (g.differsFrom) expect(g.geom).not.toBe(geom(g.differsFrom).geom);

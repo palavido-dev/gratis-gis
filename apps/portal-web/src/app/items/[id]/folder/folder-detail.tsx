@@ -566,7 +566,7 @@ export function FolderDetail({
           {canEdit ? (
             <Link
               href={`/items?addToFolder=${itemId}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 text-xs font-medium text-white hover:bg-accent/90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-accent bg-accent px-2.5 text-xs font-medium text-accent-foreground hover:bg-accent/90"
               title={t('folderDetail.addItemsTitle')}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -990,7 +990,7 @@ function ShareAllItemsDialog({
             type="button"
             onClick={() => void commit()}
             disabled={busy || liveShares.length === 0 || eligibleCount === 0}
-            className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? t('folderDetail.applying') : t('folderDetail.applySharing')}
           </button>
@@ -1384,7 +1384,7 @@ function SmartFolderPanel({
             <button
               type="submit"
               disabled={saving}
-              className="h-7 rounded-md border border-accent bg-accent px-3 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+              className="h-7 rounded-md border border-accent bg-accent px-3 text-xs font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
             >
               Save query
             </button>

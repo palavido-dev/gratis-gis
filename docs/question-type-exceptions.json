@@ -11,15 +11,12 @@
     "area-buffer",
     "geoshape",
     "geotrace",
-    "image-choice",
-    "image-display",
     "image-hotspot",
     "matrix-dropdown",
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "ranking",
     "route",
     "sketch",
     "video"
@@ -28,25 +25,24 @@
     "area-buffer",
     "geoshape",
     "geotrace",
-    "image-choice",
-    "image-display",
     "image-hotspot",
     "matrix-dropdown",
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "ranking",
     "route",
     "sketch",
     "video"
   ],
   "situations": {
     "android": [
+      "ranking@picklist-offline",
       "select-many@picklist-offline",
       "select-one@picklist-offline"
     ],
     "ios": [
+      "ranking@picklist-offline",
       "select-many@picklist-offline",
       "select-one@picklist-offline"
     ]

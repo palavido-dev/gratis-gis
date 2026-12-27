@@ -47,4 +47,15 @@ describe('cleanImportedItemData', () => {
     );
     expect(data).not.toHaveProperty('rulesSetBy');
   });
+
+  it('drops the recorded rule tables an archive carries, since they name items of another install (#1659)', () => {
+    const { data } = cleanImportedItemData(
+      {
+        type: 'data_layer',
+        data: { version: 3, layers: [], ruleSources: { L1: { species: { itemId: 'other-install', kind: 'pick_list' } } } },
+      },
+      new Set(),
+    );
+    expect(data).not.toHaveProperty('ruleSources');
+  });
 });

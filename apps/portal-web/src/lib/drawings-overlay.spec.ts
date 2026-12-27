@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { DrawingFeature } from '@gratis-gis/shared-types';
+import { DRAWING_SET_PALETTE, type DrawingFeature } from '@gratis-gis/shared-types';
 import {
+  readableLabelColor,
   buildArrowSdf,
   arrowTip,
   flattenDrawingSets,
@@ -202,5 +203,50 @@ describe('buildArrowSdf', () => {
     const a = (x: number, y: number) => data[(y * width + x) * 4 + 3]!;
     expect(a(24, 30)).toBeGreaterThan(191);
     expect(a(0, 0)).toBeLessThan(10);
+  });
+});
+
+describe('readableLabelColor', () => {
+  const ratio = (hex: string): number => {
+    const n = parseInt(hex.slice(1), 16);
+    const lin = (v: number): number => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+    return 1.05 / (l + 0.05);
+  };
+
+  it('brings every colour in the drawing palette to 4.5:1 on the white halo', () => {
+    for (const color of DRAWING_SET_PALETTE) {
+      expect(ratio(readableLabelColor(color))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('leaves a colour that is already dark enough alone', () => {
+    expect(readableLabelColor('#111827')).toBe('#111827');
+  });
+
+  it('keeps the hue: the darkened colour is a shade, not grey', () => {
+    const out = readableLabelColor('#ef4444');
+    expect(parseInt(out.slice(1, 3), 16)).toBeGreaterThan(parseInt(out.slice(3, 5), 16) * 2);
+  });
+
+  it('passes through anything that is not a six digit hex', () => {
+    expect(readableLabelColor('red')).toBe('red');
+  });
+
+  it('stamps the label colour on each feature and keeps the true colour', () => {
+    const out = flattenDrawingSets([
+      {
+        id: 's',
+        color: '#eab308',
+        visible: true,
+        features: [{ id: 'a', kind: 'text', label: 'Hi', geometry: { type: 'Point', coordinates: [0, 0] } } as DrawingFeature],
+      },
+    ]);
+    const p = out.featureCollection.features[0]!.properties!;
+    expect(p.color).toBe('#eab308');
+    expect(ratio(p.textColor as string)).toBeGreaterThanOrEqual(4.5);
   });
 });

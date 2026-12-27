@@ -371,7 +371,7 @@ describe('presign records who was issued the key', () => {
       sizeBytes: 5,
     });
     expect(prisma.storageUploadGrant.create).toHaveBeenCalledWith({
-      data: { key: 'item-file/new', userId: 'attacker' },
+      data: { key: 'item-file/new', userId: 'attacker', sizeBytes: 5n, expiresAt: expect.any(Date) },
     });
   });
 });

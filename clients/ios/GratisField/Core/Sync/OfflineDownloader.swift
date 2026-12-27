@@ -93,6 +93,8 @@ final class OfflineDownloader {
     /// path changes when the app is updated.
     private let supportDir: URL
     private let clock: () -> Date
+    /// Keeps the pictures the collection's forms show; nil where the host has none. Never fails a download.
+    private let pictures: PictureKeeper?
 
     /// Page size for the keyset-paged full GeoJSON pull.
     static let fullPageLimit = 5_000
@@ -100,13 +102,14 @@ final class OfflineDownloader {
     init(api: DownloadAPI, db: FieldDatabase, supportDir: URL,
          schemaHash: @escaping (JSONValue) async throws -> String,
          deltaNext: @escaping (JSONValue) async throws -> JSONValue,
-         clock: @escaping () -> Date = Date.init) {
+         clock: @escaping () -> Date = Date.init, pictures: PictureKeeper? = nil) {
         self.api = api
         self.db = db
         self.supportDir = supportDir
         self.deltaNext = deltaNext
         self.schemaHash = schemaHash
         self.clock = clock
+        self.pictures = pictures
     }
 
     enum DownloadError: Error, LocalizedError {
@@ -154,8 +157,10 @@ final class OfflineDownloader {
         // Keep prior syncVersion cursors (and the box each is good for) across the layer replace,
         // so a refresh can delta instead of pulling every feature again.
         let priorByKey = Dictionary(priorLayers.map { ("\($0.dataLayerId):\($0.layerKey)", $0) }, uniquingKeysWith: { a, _ in a })
+        var alongside: [FormRecord] = []
         let layers: [LayerRecord] = try await resolveLayers(collection: collection, map: map, prior: priorLayers,
-                                                            shortfalls: &shortfalls, featureCounts: &featureCounts).map { layer in
+                                                            shortfalls: &shortfalls, featureCounts: &featureCounts,
+                                                            alongside: &alongside).map { layer in
             guard let p = priorByKey["\(layer.dataLayerId):\(layer.layerKey)"], p.syncVersion != nil else { return layer }
             var kept = layer
             kept.syncVersion = p.syncVersion
@@ -170,7 +175,7 @@ final class OfflineDownloader {
                              downloadedAt: downloadedAt, ownerUserId: scope.userId, portal: scope.portal)
         }
         try await db.upsert(record(downloadedAt: priorDownloadedAt))
-        try await db.replaceLayers(collectionId: collection.id, with: layers)
+        try await db.replaceLayers(collectionId: collection.id, with: layers, alongside: alongside)
         report { $0.phase = .features; $0.layers = layers.count }
 
         let runStamp = DownloadRules.stamp(clock())
@@ -224,6 +229,8 @@ final class OfflineDownloader {
         report { $0.phase = .forms }
         var formCount = 0
         var pickListIds: [String] = []
+        var pictureAddresses: [String] = []
+        var formFailed = false
         func addPickLists(_ ids: [String]) { for id in ids where !pickListIds.contains(id) { pickListIds.append(id) } }
         for layer in layersAfter { addPickLists(PickListRefs.fromFields(layer.fieldsJson)) }
         var formIds: [String] = []
@@ -236,10 +243,12 @@ final class OfflineDownloader {
                 try await db.upsert(FormRecord(id: formId, schemaJson: schema.jsonString,
                                                requiredEngineVersion: schema["requiredEngineVersion"]?.intValue, cachedAt: cachedAt))
                 addPickLists(PickListRefs.fromQuestions(schema["questions"]))
+                for a in PictureRefs.fromQuestions(schema["questions"]) where !pictureAddresses.contains(a) { pictureAddresses.append(a) }
                 formCount += 1
                 report { $0.forms = formCount }
             } catch {
                 try Task.checkCancellation()
+                formFailed = true
                 shortfall("form \(formId.prefix(8)): \(AppModel.describe(error))")
             }
         }
@@ -250,7 +259,7 @@ final class OfflineDownloader {
             do {
                 let list = try await api.getItem(id: listId)
                 guard let listData = list.data else { throw DownloadError.noData(listId) }
-                try await db.upsert(FormRecord(id: PickListRefs.key(listId), schemaJson: listData.jsonString,
+                try await db.upsert(FormRecord(id: PickListRefs.key(scope, listId), schemaJson: listData.jsonString,
                                                requiredEngineVersion: nil, cachedAt: cachedAt))
             } catch {
                 try Task.checkCancellation()
@@ -263,6 +272,12 @@ final class OfflineDownloader {
         await DeviceRules.downloadLists(db: db, api: api, collectionId: collection.id, layers: layersAfter) { label in
             shortfall("rule lists \(label)")
         }
+
+        // The forms' pictures: bounded in time and number, and a picture that does not arrive is a later fetch, not a shortfall.
+        try Task.checkCancellation()
+        // Only when every form was read: a form that failed keeps its old stored copy, and the pictures of that copy stay listed.
+        // A live-capture provisioning run (schemas only) keeps none: the collection is drawn from the portal and gets no entry.
+        if !formFailed && !schemasOnly { await pictures?.keep(collectionId: collection.id, addresses: pictureAddresses) }
 
         // Prepared basemap packages: every ready area.
         report { $0.phase = .packages }
@@ -550,8 +565,13 @@ final class OfflineDownloader {
     /// The map's editable layers. A data-layer item that could not be fetched this time
     /// (timeout, 5xx, auth) keeps the layer rows the device already has for it, with a
     /// shortfall. Only an item the server says is gone (404) is dropped, and that is reported too.
+    ///
+    /// What the layers come with (the related-table links, the access answer and the layers' rules) is not written
+    /// here: it is handed back in `alongside`, to be saved in the same step as the layers, so an update that stops part
+    /// way never leaves new links beside old layers.
     private func resolveLayers(collection: ItemSummary, map: ItemSummary?, prior: [LayerRecord],
-                               shortfalls: inout [String], featureCounts: inout [String: Int64]) async throws -> [LayerRecord] {
+                               shortfalls: inout [String], featureCounts: inout [String: Int64],
+                               alongside: inout [FormRecord]) async throws -> [LayerRecord] {
         // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
         let mapData: JSONValue? = map?.data
         if map != nil && mapData == nil { return [] }
@@ -596,8 +616,8 @@ final class OfflineDownloader {
                 guard let data = item.data, data["version"]?.intValue == 3, let sublayers = data["layers"]?.arrayValue else { continue }
                 links += RelatedLinks.fromDataLayer(dataLayerId: item.id, sublayers: sublayers)
             }
-            try await db.upsert(FormRecord(id: RelatedLinks.key(collection.id), schemaJson: RelatedLinks.encode(links),
-                                           requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
+            alongside.append(FormRecord(id: RelatedLinks.key(collection.id), schemaJson: RelatedLinks.encode(links),
+                                        requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
         var out: [LayerRecord] = []
         var seen = Set<String>()
@@ -670,10 +690,10 @@ final class OfflineDownloader {
                 if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
                 return layer
             }
-            try await db.upsert(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
-                                           requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
+            alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
+                                        requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
-        try await LayerRules.store(db: db, collectionId: collection.id, read: layerRules)
+        alongside.append(await LayerRules.record(db: db, collectionId: collection.id, read: layerRules))
         return out
     }
 }

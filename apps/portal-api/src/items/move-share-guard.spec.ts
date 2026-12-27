@@ -59,7 +59,7 @@ describe('share() and widening access on a layer being moved', () => {
     Object.assign(svc, {
       get: jest.fn(async () => ({ id: 'i', orgId: 'org', ownerId: 'o', type: 'data_layer', access: 'private', shares: [], data })),
       sharing: { canAdmin: () => true },
-      prisma: { itemShare: { upsert, findFirst: jest.fn(async () => null) } },
+      prisma: { $queryRaw: async () => [], itemShare: { upsert, findFirst: jest.fn(async () => null) } },
     });
     return { svc, upsert };
   }
@@ -142,5 +142,39 @@ describe('changing the owner of a layer in an open move', () => {
     await expect(make(moving('copying')).prepareReassign({}, 'i', 'new')).rejects.toThrow(/before changing the owner/);
     // A settled layer gets past this check (and then fails on the unknown user, which is the next check).
     await expect(make(moving('switched')).prepareReassign({}, 'i', 'new')).rejects.toThrow(/Unknown user/);
+  });
+});
+
+describe('making a layer public while a copy starts', () => {
+  it('is refused under the lock even when the read before it saw no move', async () => {
+    const tx = {
+      $queryRaw: jest.fn(async () => [{ data: moving('copying'), updated_at_ms: 1 }]),
+    };
+    const svc = Object.create(ItemsService.prototype) as ItemsService;
+    const itemUpdate = jest.fn();
+    Object.assign(svc, {
+      get: async () => ({
+        id: 'i',
+        orgId: 'org',
+        ownerId: 'o',
+        type: 'data_layer',
+        access: 'private',
+        tags: [],
+        data: { version: 3, layers: [{ id: 'a' }] },
+        updatedAt: new Date(0),
+      }),
+      sharing: { canEdit: () => true, canConfigure: () => true, canAdmin: () => true },
+      snapshots: { snapshot: async () => undefined },
+      prisma: {
+        $queryRaw: async () => [],
+        itemShare: { findMany: async () => [] },
+        item: { update: itemUpdate },
+        $transaction: async (fn: (t: unknown) => Promise<unknown>) => fn(tx),
+      },
+    });
+    const user = { id: 'o', orgId: 'org', orgRole: 'admin', capabilities: new Set(['can_share_items']) };
+    await expect(svc.update(user as never, 'i', { access: 'public' } as never)).rejects.toThrow(/being moved/i);
+    await expect(svc.update(user as never, 'i', { access: 'org' } as never)).rejects.toThrow(/being moved/i);
+    expect(itemUpdate).not.toHaveBeenCalled();
   });
 });

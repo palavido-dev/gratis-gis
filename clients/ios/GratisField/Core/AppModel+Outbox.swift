@@ -283,7 +283,8 @@ extension AppModel {
         guard let c = lastCapture, let scope = await accountScope() else { return false }
         guard let gone = try? await database.undoInsert(collectionId: c.collectionId, dataLayerId: c.dataLayerId, layerKey: c.layerKey,
                                                         globalId: c.globalId, scope: scope) else { return false }
-        await blobStore?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+        await blobStore?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId,
+                                   forgettingEditOf: scope)
         lastCapture = nil
         undoneGlobalId = c.globalId
         return true
@@ -292,7 +293,10 @@ extension AppModel {
 
 extension AppModel {
     /// The diagnostics file's text for the signed-in account (what the app knows about itself, never what was collected).
-    func diagnosticsText(storage: StorageReport, online: Bool) async -> String {
+    func diagnosticsText(storage shown: StorageReport, online: Bool) async -> String {
+        // The leftover-files count looks at every file, so it runs only here, when the diagnostics are made, not on each refresh.
+        var storage = shown
+        if let dir = try? FieldDatabase.supportDirectory() { storage.leftover = await LeftoverFiles.scan(db: database, supportDir: dir) }
         let device = UIDevice.current
         var machine = utsname()
         uname(&machine)

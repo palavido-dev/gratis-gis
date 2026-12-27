@@ -54,9 +54,9 @@
     <string name="collections_empty">Noch keine Sammlungen. Bitten Sie einen Administrator, eine mit Ihnen zu teilen.</string>
     <string name="collections_downloaded">Für die Offline-Nutzung geladen</string>
     <string name="collection_not_downloaded">Noch nicht auf diesem Gerät. Laden Sie sie, um ohne Empfang zu arbeiten.</string>
-    <string name="collection_downloaded">Geladen am %1$s: %2$d Ebenen, %3$d Objekte.</string>
-    <string name="collection_download">Für die Offline-Nutzung laden</string>
-    <string name="collection_update">Offline-Kopie aktualisieren</string>
+    <string name="collection_downloaded">%2$d Ebenen, %3$d Objekte, heruntergeladen %1$s</string>
+    <string name="collection_download">Für Offline-Nutzung herunterladen</string>
+    <string name="collection_update">Daten aktualisieren</string>
     <string name="collection_downloading">Wird geladen: bisher %1$d Ebenen, %2$d Objekte</string>
     <string name="collection_open_map">Auf der Karte öffnen</string>
     <string name="collection_open_map_needs_download">Laden Sie sie zuerst, um hier Objekte hinzuzufügen.</string>
@@ -107,6 +107,7 @@
     <string name="details_close">Schließen</string>
     <string name="details_loading">Wird geladen</string>
     <string name="details_missing">Dieses Objekt ist nicht mehr auf diesem Gerät.</string>
+    <string name="details_gone_on_portal">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen.</string>
     <string name="details_unreachable_title">Das Portal ist nicht erreichbar</string>
     <string name="details_unreachable_body">Dieses Objekt ist nicht auf diesem Telefon gespeichert und muss vom Portal gelesen werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
     <string name="details_try_again">Erneut versuchen</string>
@@ -139,6 +140,10 @@
     <string name="details_delete_body">Es verschwindet jetzt von der Karte und wird im Portal gelöscht, sobald es hochgeladen ist.</string>
     <string name="edit_title">%1$s bearbeiten</string>
     <string name="edit_no_changes">Es wurde nichts geändert.</string>
+    <string name="edit_resumed">Ihre früheren, nicht gespeicherten Änderungen an diesem Datensatz sind wieder da. Tippen Sie auf Zurück und verwerfen Sie sie, um neu zu beginnen.</string>
+    <string name="edit_resumed_changed_form">Ihre früheren, nicht gespeicherten Änderungen sind wieder da. Das Formular wurde inzwischen geändert, prüfen Sie daher jede Antwort vor dem Speichern.</string>
+    <string name="edit_draft_unreadable">Eine frühere, nicht gespeicherte Bearbeitung dieses Datensatzes konnte nicht wiederhergestellt werden. Sie und ihre Fotos bleiben unverändert auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, um sie zu entfernen. Ihre neuen Änderungen werden auf diesem Telefon erst gespeichert, wenn Sie sie speichern.</string>
+    <string name="edit_deleted_with_draft">Dieser Datensatz ist nicht mehr im Portal oder Sie können ihn nicht mehr sehen. Ihre nicht gespeicherten Änderungen sind noch auf diesem Telefon. Tippen Sie auf Zurück und verwerfen Sie sie, wenn Sie sie nicht mehr brauchen.</string>
     <plurals name="details_photos">
         <item quantity="one">%1$d Foto</item>
         <item quantity="other">%1$d Fotos</item>
@@ -344,6 +349,7 @@
     <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
     <string name="about_title">Info</string>
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
+    <string name="about_photo_credit">Das Bild auf dem Anmeldebildschirm ist ein USDA-NAIP-Luftbild des Wax Lake Delta in Louisiana. Es ist gemeinfrei.</string>
     <string name="about_source_code">Quellcode</string>
     <string name="about_acknowledgements">Open-Source-Hinweise</string>
     <string name="about_field_app">Feld-App</string>
@@ -355,7 +361,15 @@
     <string name="link_unreachable">Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>
     <string name="link_other_portal">Dieser Link gehört zu einem anderen Portal (%1$s). Melden Sie sich zuerst ab und öffnen Sie den Link dann erneut.</string>
+    <string name="entry_tagline">Karten und Daten für die Feldarbeit</string>
+    <string name="entry_sign_in_portal">Bei Ihrem Portal anmelden</string>
+    <string name="entry_welcome_back">Willkommen zurück</string>
+    <string name="entry_last_portal">Zuletzt angemeldet bei</string>
+    <string name="entry_continue">Weiter</string>
+    <string name="entry_other_portal">Anderes Portal verwenden</string>
+    <string name="entry_try_demo">Öffentliche Demo ausprobieren</string>
     <string name="signin_scan">QR-Code scannen</string>
+    <string name="signin_local">Notfall-Anmeldung für Administratoren</string>
     <string name="link_bad_code">Dieser QR-Code ist kein GratisGIS-Sammlungslink.</string>
     <string name="tap_waiting_for_fix">Warte auf GPS-Position…</string>
     <string name="tap_fix_accuracy">GPS-Position, %1$d m</string>
@@ -430,6 +444,7 @@
     <string name="related_show_fewer">Weniger anzeigen</string>
     <string name="signin_see_collections">Melden Sie sich an, um die Sammlungen dieses Geräts zu sehen</string>
     <string name="error_session_expired">Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.</string>
+    <string name="error_provider_only">Ihre Organisation verlangt die Anmeldung über ihren Identitätsanbieter, nicht mit einem Passwort. Melden Sie sich ab und erneut an. Ihre nicht gesendete Arbeit bleibt auf diesem Telefon.</string>
     <string name="error_not_allowed">Sie haben darauf keinen Zugriff.</string>
     <string name="error_not_found">Das Portal konnte das nicht finden.</string>
     <string name="error_server_busy">Das Portal ist ausgelastet oder nicht erreichbar. Versuchen Sie es gleich erneut.</string>
@@ -460,4 +475,41 @@
     <string name="managed_voice_description">Begrenzt die Spracheingabe auf diesem Telefon. Sie kann nur strenger als die Einstellung des Portals sein, nie lockerer.</string>
     <string name="managed_track_logs_title">Track-Aufzeichnung erlauben</string>
     <string name="managed_track_logs_description">Wenn aus, wird neues Aufzeichnen gestoppt. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten. Nur strenger als die Portal-Einstellung möglich.</string>
+    <string name="collection_tile_to_send">Zu senden</string>
+    <string name="collection_tile_on_phone">Auf diesem Telefon</string>
+    <string name="collection_tile_not_on_phone">Nicht geladen</string>
+    <string name="collection_tile_downloading">Wird geladen</string>
+    <string name="collection_tile_attention">Prüfen nötig</string>
+    <string name="collection_tile_a11y">%1$s, %2$s</string>
+    <string name="collection_hint_outbox">Öffnet den Postausgang</string>
+    <string name="collection_hint_drafts">Zeigt die Entwürfe</string>
+    <string name="collection_hint_submissions">Öffnet Meine Einsendungen</string>
+    <string name="collection_hint_map">Öffnet die Karte</string>
+    <string name="collection_hint_offline_areas">Öffnet die Offline-Bereiche</string>
+    <string name="collection_hint_tap">Öffnet den Tap-Modus</string>
+    <string name="collection_notice_offline">Kein Signal. Ihre Arbeit ist auf diesem Telefon gespeichert und wird gesendet, sobald Sie wieder online sind.</string>
+    <string name="collection_notice_no_add">Sie können diese Sammlung ansehen, aber keine Datensätze hinzufügen. Bitten Sie den Eigentümer um Zugriff.</string>
+    <string name="collection_notice_open_outbox">Postausgang öffnen</string>
+    <plurals name="collection_notice_refused">
+        <item quantity="one">Das Portal hat %1$d Foto aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um es zu behalten oder zu verwerfen.</item>
+        <item quantity="other">Das Portal hat %1$d Fotos aus dieser Sammlung abgelehnt. Öffnen Sie den Postausgang, um sie zu behalten oder zu verwerfen.</item>
+    </plurals>
+    <string name="collection_download_continues">Sie können diesen Bildschirm verlassen. Der Download läuft weiter, auch wenn Sie die App wechseln.</string>
+    <string name="collection_description_more">Mehr anzeigen</string>
+    <string name="collection_description_less">Weniger anzeigen</string>
+    <!-- Shown by the iPhone app only: the same generator feeds its string catalogue. -->
+    <string name="collection_download_continues_ios">Sie können diesen Bildschirm verlassen. Lassen Sie GratisGIS geöffnet, bis der Download abgeschlossen ist.</string>
+    <string name="photo_saving">Foto wird gespeichert…</string>
+    <string name="draft_save_failed_title">Ihre Antworten wurden nicht gespeichert</string>
+    <string name="draft_save_failed_body">Dieses Telefon konnte das Formular nicht speichern. Versuchen Sie es erneut, oder bleiben Sie und arbeiten Sie weiter. Wenn Sie jetzt gehen, können Antworten, Fotos und Aufnahmen verloren gehen, die seit dem letzten Speichern hinzugekommen sind.</string>
+    <string name="draft_save_retry">Erneut versuchen</string>
+    <string name="draft_save_stay">Bleiben</string>
+    <string name="draft_save_leave">Ohne Speichern verlassen</string>
+    <string name="draft_still_saving">Speichern dauert noch…</string>
+    <string name="draft_needs_download_title">Laden Sie diese Sammlung herunter, um fortzufahren</string>
+    <string name="draft_needs_download_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Laden Sie sie erneut herunter, um den Entwurf fortzusetzen.</string>
+    <string name="draft_needs_download_offline">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber die Sammlung ist nicht mehr auf diesem Telefon. Verbinden Sie sich mit dem Internet und laden Sie sie erneut herunter, um fortzufahren.</string>
+    <string name="draft_needs_download_action">Herunterladen</string>
+    <string name="draft_layer_gone_title">Dieser Entwurf kann nicht geöffnet werden</string>
+    <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen.</string>
 </resources>

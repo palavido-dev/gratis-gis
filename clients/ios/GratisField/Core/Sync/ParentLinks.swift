@@ -24,10 +24,15 @@ enum LayerRules {
     /// Keeps this download's rules. `read` has an entry (possibly empty) for every layer read this time: it replaces what
     /// was kept for that layer, so removing the rules clears them. A layer not read keeps the rules it had.
     static func store(db: FieldDatabase, collectionId: String, read: [String: JSONValue]) async throws {
+        try await db.upsert(await record(db: db, collectionId: collectionId, read: read))
+    }
+
+    /// The row `store` would write, for a caller that saves it together with other rows.
+    static func record(db: FieldDatabase, collectionId: String, read: [String: JSONValue]) async -> FormRecord {
         var kept = await load(db: db, collectionId: collectionId).filter { read[$0.key] == nil }
         for (k, v) in read { if case .array(let a) = v, !a.isEmpty { kept[k] = v } }
-        try await db.upsert(FormRecord(id: key(collectionId), schemaJson: encode(kept), requiredEngineVersion: nil,
-                                       cachedAt: SubmissionRecord.stamp(Date())))
+        return FormRecord(id: key(collectionId), schemaJson: encode(kept), requiredEngineVersion: nil,
+                          cachedAt: SubmissionRecord.stamp(Date()))
     }
 
     /// The enabled `link` rules of a layer's rules array.

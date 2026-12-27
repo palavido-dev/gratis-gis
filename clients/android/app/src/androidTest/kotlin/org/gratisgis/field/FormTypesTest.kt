@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -52,7 +51,7 @@ import org.junit.runner.RunWith
 class FormTypesTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private var location: ManualLocationSource? = null
@@ -100,6 +99,7 @@ class FormTypesTest {
   private val where = """{"id":"where","type":"geopoint","label":"Where"}"""
   private val tag = """{"id":"tag","type":"barcode","label":"Asset tag"}"""
   private val soil = """{"id":"soil","type":"select-one","label":"Soil","pickListId":"pl1","choices":[]}"""
+  private val soilRequired = """{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"pl1","choices":[]}"""
   private val clip = """{"id":"clip","type":"audio","label":"Clip"}"""
   private val doc = """{"id":"doc","type":"file","label":"Document"}"""
 
@@ -115,7 +115,7 @@ class FormTypesTest {
       runBlocking(Dispatchers.IO) {
         app.db.forms().upsert(
           FormEntity(
-            PickListRefs.key("pl1"),
+            PickListRefs.key(app.accountScope()!!, "pl1"),
             """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
             null,
             java.time.Instant.now().toString(),
@@ -252,6 +252,72 @@ class FormTypesTest {
     flow.waitFor(what = "the answer to be kept") { draftHas("c3") }
   }
 
+  private val ranking = """{"id":"rank","type":"ranking","label":"Rank","choices":[
+    {"value":"a","label":"Alpha"},{"value":"b","label":"Beta"},{"value":"c","label":"Gamma"}]}"""
+
+  @Test
+  fun aRankingIsOrderedWithTheArrowsAndStoredBestFirst() {
+    openForm(schema(ranking))
+    flow.waitForTag("form.rank.empty.rank")
+    click("form.rank.add.rank.c")
+    click("form.rank.add.rank.a")
+    click("form.rank.add.rank.b")
+    // c, a, b: Beta moves up one place, Alpha is taken out and put back at the end.
+    click("form.rank.up.rank.b")
+    click("form.rank.remove.rank.a")
+    click("form.rank.add.rank.a")
+    flow.waitFor(what = "the order to be stored") { draftHas("\"c\",\"b\",\"a\"") }
+    submit()
+    assertEquals(listOf("c", "b", "a"), properties()["rank"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
+  @Test
+  fun aRankingStopsAddingAtItsMaximum() {
+    openForm(schema("""{"id":"rank","type":"ranking","label":"Rank","maxRanked":2,"choices":[
+      {"value":"a","label":"Alpha"},{"value":"b","label":"Beta"},{"value":"c","label":"Gamma"}]}"""))
+    click("form.rank.add.rank.a")
+    click("form.rank.add.rank.b")
+    flow.waitFor(what = "the last choice to be turned off") { !flow.isEnabledNow("form.rank.add.rank.c") }
+    click("form.rank.remove.rank.a")
+    flow.waitFor(what = "the last choice to be turned on again") { flow.isEnabledNow("form.rank.add.rank.c") }
+  }
+
+  private val imageChoice = """{"id":"tree","type":"image-choice","label":"Tree","choices":[
+    {"value":"oak","label":"Same","imageUrl":"https://pictures.invalid/oak.jpg"},
+    {"value":"elm","label":"Same","imageUrl":"https://pictures.invalid/elm.jpg"}]}"""
+
+  @Test
+  fun anImageChoiceIsAnsweredByItsTileEvenWithNoPictureAndTheSameTileAgainClearsIt() {
+    openForm(schema(imageChoice))
+    // No connection to the picture host: each tile says so and can still be chosen.
+    // A tile is one selectable element, so the line inside it is only in the unmerged tree.
+    flow.waitFor(what = "the tile to say its picture is not available") {
+      compose.onAllNodesWithTag("form.image.picture.tree.oak.missing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    click("form.image.tile.tree.elm")
+    flow.waitFor(what = "the choice to be stored") { draftHas("\"elm\"") }
+    click("form.image.tile.tree.oak")
+    flow.waitFor(what = "the other tile to replace it") { draftHas("\"oak\"") && !draftHas("\"elm\"") }
+    click("form.image.tile.tree.oak")
+    flow.waitFor(what = "the answer to be cleared") { !draftHas("\"oak\"") }
+  }
+
+  @Test
+  fun aMultipleImageChoiceStoresValuesInOrderAndShowsOneTheAuthorRemoved() {
+    openForm(
+      schema(
+        """{"id":"trees","type":"image-choice","label":"Trees","multi":true,"choices":[
+          {"value":"oak","label":"Oak","imageUrl":"https://pictures.invalid/oak.jpg"},
+          {"value":"elm","label":"Elm","imageUrl":"https://pictures.invalid/elm.jpg"}]}""",
+      ),
+    )
+    click("form.image.tile.trees.elm")
+    click("form.image.tile.trees.oak")
+    flow.waitFor(what = "both values in the order they were picked") { draftHas("\"elm\",\"oak\"") }
+    submit()
+    assertEquals(listOf("elm", "oak"), properties()["trees"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
   @Test
   fun aSmallIntegerRangeHasPlusAndMinusButtons() {
     openForm(schema("""{"id":"n","type":"integer","label":"Count","min":0,"max":5}"""))
@@ -311,6 +377,45 @@ class FormTypesTest {
   }
 
   // --- signature ---
+
+  @Test
+  fun aRequiredQuestionWhoseListIsMissingKeepsTheRecordAsADraftWithItsFileAndSaysSo() {
+    openForm(schema(soilRequired, signature))
+    flow.waitForTag("form.sign.pad.sig")
+    drawOnPad()
+    click("form.sign.save.sig")
+    flow.waitForTag("form.sign.saved.sig")
+    submit()
+    flow.waitForTag("form.message")
+    assertTrue("nothing was sent", queued().isEmpty())
+    flow.waitFor(what = "the draft to be kept") { drafts().isNotEmpty() }
+    val file = blobs().single()
+    assertEquals(BlobStates.HELD, file.state)
+    assertTrue("the draft still names the signature", draftHas(file.id))
+  }
+
+  @Test
+  fun aRequiredListThatArrivesAtSubmitGivesTheQuestionItsChoicesAndTheRecordGoesOnceAnswered() {
+    openForm(schema(soilRequired, signature))
+    flow.waitForTag("form.sign.pad.sig")
+    drawOnPad()
+    click("form.sign.save.sig")
+    flow.waitForTag("form.sign.saved.sig")
+    val file = blobs().single()
+    // The signal comes back and the portal has the list: Submit asks for it and the form reloads from its draft.
+    FixtureSession.portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    flow.goOnline()
+    submit()
+    flow.waitForTag("form.choice.soil.clay")
+    assertTrue("nothing was sent yet", queued().isEmpty())
+    assertTrue("the draft still names the signature", draftHas(file.id))
+    assertEquals(BlobStates.HELD, blobs().single { it.id == file.id }.state)
+    flow.waitForTag("form.sign.saved.sig")
+    click("form.choice.soil.sand")
+    submit()
+    assertEquals("sand", properties()["soil"]!!.jsonPrimitive.content)
+    assertEquals("one record", 1, queued().size)
+  }
 
   @Test
   fun aSignatureIsDrawnSavedAsAPngAndSentWithTheRecord() {

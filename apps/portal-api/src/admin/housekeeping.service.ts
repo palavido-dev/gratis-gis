@@ -1364,9 +1364,13 @@ export class HousekeepingService {
   private async readReferencedStorageKeys(): Promise<Set<string>> {
     const referenced = new Set<string>();
 
-    const [attachments, icons, storageRefs, offlinePackages] =
+    const [attachments, trashed, icons, storageRefs, offlinePackages] =
       await Promise.all([
         this.prisma.featureAttachment.findMany({
+          select: { storageKey: true },
+        }),
+        // Files a move removed wait here for 7 days; their objects are not orphans yet.
+        this.prisma.featureAttachmentTrash.findMany({
           select: { storageKey: true },
         }),
         this.prisma.mapIconUpload.findMany({ select: { storageKey: true } }),
@@ -1380,6 +1384,7 @@ export class HousekeepingService {
         }),
       ]);
     for (const a of attachments) referenced.add(a.storageKey);
+    for (const t of trashed) referenced.add(t.storageKey);
     for (const i of icons) referenced.add(i.storageKey);
     for (const r of storageRefs) {
       if (r.storageRef) referenced.add(r.storageRef);

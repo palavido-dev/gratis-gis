@@ -18,6 +18,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
+import io.ktor.client.request.HttpSendPipeline
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -34,6 +35,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.pipeline.PipelinePhase
 import io.ktor.utils.io.readAvailable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -78,6 +80,21 @@ class PortalClient(
       createClientPlugin("ApiHostOnly") {
         onRequest { request, _ ->
           if (!isApiUrl(apiBaseUrl, request.url.build())) request.attributes.put(AuthCircuitBreaker, Unit)
+        }
+      },
+    )
+    // The last step before the network, on every hop. `ApiHostOnly` above sees only the first request; a redirect, or a
+    // 401 challenge answered with a fresh token, builds a new request that it never sees. Whatever led here, a request to
+    // anything but the API leaves with no token and is marked so Auth does not answer its challenge either.
+    install(
+      createClientPlugin("ForeignHostNoToken") {
+        val phase = PipelinePhase("ForeignHostNoToken")
+        client.sendPipeline.insertPhaseBefore(HttpSendPipeline.Engine, phase)
+        client.sendPipeline.intercept(phase) {
+          if (!isApiUrl(apiBaseUrl, context.url.build())) {
+            context.headers.remove(HttpHeaders.Authorization)
+            context.attributes.put(AuthCircuitBreaker, Unit)
+          }
         }
       },
     )
@@ -711,12 +728,26 @@ class PortalClient(
    */
   suspend fun getBytes(url: String, maxBytes: Long = 30L * 1024 * 1024): ByteArray {
     val target = portalUrl(apiBaseUrl, url) ?: throw PortalError.Validation(400, "Not an address on this portal.")
-    val response = http.get(target)
-    val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-    if (declared != null && declared > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
-    val bytes: ByteArray = response.body()
-    if (bytes.size > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
-    return bytes
+    val tooBig = PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
+    // Read as it arrives and stop at the cap, so a body with no length never sits whole in memory.
+    return http.prepareGet(target).execute { response ->
+      val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+      if (declared != null && declared > maxBytes) throw tooBig
+      val out = java.io.ByteArrayOutputStream()
+      val channel = response.bodyAsChannel()
+      val buffer = ByteArray(32 * 1024)
+      while (true) {
+        val n = channel.readAvailable(buffer, 0, buffer.size)
+        if (n < 0) break
+        if (n == 0) {
+          if (channel.isClosedForRead) break
+          continue
+        }
+        out.write(buffer, 0, n)
+        if (out.size() > maxBytes) throw tooBig
+      }
+      out.toByteArray()
+    }
   }
 
   /**

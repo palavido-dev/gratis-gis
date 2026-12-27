@@ -9,6 +9,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import org.gratisgis.field.core.engine.PendingFiles
+import org.gratisgis.field.feature.forms.model.EntryIds
+import org.gratisgis.field.feature.forms.model.FormChoice
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.FormModelParser
 import org.gratisgis.field.feature.forms.model.FormQuestion
@@ -24,6 +26,16 @@ data class FormSnapshot(
   /** Validation messages by question path; shown once a submit was tried. */
   val errors: Map<String, String> = emptyMap(),
   val submitAttempted: Boolean = false,
+  /**
+   * A stable id for each entry of each repeating group, by group path (see [EntryIds]). Never part of [response]:
+   * nothing the engine, a check, a comparison or a send reads contains them.
+   */
+  val entryIds: Map<String, List<String>> = emptyMap(),
+  /**
+   * The token of the family these [entryIds] belong to (see [EntryIds.newLineage]). A form that opens with no usable
+   * stored ids makes a new one; ids read from storage keep theirs. Empty only on a snapshot that was never opened.
+   */
+  val entryLineage: String = "",
 )
 
 sealed interface SubmitOutcome {
@@ -54,18 +66,43 @@ data class BlobFacts(val fileName: String, val mimeType: String, val sizeBytes: 
 class FormSession(
   schema: JsonObject,
   private val engine: FormEngine,
-  keepGeometryQuestion: Boolean = false,
+  private val keepGeometryQuestion: Boolean = false,
 ) {
+
+  private var current: JsonObject = schema
 
   /** The schema the engine evaluates: the map supplies the geometry, so
    *  the form's own location question is removed, as the web field app
    *  does (`withoutMapGeometryQuestion`). With [keepGeometryQuestion] (a record added from a form with no
    *  map) the question stays: it is how the person places the record. */
-  val engineSchema: JsonObject =
+  @Volatile
+  var engineSchema: JsonObject =
     if (keepGeometryQuestion) schema else FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
-  val model: FormModel =
+    private set
+
+  @Volatile
+  var model: FormModel =
     if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null)
     else FormModelParser.parse(schema)
+    private set
+
+  /** The pick lists the form still refers to that have no choices in it yet (the phone did not hold them). */
+  fun pendingPickListIds(): Set<String> = org.gratisgis.field.feature.forms.model.PickListResolver.referencedIds(current)
+
+  /** The snapshot run through the engine again, for a screen that changed the form under it. */
+  suspend fun recalculate(snap: FormSnapshot): FormSnapshot = refresh(snap)
+
+  /**
+   * Put in the choices of pick lists that arrived after the form opened. Questions that already have choices are left
+   * alone, so the answers so far and the file questions stay as they are. The caller refreshes the snapshot.
+   */
+  fun fillPickLists(lists: Map<String, List<FormChoice>>) {
+    if (lists.isEmpty()) return
+    val filled = org.gratisgis.field.feature.forms.model.PickListResolver.resolve(current, lists)
+    current = filled
+    engineSchema = if (keepGeometryQuestion) filled else FormModelParser.withoutQuestion(filled, geometryQuestionId(filled))
+    model = if (keepGeometryQuestion) FormModelParser.parse(filled, withoutQuestionId = null) else FormModelParser.parse(filled)
+  }
 
   /**
    * The ids of the questions whose answer is files kept on the device
@@ -118,7 +155,37 @@ class FormSession(
    * Start from [initial] (a restored draft, a record being edited, or empty). A file of an entry that a waiting write
    * names with a placeholder is the plain id of the file on the phone here, so it shows and can be removed.
    */
-  suspend fun open(initial: JsonObject): FormSnapshot = refresh(FormSnapshot(response = PendingFiles.toIds(initial)))
+  suspend fun open(initial: JsonObject, entryIds: Map<String, List<String>> = emptyMap(), lineage: String? = null): FormSnapshot {
+    val response = PendingFiles.toIds(initial)
+    // Stored ids keep their token only if they are all still good: when opening has to replace a missing, empty or repeated
+    // id, or the stored ids do not match the entries, the old ids cannot be trusted and this is a new family.
+    val kept = lineage?.takeIf { entryIds.isNotEmpty() && entryIdsFor(response, entryIds) == entryIds }
+    return refresh(FormSnapshot(response = response, entryIds = entryIds, entryLineage = kept ?: EntryIds.newLineage()))
+  }
+
+  /**
+   * The ids of the entries of every repeating group in [response], fitted to the entries there are: an id that is text and
+   * not repeated in its group is kept, a missing, empty or repeated one is replaced, and no entry is moved.
+   */
+  fun entryIdsFor(response: JsonObject, given: Map<String, List<String>>): Map<String, List<String>> {
+    val out = LinkedHashMap<String, List<String>>()
+    fun walk(qs: List<FormQuestion>, node: JsonObject, prefix: String) {
+      for (q in qs) {
+        when (q.kind) {
+          QuestionKind.GROUP -> walk(q.children, node, prefix)
+          QuestionKind.REPEAT -> {
+            val entries = node[q.id] as? JsonArray ?: continue
+            val path = "$prefix${q.id}"
+            if (entries.isNotEmpty()) out[path] = EntryIds.fit(given[path], entries.size)
+            entries.forEachIndexed { i, el -> (el as? JsonObject)?.let { walk(q.children, it, "$path[$i].") } }
+          }
+          else -> Unit
+        }
+      }
+    }
+    walk(model.questions, response, "")
+    return out
+  }
 
   /**
    * Store one answer (null clears it), then let the engine recalculate.
@@ -164,7 +231,8 @@ class FormSession(
     val next = ResponsePath.removeEntry(snap.response, groupPath, index)
     // Typed text is kept by path, and the paths after the removed entry now name other answers.
     val raw = snap.raw.filterKeys { !it.startsWith("$groupPath[") }
-    return refresh(snap.copy(response = next, raw = raw))
+    // The removed entry's id goes with it, and the ids of groups inside the entries after it move down with them.
+    return refresh(snap.copy(response = next, raw = raw, entryIds = EntryIds.afterRemove(snap.entryIds, groupPath, index)))
   }
 
   private suspend fun refresh(snap: FormSnapshot): FormSnapshot {
@@ -176,7 +244,7 @@ class FormSession(
     } else {
       snap.errors
     }
-    return snap.copy(response = calculated, states = states, errors = errors)
+    return snap.copy(response = calculated, states = states, errors = errors, entryIds = entryIdsFor(calculated, snap.entryIds))
   }
 
   suspend fun submit(snap: FormSnapshot): SubmitOutcome {

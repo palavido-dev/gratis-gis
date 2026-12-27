@@ -357,6 +357,116 @@ final class FieldDatabase {
         }
     }
 
+    /// Write `rows` and delete the forms named by `deleting` in one transaction: all of it or none of it.
+    func replaceForms(writing rows: [FormRecord], deleting ids: [String], keepingExisting: Bool = false) async throws {
+        try await queue.write { db in
+            for row in rows {
+                if keepingExisting, try FormRecord.fetchOne(db, key: row.id) != nil { continue }
+                try row.save(db)
+            }
+            for id in ids { _ = try FormRecord.deleteOne(db, key: id) }
+        }
+    }
+
+    /// The move of pick lists from their old shared keys to each person's own (`PickListRefs.migrate`): every read of a
+    /// pick list waits for it. nil when none is running (tests), which reads as done.
+    var pickListsMigrated: Task<Bool, Never>?
+
+    /// What became of a clip put into a record's stored state.
+    enum ClipPlace: Equatable {
+        case added
+        /// The record has no draft and no kept edit (or the entry changed): the clip has no home.
+        case nowhere
+        /// The record may well exist but could not be judged (its draft or kept edit cannot be read): the file stays.
+        case keep
+    }
+
+    /// Put a clip's id into the stored draft (a new record) or kept edit (an edit) of its record, in ONE write, so it cannot
+    /// race another writer. A database error is thrown: the caller keeps the file then. Android `LateClips`.
+    func addClipToStored(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
+                         path: String, entryKeys: [String: String] = [:], lineage: String? = nil,
+                         blobId: String) async throws -> ClipPlace {
+        try await queue.write { db in
+            let now = QueueDrain.stamp(Date())
+            if var draft = try DraftRecord.fetchOne(db, key: globalId), scope.ownsDraft(draft), draft.collectionId == collectionId,
+               draft.dataLayerId == dataLayerId, draft.layerKey == layerKey {
+                guard case .object(let answers)? = JSONValue.parse(draft.responseJson) else { return .keep }
+                // The stored ids of the entries ride beside the answers; a draft kept before they were stored has none.
+                let next: JSONObject
+                switch LateClips.placeStored(answers, storedIds: EntryIds.read(answers), storedLineage: EntryIds.readLineage(answers), lineage: lineage,
+                                             path: path, entryKeys: entryKeys, blobId: blobId) {
+                case .gone: return .nowhere
+                case .unproven: return .keep
+                case .put(let placed): next = placed
+                }
+                draft.responseJson = JSONValue.object(next).jsonString
+                draft.updatedAt = now
+                try draft.save(db)
+                return .added
+            }
+            let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+            if var row = try FormRecord.fetchOne(db, key: key) {
+                // A kept edit that cannot be read is not proof the record is gone: the clip stays, the row is untouched.
+                guard var kept = EditDraft.decode(row.schemaJson) else { return .keep }
+                let next: JSONObject
+                switch LateClips.placeStored(kept.answers, storedIds: kept.entryIds, storedLineage: kept.entryLineage, lineage: lineage,
+                                             path: path, entryKeys: entryKeys, blobId: blobId) {
+                case .gone: return .nowhere
+                case .unproven: return .keep
+                case .put(let placed): next = placed
+                }
+                kept.answers = next
+                row.schemaJson = kept.json
+                row.cachedAt = now
+                try row.save(db)
+                return .added
+            }
+            return .nowhere
+        }
+    }
+
+    /// One collection's pick lists, read strictly (see `PickListRefs.strictIds`).
+    func strictPickListIds(collectionId: String) async throws -> [String] {
+        try await queue.read { db in try PickListRefs.strictIds(db, collectionId: collectionId) }
+    }
+
+    /// The sweep behind `PickListRefs.dropUnused`, all in ONE write: the reads of what the person holds and the deletes.
+    func dropPickLists(scope: AccountScope, only: Set<String>?) async throws {
+        try await queue.write { db in
+            let start = PickListRefs.prefix(scope)
+            let own = try FormRecord.filter(sql: "substr(id, 1, ?) = ?", arguments: [start.count, start]).fetchAll(db)
+            if own.isEmpty { return }
+            var holding = Set<String>()
+            var draftForms = Set<String>()
+            for c in try CollectionRecord.fetchAll(db) where scope.ownsCollection(c) { holding.insert(c.id) }
+            // Unsent work and open drafts keep the lists of the collection they belong to, even when its row is gone.
+            for d in try DraftRecord.fetchAll(db) where scope.ownsDraft(d) {
+                holding.insert(d.collectionId)
+                draftForms.insert(d.formId)
+            }
+            for q in try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal).fetchAll(db) { holding.insert(q.collectionId) }
+            var used = Set<String>()
+            for collectionId in holding {
+                // A collection that is gone has no layers to read. Its work cannot be opened until it is downloaded again,
+                // and that fetches its lists.
+                if try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) == 0 { continue }
+                used.formUnion(try PickListRefs.strictIds(db, collectionId: collectionId))
+            }
+            // A draft's own form, for one started with no download (live map): its choices still come from these lists.
+            for formId in draftForms {
+                guard let row = try FormRecord.fetchOne(db, key: formId) else { continue }
+                guard case .object(let schema)? = JSONValue.parse(row.schemaJson) else { throw PickListRefs.Unreadable() }
+                used.formUnion(PickListRefs.fromQuestions(schema["questions"]))
+            }
+            for row in own {
+                let id = String(row.id.dropFirst(start.count))
+                if used.contains(id) { continue }
+                if let only, !only.contains(id) { continue }
+                _ = try FormRecord.deleteOne(db, key: row.id)
+            }
+        }
+    }
+
     func deleteForm(id: String) async throws {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
     }
@@ -376,10 +486,14 @@ final class FieldDatabase {
     }
 
     /// Replace a collection's layer rows in one step, so a failure never leaves it with none.
-    func replaceLayers(collectionId: String, with layers: [LayerRecord]) async throws {
+    /// Swaps the collection's layers for the new set and saves the rows that go with them (related-table links, field
+    /// access, layer rules) in the same transaction: either all of it is written or none, so an update that stops part
+    /// way leaves the old set whole.
+    func replaceLayers(collectionId: String, with layers: [LayerRecord], alongside rows: [FormRecord] = []) async throws {
         try await queue.write { db in
             _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db)
             for layer in layers { try layer.insert(db) }
+            for row in rows { try row.save(db) }
         }
     }
 
@@ -578,6 +692,31 @@ final class FieldDatabase {
         }
     }
 
+    /// How many unfinished edits of records are kept under [prefix] (see `EditDraft.prefix`).
+    func editDraftCount(prefix: String) async -> Int {
+        (try? await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }) ?? 0
+    }
+
+    /// The same count, again after every change.
+    func observeEditDraftCount(prefix: String) -> AsyncStream<Int> {
+        AsyncStream { continuation in
+            let watch = ValueObservation.tracking { db in
+                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix]) ?? 0
+            }
+            .start(in: queue, onError: { _ in continuation.finish() }, onChange: { continuation.yield($0) })
+            continuation.onTermination = { _ in watch.cancel() }
+        }
+    }
+
+    /// Remove every kept edit under [prefix].
+    func deleteEditDrafts(prefix: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }
+    }
+
     func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     func deleteDraft(id: String) async throws {
@@ -685,7 +824,7 @@ final class FieldDatabase {
     /// Returns the row that went, so the caller can delete the files that were waiting to go with it.
     func discardRefusedRow(collectionId: String, id: String) async throws -> QueueRecord? {
         try await queue.write { db in
-            let row = try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id])
+            let row = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [collectionId, id])
             try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus = 'rejected'", arguments: [collectionId, id])
             return db.changesCount == 1 ? row : nil
         }
@@ -702,6 +841,67 @@ final class FieldDatabase {
             if sending > 0 { return false }
             try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id IN (\(marks))", arguments: args)
             return true
+        }
+    }
+
+    /// Which of one account's items in a collection would be lost by removing it: queued rows, photo deletes, drafts (with their
+    /// saved time), kept edits and photos. Counts can stay equal while the items change, so a recount compares these.
+    /// A second edit of a queued record is folded into its row (same id and queued time), so its content is part of its identity.
+    private static func contentHash(_ parts: String?...) -> UInt64 {
+        var h: UInt64 = 14695981039346656037
+        for byte in parts.map({ $0 ?? "" }).joined(separator: "\u{1F}").utf8 { h = (h ^ UInt64(byte)) &* 1099511628211 }
+        return h
+    }
+
+    static func unsentIds(_ db: Database, scope: AccountScope, collectionId: String, editDraftPrefix: String) throws -> Set<String> {
+        func owns(_ owner: String?, _ portal: String?) -> Bool { owner == scope.userId && portal == scope.portal }
+        var ids = Set<String>()
+        for r in try QueueRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("q:\(r.id):\(r.queuedAt):\(Self.contentHash(r.op, r.geometryJson, r.propertiesJson))") }
+        for r in try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("a:\(r.id)") }
+        for r in try DraftRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where scope.ownsDraft(r) { ids.insert("d:\(r.id):\(r.updatedAt)") }
+        for r in try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, ?) = ?", arguments: [editDraftPrefix.count, editDraftPrefix]) { ids.insert("e:\(r.id):\(r.cachedAt)") }
+        for r in try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where owns(r.ownerUserId, r.portal) { ids.insert("b:\(r.id)") }
+        return ids
+    }
+
+    func unsentIds(scope: AccountScope, collectionId: String, editDraftPrefix: String) async throws -> Set<String> {
+        try await queue.read { db in try Self.unsentIds(db, scope: scope, collectionId: collectionId, editDraftPrefix: editDraftPrefix) }
+    }
+
+    enum UnsentDiscard: Equatable {
+        /// Everything of the account's own unsent work is gone; the ids are the photo files to delete now.
+        case discarded(blobIds: [String])
+        /// An item that was not in the confirmed list exists now: nothing was touched.
+        case moreToLose
+        /// A send claimed a row or a photo: nothing was touched.
+        case sending
+    }
+
+    /// The recount and the delete of every unsent item of this account in the collection, in ONE write: a save lands either
+    /// before it (and is counted) or after it (and is kept). A send that claimed a row or photo rolls it all back.
+    func discardUnsentWork(scope: AccountScope, collectionId: String, confirmedIds: Set<String>?, editDraftPrefix: String) async throws -> UnsentDiscard {
+        try await queue.write { db in
+            if let confirmedIds {
+                let now = try Self.unsentIds(db, scope: scope, collectionId: collectionId, editDraftPrefix: editDraftPrefix)
+                if !now.isSubset(of: confirmedIds) { return .moreToLose }
+            }
+            func owns(_ owner: String?, _ portal: String?) -> Bool { owner == scope.userId && portal == scope.portal }
+            let rows = try QueueRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if rows.contains(where: { $0.syncStatus == "syncing" }) { return .sending }
+            let files = try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if files.contains(where: { $0.state == BlobStates.uploading }) { return .sending }
+            let deletes = try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId).fetchAll(db).filter { owns($0.ownerUserId, $0.portal) }
+            if deletes.contains(where: { $0.state == BlobStates.uploading }) { return .sending }
+            for r in rows {
+                try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [r.id])
+                // What never left the phone must not be listed as sent if the collection comes back today.
+                try db.execute(sql: "DELETE FROM submission WHERE id = ?", arguments: [SubmissionRecord.idOf(r.collectionId, r.dataLayerId, r.layerKey, r.globalId)])
+            }
+            for f in files { try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [f.id]) }
+            for d in try DraftRecord.filter(Column("collectionId") == collectionId).fetchAll(db) where scope.ownsDraft(d) { _ = try DraftRecord.deleteOne(db, key: d.id) }
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [editDraftPrefix.count, editDraftPrefix])
+            for d in deletes { try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [d.id]) }
+            return .discarded(blobIds: files.map(\.id))
         }
     }
 
@@ -758,7 +958,9 @@ final class FieldDatabase {
 
     func feature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> FeatureRecord? {
         try await queue.read { db in
-            try FeatureRecord.fetchOne(db, key: ["collectionId": collectionId, "dataLayerId": dataLayerId, "layerKey": layerKey, "globalId": globalId])
+            // A filter, not a key lookup: a table that is not there throws, where a key lookup stops the app.
+            try FeatureRecord.fetchOne(db, sql: "SELECT * FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
+                                       arguments: [collectionId, dataLayerId, layerKey, globalId])
         }
     }
 
@@ -843,6 +1045,16 @@ final class FieldDatabase {
         try await queue.write { db in try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [id]) }
     }
 
+    /// Every stored text that can name a file by id: kept edits (not the cached form definitions), drafts and queued rows.
+    func keptTexts() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'
+                UNION ALL SELECT responseJson FROM draft UNION ALL SELECT COALESCE(propertiesJson, '') FROM queue
+                """)
+        }
+    }
+
     func allBlobIds() async throws -> [String] {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
@@ -859,6 +1071,9 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NOT NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/'
+                AND (instr(form.schemaJson, blob.id) > 0
+                     OR lower(form.id) = lower('editdraft/' || blob.portal || '/' || blob.ownerUserId || '/' || blob.collectionId || '/' || blob.dataLayerId || '/' || blob.layerKey || '/' || blob.globalId)))
             """, arguments: [before])
     }
 
@@ -872,6 +1087,9 @@ final class FieldDatabase {
         try String.fetchAll(db, sql: """
             SELECT id FROM blob WHERE fieldKey IS NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
             AND lower(globalId) NOT IN (SELECT lower(id) FROM draft)
+            AND NOT EXISTS (SELECT 1 FROM form WHERE substr(form.id, 1, 10) = 'editdraft/'
+                AND (instr(form.schemaJson, blob.id) > 0
+                     OR lower(form.id) = lower('editdraft/' || blob.portal || '/' || blob.ownerUserId || '/' || blob.collectionId || '/' || blob.dataLayerId || '/' || blob.layerKey || '/' || blob.globalId)))
             """, arguments: [before])
     }
 
@@ -960,10 +1178,11 @@ final class FieldDatabase {
 extension FieldDatabase {
     /// Release the record's own photos held for an edit, so the blob pass may send them. The feature is already on the
     /// portal (or its insert is queued ahead of them), so they need no queued row of their own.
-    func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws {
+    func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope,
+                            only: Set<String>? = nil) async throws {
         try await queue.write { db in
             try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
-                             scope: scope, formFiles: false)
+                             scope: scope, formFiles: false, only: only)
             // Photos alone queue no update, so Recent is told here: a failed upload still shows there.
             try SubmissionRecord.photosAdded(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
                                              globalId: globalId, scope: scope, in: db)
@@ -972,7 +1191,18 @@ extension FieldDatabase {
 
     /// Only this account's own files, on its portal, as the Android release does.
     static func release(_ db: Database, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
-                        scope: AccountScope, formFiles: Bool) throws {
+                        scope: AccountScope, formFiles: Bool, only: Set<String>? = nil) throws {
+        if let only {
+            let ids = try String.fetchAll(db, sql: """
+                SELECT id FROM blob
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
+                  AND state = 'held' AND ownerUserId = ? AND portal = ?
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal])
+            for id in ids where only.contains(id) {
+                try db.execute(sql: "UPDATE blob SET state = 'pending' WHERE id = ? AND state = 'held'", arguments: [id])
+            }
+            return
+        }
         try db.execute(sql: """
             UPDATE blob SET state = 'pending'
             WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
@@ -997,20 +1227,21 @@ extension FieldDatabase {
     /// (same status and attempt time). Returns false when they moved, so the caller reads again.
     @discardableResult
     func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
-                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil) async throws -> Bool {
+                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
-                guard let now = try QueueRecord.fetchOne(db, key: ["collectionId": row.collectionId, "id": row.id]),
+                guard let now = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [row.collectionId, row.id]),
                       now.syncStatus == row.syncStatus, now.lastAttemptAt == row.lastAttemptAt, now.mayHaveReachedServer == row.mayHaveReachedServer
                 else { return false }
             }
             for id in ids { try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [id]) }
             if let add { try add.save(db) }
             if let e = releasing, let r = e.releasing {
-                if r.attachments { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: false) }
-                if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true) }
+                if r.attachments { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: false, only: r.only) }
+                if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true, only: r.only) }
             }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
+            if let clearingForm { try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm]) }
             if let edit {
                 // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
                 try db.execute(sql: "DELETE FROM submission WHERE id = ?",

@@ -68,6 +68,16 @@ struct QuestionBody: View {
             SelectManyView(question: q, label: label, selected: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
+        case .ranking:
+            RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromChoices($0))
+            }
+        case .imageChoice:
+            ImageChoiceView(question: q, path: path, label: label, stored: value, enabled: enabled) {
+                controller.answer(path, $0)
+            }
+        case .imageDisplay:
+            ImageDisplayView(question: q, path: path)
         case .date, .time, .dateTime:
             DateTimeView(kind: q.kind, path: path, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, $0)
@@ -119,14 +129,18 @@ struct QuestionBody: View {
         case .signature, .audio, .file:
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
-                                       fileKey: fileKey, storedCount: AnswerCodec.storedCount(value)) { ids, facts in
+                                       fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,
+                                       response: { controller.snapshot.response },
+                                       entryIds: { controller.snapshot.entryIds },
+                                       entryLineage: { controller.snapshot.entryLineage }) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             } else {
                 WebOnlyRow(label: label, required: required)
             }
         default:
-            WebOnlyRow(label: label, required: required)
+            // A choice question with no choices is missing its pick list (not downloaded, and not fetched when the form opened).
+            WebOnlyRow(label: label, required: required, listMissing: q.type == "select-one" || q.type == "select-many" || q.type == "ranking")
         }
     }
 }
@@ -134,11 +148,12 @@ struct QuestionBody: View {
 struct WebOnlyRow: View {
     let label: String
     let required: Bool
+    var listMissing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            Text("form_web_only").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            Text(LocalizedStringKey(listMissing ? "form_list_missing" : "form_web_only")).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             if required {
                 Text("form_web_required").font(FieldFont.caption).foregroundStyle(Contour.danger)
             }

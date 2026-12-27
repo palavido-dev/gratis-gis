@@ -12,6 +12,8 @@
     <string name="camera_flash_auto">Blitz automatisch</string>
     <string name="camera_unavailable">Auf diesem Gerät ist keine Kamera verfügbar.</string>
     <string name="camera_save_failed">Das Foto konnte nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="camera_photo_not_added">Das Foto konnte dem Formular nicht hinzugefügt werden. Bitte nimm es erneut auf.</string>
+    <string name="camera_photo_not_added_gallery">Das Foto konnte dem Formular nicht hinzugefügt werden. Eine Kopie ist in der Galerie deines Telefons.</string>
     <string name="camera_photo_description">Foto %1$d</string>
     <string name="barcode_permission_body">Erlauben Sie die Kamera, um für diese Frage einen Barcode zu scannen.</string>
     <string name="barcode_hint">Richten Sie die Kamera auf den Code. Er wird automatisch gelesen.</string>
@@ -24,6 +26,8 @@
     <string name="audio_recording">Aufnahme: %1$d s</string>
     <string name="audio_unavailable">Das Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
     <string name="audio_save_failed">Die Aufnahme konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
+
+    <string name="audio_not_added">Die Aufnahme konnte nicht hinzugefügt werden. Bitte nehmen Sie sie erneut auf.</string>
     <string name="camera_photo_count">Fotos: %1$d</string>
     <string name="camera_saved">Gespeichert</string>
     <string name="camera_stamp_no_fix">Noch kein Standort</string>

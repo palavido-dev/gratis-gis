@@ -41,20 +41,29 @@ final class FormController: ObservableObject {
 
     var model: FormModel { session.model }
 
+    /// Lists arrived after the form opened and the session took their choices: show them and let the engine run again.
+    func choicesChanged() {
+        objectWillChange.send()
+        recalculate()
+    }
+
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
-    func open(_ initial: JSONObject, requiredEngineVersion: Int? = nil) async {
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil, requiredEngineVersion: Int? = nil) async {
         if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
             blocked = message
             return
         }
         do {
-            snapshot = try await session.open(initial)
+            snapshot = try await session.open(initial, entryIds: entryIds, lineage: lineage)
             statesAtOpen = snapshot.states
             ready = true
         } catch {
             failure = "\(error)"
         }
     }
+
+    /// The answers were kept from an earlier, unsaved edit: they count as changed, so they are kept again as they change.
+    func markTouched() { touched = true }
 
     /// Store one answer (nil clears it). `raw` is the text as typed, when there is one.
     func answer(_ path: String, _ value: JSONValue?, raw: String? = nil) {
@@ -84,6 +93,8 @@ final class FormController: ObservableObject {
     func addEntry(_ groupPath: String) {
         touched = true
         snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
+        // The new entry's id is made at once, so a recording started before the engine answers already names it.
+        snapshot.entryIds = session.entryIds(for: snapshot.response, given: snapshot.entryIds)
         recalculate()
     }
 
@@ -96,6 +107,8 @@ final class FormController: ObservableObject {
         let gone = session.entryBlobIds(snapshot.response, groupPath: groupPath, index: index)
         if !gone.isEmpty { onFilesDropped?(gone) }
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
+        // The entry's id goes with it, and the ids of groups inside the entries after it move down with them.
+        snapshot.entryIds = EntryIds.afterRemove(snapshot.entryIds, groupPath: groupPath, index: index)
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()
     }

@@ -1243,12 +1243,20 @@ export class ItemsController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: AuthUser,
     @Param('id', ITEM_ID) id: string,
     @Body() dto: UpdateItemDto,
   ) {
-    return this.items.update(user, id, dto, { clientKeys: true });
+    const ruleWarnings: Array<{ code: 'rule-source-unmatched'; name: string }> = [];
+    const updated = await this.items.update(user, id, dto, {
+      clientKeys: true,
+      onRuleWarning: (w) => {
+        if (!ruleWarnings.some((x) => x.name === w.name)) ruleWarnings.push(w);
+      },
+    });
+    // Rules saved but not pinned to one table: say so, so the author is not left with a rule that silently does nothing.
+    return ruleWarnings.length > 0 ? { ...updated, ruleWarnings } : updated;
   }
 
   @Delete(':id')

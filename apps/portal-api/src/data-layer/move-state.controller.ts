@@ -14,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
-import type { DataLayerMoveState } from '@gratis-gis/shared-types';
+import type { DataLayerMoveRepeat, DataLayerMoveState } from '@gratis-gis/shared-types';
+import { repeatAfterStep, repeatAtStart } from './move-repeat.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -22,6 +23,9 @@ import { ItemsService } from '../items/items.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { dataLayerScope } from '../engine/data-layer.js';
 import { withLockedItem } from '../items/item-data-lock.js';
+import { MOVE_START_SHARED_MESSAGE } from '../items/move-share-guard.js';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
+import { isOpenToOthers } from './move-start-check.js';
 import {
   MOVE_STATES,
   MoveStaleError,
@@ -45,9 +49,18 @@ class SetMoveStateDto {
   @IsOptional() @IsUUID() runId?: string;
   /** Continue another person's copy that was active in the last hour. */
   @IsOptional() @IsBoolean() takeOver?: boolean;
+  /** The id the add-in proposes for the new run when it repeats a copy from copied or verified. */
+  @IsOptional() @IsUUID() nextRunId?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Where the source stood before the export read anything (copied only). */
+  @IsOptional() @IsString() @MaxLength(200) sourcePoint?: string;
   /** What was compared (verified only). */
   @IsOptional() @ValidateNested() @Type(() => SummaryDto) summary?: SummaryDto;
+}
+
+class ReleaseDto {
+  /** The person confirmed that the layer may be missing rows. */
+  @IsBoolean() confirm!: boolean;
 }
 
 interface LayerJson {
@@ -56,7 +69,8 @@ interface LayerJson {
   editingPolicy?: unknown;
   syncVersion?: number;
   attachmentEdits?: number;
-  copyPoint?: { copyJobId?: string };
+  copyPoint?: { copyJobId?: string; syncVersion?: number; attachmentEdits?: number };
+  moveRepeat?: DataLayerMoveRepeat;
 }
 
 /**
@@ -71,6 +85,7 @@ export class MoveStateController {
   constructor(
     private readonly items: ItemsService,
     private readonly prisma: PrismaService,
+    private readonly audit: AdminAuditService,
   ) {}
 
   private async layerOf(user: AuthUser, itemId: string, layerId: string): Promise<{ layer: LayerJson }> {
@@ -145,6 +160,14 @@ export class MoveStateController {
       const job = copyJobId
         ? await tx.importJob.findFirst({ where: { id: copyJobId, itemId, layerId }, select: { status: true, createdAt: true } })
         : null;
+      // A copy starts only on a layer nobody else can reach. The anonymous paths (public pages, OGC, WMS,
+      // WMTS, STAC, open data) never look at the move state, so this is what keeps them from serving a
+      // half-made copy. Checked in this transaction, under the item row lock.
+      if (dto.state === 'copying') {
+        const row = await tx.item.findFirst({ where: { id: itemId }, select: { id: true, orgId: true, access: true } });
+        if (!row) throw new NotFoundException('Item not found');
+        if (await isOpenToOthers(tx, row)) throw new ConflictException(MOVE_START_SHARED_MESSAGE);
+      }
       let moved: { state: DataLayerMoveState; changed: boolean };
       try {
         moved = stepMoveState(
@@ -154,7 +177,9 @@ export class MoveStateController {
             from: dto.from,
             ...(dto.takeOver ? { takeOver: true } : {}),
             ...(dto.runId ? { runId: dto.runId } : {}),
+            ...(dto.nextRunId ? { nextRunId: dto.nextRunId } : {}),
             ...(dto.note ? { note: dto.note } : {}),
+            ...(dto.sourcePoint ? { sourcePoint: dto.sourcePoint } : {}),
             ...(dto.summary ? { summary: dto.summary } : {}),
           },
           { id: user.id, name: user.username },
@@ -165,6 +190,8 @@ export class MoveStateController {
             syncVersion: cur.syncVersion ?? 0,
             attachmentEdits: cur.attachmentEdits ?? 0,
             ...(copyJobId ? { copyJobId } : {}),
+            ...(typeof cur.copyPoint?.syncVersion === 'number' ? { copyPointSyncVersion: cur.copyPoint.syncVersion } : {}),
+            ...(typeof cur.copyPoint?.attachmentEdits === 'number' ? { copyPointAttachmentEdits: cur.copyPoint.attachmentEdits } : {}),
             job: job ? { status: job.status, startedAt: job.createdAt.toISOString() } : null,
           },
         );
@@ -173,7 +200,11 @@ export class MoveStateController {
         throw e;
       }
       if (moved.changed) {
-        layers[at] = { ...cur, moveState: moved.state };
+        // The repeat flag: decided once, when the move starts on a brand new layer; ended for good by switching or abandoning.
+        const started = cur.moveState === undefined && dto.state === 'copying';
+        const withFlag: LayerJson = started ? { ...cur, moveRepeat: repeatAtStart(cur as never, await this.liveRows(tx, itemId, layerId)) } : cur;
+        const flag = repeatAfterStep(withFlag as never, dto.state);
+        layers[at] = { ...withFlag, moveState: moved.state, ...(flag ? { moveRepeat: flag } : {}) };
         await tx.item.update({
           where: { id: itemId },
           data: { data: { ...(data as object), layers } as never },
@@ -182,5 +213,52 @@ export class MoveStateController {
       return moved.state;
     });
     return this.answer(next);
+  }
+
+  /**
+   * Let go of an abandoned copy on purpose. An abandoned copy may be missing rows, so it stays private to its
+   * owner and the admins until a person says otherwise here. Same right as the move itself, and written to the
+   * audit log. Clears the move state, which lifts the guard; a copy can be started again afterwards.
+   */
+  @Post('release')
+  async release(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: ReleaseDto,
+  ) {
+    const { layer } = await this.layerOf(user, itemId, layerId);
+    await this.items.assertCanImportAllRows(user, itemId, layer.editingPolicy);
+    if (dto.confirm !== true) {
+      throw new BadRequestException('Confirm that this layer may be missing rows.');
+    }
+    const from = await withLockedItem(this.prisma, itemId, async (tx, locked) => {
+      if (!locked) throw new NotFoundException('Item not found');
+      const data = locked.data as { layers?: LayerJson[] } | null;
+      const layers = Array.isArray(data?.layers) ? data!.layers!.slice() : [];
+      const at = layers.findIndex((l) => l.id === layerId);
+      if (at < 0) throw new NotFoundException(`Layer ${layerId} is not part of this item's schema.`);
+      const cur = layers[at]!;
+      if (cur.moveState?.state !== 'abandoned') {
+        throw new ConflictException('Only an abandoned copy can be released. Abandon the copy first.');
+      }
+      const { moveState: _gone, ...rest } = cur;
+      layers[at] = rest;
+      await tx.item.update({
+        where: { id: itemId },
+        data: { data: { ...(data as object), layers } as never },
+      });
+      return cur.moveState.state;
+    });
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'layer.move_release',
+      targetType: 'item',
+      targetId: itemId,
+      outcome: 'succeeded',
+      detail: { layerId, from },
+    });
+    return this.answer(undefined);
   }
 }

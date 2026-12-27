@@ -19,6 +19,15 @@ struct GratisFieldApp: App {
         BackgroundSend.register(model: live)
     }
 
+    /// The page screenshot test pins the scheme; a normal launch (and every Release build) uses the setting.
+    private static func scheme(_ chosen: ColorScheme?) -> ColorScheme? {
+        #if DEBUG
+        return UITestSeam.collectionPageScheme ?? chosen
+        #else
+        return chosen
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -27,7 +36,7 @@ struct GratisFieldApp: App {
                 .environmentObject(model)
                 .environmentObject(list)
                 .task { await model.restore() }
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(Self.scheme(settings.theme.colorScheme))
                 .tint(Contour.accent)
         }
     }
@@ -44,6 +53,15 @@ struct RootView: View {
     @EnvironmentObject private var list: CollectionsViewModel
 
     var body: some View {
+        #if DEBUG
+        // The UI test gallery draws one page of the collection screen from plain values, with no portal (see CollectionPageGallery).
+        if let key = UITestSeam.collectionPageKey { CollectionPageGallery(key: key) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         Group {
             if let problem = model.storageError {
                 StorageErrorView(problem: problem)
@@ -55,6 +73,9 @@ struct RootView: View {
                 stack
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
+        }
+        .alert(model.lateNotice ?? "", isPresented: Binding(get: { model.lateNotice != nil }, set: { if !$0 { model.lateNotice = nil } })) {
+            Button(String(localized: "camera_done"), role: .cancel) {}
         }
         // A collection link or QR code (#1815), from the camera app, Safari or a message.
         .onOpenURL { url in
@@ -102,6 +123,7 @@ struct RootView: View {
                     switch destination {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
+                    case .collectionOutbox(let id): OutboxScreen(model: model.makeOutboxViewModel(), focusCollectionId: id)
                     case .collection(let id, let showDrafts): CollectionScreen(collectionId: id, opensDrafts: showDrafts)
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })

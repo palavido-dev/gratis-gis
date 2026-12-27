@@ -646,6 +646,8 @@ async function loadPageLayers(
   }
   const drawn: DrawnLayer[] = loaded
     .filter(({ layer }) => !failures.includes(layer.title))
+    // A layer with nothing in this page's frame stays out of the legend.
+    .filter(({ data }) => (data.features?.length ?? 0) > 0)
     .map(({ layer, data }) => ({ layer, family: dominantFamily(data) }));
   return { failed: Array.from(new Set(failures)), drawn };
 }

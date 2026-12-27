@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">El portal rechazó esta edición.</string>
     <string name="outbox_reason_unexpected">La aplicación no pudo enviar esta edición: %1$s</string>
+    <string name="outbox_reason_live_unreadable">No se pudo leer la versión actual de este registro en el portal, así que el registro no se modificó. Inténtelo de nuevo.</string>
     <string name="outbox_pass_timed_out">El envío tardó demasiado y se detuvo. Se volverá a intentar.</string>
     <string name="outbox_reason_other">El portal dio un motivo que esta versión de la aplicación no puede mostrar (%1$s).</string>
     <string name="outbox_your_edit">Su edición</string>
@@ -75,6 +76,7 @@
     <string name="outbox_rescue_link">Guardar en un archivo</string>
     <string name="outbox_rescue_save">Guardar</string>
     <string name="outbox_rescue_cancel">Ahora no</string>
+    <string name="outbox_focus_note">Los registros y fotos de la colección de la que viene aparecen primero.</string>
     <string name="outbox_photo_unplaced">Este archivo ya no tiene lugar en su registro, así que no se envió: %1$s en %2$s %3$s. Guarde una copia fuera del teléfono y luego descártelo.</string>
     <string name="outbox_keep_copy">Guardar copia</string>
     <string name="outbox_send_without">Enviar sin el archivo que falta</string>

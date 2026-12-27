@@ -83,6 +83,10 @@ data object AboutDestination : NavKey
 @Serializable
 data object OutboxDestination : NavKey
 
+/** The outbox opened from one collection's page: that collection's records and photos are listed first. */
+@Serializable
+data class CollectionOutboxDestination(val collectionId: String) : NavKey
+
 /**
  * What the home of the app shows: the Collections list, or the map of the
  * collection that was opened from it. There is no tab bar; the map's back

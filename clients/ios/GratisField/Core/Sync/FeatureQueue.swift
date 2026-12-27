@@ -21,12 +21,18 @@ struct FeatureEdit: Equatable {
     var releasing: BlobRelease? = nil
     /// What the Outbox calls this change ("Trash can"), from the whole record as the form or sheet had it.
     var label: String? = nil
+    /// The kept unfinished edit of this record (a `form` row), removed in the same write that queues the edit, so closing
+    /// the app between the two cannot bring the old answers back.
+    var clearingForm: String? = nil
 }
 
 /// Which of a feature's held files an edit releases: its own (layer) attachments, the files of its form questions, or both.
 struct BlobRelease: Equatable {
     var attachments: Bool
     var formFiles: Bool
+    /// When set, only these held files go: the ones taken on this screen. Used beside a kept edit that could not be read, whose
+    /// files must stay held; nothing about them is read from the broken row.
+    var only: Set<String>? = nil
 }
 
 enum EnqueueResult: Equatable {
@@ -104,7 +110,7 @@ struct FeatureQueue {
                 queuedAt: at, schemaHash: edit.schemaHash, syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
                 ownerUserId: edit.scope.userId, baseObservationId: edit.baseObservationId, conflictCurrentJson: nil, portal: edit.scope.portal,
                 mayHaveReachedServer: false, label: edit.label)
-            try await db.writeEdit(add: row, replacing: [], removing: [], logAs: row, releasing: edit)
+            try await db.writeEdit(add: row, replacing: [], removing: [], logAs: row, releasing: edit, clearingForm: edit.clearingForm)
             return .queued
         }
         var links = chain.map {
@@ -113,7 +119,7 @@ struct FeatureQueue {
         links.append(FoldLink(op: edit.op, geometry: edit.geometry, properties: edit.properties))
         let keep = chain[0]
         guard let merged = try await engine.foldChain(links) else {
-            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit, releasing: nil)
+            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit, releasing: nil, clearingForm: edit.clearingForm)
             return landed ? .annihilated : nil
         }
         var next = keep
@@ -130,7 +136,7 @@ struct FeatureQueue {
         next.baseObservationId = keep.baseObservationId
         // The newest name stands (a rename shows), else the one the chain already had.
         next.label = edit.label ?? keep.label
-        let landed = try await db.writeEdit(add: next, replacing: chain, removing: chain.dropFirst().map(\.id), logAs: next, releasing: edit)
+        let landed = try await db.writeEdit(add: next, replacing: chain, removing: chain.dropFirst().map(\.id), logAs: next, releasing: edit, clearingForm: edit.clearingForm)
         return landed ? .folded : nil
     }
 

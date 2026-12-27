@@ -221,6 +221,7 @@ fun FeatureHost(
                 fileFor = question
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
               },
+              loadPicture = { address, edge -> app.pictures.bitmap(address, edge) },
             ),
             busy = st.busy,
             message = st.message,
@@ -249,7 +250,7 @@ fun FeatureHost(
                 results = vm.photoResults,
                 onDone = { audioFor = null },
                 maxSeconds = vm.question(recording)?.maxDurationSec,
-                saveScope = vm.saveScope,
+                late = vm.lateClips,
               )
             }
           }

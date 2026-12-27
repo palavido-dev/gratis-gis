@@ -4,6 +4,7 @@ package org.gratisgis.field.ui
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,29 @@ fun DiscardDraftDialog(photoCount: Int, onConfirm: () -> Unit, onCancel: () -> U
       }
     },
     modifier = Modifier.testTag("discard.dialog"),
+  )
+}
+
+/**
+ * The phone could not write the draft when the person left the form. Nothing is closed: they can try again, stay, or
+ * leave and lose what was added since the last save.
+ */
+@Composable
+fun DraftNotSavedDialogs(onRetry: () -> Unit, onStay: () -> Unit, onLeave: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onStay,
+    title = { Text(stringResource(R.string.draft_save_failed_title)) },
+    text = { Text(stringResource(R.string.draft_save_failed_body)) },
+    confirmButton = {
+      TextButton(onClick = onRetry, modifier = Modifier.testTag("draft.retry")) { Text(stringResource(R.string.draft_save_retry)) }
+    },
+    dismissButton = {
+      Row {
+        TextButton(onClick = onLeave, modifier = Modifier.testTag("draft.leave")) { Text(stringResource(R.string.draft_save_leave)) }
+        TextButton(onClick = onStay, modifier = Modifier.testTag("draft.stay")) { Text(stringResource(R.string.draft_save_stay)) }
+      }
+    },
+    modifier = Modifier.testTag("draft.failed.dialog"),
   )
 }
 
@@ -135,5 +159,41 @@ fun ParentChoiceDialog(
       }
     },
     modifier = Modifier.testTag("parentChoice.dialog"),
+  )
+}
+
+/**
+ * A draft that cannot open its form because its layer is not on this phone. Either the collection was taken off the phone
+ * (the draft is kept; the download brings it back) or the owner removed the layer (downloading again will not help).
+ */
+@Composable
+fun DraftNeedsDownloadDialog(online: Boolean, layerGone: Boolean = false, onDownload: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(if (layerGone) R.string.draft_layer_gone_title else R.string.draft_needs_download_title)) },
+    text = {
+      Text(
+        stringResource(
+          when {
+            layerGone -> R.string.draft_layer_gone_body
+            online -> R.string.draft_needs_download_body
+            else -> R.string.draft_needs_download_offline
+          },
+        ),
+      )
+    },
+    confirmButton = {
+      if (online && !layerGone) {
+        TextButton(onClick = onDownload, modifier = Modifier.testTag("draft.download.confirm")) {
+          Text(stringResource(R.string.draft_needs_download_action))
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss, modifier = Modifier.testTag("draft.download.dismiss")) {
+        Text(stringResource(R.string.dialog_cancel))
+      }
+    },
+    modifier = Modifier.testTag("draft.download.dialog"),
   )
 }

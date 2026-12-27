@@ -25,7 +25,15 @@ data class PortalInfo(
   data class Api(val baseUrl: String)
 
   @Serializable
-  data class Auth(val type: String, val issuer: String)
+  data class Auth(
+    val type: String,
+    val issuer: String,
+    /**
+     * Alias of the one sign-in method people must use, when the organization requires its identity provider. Sent to the
+     * sign-in page as `kc_idp_hint`. Absent from a portal that predates the setting, which signs in as it always did.
+     */
+    val providerOnly: String? = null,
+  )
 }
 
 /** `GET /api/items/{id}/offline-areas`. Mirrors OfflineAreaWithPackage. */

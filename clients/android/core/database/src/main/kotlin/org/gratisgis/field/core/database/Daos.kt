@@ -127,9 +127,14 @@ interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
   @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  /** Every kept edit's text (not the cached form definitions), for the leftover-files count, which only searches them for file ids. */
+  @Query("SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'") suspend fun keptEditTexts(): List<String>
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
   /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
   @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
+  /** How many rows start with [prefix], kept up to date. */
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") fun observeCountWithPrefix(prefix: String): kotlinx.coroutines.flow.Flow<Int>
+  @Query("SELECT COUNT(*) FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun countWithPrefix(prefix: String): Int
 }
 
 @Dao
@@ -149,6 +154,8 @@ interface DraftDao {
   @Query("SELECT * FROM draft WHERE collectionId = :collectionId ORDER BY updatedAt DESC")
   suspend fun forCollection(collectionId: String): List<DraftEntity>
   @Query("SELECT * FROM draft") suspend fun all(): List<DraftEntity>
+  /** Every draft's answers, for the leftover-files count, which only searches them for file ids. */
+  @Query("SELECT responseJson FROM draft") suspend fun allTexts(): List<String>
   @Query("SELECT * FROM draft") fun observeAll(): kotlinx.coroutines.flow.Flow<List<DraftEntity>>
   @Query("DELETE FROM draft WHERE id = :id") suspend fun delete(id: String)
 }
@@ -167,6 +174,8 @@ interface QueueDao {
 
   /** Every queued row, oldest first, for the Outbox screen and its badge. */
   @Query("SELECT * FROM queue ORDER BY queuedAt") fun observeAll(): Flow<List<QueueEntity>>
+  /** Every queued row's properties, for the leftover-files count, which only searches them for file ids. */
+  @Query("SELECT COALESCE(propertiesJson, '') FROM queue") suspend fun allTexts(): List<String>
 
   /** Rows a drain can still send (pending or failed). Emits on every
    *  change to the table, so the app reschedules the background drain. */
@@ -321,6 +330,10 @@ interface BlobDao {
       "AND ownerUserId IS :userId AND portal IS :portal",
   )
   suspend fun release(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, userId: String?, portal: String?): Int
+
+  /** Let one held photo be sent. */
+  @Query("UPDATE blob SET state = 'pending' WHERE id = :id AND state = 'held'")
+  suspend fun releaseOne(id: String): Int
 
   /** The bytes are in object storage; a retry goes straight to registering them. */
   @Query("UPDATE blob SET storageKey = :key, storageUrl = :url, storedAt = :storedAt WHERE id = :id")

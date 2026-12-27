@@ -4,7 +4,13 @@ import Foundation
 /// `GET /api/portal-info`. Mirrors `PortalInfo` in shared-types and the Android model.
 struct PortalInfo: Codable, Equatable {
     struct Api: Codable, Equatable { let baseUrl: String }
-    struct Auth: Codable, Equatable { let type: String; let issuer: String }
+    struct Auth: Codable, Equatable {
+        let type: String
+        let issuer: String
+        /// Alias of the one sign-in method people must use, when the organization requires its identity provider. Sent to the
+        /// sign-in page as `kc_idp_hint`. Absent from a portal that predates the setting, which signs in as it always did.
+        var providerOnly: String? = nil
+    }
     let name: String
     let version: String
     let api: Api

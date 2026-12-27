@@ -3235,7 +3235,7 @@ function WidgetCard({
           <span
             className={`pointer-events-none inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium ${
               (widget.config.variant ?? 'primary') === 'primary'
-                ? 'bg-accent text-white'
+                ? 'bg-accent text-accent-foreground'
                 : 'border border-border bg-surface-1 text-ink-1'
             }`}
           >

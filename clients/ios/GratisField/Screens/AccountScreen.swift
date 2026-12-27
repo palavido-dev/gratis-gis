@@ -12,6 +12,8 @@ struct AccountScreen: View {
     /// Edits of this account still on the phone, for the sign-out words and the hint above the button.
     @State private var unsentEdits = 0
     @State private var unfinishedDrafts = 0
+    /// Edits left unfinished on a record, counted with the drafts.
+    @State private var unfinishedEdits = 0
     @State private var switchTarget: SavedPortal?
     @State private var gpsText = ""
     @State private var gpsInvalid = false
@@ -281,6 +283,11 @@ struct AccountScreen: View {
             }
         }
         .task { for await total in await model.unsentTotalStream() { unsentEdits = total } }
+        .task {
+            // Edits left unfinished on a record are unsent work too and count with the drafts.
+            guard let scope = await model.accountScope() else { return }
+            for await n in model.database.observeEditDraftCount(prefix: EditDraft.prefix(scope: scope)) { unfinishedEdits = n }
+        }
         .task { for await counts in await model.draftCountsStream() { unfinishedDrafts = counts.values.reduce(0, +) } }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
@@ -291,7 +298,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) {}
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts + unfinishedEdits))
         }
         .confirmationDialog("signout_title", isPresented: Binding(get: { switchTarget != nil }, set: { if !$0 { switchTarget = nil } }), titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
@@ -305,7 +312,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) { switchTarget = nil }
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts + unfinishedEdits))
         }
         .sheet(isPresented: Binding(get: { !diagnosticsFiles.isEmpty }, set: { if !$0 { diagnosticsFiles = [] } })) {
             ShareSheet(items: diagnosticsFiles)

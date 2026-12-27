@@ -70,5 +70,5 @@ val scenario = ActivityScenario.launch(MainActivity::class.java)
 `app/src/androidTest` (`:core:testing` cannot depend on `:app`). App-level
 emulator tests that launch `MainActivity` against the fixture go there, in a new
 test class per brief. Feature modules test their own composables directly with
-`createComposeRule()`, and hand `PortalClient` or `AuthSession` a
+`fieldComposeRule()` (in `app/src/androidTest/.../ComposeRules.kt`; a module that has no such helper should copy it: the rule gets a standard test dispatcher so screen effects come back to the main thread, and the test waits with `fieldSettle()`, never a bare `waitForIdle()`), and hand `PortalClient` or `AuthSession` a
 `portal.engine()` where they need the network.

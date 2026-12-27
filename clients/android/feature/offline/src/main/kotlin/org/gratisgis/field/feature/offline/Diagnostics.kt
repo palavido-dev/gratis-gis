@@ -60,6 +60,10 @@ object Diagnostics {
     appendLine("  data ${StorageModel.formatBytes(storage.dataBytes + storage.schemaBytes, java.util.Locale.ROOT)}")
     appendLine("  not yet sent ${StorageModel.formatBytes(storage.unsentBytes, java.util.Locale.ROOT)}")
     appendLine("  other accounts ${StorageModel.formatBytes(storage.otherBytes, java.util.Locale.ROOT)}")
+    appendLine(
+      storage.leftover?.let { "  leftover files (named by nothing): ${it.count}, ${StorageModel.formatBytes(it.bytes, java.util.Locale.ROOT)}" }
+        ?: "  leftover files: not counted",
+    )
     appendLine()
     appendLine("Queue (${queue.size} rows)")
     for ((status, rows) in queue.groupBy { it.syncStatus }.toSortedMap()) {

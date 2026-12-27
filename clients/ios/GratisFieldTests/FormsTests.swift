@@ -71,6 +71,42 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("m")?.kind, .unsupported)
     }
 
+    func testARankingWithChoicesIsAnsweredOnThePhoneAndKeepsItsCap() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"r","type":"ranking","label":"R","maxRanked":2,"choices":[{"value":"a","label":"A"},{"value":"b","label":"B"},{"value":"c","label":"C"}]},
+          {"id":"p","type":"ranking","label":"P","pickListId":"pl","choices":[]}]}
+        """))
+        XCTAssertEqual(model.find("r")?.kind, .ranking)
+        XCTAssertEqual(model.find("r")?.maxRanked, 2)
+        XCTAssertEqual(model.find("p")?.kind, .unsupported, "a pick list that is not on the phone stays a web row")
+    }
+
+    func testAnImageChoiceKeepsEachChoicesPictureAndItsBoundsAndAnImageDisplayItsPictureAndCaption() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"c","type":"image-choice","label":"Pick","multi":true,"minSelected":1,"maxSelected":2,"choices":[
+            {"value":"a","label":"Oak","imageUrl":"https://x.example/oak.jpg","alt":"An oak"},{"value":"b","label":"Elm"}]},
+          {"id":"d","type":"image-display","label":"Look","imageUrl":"/uploads/map.png","alt":"A map","caption":"North is up"},
+          {"id":"e","type":"image-choice","label":"None","choices":[]}]}
+        """))
+        let c = model.find("c")
+        XCTAssertEqual(c?.kind, .imageChoice)
+        XCTAssertEqual(c?.multi, true)
+        XCTAssertEqual(c?.minSelected, 1)
+        XCTAssertEqual(c?.maxSelected, 2)
+        XCTAssertEqual(c?.choices[0].imageUrl, "https://x.example/oak.jpg")
+        XCTAssertEqual(c?.choices[0].alt, "An oak")
+        XCTAssertNil(c?.choices[1].imageUrl)
+        let d = model.find("d")
+        XCTAssertEqual(d?.kind, .imageDisplay)
+        XCTAssertEqual(d?.imageUrl, "/uploads/map.png")
+        XCTAssertEqual(d?.alt, "A map")
+        XCTAssertEqual(d?.caption, "North is up")
+        XCTAssertEqual(model.find("e")?.kind, .imageChoice, "an image choice has no pick list to wait for")
+        XCTAssertEqual(model.find("e")?.multi, false)
+    }
+
     func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
         let model = FormModelParser.parse(obj("""
         {"title":"T","questions":[

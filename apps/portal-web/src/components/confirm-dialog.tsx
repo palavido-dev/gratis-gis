@@ -139,7 +139,7 @@ export function ConfirmDialog({
             disabled={gatedByTyping || submitting}
             className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium shadow-card disabled:opacity-50 ${
               tone === 'danger'
-                ? 'bg-danger text-white hover:opacity-90'
+                ? 'bg-danger text-danger-foreground hover:opacity-90'
                 : 'bg-accent text-accent-foreground hover:opacity-90'
             }`}
           >

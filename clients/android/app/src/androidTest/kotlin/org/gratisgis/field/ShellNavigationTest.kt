@@ -7,7 +7,6 @@ import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,7 +30,7 @@ import org.junit.runner.RunWith
 class ShellNavigationTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -46,7 +45,7 @@ class ShellNavigationTest {
   }
 
   private fun shot(name: String) {
-    compose.waitForIdle()
+    compose.fieldSettle()
     Screenshots.captureScreen(name)
   }
 

@@ -18,6 +18,8 @@ struct FormScreen: View {
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
+    /// Set by a host whose edit is kept when the screen is left: told before Back's confirmed discard closes the screen.
+    var onDiscardEdit: (() -> Void)?
     /// A hands-free session's microphone, and what to do after "point" has saved this record.
     var voiceSession: VoiceMic?
     var onNextPoint: (() -> Void)?
@@ -71,7 +73,7 @@ struct FormScreen: View {
             titleVisibility: .visible
         ) {
             Button(String(localized: onDiscard == nil ? "form_discard" : "form_discard_confirm"), role: .destructive) {
-                if let onDiscard { onDiscard() } else { onClose() }
+                if let onDiscard { onDiscard() } else { onDiscardEdit?(); onClose() }
             }
             Button(String(localized: onDiscard == nil ? "edit_discard_keep" : "form_discard_keep"), role: .cancel) {}
         } message: {

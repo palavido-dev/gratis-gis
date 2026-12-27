@@ -5,7 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,7 +27,7 @@ import org.junit.runner.RunWith
 class ComponentGalleryTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   private fun render(dark: Boolean, fontScale: Float, name: String) {
     compose.setContent {

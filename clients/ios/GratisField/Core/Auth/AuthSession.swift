@@ -87,7 +87,7 @@ actor AuthSession {
     }
 
     /// Build the URL to open in the browser and persist what the redirect will need.
-    func beginSignIn(config: OidcConfig) throws -> URL {
+    func beginSignIn(config: OidcConfig, providerHint: String? = nil) throws -> URL {
         let verifier = Pkce.newVerifier()
         let state = Pkce.newState()
         store.savePending(PendingSignIn(verifier: verifier, state: state, issuer: config.issuer))
@@ -104,6 +104,10 @@ actor AuthSession {
             URLQueryItem(name: "code_challenge", value: Pkce.challenge(for: verifier)),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
         ]
+        // The organization requires its identity provider: go straight there instead of showing a password form.
+        if let hint = providerHint?.trimmingCharacters(in: .whitespaces), !hint.isEmpty {
+            items.append(URLQueryItem(name: "kc_idp_hint", value: hint))
+        }
         components.queryItems = items
         guard let url = components.url else { throw SignInError.failed("Bad authorization endpoint") }
         return url

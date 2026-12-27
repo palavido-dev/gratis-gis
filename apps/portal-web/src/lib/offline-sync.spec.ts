@@ -30,6 +30,7 @@ import {
 } from './offline-store';
 import {
   discardRejected,
+  retryRejected,
   syncQueue,
   uploadPendingBlobsForFeature,
 } from './offline-sync';
@@ -177,6 +178,29 @@ describe('syncQueue: HTTP failure', () => {
       code: 'sync.serverRefused',
       params: { serverMessage: 'Depth must be a number. Species is required.' },
     });
+  });
+
+  it('keeps a row the server could not check against a missing table, with the owner-fix sentence, and sends it again once fixed (#1659)', async () => {
+    await enqueueEdit(edit());
+    const message =
+      'Not allowed (the rule could not be checked: "Species" could not be found, more than one item has that name, or the layer\'s owner and the person who last changed its rules cannot both read all of it. The layer\'s owner can open the rules and save them again to fix this)';
+    fetchMock.mockResolvedValue(
+      json(422, { statusCode: 422, error: 'Unprocessable Entity', code: 'RULE_CONSTRAINT', message }),
+    );
+
+    const first = await syncQueue(DC, { currentUserId: USER });
+
+    expect(first.rejected).toBe(1);
+    const [parked] = await listQueue(DC, USER);
+    expect(parked!.syncStatus).toBe('rejected');
+    expect(JSON.stringify(parked!.failure)).toContain("layer's owner can open the rules and save them again");
+
+    // The owner saves the rules again; the collector taps Retry and Sync now (which skips the wait).
+    await retryRejected(parked!);
+    fetchMock.mockResolvedValue(json(201, { ok: true }));
+    const second = await syncQueue(DC, { currentUserId: USER, manual: true });
+    expect(second.synced).toBe(1);
+    expect(await listQueue(DC, USER)).toEqual([]);
   });
 
   it('keeps a server error retryable and counts the attempt', async () => {

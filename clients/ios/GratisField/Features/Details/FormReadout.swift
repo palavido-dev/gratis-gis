@@ -55,7 +55,7 @@ enum FormReadout {
                                 _ names: [String: String]) -> [ReadoutRow] {
         if states[q.id]?.visible == false { return [] }
         switch q.kind {
-        case .note, .divider, .skipped, .unsupported:
+        case .note, .divider, .skipped, .unsupported, .imageDisplay:
             return []
         case .group, .page:
             return q.children.flatMap { rowsFor($0, response, states, words, names) }
@@ -125,7 +125,9 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
-        case .selectMany:
+        case .imageChoice:
+            shown = q.multi ? AnswerCodec.toChoices(answer).map { label(q, $0) }.joined(separator: ", ") : label(q, AnswerCodec.toText(answer))
+        case .selectMany, .ranking:
             let joined = AnswerCodec.toChoices(answer).map { label(q, $0) }.joined(separator: ", ")
             shown = joined.isEmpty ? AnswerCodec.toText(answer) : joined
         default:

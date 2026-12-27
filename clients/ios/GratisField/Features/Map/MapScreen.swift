@@ -253,6 +253,8 @@ struct MapScreen: View {
     @State private var showMore = false
     /// The "Download this area" sheet, and the map's view it takes the box from.
     @State private var showDownload = false
+    /// A picked draft whose collection is no longer on the phone: say why, and offer the download. The draft stays.
+    @State private var draftIssue: DraftIssue?
     @State private var moreChoice: MoreChoice?
     /// Scan to find: the scanner, and what it found, acted on once its cover has gone.
     @State private var showScan = false
@@ -550,6 +552,15 @@ struct MapScreen: View {
         withDetails
             .sheet(isPresented: $showList, onDismiss: { listSheetLeft() }) { listSheet }
             .sheet(isPresented: $showDownload) { downloadSheet }
+            .alert(Text(draftIssue == .layerGone ? "draft_layer_gone_title" : "draft_needs_download_title"),
+                   isPresented: Binding(get: { draftIssue != nil }, set: { if !$0 { draftIssue = nil } })) {
+                // Offline there is nothing to offer but the reason, and a removed layer does not come back by downloading; the draft stays.
+                if draftIssue == .needsDownload, connectivity.online { Button("draft_needs_download_action") { showDownload = true } }
+                Button("dialog_cancel", role: .cancel) {}
+            } message: {
+                if draftIssue == .layerGone { Text("draft_layer_gone_body") }
+                else if connectivity.online { Text("draft_needs_download_body") } else { Text("draft_needs_download_offline") }
+            }
             .onChange(of: viewArea) { _ in refreshList() }
             .onChange(of: model.visible) { _ in refreshList() }
             .onChange(of: showList) { open in
@@ -1091,7 +1102,10 @@ struct MapScreen: View {
         guard let id = reopen.sheetDismissed(), let support else { return }
         Task {
             captureError = nil
-            do { formModel = try await building { try await support.resumeDraft(id) } } catch { captureError = error.localizedDescription }
+            do { formModel = try await building { try await support.resumeDraft(id) } }
+            catch is DraftNeedsDownload { draftIssue = .needsDownload }
+            catch is DraftLayerGone { draftIssue = .layerGone }
+            catch { captureError = error.localizedDescription }
             await loadDrafts()
         }
     }

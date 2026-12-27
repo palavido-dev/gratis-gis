@@ -12,8 +12,8 @@ import java.io.File
  * copy is what is sent); this one is for the person, and is never read back by the app.
  */
 fun interface GalleryCopy {
-  /** Copy [file] into the gallery as [displayName]. May throw; the caller treats a failure as "no copy". */
-  fun copy(file: File, displayName: String, takenAtMs: Long)
+  /** Copy [file] into the gallery as [displayName]. True when a copy was really made. May throw; a failure is "no copy". */
+  fun copy(file: File, displayName: String, takenAtMs: Long): Boolean
 }
 
 /**
@@ -23,8 +23,8 @@ fun interface GalleryCopy {
  */
 class MediaStoreGalleryCopy(private val resolver: ContentResolver) : GalleryCopy {
 
-  override fun copy(file: File, displayName: String, takenAtMs: Long) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+  override fun copy(file: File, displayName: String, takenAtMs: Long): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
     val values = ContentValues().apply {
       put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
       put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -37,6 +37,7 @@ class MediaStoreGalleryCopy(private val resolver: ContentResolver) : GalleryCopy
     try {
       resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("The gallery gave no file")
       resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+      return true
     } catch (t: Throwable) {
       runCatching { resolver.delete(uri, null, null) }
       throw t

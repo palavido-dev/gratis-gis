@@ -103,6 +103,8 @@ comment and not a failure.
 | Feature | Android | iOS | Platform limit |
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
+| Entry screen with the aerial photo, one Sign in button, Scan a QR code, Try the public demo, and Welcome back with Continue for a saved portal | yes | yes | |
+| Sign-in goes straight to the portal's required identity provider, with an emergency local sign-in and plain words for a refused password sign-in | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
 | Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
 | Collections list with search and previews | yes | yes | |
@@ -133,6 +135,7 @@ comment and not a failure.
 | Consent, name and address questions answered on the phone | yes | yes | |
 | Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |
 | Photos, signatures, audio and files answered inside a repeating group's entries | yes | yes | |
+| A choice question whose pick list is not on the phone fetches it when the form opens (online), and otherwise says in plain words that the list was not downloaded | yes | yes | |
 | Collections and utility network lists read to the end, a page at a time, with nothing tidied up after a partial list | yes | yes | |
 | A form says up front which required question the phone cannot answer, and after Submit which optional ones were left blank | yes | yes | |
 | A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |
@@ -144,6 +147,7 @@ comment and not a failure.
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
 | Tap mode | yes | yes | |
+| Collection page as status tiles (To send, Drafts, My submissions, Open on the map, Offline areas, Tap mode) with notices for offline, refused photos and no right to add | yes | yes | On a form collection with a map, Open on the map is a tile; on a map collection it is the main button |
 | Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
@@ -157,9 +161,11 @@ comment and not a failure.
 | Storage screen in Account | yes | yes | |
 | Left-handed controls, theme and screen-on setting | yes | yes | |
 | Remove a collection from the phone (confirm, space freed) | yes | yes | |
+| A draft of a removed collection says why it cannot open and offers the download | yes | yes | |
 | Outbox conflict re-apply, summary line and server-state rows | yes | yes | |
 | Unsent counts in the map header and collection lists | yes | yes | |
 | Pick up an unfinished shape after the app was closed | yes | yes | |
+| An unfinished edit of a record is kept after the app closes, with its new files, and comes back when the record is opened again | yes | yes | |
 | Snap the placing pin to features and the shape being drawn | yes | yes | |
 | Location and instruments screen (satellites, HDOP, corrections) | yes | yes | On iOS, satellites, HDOP and corrections show only with an external receiver, because iOS does not report them for the phone's own GPS |
 | Track log with recent tracks and GPX share | yes | yes | |

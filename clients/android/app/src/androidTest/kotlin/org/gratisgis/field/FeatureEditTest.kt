@@ -5,7 +5,6 @@ import android.Manifest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +28,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.ui.details.EditDrafts
+import org.gratisgis.field.ui.details.FeatureLoader
+import org.gratisgis.field.ui.details.FeatureRef
+import org.gratisgis.field.ui.details.FeatureResult
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.testing.FixturePortal
 import org.gratisgis.field.core.testing.FixtureTokens
@@ -56,7 +59,7 @@ import org.junit.runner.RunWith
 class FeatureEditTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
@@ -73,8 +76,13 @@ class FeatureEditTest {
 
   @After
   fun tearDown() {
-    portal.existingAttachments = 0
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    // Closing the screen can queue a last write: close it first, then wait for every queued write, then empty the
+    // app-wide photo list, which the next test's models would watch.
     scenario?.close()
+    runBlocking { EditDrafts.settle() }
+    app.photoResults.photos.value.keys.toList().forEach { app.photoResults.clear(it) }
+    portal.existingAttachments = 0
     app.useLocationSource(null)
     app.connectivity.setOverride(null)
   }
@@ -114,6 +122,248 @@ class FeatureEditTest {
     compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement(text)
     compose.onNodeWithTag("form.submit").performClick()
     flow.settle()
+  }
+
+  private fun soilForm(required: Boolean) = """
+    {"schemaVersion":1,"id":"${ids.FORM}","title":"Soil",
+     "questions":[{"id":"name","type":"text","label":"Name"},
+       {"id":"soil","type":"select-one","label":"Soil","required":$required,"pickListId":"pl1","choices":[]}]}
+  """.trimIndent()
+
+  private fun holdPickList() = runBlocking(Dispatchers.IO) {
+    app.db.forms().upsert(
+      org.gratisgis.field.core.database.FormEntity(
+        org.gratisgis.field.feature.sync.PickListRefs.key(scope, "pl1"),
+        """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}""",
+        null,
+        java.time.Instant.now().toString(),
+      ),
+    )
+  }
+
+  @Test
+  fun anEditOfAFormWithAPickListOffersItsChoicesAndSavingWithoutTouchingItSendsNoChangeForIt() {
+    openMap(soilForm(required = false))
+    holdPickList()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.choice.soil.clay")
+    flow.waitForTag("form.choice.soil.sand")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val sent = Json.parseToJsonElement(queue().single { it.op == "update" }.propertiesJson!!).jsonObject
+    assertEquals("Pool A renamed", sent["name"]!!.jsonPrimitive.content)
+    assertTrue("a question left alone is not part of the update", "soil" !in sent)
+  }
+
+  @Test
+  fun anEditWhoseRequiredListIsMissingStaysOpenAndSaysTheChangeIsNotSaved() {
+    openMap(soilForm(required = true))
+    tapFirstPoint()
+    editName("Pool A renamed")
+    flow.waitForTag("form.message")
+    assertTrue("nothing was queued", queue().none { it.op == "update" })
+  }
+
+  @Test
+  fun aListThatArrivesWhenSavingAnEditIsFilledInPlaceAndTheSaveKeepsTheVersionTheEditBeganOn() {
+    openMap(soilForm(required = true))
+    tapFirstPoint()
+    editName("Pool A renamed")
+    flow.waitForTag("form.message")
+    portal.pickLists["pl1"] = """{"version":3,"entries":[{"code":"clay","label":"Clay"},{"code":"sand","label":"Sand"}]}"""
+    app.connectivity.setOverride(null)
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitForTag("form.choice.soil.clay")
+    // The record is not read again: what was typed is still there and the edit still begins on its first version.
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A renamed")
+    flow.tap("form.choice.soil.clay")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("clay") && row.propertiesJson!!.contains("Pool A renamed"))
+  }
+
+  private fun drafts() = runBlocking(Dispatchers.IO) { app.db.forms().withPrefix("editdraft/") }
+
+  @Test
+  fun anUnfinishedEditIsStillThereAfterTheAppClosesAndSavesAgainstTheVersionItBeganOn() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A half done")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+
+    // The app closes with the edit unfinished, and opens again.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().assertTextContains("Pool A half done")
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    assertEquals("obs-feat-point-1", row.baseObservationId)
+    assertTrue(row.propertiesJson!!.contains("Pool A half done"))
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  @Test
+  fun aPhotoTakenInAnUnfinishedEditIsStillThereAfterTheAppClosesAndGoesWhenSaved() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    // The app closes with the edit unfinished, and opens again: the photo is still held for it.
+    scenario?.close()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the photo released to be sent") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state != BlobStates.HELD }
+    flow.waitFor(what = "the draft gone once saved") { drafts().isEmpty() }
+  }
+
+  /** Makes an unfinished edit with one photo, closes the app, and returns the record's reference. */
+  private fun leaveAnEditWithAPhoto(): FeatureRef {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    scenario?.close()
+    scenario = null
+    // The first screen's last writes are still queued: wait for them, so none lands after a test changes the row.
+    runBlocking { EditDrafts.settle() }
+    return FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", drafts().single().id.substringAfterLast('/'))
+  }
+
+  private fun reopenTheEditOfAnUnreadableDraft(brokenAs: (String) -> String = { "not an edit, but it names $it" }): Pair<org.gratisgis.field.core.database.BlobEntity, String> {
+    leaveAnEditWithAPhoto()
+    val photo = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    val row = drafts().single()
+    val broken = brokenAs(photo.id)
+    runBlocking(Dispatchers.IO) { app.db.forms().upsert(row.copy(schemaJson = broken)) }
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.message")
+    // A setup that went wrong fails here, plainly, and does not look like a save that damaged the row.
+    assertEquals("the broken row is there before anything is typed", broken, drafts().single().schemaJson)
+    return photo to broken
+  }
+
+  @Test
+  fun aSaveLeavesTheFilesOfAKeptEditThatCannotBeReadHeldAndUnsent() = saveBesideAnUnreadableEdit { "not an edit, but it names $it" }
+
+  @Test
+  fun aSaveBesideAnEmptyKeptEditLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { "" }
+
+  @Test
+  fun aSaveBesideAKeptEditCutOffInsideAFileIdLeavesItsFilesHeld() = saveBesideAnUnreadableEdit { """{"edit":"{\"photos\":{\"_attachments\":[\"${it.dropLast(6)}""" }
+
+  private fun saveBesideAnUnreadableEdit(brokenAs: (String) -> String) {
+    val (photo, broken) = reopenTheEditOfAnUnreadableDraft(brokenAs)
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A renamed")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.settle()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) }?.state)
+    assertEquals("the unreadable row is untouched by a save", broken, drafts().single().schemaJson)
+  }
+
+  @Test
+  fun aConfirmedDiscardRemovesAKeptEditThatCannotBeReadAndItsFiles() {
+    val (photo, _) = reopenTheEditOfAnUnreadableDraft()
+    // Back asks first, and a cancel changes nothing.
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.cancel")
+    assertEquals(1, drafts().size)
+    compose.onNodeWithTag("form.back").performClick()
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the kept edit removed") { drafts().isEmpty() }
+    assertEquals(null, runBlocking(Dispatchers.IO) { app.db.blobs().get(photo.id) })
+  }
+
+  @Test
+  fun aRecordThatDoesNotLoadKeepsItsKeptEditUnlessThePortalSaysItIsGone() {
+    val ref = leaveAnEditWithAPhoto()
+    val loader = FeatureLoader(app)
+
+    // The download was removed: the phone has no such record, which is not the same as the portal deleting it.
+    val layers = runBlocking(Dispatchers.IO) { app.db.layers().forCollection(ids.COLLECTION) }
+    runBlocking(Dispatchers.IO) { app.db.layers().deleteForCollection(ids.COLLECTION) }
+    assertEquals(FeatureResult.Gone, runBlocking { loader.loadResult(ref) })
+    assertEquals(1, drafts().size)
+    runBlocking(Dispatchers.IO) { app.db.layers().upsertAll(layers) }
+
+    // A collection drawn live: no answer is no answer, and only the portal's own "not there" is a deletion.
+    val collection = runBlocking(Dispatchers.IO) { app.db.collections().get(ids.COLLECTION) }!!
+    runBlocking(Dispatchers.IO) {
+      app.db.features().deleteForCollection(ids.COLLECTION)
+      app.db.collections().upsert(collection.copy(downloadedAt = null))
+    }
+    app.connectivity.setOverride(true)
+    portal.networkDown = true
+    assertEquals(FeatureResult.Unreachable, runBlocking { loader.loadResult(ref) })
+    portal.networkDown = false
+    assertEquals(FeatureResult.Deleted, runBlocking { loader.loadResult(ref) })
+    assertEquals("none of that removes the kept edit", 1, drafts().size)
+  }
+
+  @Test
+  fun anotherPersonOnTheSamePhoneHasTheirOwnKeptEdit() {
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "g1")
+    assertTrue(EditDrafts.key(scope, ref) != EditDrafts.key(AccountScope("someone-else", scope.portal), ref))
+    assertTrue(EditDrafts.key(scope, ref) != EditDrafts.key(AccountScope(scope.userId, AccountScope.portalKey("https://other.example/api")), ref))
+    assertTrue(EditDrafts.key(scope, ref).startsWith(org.gratisgis.field.core.database.EditDraftKeys.prefix(scope, ids.COLLECTION)))
+  }
+
+  @Test
+  fun anEditThatIsDiscardedLeavesNoDraft() {
+    openMap()
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement("Pool A thrown away")
+    flow.waitFor(what = "the draft kept on the phone") { drafts().isNotEmpty() }
+    flow.tap("form.back")
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
+    flow.waitFor(what = "the draft removed") { drafts().isEmpty() }
   }
 
   @Test
@@ -503,14 +753,25 @@ class FeatureEditTest {
     id
   }
 
+  /**
+   * Edit models made by these tests live in a store that is cleared after each test. One that stayed alive would go on
+   * watching the app-wide photo list and write its own kept edit for the same record when a later test adds a photo.
+   */
+  private val modelStore = androidx.lifecycle.ViewModelStore()
+
   private fun openEditModel(restored: String?): org.gratisgis.field.ui.details.FeatureEditViewModel {
     lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
-      vm = org.gratisgis.field.ui.details.FeatureEditViewModel(
-        app,
-        org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
-        restored,
-      )
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.details.FeatureEditViewModel(
+            app,
+            org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
+            restored,
+          ) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.details.FeatureEditViewModel::class.java]
     }
     flow.waitFor(what = "the edit form to load") { !vm.state.value.busy && vm.state.value.model != null }
     return vm
@@ -528,6 +789,143 @@ class FeatureEditTest {
     assertTrue("a restored edit counts as touched", vm.isDirty())
     assertEquals(listOf(held), vm.state.value.attachments)
     assertTrue("the photo taken in the edit is kept", runBlocking(Dispatchers.IO) { app.db.blobs().get(held) } != null)
+  }
+
+  @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNothingMore() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val vm = openEditModel(null)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    // Voice "done" said twice calls submit twice, with no button between them.
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit { done.incrementAndGet() }
+      vm.submit { done.incrementAndGet() }
+    }
+    flow.waitFor(what = "the update queued") { queue().any { it.op == "update" } }
+    Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
+    assertEquals("one update, not two", 1, queue().count { it.op == "update" })
+  }
+
+  @Test
+  fun aSecondSubmitWhileTheFirstIsRunningSendsNoSecondCopyOfANewRecord() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, null, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Said twice"), "Said twice")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Said twice" }
+    val done = java.util.concurrent.atomic.AtomicInteger(0)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm.submit({ done.incrementAndGet() })
+      vm.submit({ done.incrementAndGet() })
+    }
+    flow.waitFor(what = "the insert queued") { queue().any { it.op == "insert" } }
+    Thread.sleep(1_500)
+    assertEquals("the second submit is turned away, so done runs once", 1, done.get())
+    assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
+  }
+
+  private val repeatingVoiceForm = """
+    {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Visits survey",
+     "questions":[{"id":"visits","type":"group","label":"Visits","repeat":{"min":0},
+       "children":[{"id":"note","type":"text","label":"Note"},{"id":"memo","type":"audio","label":"Memo"}]}]}
+  """.trimIndent()
+
+  private fun visitCount(vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel) =
+    (vm.state.value.snapshot.response["visits"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+
+  @Test
+  fun aRecordingStartedInAnEntryOfARealFormFindsItsEntryAfterTheFormIsTornDown() {
+    openMap(repeatingVoiceForm)
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, null, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.addEntry("visits")
+    flow.waitFor(what = "the first entry") { visitCount(vm) == 1 }
+    vm.addEntry("visits")
+    flow.waitFor(what = "the second entry") { visitCount(vm) == 2 }
+    // The recording starts in the second entry.
+    val target = vm.photoTarget("visits[1].memo")
+    assertTrue("the target names the entry by its id", target.entryKeys.containsKey("visits"))
+    assertNotNull("and the family of the form's ids", target.entryLineage)
+    // The first entry is removed while the recording runs: the entry it began in is now the first.
+    vm.removeEntry("visits", 0)
+    flow.waitFor(what = "the first entry to be removed") { visitCount(vm) == 1 }
+    val draftId = vm.state.value.draftId
+    flow.waitFor(what = "the draft with the entry ids to be stored") {
+      runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) }?.responseJson?.contains("_entryIds") == true
+    }
+
+    // The recorder had started its shot (that is how the form knows a clip is coming) when the screen is torn down.
+    val shot = app.photoResults.shotStarted(target.recordKey)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    val clip = runBlocking(Dispatchers.IO) {
+      org.gratisgis.field.feature.camera.MediaSaver(app.blobStore).saveBytes(target, scope, byteArrayOf(1, 2, 3), "m4a", "audio/mp4", "clip.m4a")
+    }
+    // The clip arrives the way a finished recording does: into the closing form's hand-over or the stored draft.
+    val delivered = runBlocking(Dispatchers.IO) {
+      org.gratisgis.field.feature.camera.AudioDelivery.deliver(app.photoResults, shot, target, clip.id, late = org.gratisgis.field.ui.formcapture.LateClips(app))
+    }
+    app.photoResults.shotEnded(target.recordKey, shot)
+    assertTrue("the clip is taken, not thrown away", delivered)
+    flow.waitFor(timeoutMs = 60_000, what = "the clip to be in the stored draft") {
+      runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) }?.responseJson?.contains(clip.id) == true
+    }
+
+    val stored = checkNotNull(runBlocking(Dispatchers.IO) { app.db.drafts().get(draftId) })
+    val visits = Json.parseToJsonElement(stored.responseJson).jsonObject["visits"]!!.jsonArray
+    assertEquals("one entry is left", 1, visits.size)
+    assertEquals(
+      "the clip is in the entry it began in, now the first", listOf(clip.id),
+      visits[0].jsonObject["memo"]!!.jsonArray.map { it.jsonPrimitive.content },
+    )
+    assertNotNull("and the file is still held", runBlocking(Dispatchers.IO) { app.db.blobs().get(clip.id) })
+  }
+
+  @Test
+  fun anEditRestoredAfterAKillNeverTakesOverAKeptEditThatCannotBeRead() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")
+    val key = EditDrafts.key(scope, ref)
+    val held = heldAttachment()
+    val broken = "not an edit, but it names $held"
+    runBlocking(Dispatchers.IO) { app.db.forms().upsert(org.gratisgis.field.core.database.FormEntity(key, broken, null, "t")) }
+    val saved = """{"answers":{"name":"Typed before the kill"},"photos":{},"attachments":["$held"]}"""
+
+    val vm = openEditModel(saved)
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Typed again"), "Typed again")
+    flow.waitFor(what = "the answer to be taken") { vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content == "Typed again" }
+    runBlocking { EditDrafts.settle() }
+
+    assertEquals("the unreadable row is not overwritten", broken, runBlocking(Dispatchers.IO) { app.db.forms().get(key) }?.schemaJson)
+    assertEquals("and the photo it names is still held", BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(held) }?.state)
   }
 
   @Test

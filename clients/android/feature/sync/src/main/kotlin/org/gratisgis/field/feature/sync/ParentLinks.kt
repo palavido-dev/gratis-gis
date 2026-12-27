@@ -47,11 +47,19 @@ object LayerRules {
     read: Map<String, JsonElement>,
     now: String,
   ) {
+    db.forms().upsert(entity(db, collectionId, read, now))
+  }
+
+  /** The row [store] would write, for a caller that saves it together with other rows. */
+  suspend fun entity(
+    db: FieldDatabase,
+    collectionId: String,
+    read: Map<String, JsonElement>,
+    now: String,
+  ): FormEntity {
     val kept = load(db, collectionId).filterKeys { it !in read.keys }
     val withRules = read.filterValues { it is JsonArray && it.isNotEmpty() }
-    db.forms().upsert(
-      FormEntity(id = key(collectionId), schemaJson = encode(kept + withRules), requiredEngineVersion = null, cachedAt = now),
-    )
+    return FormEntity(id = key(collectionId), schemaJson = encode(kept + withRules), requiredEngineVersion = null, cachedAt = now)
   }
 
   /** The enabled `link` rules of a layer's rules array. */

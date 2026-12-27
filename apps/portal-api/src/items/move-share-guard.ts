@@ -38,3 +38,16 @@ export function blocksForOpenMove(
 
 export const MOVE_SHARE_MESSAGE =
   'This layer is being moved to GratisGIS. It stays private to the person moving it until the move is switched, so it cannot be shared, made visible to the organization or public, or put in a map, app or collection that others can open.';
+
+/** Said when a move cannot start because the layer is already open to other people. */
+export const MOVE_START_SHARED_MESSAGE =
+  'This layer is already shared (it is public, organization wide, shared with someone, or used by a shared map, app, form or collection). ' +
+  'Make it private, and take it out of anything shared, before moving it to GratisGIS.';
+
+/**
+ * Starting a move is the only protection for the anonymous paths (public pages, OGC, WMS, WMTS, STAC, open
+ * data, the anonymous FeatureServer, the public proxy): they decide on `access === 'public'` alone and never
+ * ask the shared access check above. A layer that is already public when a move starts would stay open to
+ * anyone, half-copied. So a move may only start on a layer nobody else can reach. See
+ * move-public-paths.spec.ts, which fails when a new file starts deciding on public access.
+ */

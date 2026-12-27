@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncGeneration = 0
     /// The record saved last, for the Undo bar. Cleared when the bar goes away.
     @Published var lastCapture: LastCapture?
+    /// A short notice about something that happened after its form was left (a recording that could not be added).
+    @Published var lateNotice: String?
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
@@ -93,12 +95,22 @@ final class AppModel: ObservableObject {
     let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
+
+    /// Asks the portal for a pick list a form needs and the phone does not hold. nil answer: it could not be had now.
+    /// Not asked at all when the phone knows it has no route.
+    var pickListFetcher: (String) async -> PickListRefs.Fetched? {
+        { [weak self] id in
+            guard let self, self.pickListNet.online, let item = try? await self.client?.getItem(id: id) else { return nil }
+            return PickListRefs.Fetched(type: item.type, data: item.data)
+        }
+    }
+    private let pickListNet = ConnectivityMonitor()
     /// The utility networks of the signed-in account. Nothing starts until a network is opened.
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
     private let web: WebAuthenticating
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private let session: URLSession
 
     private enum Key {
@@ -155,6 +167,10 @@ final class AppModel: ObservableObject {
         location.attach(external: gnss)
         applyManagedConfig()
         applyFieldPolicy()
+        // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+        // Every read of a pick list waits for this; it runs off the main thread.
+        let db = self.database
+        db.pickListsMigrated = Task.detached { await PickListRefs.migrate(db: db) }
     }
 
     private let managed: () -> ManagedConfig
@@ -326,6 +342,7 @@ final class AppModel: ObservableObject {
     func connect(to info: PortalInfo) {
         client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
         PortalTileAuth.setApiBase(client?.apiBaseUrl)
+        FormPictures.shared.attach(client: client, scope: { [weak self] in await self?.accountScope() })
     }
 
     /// The signed-in user and the portal they signed in to, or nil when signed out.
@@ -352,7 +369,9 @@ final class AppModel: ObservableObject {
 
     private var downloadModels: [String: DownloadModel] = [:]
     private var phoneAreaModels: [String: PhoneAreaViewModel] = [:]
-    private let collectionLocks = CollectionLocks()
+    let collectionLocks = CollectionLocks()
+    /// True while a clear of the accounts to clear is running (tests wait on it).
+    private(set) var clearRunning = false
     var engine: FieldEngine?
 
     /// The download state for one collection, kept so a run survives leaving its page.
@@ -400,7 +419,8 @@ final class AppModel: ObservableObject {
         let downloader = OfflineDownloader(
             api: client, db: self.database, supportDir: supportDir,
             schemaHash: { try await engine.schemaHash(fields: $0) },
-            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
         // The lock and the background task cover the records only. The wait for the portal to build the map can take
         // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
         onPhase(.records)
@@ -448,7 +468,8 @@ final class AppModel: ObservableObject {
             let downloader = OfflineDownloader(
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
-                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
             return try await downloader.download(item, scope: scope, onProgress: onProgress)
         }
     }
@@ -486,7 +507,8 @@ final class AppModel: ObservableObject {
                 let downloader = OfflineDownloader(
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
-                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
                 MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
@@ -522,7 +544,10 @@ final class AppModel: ObservableObject {
             StartInfo.Waiting(id: row.id, layerLabel: layers.first { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey }?.label,
                               status: OutboxStatus(row.syncStatus), queuedAt: row.queuedAt)
         }
-        return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty, waiting: waiting)
+        let refused = ((try? await database.blobs(scope: scope)) ?? [])
+            .filter { $0.collectionId == collectionId && $0.fieldKey != nil && $0.state == BlobStates.rejected }.count
+        return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty,
+                         canAdd: layers.isEmpty || layers.contains { $0.addable }, refusedPhotos: refused, waiting: waiting)
     }
 
     /// Scan to find: the features of a collection that carry a scanned code.
@@ -554,7 +579,7 @@ final class AppModel: ObservableObject {
             var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
             // The map's layer looks from the copy saved on the phone, so the symbols work offline.
             let specs = await repo.layerSpecs(collectionId: collectionId)
-            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db, scope: scope)
             for i in rows.indices {
                 let r = rows[i]
                 let spec = specs[r.layerId]
@@ -906,7 +931,7 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher,
                                                                scannedCode: scanned, classPreset: placed.template.preset)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
@@ -923,7 +948,7 @@ final class AppModel: ObservableObject {
                         heldNames = held.names
                     }
                 }
-                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, names: heldNames)
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, scope: await self.accountScope(), names: heldNames)
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
@@ -993,10 +1018,10 @@ final class AppModel: ObservableObject {
                         let children = Self.unsentChildren(of: record.globalId, in: all, scope: scope)
                         if try await db.discardUnsentRows(collectionId: collectionId, ids: (own + children).map(\.id)) {
                             await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
-                                                            layerKey: record.layer.layerKey, globalId: record.globalId)
+                                                            layerKey: record.layer.layerKey, globalId: record.globalId, forgettingEditOf: scope)
                             for child in children {
                                 await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: child.dataLayerId, layerKey: child.layerKey,
-                                                                globalId: child.globalId)
+                                                                globalId: child.globalId, forgettingEditOf: scope)
                             }
                             return
                         }
@@ -1011,7 +1036,7 @@ final class AppModel: ObservableObject {
                 // An unsent feature deleted on the phone never existed on the portal: its files go with it.
                 if outcome == .annihilated {
                     await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                                    globalId: record.globalId)
+                                                    globalId: record.globalId, forgettingEditOf: scope)
                 }
                 // Records added under it on this phone and not sent yet go with it, so they never reach the portal pointing
                 // at a feature that is gone. Sent ones go with it on the portal. Found in the queue by their key to it, so a
@@ -1025,7 +1050,7 @@ final class AppModel: ObservableObject {
                                                globalId: row.globalId, geometry: nil, properties: nil, schemaHash: row.schemaHash, scope: scope,
                                                baseObservationId: nil)
                         if (try? await queue.enqueue(drop)) == .annihilated {
-                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId, forgettingEditOf: scope)
                         }
                     }
                 }
@@ -1042,7 +1067,7 @@ final class AppModel: ObservableObject {
                                                    schemaHash: child?.schemaHash ?? row.schemaHash, scope: scope, baseObservationId: nil)
                             if (try? await queue.enqueue(drop)) == .annihilated {
                                 await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: link.dataLayerId, layerKey: link.childLayerKey,
-                                                                globalId: row.globalId)
+                                                                globalId: row.globalId, forgettingEditOf: scope)
                             }
                         }
                     }
@@ -1064,7 +1089,7 @@ final class AppModel: ObservableObject {
                 }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: start?.geometry, fix: start?.fix, relatedTo: parent)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeTable: { [weak self] collectionId, dataLayerId, layerKey in
@@ -1075,21 +1100,26 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: String(localized: "msg_form_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: nil, fix: nil)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeEdit: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_edit")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
                       let collection = try await db.collection(id: collectionId) else {
-                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
+                    // A record that is not here does not take the person's unsaved edit with it: it stays until they discard it.
+                    var dataLayerId = layerId, layerKey = ""
+                    if let slash = layerId.lastIndex(of: "/") { dataLayerId = String(layerId[..<slash]); layerKey = String(layerId[layerId.index(after: slash)...]) }
+                    let key = EditDraft.key(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+                    if case .none = await EditDraft.read(db: db, key: key) { throw FormEngineError(message: String(localized: "msg_feature_gone")) }
+                    throw FormEngineError(message: String(localized: "edit_deleted_with_draft"))
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 let model = try await FormCaptureModel.prepare(
-                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher,
                     existingAttachments: { [weak self] in
                         // Best effort: with no answer the form simply does not say how many the record has.
                         guard let client = self?.client else { return nil }
@@ -1131,7 +1161,7 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = await Self.titledLayers(db, titles, collectionId)
                 let specs = await titles.layerSpecs(collectionId: collectionId)
-                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db, scope: scope)
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 var out: [DraftSummary] = []
                 for row in rows {
@@ -1149,7 +1179,7 @@ final class AppModel: ObservableObject {
                         let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
                         let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                         layerKey: layer.layerKey, globalId: row.id, includeHeld: true)
-                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, names: held.names)
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, scope: scope, names: held.names)
                         var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
                                                          properties: answers, geometry: shape, queued: false)
                         built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
@@ -1168,15 +1198,19 @@ final class AppModel: ObservableObject {
                 guard let draft = try await db.draft(id: id), scope.ownsDraft(draft) else {
                     throw FormEngineError(message: String(localized: "msg_draft_gone"))
                 }
-                guard let collection = try await db.collection(id: draft.collectionId),
-                      let layer = try await Self.titledLayers(db, titles, draft.collectionId).first(where: {
-                          $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
-                      }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
+                // A collection that is not on the phone (removed from it) has no layers or form to open: the draft is kept, and
+                // the person is told to download the collection again. A downloaded collection without the layer is another thing.
+                let stored = try await db.collection(id: draft.collectionId)
+                let layers = try await Self.titledLayers(db, titles, draft.collectionId)
+                guard let collection = stored, !layers.isEmpty else { throw DraftNeedsDownload() }
+                guard let layer = layers.first(where: { $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey }) else {
+                    throw DraftLayerGone()
+                }
                 let setup = FormCaptureSetup(
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
                     fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore, fetchPickList: pickListFetcher)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             discardDraft: { id in
@@ -1199,7 +1233,13 @@ final class AppModel: ObservableObject {
                 location.requestPermission()
                 return location.hold()
             },
-            copyToGallery: { [settings] in settings.saveToGallery })
+            copyToGallery: { [settings] in settings.saveToGallery },
+            currentScope: { [weak self] in await self?.accountScope() },
+            notify: { [weak self] text in self?.lateNotice = text })
+        // A recording that ends after its form was left finds the form again here, or its stored draft.
+        OpenRecords.shared.register(model.openKey, model)
+        model.photos?.formIsOpen = { [weak model] in model?.isOpen ?? false }
+        model.attachments?.photos.formIsOpen = { [weak model] in model?.isOpen ?? false }
         model.photos?.environment = environment
         model.onInserted = { [weak self] row, leftBlank in
             self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
@@ -1326,7 +1366,8 @@ final class AppModel: ObservableObject {
             let downloader = OfflineDownloader(
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
-                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+            pictures: FormPictures.shared.keeper)
             return try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
         }
     }
@@ -1363,7 +1404,7 @@ final class AppModel: ObservableObject {
     /// What taking a collection off this phone would lose, for the confirmation.
     func removalPreview(collectionId: String) async -> RemovalPreview? {
         guard let scope = await accountScope(), let supportDir = try? FieldDatabase.supportDirectory() else { return nil }
-        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir).preview(scope: scope, collectionId: collectionId)
+        return await CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir, pictures: FormPictures.shared.keeper).preview(scope: scope, collectionId: collectionId)
     }
 
     /// The collection's saved utility network, when there is one and no other collection downloaded on this phone links to
@@ -1397,16 +1438,17 @@ final class AppModel: ObservableObject {
 
     /// Take a collection off this phone. False when a send is using part of it right now (nothing is changed).
     /// `alsoNetwork` is a saved utility network to remove with it, when the person chose that.
-    func removeCollection(collectionId: String, alsoNetwork: String? = nil) async throws -> Bool {
+    func removeCollection(collectionId: String, alsoNetwork: String? = nil, confirmed: RemovalPreview? = nil) async throws -> CollectionRemoval.Result {
         guard let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         let supportDir = try FieldDatabase.supportDirectory()
-        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir)
-        // Under the collection's lock, so a download of it is not mid-way through writing.
-        let done = try await collectionLocks.withLock(collectionId) {
-            try await removal.remove(scope: scope, collectionId: collectionId)
+        let removal = CollectionRemoval(db: database, blobs: blobStore, supportDir: supportDir, pictures: FormPictures.shared.keeper)
+        // Under the collection's lock, so a download of it is not mid-way through writing. The wait can be long, so the
+        // removal counts unsent work again once it holds the lock.
+        let result = try await collectionLocks.withLock(collectionId) {
+            try await removal.removeConfirmed(scope: scope, collectionId: collectionId, confirmed: confirmed)
         }
-        if done, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
-        return done
+        if result == .removed, let alsoNetwork { await networks.removeCopy(alsoNetwork) }
+        return result
     }
 
     /// What the account holds on this device, for the Account screen's storage block.
@@ -1479,25 +1521,47 @@ final class AppModel: ObservableObject {
     func accountRevoked() async {
         guard let scope = await accountScope() else { return }
         let host = URL(string: portalUrl)?.host ?? portalUrl
-        ClearingMarker.save(ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(),
-                                           clearUnsent: managed().clearsUnsent), defaults)
-        await resumeClearing()
+        // Added to the accounts still to clear, not written over them: another account's clear may be waiting on a download.
+        let marker = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: host, since: Date(), clearUnsent: managed().clearsUnsent)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(defaults), marker), defaults)
+        // Not awaited: this runs inside the portal call that saw the second refusal, and a download holds its collection's
+        // lock across such calls, while the clear takes the same lock. Waiting here would hold both forever, and the
+        // sign-out after this would never happen. The clear goes on apart from the request (Android does the same).
+        Task { await resumeClearing() }
     }
 
     /// Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone.
     func resumeClearing() async {
-        guard let marker = ClearingMarker.load(defaults), let dir = try? FieldDatabase.supportDirectory() else { return }
-        let found = await RevokeClear(db: database, blobs: blobStore, supportDir: dir)
-            .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
-        downloadModels = [:]
-        LayerVisibility.clearAll()
-        CameraMemory.clearAll()
-        clearSessionCaches()
-        var list = HeldWork.removing(heldWorks, scope: marker.scope)
-        if let found { list = HeldWork.replacing(list, with: found) }
-        saveHeld(list)
-        // The held record is saved before the marker goes, so a kill in between only repeats the clear.
-        ClearingMarker.save(nil, defaults)
+        // One clear at a time: a launch-time resume and a revocation clear must not overlap. A marker added while a clear runs
+        // is picked up by that clear's loop, which checks for more and ends with no suspension in between.
+        guard !clearRunning else { return }
+        clearRunning = true
+        defer { clearRunning = false }
+        guard let dir = try? FieldDatabase.supportDirectory() else { return }
+        // Each account is tried once per start: one whose clear keeps failing must not hold up the accounts behind it.
+        var tried: [ClearingMarker] = []
+        while let marker = ClearingMarker.loadAll(defaults).first(where: { !tried.contains($0) }) {
+            tried.append(marker)
+            let found: HeldWork?
+            do {
+                found = try await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks)
+                    .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
+            } catch {
+                // An incomplete clear keeps its marker, so the next start tries again.
+                Logger(subsystem: "org.gratisgis.field", category: "clear")
+                    .error("clearing a removed account failed; it is tried again at the next start: \(String(describing: error), privacy: .public)")
+                continue
+            }
+            downloadModels = [:]
+            LayerVisibility.clearAll()
+            CameraMemory.clearAll()
+            clearSessionCaches()
+            var list = HeldWork.removing(heldWorks, scope: marker.scope)
+            if let found { list = HeldWork.replacing(list, with: found) }
+            saveHeld(list)
+            // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+            ClearingMarker.saveAll(ClearingMarker.removing(ClearingMarker.loadAll(defaults), marker), defaults)
+        }
     }
 
     private func saveHeld(_ list: [HeldWork]) {
@@ -1509,7 +1573,7 @@ final class AppModel: ObservableObject {
     func finishHeld(_ held: HeldWork) async {
         if held.clearUnsent, let dir = try? FieldDatabase.supportDirectory() {
             // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
-            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir).clearHeld(held) {
+            if await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks).clearHeld(held) {
                 saveHeld(HeldWork.removing(heldWorks, scope: held.scope))
             }
         } else {
@@ -1620,7 +1684,7 @@ final class AppModel: ObservableObject {
     @Published var confirmIssuer: IssuerConfirm?
 
     /// What was discovered for a sign-in waiting on the person. Continue uses exactly this, never a second answer.
-    private struct HeldSignIn { let url: String; let info: PortalInfo; let config: OidcConfig }
+    private struct HeldSignIn { let url: String; let info: PortalInfo; let config: OidcConfig; let local: Bool }
     private var held: HeldSignIn?
 
     private func trustedIssuerKey(_ url: String) -> String { "app.trustedIssuer." + SavedPortals.key(url) }
@@ -1634,12 +1698,13 @@ final class AppModel: ObservableObject {
         guard let h = held, !busy else { return }
         held = nil
         confirmIssuer = nil
-        await run(url: h.url, info: h.info, config: h.config)
+        await run(url: h.url, info: h.info, config: h.config, local: h.local)
     }
 
     /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
-    /// portal is confirmed first.
-    func signIn() async {
+    /// portal is confirmed first. When the portal requires its identity provider the page opens straight at it. `local`
+    /// skips that, for the emergency local admin (the same way in as `/signin?local=1` on the web).
+    func signIn(local: Bool = false) async {
         applyManagedConfig(reopen: false)
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
@@ -1667,16 +1732,16 @@ final class AppModel: ObservableObject {
         busy = false
         if SignInTrust.needsConfirm(portalUrl: url, issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl,
                                     trusted: defaults.string(forKey: trustedIssuerKey(url))) {
-            held = HeldSignIn(url: url, info: info, config: config)
+            held = HeldSignIn(url: url, info: info, config: config, local: local)
             let apiHost = SignInTrust.host(info.api.baseUrl)
             confirmIssuer = IssuerConfirm(portalHost: SignInTrust.host(url), issuerHost: SignInTrust.host(info.auth.issuer),
                                           apiHost: apiHost == SignInTrust.host(url) ? nil : apiHost)
             return
         }
-        await run(url: url, info: info, config: config)
+        await run(url: url, info: info, config: config, local: local)
     }
 
-    private func run(url: String, info: PortalInfo, config: OidcConfig) async {
+    private func run(url: String, info: PortalInfo, config: OidcConfig, local: Bool) async {
         busy = true
         error = nil
         defer { busy = false }
@@ -1687,7 +1752,7 @@ final class AppModel: ObservableObject {
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
             rememberFieldPolicy(info)
-            let authorization = try await auth.beginSignIn(config: config)
+            let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
@@ -1709,6 +1774,7 @@ final class AppModel: ObservableObject {
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()
+        FormPictures.shared.clearAll()
     }
 
     func signOut() async {
@@ -1727,6 +1793,8 @@ final class AppModel: ObservableObject {
     /// Everything else keeps `describe`'s text, which the download notes and the logs rely on.
     nonisolated static func friendly(_ error: Error) -> String {
         switch error {
+        case PortalError.auth(let status, let message, _) where ProviderOnly.isRefusal(status: status, message: message):
+            return String(localized: "error_provider_only")
         case PortalError.auth(let status, _, _) where status == 401: return String(localized: "error_session_expired")
         case PortalError.notFound: return String(localized: "error_not_found")
         case let e as PortalError where e.status == 429 || e.status >= 500: return String(localized: "error_server_busy")
@@ -1788,6 +1856,10 @@ struct StartInfo: Equatable {
     var targets: [LayerRecord] = []
     /// False when the device holds no layers of the collection yet (nothing downloaded or prepared).
     var hasLayers = false
+    /// False once the layers are on the device and none takes new records for this account.
+    var canAdd = true
+    /// Photos of this collection the portal refused: nothing else will send them, so the page says so.
+    var refusedPhotos = 0
     var waiting: [Waiting] = []
 }
 

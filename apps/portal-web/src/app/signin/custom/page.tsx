@@ -61,7 +61,7 @@ export default async function CustomSignInConsentPage({
             <input type="hidden" name="state" value={state} />
             <button
               type="submit"
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               {t('auth.customConsentSignInButton', undefined, locale)}
             </button>

@@ -23,6 +23,7 @@ import type { ImportJobsService } from '../import-jobs/import-jobs.service.js';
 import type { IngestService } from '../ingest/ingest.service.js';
 import type { IngestStagingService } from '../ingest/ingest-staging.service.js';
 import type { DataLayerTablesService } from './tables.service.js';
+import { ensureImportJobRow } from '../testing/ensure-import-job-row.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { normalizeGdalProps } from '../ingest/gdal-values.js';
 import { answerHashPage, parseHashRequest } from './row-hash-page.js';
@@ -66,6 +67,11 @@ d('row hashes on a real layer', () => {
 
   const point = (x: number) => ({ type: 'Point', coordinates: [x, 2] });
 
+  const row = async (j: ImportJob): Promise<ImportJob> => {
+    await ensureImportJobRow(pool, j);
+    return j;
+  };
+
   function job(mode: 'append' | 'replace'): ImportJob {
     return {
       id: '31000000-0000-4000-8000-000000000010',
@@ -77,6 +83,11 @@ d('row hashes on a real layer', () => {
       mode,
       idColumn: null,
       guardEdits: false,
+      runId: null,
+      cancelRequestedAt: null,
+      copyCommittedAt: null,
+      commitInfo: null,
+      warning: null,
       createdBy: USER,
       orgId: ORG,
       status: 'running',
@@ -115,6 +126,7 @@ d('row hashes on a real layer', () => {
         updateProgress: async () => undefined,
         markSucceeded: async () => undefined,
         markFailed: async () => undefined,
+        markCancelled: async () => undefined,
         zeroInsertedForCancelled: async () => undefined,
         zeroInsertedForFailed: async () => undefined,
       } as unknown as ImportJobsService,
@@ -193,7 +205,7 @@ d('row hashes on a real layer', () => {
         day: { year: 2026, month: 12, day: 24 },
       },
       { name: '   ', qty: 1.5, seen: { year: 1969, month: 12, day: 31, hour: 23, minute: 59, second: 59.9967, timezone: 100 }, day: null },
-    ]).runJob(job('replace'));
+    ]).runJob(await row(job('replace')));
     const { page } = await hashPage();
     expect(page.rows).toHaveLength(2);
     const byName = (n: string) => page.rows.find((r) => r.cells.name?.[1] === n)!;
@@ -288,8 +300,71 @@ d('row hashes on a real layer', () => {
     expect(all).toHaveLength(3);
     expect(new Set(all).size).toBe(3);
     // A replace with fewer rows leaves only live ones.
-    await worker([{ name: 'only', qty: 2, seen: null, day: null }]).runJob(job('replace'));
+    await worker([{ name: 'only', qty: 2, seen: null, day: null }]).runJob(await row(job('replace')));
     const { page } = await hashPage();
     expect(page.rows).toHaveLength(1);
+  });
+
+  it('reads the shapes of named rows at full precision, tells Z and M, and leaves out rows that are not live', async () => {
+    const exact = '41000000-0000-4000-8000-000000000001';
+    const withZ = '41000000-0000-4000-8000-000000000002';
+    const gone = '41000000-0000-4000-8000-000000000003';
+    const noShape = '41000000-0000-4000-8000-000000000004';
+    const ins = (id: string, kind: string, geomSql: string) =>
+      pool.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         VALUES (gen_random_uuid(), now() - interval '5 second', now() - interval '5 second', $1, $2, $3, '{}'::jsonb, ${geomSql}, 'test', '{}'::jsonb)`,
+        [SCOPE, id, kind],
+      );
+    // A coordinate with nine decimals: a 6 decimal read would move it by about a decimetre.
+    await ins(exact, 'create', `ST_SetSRID(ST_MakePoint(-122.123456789, 37.987654321), 4326)`);
+    await ins(withZ, 'create', `ST_SetSRID(ST_MakePoint(1, 2, 3), 4326)`);
+    await ins(gone, 'create', `ST_SetSRID(ST_MakePoint(5, 5), 4326)`);
+    await pool.query(
+      `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+       VALUES (gen_random_uuid(), now() - interval '2 second', now() - interval '2 second', $1, $2, 'delete', '{}'::jsonb, NULL, 'test', '{}'::jsonb)`,
+      [SCOPE, gone],
+    );
+    await ins(noShape, 'create', 'NULL');
+    const rows = await engine.readShapes({ itemId: ITEM, layerId: LAYER, ids: [exact, withZ, gone, noShape, '41000000-0000-4000-8000-0000000000ff'], asOf: new Date() });
+    const by = new Map(rows.map((r) => [r.id, r] as const));
+    expect(by.has(gone)).toBe(false);                       // deleted
+    expect(by.has('41000000-0000-4000-8000-0000000000ff')).toBe(false);   // never existed
+    const g = JSON.parse(by.get(exact)!.geometry!) as { type: string; coordinates: number[] };
+    expect(g.type).toBe('Point');
+    expect(g.coordinates[0]).toBeCloseTo(-122.123456789, 12);
+    expect(g.coordinates[1]).toBeCloseTo(37.987654321, 12);
+    expect(by.get(exact)!.zmFlag).toBe(0);
+    // The shape with a height comes back in two dimensions, flagged.
+    expect((JSON.parse(by.get(withZ)!.geometry!) as { coordinates: number[] }).coordinates).toHaveLength(2);
+    expect(by.get(withZ)!.zmFlag).toBe(2);
+    expect(by.get(noShape)).toMatchObject({ geometry: null, zmFlag: null });
+    expect(rows.every((r) => !r.tooLarge && !r.notSent)).toBe(true);
+  });
+
+  it('bounds the shapes it answers: a shape over the cap is too large, and a full call leaves the rest to be asked again', async () => {
+    const ids = [1, 2, 3, 4].map((n) => `42000000-0000-4000-8000-00000000000${n}`);
+    const poly = (n: number) =>
+      `ST_SetSRID(ST_GeomFromText('POLYGON((' || (SELECT string_agg(cos(g/${n}.0)::text || ' ' || sin(g/${n}.0)::text, ',') FROM generate_series(0, ${n}) g) || ',1 0))'), 4326)`;
+    // Three small shapes (about 20 points) and one with 20,000 points.
+    const small = `ST_SetSRID(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 1,0 0))'), 4326)`;
+    for (const [i, g] of [small, small, small, poly(20000)].entries()) {
+      await pool.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         VALUES (gen_random_uuid(), now() - interval '5 second', now() - interval '5 second', $1, $2, 'create', '{}'::jsonb, ${g}, 'test', '{}'::jsonb)`,
+        [SCOPE, ids[i]],
+      );
+    }
+    // The 20,000 point shape is about 320 KB; a shape cap of 100 KB makes it too large. Each small one is 93 bytes; a batch cap of 200 sends two.
+    const rows = await engine.readShapes({ itemId: ITEM, layerId: LAYER, ids, asOf: new Date(), maxShapeBytes: 100_000, maxBatchBytes: 200 });
+    const by = new Map(rows.map((r) => [r.id, r] as const));
+    expect(by.get(ids[3]!)).toMatchObject({ tooLarge: true, notSent: false, geometry: null });
+    expect(by.get(ids[0]!)).toMatchObject({ tooLarge: false, notSent: false });
+    expect(by.get(ids[0]!)!.geometry).not.toBeNull();
+    expect(by.get(ids[1]!)!.geometry).not.toBeNull();
+    expect(by.get(ids[2]!)).toMatchObject({ tooLarge: false, notSent: true, geometry: null });
+    // Asking again for what was not sent makes progress, even with a cap smaller than one shape.
+    const again = await engine.readShapes({ itemId: ITEM, layerId: LAYER, ids: [ids[2]!], asOf: new Date(), maxShapeBytes: 100_000, maxBatchBytes: 1 });
+    expect(again[0]!.geometry).not.toBeNull();
   });
 });
