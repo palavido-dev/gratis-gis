@@ -436,6 +436,73 @@ class AuthSessionTest {
   }
 
   @Test
+  fun anEndThatDidNotGetThroughIsTriedAgainBeforeTheNextSignInPage() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var reachable = false
+    var revoked: Map<String, String>? = null
+    val withRevocation = discovery.replace(
+      "\"jwks_uri\"",
+      "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+    )
+    val engine = MockEngine { req ->
+      if (!reachable) throw java.io.IOException("offline")
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/revoke") -> { revoked = req.form(); respond("", HttpStatusCode.OK) }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    session.endSessionJob?.join()
+    // The request never got through, so the token is kept for the retry.
+    assertEquals("r1", store.loadUnfinishedEnd()?.refreshToken)
+
+    reachable = true
+    assertTrue(session.prepareSignIn())
+    assertEquals("r1", revoked?.get("token"))
+    assertNull("forgotten once the server has taken it", store.loadUnfinishedEnd())
+  }
+
+  @Test
+  fun aRetryThatFailsStopsOnceAndThenLetsTheNextTryThrough() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    val engine = MockEngine { throw java.io.IOException("offline") }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    session.endSessionJob?.join()
+    assertFalse("the first try says what is wrong", session.prepareSignIn())
+    assertTrue("the next goes on to the sign-in page", session.prepareSignIn())
+    assertEquals("the token is still kept for later", "r1", store.loadUnfinishedEnd()?.refreshToken)
+  }
+
+  @Test
+  fun aServerThatSaysTheSessionIsGoneEndsTheRetry() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var mode = "down"
+    val withRevocation = discovery.replace(
+      "\"jwks_uri\"",
+      "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+    )
+    val engine = MockEngine { req ->
+      if (mode == "down") throw java.io.IOException("offline")
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+        else -> respond("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest, jsonHeaders)
+      }
+    }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    session.endSessionJob?.join()
+    mode = "up"
+    assertTrue(session.prepareSignIn())
+    assertNull(store.loadUnfinishedEnd())
+  }
+
+  @Test
   fun signOutStillWorksWhenTheSignInServerCannotBeReached() = runTest {
     val store = InMemoryTokenStore()
     store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))

@@ -192,7 +192,15 @@ class AuthSession(
       _tokens.value = null
     }
     if (endAtServer && held != null) {
-      endSessionJob = endSessionScope.launch { endServerSession(held) }
+      val refresh = held.refreshToken
+      val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
+      if (refresh == null || issuer == null) {
+        onEndSessionProblem("no refresh token or issuer")
+      } else {
+        // Kept until the server has taken it, so an end that never got through is tried again before the next sign-in page.
+        store.saveUnfinishedEnd(UnfinishedEnd(issuer, refresh))
+        endSessionJob = endSessionScope.launch { finishUnfinishedEnd() }
+      }
     }
   }
 
@@ -200,35 +208,68 @@ class AuthSession(
   @Volatile
   internal var endSessionJob: kotlinx.coroutines.Job? = null
 
-  /** Revoke the refresh token at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. Never throws. */
-  internal suspend fun endServerSession(held: TokenSet) {
-    val refresh = held.refreshToken ?: return onEndSessionProblem("no refresh token")
-    val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
-      ?: return onEndSessionProblem("no issuer in the access token")
+  /** Set after a retry before a sign-in page failed once, so the next try goes on to the page instead of stopping again. */
+  @Volatile
+  private var retryFailedOnce = false
+
+  /**
+   * Before the sign-in page opens after a sign-out: finish ending the earlier session if that did not get through. True when
+   * the page may open. False once, with the earlier session still not ended, so the app can say what to do; the next try
+   * goes on to the page anyway, so nobody is left at a dead end.
+   */
+  suspend fun prepareSignIn(): Boolean {
+    if (store.loadUnfinishedEnd() == null) { retryFailedOnce = false; return true }
+    if (finishUnfinishedEnd()) { retryFailedOnce = false; return true }
+    if (retryFailedOnce) { retryFailedOnce = false; return true }
+    retryFailedOnce = true
+    return false
+  }
+
+  /**
+   * Revoke the refresh token kept by the last sign-out at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. The
+   * token is forgotten once the server has taken it, or says the session is already gone. Never throws; false when it did not finish.
+   */
+  internal suspend fun finishUnfinishedEnd(): Boolean {
+    val end = store.loadUnfinishedEnd() ?: return true
     try {
       kotlinx.coroutines.withTimeout(END_SESSION_LIMIT_MS) {
-        val config = discover(issuer)
+        val config = discover(end.issuer)
         val endpoint = config.revocationEndpoint ?: config.endSessionEndpoint
-        if (endpoint == null) onEndSessionProblem("no end-of-session address") else http.submitForm(
+        if (endpoint == null) {
+          onEndSessionProblem("no end-of-session address")
+          return@withTimeout false
+        }
+        val response = http.submitForm(
           url = endpoint,
           formParameters = parameters {
             append("client_id", clientId)
             if (endpoint == config.revocationEndpoint) {
-              append("token", refresh)
+              append("token", end.refreshToken)
               append("token_type_hint", "refresh_token")
             } else {
-              append("refresh_token", refresh)
+              append("refresh_token", end.refreshToken)
             }
           },
         )
+        val status = response.status.value
+        // Taken, or the server no longer knows this session: nothing left to end.
+        if (status in 200..299 || status == 400 || status == 401 || status == 403) {
+          store.saveUnfinishedEnd(null)
+          true
+        } else {
+          onEndSessionProblem("HTTP $status")
+          false
+        }
       }
     } catch (e: kotlinx.coroutines.CancellationException) {
-      if (e is kotlinx.coroutines.TimeoutCancellationException) return onEndSessionProblem("timed out")
+      if (e is kotlinx.coroutines.TimeoutCancellationException) { onEndSessionProblem("timed out"); return false }
       throw e
     } catch (e: Exception) {
       // Offline, refused or slow: the phone is signed out either way. Only the kind of failure is reported.
       onEndSessionProblem(e::class.java.simpleName)
+      return false
     }
+    return store.loadUnfinishedEnd() == null
   }
 
   override fun noteResponse(status: Int, code: String?) {
