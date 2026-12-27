@@ -137,6 +137,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     applyManagedConfig()
+    viewModelScope.launch {
+      app.providerSignInEnded.collect { ended ->
+        if (!ended) return@collect
+        app.providerSignInEnded.value = false
+        _state.update { it.copy(signedInAs = null, error = app.getString(org.gratisgis.field.R.string.signin_provider_ended)) }
+      }
+    }
     viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h.filter { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {

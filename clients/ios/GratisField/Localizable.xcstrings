@@ -36878,6 +36878,41 @@
         }
       }
     },
+    "signin_provider_ended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in with your organization ended. Sign in again as yourself; your unsent work is kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre connexion avec votre organisation a pris fin. Reconnectez-vous ; votre travail non envoyé est conservé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminó su inicio de sesión con su organización. Inicie sesión de nuevo; su trabajo sin enviar se conserva."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Anmeldung bei Ihrer Organisation wurde beendet. Melden Sie sich erneut an; Ihre nicht gesendete Arbeit bleibt erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login com sua organização terminou. Entre novamente; seu trabalho não enviado foi mantido."
+          }
+        }
+      }
+    },
     "signin_saved_title": {
       "extractionState": "manual",
       "localizations": {

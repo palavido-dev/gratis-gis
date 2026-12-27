@@ -529,4 +529,5 @@
     <string name="address_move_keep">Dejarlo allí</string>
     <string name="signin_end_pending">Aún no se pudo cerrar el inicio de sesión de la persona anterior. Revise la conexión e inténtelo de nuevo.</string>
     <string name="signin_signed_out_close">Se cerró el inicio de sesión anterior del navegador. Cierre esa página y toque Iniciar sesión de nuevo.</string>
+    <string name="signin_provider_ended">Terminó su inicio de sesión con su organización. Inicie sesión de nuevo; su trabajo sin enviar se conserva.</string>
 </resources>

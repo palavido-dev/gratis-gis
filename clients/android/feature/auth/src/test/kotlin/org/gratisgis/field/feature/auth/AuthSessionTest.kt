@@ -536,6 +536,25 @@ class AuthSessionTest {
   }
 
   @Test
+  fun aProviderSignInThatEndedSignsOutAndKeepsEverythingElse() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var told = 0
+    val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing }, onProviderSignInEnded = { told++ })
+    session.noteResponse(401, "some_other_code")
+    session.noteResponse(403, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    assertTrue("another code or status changes nothing", session.isSignedIn)
+    assertEquals(0, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    assertFalse(session.isSignedIn)
+    assertNull(store.load())
+    assertNull("the portal ended the session already: nothing to end at the sign-in server", store.loadUnfinishedEnd())
+    assertEquals(1, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    assertEquals("nobody signed in: nothing more to say", 1, told)
+  }
+
+  @Test
   fun aKeptEndWhoseTokenHasExpiredIsForgotten() = runTest {
     val store = InMemoryTokenStore()
     store.saveUnfinishedEnd(UnfinishedEnd(issuer, jwt(expSec = 1_000)))

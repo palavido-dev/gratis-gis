@@ -52,6 +52,8 @@ class AuthSession(
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
   /** Told why ending the server session did not happen: a short reason with no token and no address in it. */
   private val onEndSessionProblem: (String) -> Unit = {},
+  /** Called after the portal said the person's provider sign-in has ended and the phone was signed out because of it. */
+  private val onProviderSignInEnded: () -> Unit = {},
 ) : TokenProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -305,6 +307,14 @@ class AuthSession(
   }
 
   override fun noteResponse(status: Int, code: String?) {
+    // The person's sign-in with their organization's provider ended. The account itself is fine, so this is not a removal:
+    // a plain sign-out that keeps every unsent record, draft, photo and track, then the person signs in again as themselves.
+    // The portal already ended the session, so there is nothing to end at the sign-in server.
+    if (status == 401 && code == PROVIDER_SIGNIN_REQUIRED && isSignedIn) {
+      signOut(endAtServer = false)
+      onProviderSignInEnded()
+      return
+    }
     val watch = revocation ?: return
     if (status in 200..299) {
       watch.clear()
@@ -446,6 +456,9 @@ class AuthSession(
     const val CLIENT_ID = "field-app"
     const val REDIRECT_URI = "gratisgis://auth-callback"
     const val SCOPES = "openid offline_access"
+
+    /** The code on a 401 when the person's sign-in with their organization's provider has ended. */
+    const val PROVIDER_SIGNIN_REQUIRED = "provider_signin_required"
     const val END_SESSION_LIMIT_MS = 5_000L
   }
 }
