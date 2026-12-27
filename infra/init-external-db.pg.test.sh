@@ -44,7 +44,7 @@ cleanup() {
   restore_template1
   admin_db -c "DROP DATABASE IF EXISTS gg_noext_test" -c "DROP DATABASE IF EXISTS gg_keep_test" -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
            -c "DROP ROLE IF EXISTS ${APP_ROLE}" -c "DROP ROLE IF EXISTS ${SYSTEM_ROLE}" \
-           -c "DROP ROLE IF EXISTS ${REPORTER}" -c "DROP ROLE IF EXISTS ${GRANTED}" -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
+           -c "DROP DATABASE IF EXISTS gg_nsinit_test" -c "DROP DATABASE IF EXISTS gg_kcdb_ns_test" -c "DROP ROLE IF EXISTS gg_admin_init_test" -c "DROP ROLE IF EXISTS gg_owner_ns_test" -c "DROP ROLE IF EXISTS gg_kc_ns_test" -c "DROP ROLE IF EXISTS ${REPORTER}" -c "DROP ROLE IF EXISTS ${GRANTED}" -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -82,6 +82,21 @@ grep -q "every login on this server can connect to gg_keep_test. Nothing was cha
 psql "postgresql://${REPORTER}:rep-test-pw@${hostpart}/gg_keep_test${query}" -At -c 'select 1' >/dev/null 2>&1 \
   || fail "the advice run changed who can connect to an existing database"
 admin_db -c "DROP DATABASE gg_keep_test" >/dev/null
+
+# The same setup run by an administrator that is not a superuser, as on a managed server. A
+# non-superuser cannot install PostGIS here, so the run stops at the extensions; what it did
+# before that (the database, and who may connect) is what is checked.
+admin_db -c "CREATE ROLE gg_admin_init_test LOGIN PASSWORD 'ns-admin-pw' NOSUPERUSER CREATEROLE CREATEDB" >/dev/null
+ns_admin_url="postgresql://gg_admin_init_test:ns-admin-pw@${hostpart}/postgres${query}"
+ADMIN_DATABASE_URL="$ns_admin_url" POSTGRES_USER=gg_owner_ns_test POSTGRES_DB=gg_nsinit_test \
+  KEYCLOAK_DB_USER=gg_kc_ns_test KEYCLOAK_DB_NAME=gg_kcdb_ns_test \
+  "$here/init-external-db.sh" >/dev/null 2>&1 || true
+[[ "$(admin_db -c "select 1 from pg_database where datname = 'gg_nsinit_test'")" == "1" ]] \
+  || fail "a non-superuser administrator could not create the database"
+ns_db_url() { echo "postgresql://${1}:${2}@${hostpart}/gg_nsinit_test${query}"; }
+can_connect "$(ns_db_url gg_owner_ns_test "$POSTGRES_PASSWORD")" || fail "the owner cannot connect to a database a non-superuser administrator set up"
+can_connect "$(ns_db_url gg_admin_init_test ns-admin-pw)" || fail "the administrator lost access to the database it set up"
+can_connect "$(ns_db_url "$REPORTER" rep-test-pw)" && fail "another login can connect to a database a non-superuser administrator set up"
 
 [[ "$(psql "${server}/${POSTGRES_DB}${query}" -At -c "select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'public'")" == "${AZ_GROUP}" ]] \
   || fail "the test database does not have Azure's public schema, so the test proves nothing"
