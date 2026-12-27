@@ -166,7 +166,7 @@ export function citedSites(markdown) {
 /**
  * The inventory text with each row's line number corrected. Rows of one file and kind are matched to that
  * file's sites of the same kind in order of line, which holds while the baseline counts match. A file whose
- * row count differs from its site count is matched to the nearest sites and named in `skipped`.
+ * row count differs from its site count is left alone and named in `skipped`.
  */
 export function refreshCitations(markdown, listing) {
   const sites = new Map();
@@ -189,25 +189,12 @@ export function refreshCitations(markdown, listing) {
   for (const [key, list] of rows) {
     const want = (sites.get(key) ?? []).slice().sort((x, y) => x - y);
     const order = list.map((r, n) => ({ ...r, n })).sort((x, y) => x.line - y.line || x.n - y.n);
-    let target;
-    if (want.length === list.length) {
-      target = want;
-    } else {
-      // The inventory groups or leaves out some sites of this file: point each row at the nearest later site.
+    if (want.length !== list.length) {
+      // The inventory groups or leaves out some sites of this file, so a row cannot be matched by order.
       skipped.push(key.split('|')[0]);
-      target = [];
-      let after = 0;
-      for (const r of order) {
-        const pool = want.filter((w) => w > after);
-        if (pool.length === 0) {
-          target.push(undefined);
-          continue;
-        }
-        const best = pool.reduce((a, b) => (Math.abs(b - r.line) < Math.abs(a - r.line) ? b : a));
-        target.push(best);
-        after = best;
-      }
+      continue;
     }
+    const target = want;
     order.forEach((r, k) => {
       const to = target[k];
       if (to === undefined || r.line === to) return;
@@ -216,6 +203,44 @@ export function refreshCitations(markdown, listing) {
     });
   }
   return { text: lines.join('\n'), changed, skipped: [...new Set(skipped)] };
+}
+
+/** A method or function declaration line: its name, or null. Class members sit at two spaces, top level code at none. */
+const DECLARATION = /^ {0,2}(?:export\s+)?(?:(?:private|public|protected|static|async|readonly|override)\s+)*(?:function\s*\*?\s*)?([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\(/;
+const NOT_A_NAME = new Set(['if', 'for', 'while', 'switch', 'return', 'catch', 'constructor', 'super', 'await', 'throw']);
+
+/**
+ * Rows whose cited line is 0, or lies outside the function the row names, as messages. A row names its
+ * function in the fourth column in backticks; a row that names something else (a class, "various") is skipped.
+ */
+export function functionProblems(markdown, readSource) {
+  const problems = [];
+  for (const c of citedSites(markdown)) {
+    const [file, lineText] = c.cite.split(/:(?=\d+$)/);
+    const line = Number(lineText);
+    if (line === 0) {
+      problems.push(`row ${c.row}: ${c.cite} cites line 0`);
+      continue;
+    }
+    const row = markdown.split('\n').find((l) => l.startsWith(`| ${c.row} | \`${c.cite}\``));
+    const name = /^\|[^|]*\|[^|]*\|[^|]*\| `([A-Za-z_$][\w$]*)` \|/.exec(row ?? '')?.[1];
+    if (!name) continue;
+    const src = readSource(file);
+    if (src === null) continue;
+    const text = src.split('\n');
+    let enclosing = null;
+    for (let i = Math.min(line, text.length) - 1; i >= 0; i--) {
+      const m = DECLARATION.exec(text[i]);
+      if (m && !NOT_A_NAME.has(m[1])) {
+        enclosing = m[1];
+        break;
+      }
+    }
+    if (enclosing !== null && enclosing !== name) {
+      problems.push(`row ${c.row}: ${c.cite} is inside ${enclosing}, the row names ${name}`);
+    }
+  }
+  return problems;
 }
 
 /** Rows whose cited line holds no site of their kind, as messages. */
@@ -341,6 +366,17 @@ function selfTest() {
     if (!ok) failed++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
   }
+  const src = ['export class A {', '  async one() {', '    await x.$queryRaw`SELECT 1`;', '  }', '  async two() {', '    await x.$queryRaw`SELECT 2`;', '  }', '}'].join('\n');
+  const inv = (line, fn) => `| 1 | \`a/b.ts:${line}\` | prisma | \`${fn}\` | t |`;
+  for (const c of [
+    { name: 'a row inside its function passes', got: functionProblems(inv(3, 'one'), () => src).length, want: 0 },
+    { name: 'a row inside another function fails', got: functionProblems(inv(6, 'one'), () => src).length, want: 1 },
+    { name: 'line 0 fails', got: functionProblems(inv(0, 'one'), () => src).length, want: 1 },
+  ]) {
+    const ok = c.got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
+  }
   const names = [
     { name: 'a stamp setting in a string is found', src: "sql`SELECT set_config('gratis.org_id', ${x}, false)`", want: 1 },
     { name: 'all three names are found', src: "'gratis.org_id' 'gratis.ctx' 'gratis.user_id'", want: 3 },
@@ -380,7 +416,7 @@ function main() {
     const out = refreshCitations(readFileSync(file, 'utf8'), listing);
     writeFileSync(file, out.text);
     console.log(`Corrected ${out.changed} line number(s) in ${INVENTORY}.`);
-    if (out.skipped.length) console.log(`Matched to the nearest site because the row count differs from the site count, check by hand: ${out.skipped.join(', ')}`);
+    if (out.skipped.length) console.log(`Left alone, the row count differs from the site count, so correct these by hand: ${out.skipped.join(', ')}`);
     return;
   }
 
@@ -424,6 +460,17 @@ function main() {
     if (args.includes('--strict-lines')) process.exit(1);
     console.log(`Raw SQL sites match the baseline: ${summary}. ${stale.length} inventory line(s) need a refresh.`);
     return;
+  }
+  if (args.includes('--strict-lines')) {
+    const wrong = functionProblems(readFileSync(join(root, INVENTORY), 'utf8'), (file) => {
+      const path = join(root, SCAN_DIR, file);
+      return existsSync(path) ? readFileSync(path, 'utf8') : null;
+    });
+    if (wrong.length) {
+      console.error(`${INVENTORY} cites lines outside the function a row names:`);
+      for (const p of wrong) console.error(`  ${p}`);
+      process.exit(1);
+    }
   }
   console.log(`Raw SQL sites match the baseline and the inventory lines: ${summary}.`);
 }

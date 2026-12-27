@@ -4,6 +4,7 @@
 
 import { BadRequestException, ForbiddenException, HttpException, StreamableFile } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
+import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 
 const ID1 = '51000000-0000-4000-8000-000000000001';
@@ -107,7 +108,7 @@ describe('the row shapes route', () => {
     expect(out.text).toContain('"geometry":{"type":"Point","coordinates":[1.123456789012345,2]}');   // spliced in, not rewritten
   });
 
-  it('keeps the place until the answer has been read out: one call per person, two per organization, freed when the response closes', async () => {
+  it('keeps the place until the answer has been read out: one call per person, two per server, freed when the response closes', async () => {
     const { c } = make({}, [{ id: ID1, geometry: null, zmFlag: null }]);
     const r1 = fakeRes();
     await c.rowShapes(user, 'item', 'lyr', ID1, undefined, r1.res);       // answered, but still being read out
@@ -131,20 +132,29 @@ describe('the row shapes route', () => {
     r4.close();
   });
 
-  it('leaves another organization its places when one organization has used its own, and frees a place when the answer is written out', async () => {
-    const { c } = make({}, [{ id: ID1, geometry: null, zmFlag: null }]);
-    const a1 = fakeRes();
-    const a2 = fakeRes();
-    await c.rowShapes({ id: 'a1', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, a1.res);
-    await c.rowShapes({ id: 'a2', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, a2.res);
-    await expect(c.rowShapes({ id: 'a3', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, fakeRes().res)).rejects.toMatchObject({ status: 429 });
-    const b1 = fakeRes();
-    await c.rowShapes({ id: 'b1', orgId: 'ob' } as never, 'item', 'lyr', ID1, undefined, b1.res);
-    // The answer is written out but the caller has not hung up: the place is free.
-    a1.finish();
-    const a3 = fakeRes();
-    await c.rowShapes({ id: 'a3', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, a3.res);
-    a2.close(); a3.close(); b1.close();
+  describe('on a server that hosts several organizations', () => {
+    beforeEach(() => {
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+    });
+    afterEach(() => {
+      delete process.env.GRATIS_TENANCY;
+      resetTenancyModeForTests();
+    });
+
+    it('holds one organization to half the places and frees a place when the answer is written out', async () => {
+      const { c } = make({}, [{ id: ID1, geometry: null, zmFlag: null }]);
+      const a1 = fakeRes();
+      await c.rowShapes({ id: 'a1', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, a1.res);
+      await expect(c.rowShapes({ id: 'a2', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, fakeRes().res)).rejects.toMatchObject({ status: 429 });
+      const b1 = fakeRes();
+      await c.rowShapes({ id: 'b1', orgId: 'ob' } as never, 'item', 'lyr', ID1, undefined, b1.res);
+      // The answer is written out but the caller has not hung up: the place is free.
+      a1.finish();
+      const a2 = fakeRes();
+      await c.rowShapes({ id: 'a2', orgId: 'oa' } as never, 'item', 'lyr', ID1, undefined, a2.res);
+      a2.close(); b1.close();
+    });
   });
 
   it('frees the place when the read fails, and gives none to a caller who has already gone', async () => {

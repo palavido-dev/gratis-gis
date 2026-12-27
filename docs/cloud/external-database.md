@@ -446,11 +446,13 @@ real load, or settings you changed outside this guide.
 ## Limits (this part)
 
 - PostGIS Live connections cannot be pointed at the portal's own database
-  server. The host named in `DATABASE_URL`, `SYSTEM_DATABASE_URL`,
-  `MIGRATE_DATABASE_URL` and `OWNER_DATABASE_URL` is refused when a
-  connection is saved or used. To refuse more hosts, list them in
-  `POSTGIS_LIVE_DENY_HOSTS` (comma separated names, addresses and IPv4
-  ranges).
+  (the same server, port and database name as `DATABASE_URL`,
+  `SYSTEM_DATABASE_URL`, `MIGRATE_DATABASE_URL` or `OWNER_DATABASE_URL`;
+  another name or address of the same server counts too). Other databases
+  on that server keep working, and saved connections to them are not
+  affected by an upgrade. The refusal says "This is the portal's own
+  database." To refuse more hosts, list them in `POSTGIS_LIVE_DENY_HOSTS`
+  (comma separated names, addresses and IPv4 ranges).
 - On installs with separate app and system logins, `deploy.sh` refuses and
   `doctor.sh` fails if either login can write `feature_current` or read one of
   its partitions directly (run `infra/postgres/create-db-roles.sh` again).

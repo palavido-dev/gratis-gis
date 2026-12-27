@@ -25,6 +25,7 @@ import {
 import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-trace';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { OrgSlots } from '../common/org-slots.js';
 import { currentTenant, tenantOrgId } from '../common/tenant-context.js';
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
 import { DataLayerTablesService } from '../data-layer/tables.service.js';
@@ -45,9 +46,7 @@ const MAX_CONCURRENT_STREAMS = 4;
  */
 export const CACHE_FEATURE_BUDGET = 1_500_000;
 /** Builds running at once, across all networks and orgs. The next caller is told to try again. */
-export const MAX_CONCURRENT_BUILDS = 4;
-/** Builds running at once for one org, so a busy org cannot use up the places of the others. */
-export const MAX_CONCURRENT_BUILDS_PER_ORG = 1;
+export const MAX_CONCURRENT_BUILDS = 2;
 const SAVE_ATTEMPTS = 4;
 
 interface Built {
@@ -115,8 +114,8 @@ export class NetworkService {
   /** Instance fields so a spec can shrink them. */
   protected cacheBudget = CACHE_FEATURE_BUDGET;
   protected maxBuilds = MAX_CONCURRENT_BUILDS;
-  protected maxBuildsPerOrg = MAX_CONCURRENT_BUILDS_PER_ORG;
-  private readonly buildsByOrg = new Map<string, number>();
+  /** On a server that hosts several orgs no org holds more than half the places, so it cannot use up the others'. Counts are per API process. */
+  private readonly buildsByOrg = new OrgSlots(MAX_CONCURRENT_BUILDS);
   /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
   private readonly building = new Map<string, Promise<Built>>();
   private activeBuilds = 0;
@@ -205,18 +204,16 @@ export class NetworkService {
     const running = this.building.get(flightKey);
     if (running) return running;
     const orgKey = tenantOrgId(currentTenant()) ?? user.orgId;
-    if (this.activeBuilds >= this.maxBuilds || (this.buildsByOrg.get(orgKey) ?? 0) >= this.maxBuildsPerOrg) {
+    if (this.activeBuilds >= this.maxBuilds || this.buildsByOrg.atShare(orgKey)) {
       throw new ServiceUnavailableException(
         'The network is being prepared. Try again in a moment.',
       );
     }
     this.activeBuilds += 1;
-    this.buildsByOrg.set(orgKey, (this.buildsByOrg.get(orgKey) ?? 0) + 1);
+    this.buildsByOrg.take(orgKey);
     const flight = this.build(key, stamp, data).finally(() => {
       this.activeBuilds -= 1;
-      const left = (this.buildsByOrg.get(orgKey) ?? 1) - 1;
-      if (left > 0) this.buildsByOrg.set(orgKey, left);
-      else this.buildsByOrg.delete(orgKey);
+      this.buildsByOrg.release(orgKey);
       this.building.delete(flightKey);
     });
     this.building.set(flightKey, flight);

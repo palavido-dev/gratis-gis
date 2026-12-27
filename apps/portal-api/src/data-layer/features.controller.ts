@@ -1182,7 +1182,7 @@ export class DataLayerFeaturesController {
     // The place is freed when the answer has been written out or the response closes (the caller left), once; an error before that frees it at once.
     if (
       shapesRunning >= ROW_SHAPES_MAX_CONCURRENT ||
-      (shapesOrgs.get(user.orgId) ?? 0) >= ROW_SHAPES_MAX_PER_ORG ||
+      shapesOrgs.atShare(user.orgId) ||
       shapesUsers.has(user.id)
     ) {
       res.setHeader('Retry-After', '5');
@@ -1191,7 +1191,7 @@ export class DataLayerFeaturesController {
     // A caller who has already gone never gets a place, because "close" would never fire for them.
     if (res.destroyed || res.writableEnded) throw new HttpException({ statusCode: 499, message: 'The caller has gone.' }, 499);
     shapesRunning++;
-    shapesOrgs.set(user.orgId, (shapesOrgs.get(user.orgId) ?? 0) + 1);
+    shapesOrgs.take(user.orgId);
     shapesUsers.add(user.id);
     let freed = false;
     let workDone = false;
@@ -1203,9 +1203,7 @@ export class DataLayerFeaturesController {
       if (holdTimer) clearTimeout(holdTimer);
       shapesUsers.delete(user.id);
       shapesRunning--;
-      const left = (shapesOrgs.get(user.orgId) ?? 1) - 1;
-      if (left > 0) shapesOrgs.set(user.orgId, left);
-      else shapesOrgs.delete(user.orgId);
+      shapesOrgs.release(user.orgId);
     };
     // The place is freed only when the work has finished AND the response has closed, so a caller who drops during the query cannot start another while it still runs.
     res.once('close', () => {
@@ -3150,13 +3148,14 @@ function exportFilenameStem(
 /** The most rows one call of the shape route names. */
 const ROW_SHAPES_MAX = 100;
 /** Row shape reads that run at once on one server, per organization, and (separately) one per person. */
-const ROW_SHAPES_MAX_CONCURRENT = 4;
-const ROW_SHAPES_MAX_PER_ORG = 2;
+const ROW_SHAPES_MAX_CONCURRENT = 2;
+
 /** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
 const ROW_SHAPES_HOLD_MS = 5 * 60_000;
 let shapesRunning = 0;
 const shapesUsers = new Set<string>();
-const shapesOrgs = new Map<string, number>();
+/** Places held per organization: on a server that hosts several, no organization holds more than half (the counts are per API process); a single-organization server may use them all. */
+const shapesOrgs = new OrgSlots(ROW_SHAPES_MAX_CONCURRENT);
 
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',

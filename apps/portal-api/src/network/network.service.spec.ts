@@ -13,6 +13,7 @@ jest.mock('../data-layer/layer-access.js', () => ({
   resolveV3LayerAccess: jest.fn(),
 }));
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
+import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { NetworkService, etagMatches, packageLine } from './network.service.js';
 
 const access = resolveV3LayerAccess as unknown as jest.Mock;
@@ -178,13 +179,20 @@ describe('NetworkService', () => {
       await expect(touch(t, 'n2')).resolves.toBeDefined();
     });
 
-    it('lets one organization run one build at a time and leaves the others their places', async () => {
-      const t = setup();
-      const other = { ...(user as object), id: 'u-other', orgId: 'org-other' } as never;
-      const first = touch(t, 'n1');
-      await expect(touch(t, 'n2')).rejects.toThrow(ServiceUnavailableException);
-      await expect(t.svc.trace(other, 'n2', { kind: 'connected', at: { pipeId: 'p1' } })).resolves.toBeDefined();
-      await first;
+    it('on a server with several organizations, holds one organization to half the builds', async () => {
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      try {
+        const t = setup();
+        const other = { ...(user as object), id: 'u-other', orgId: 'org-other' } as never;
+        const first = touch(t, 'n1');
+        await expect(touch(t, 'n2')).rejects.toThrow(ServiceUnavailableException);
+        await expect(t.svc.trace(other, 'n2', { kind: 'connected', at: { pipeId: 'p1' } })).resolves.toBeDefined();
+        await first;
+      } finally {
+        delete process.env.GRATIS_TENANCY;
+        resetTenancyModeForTests();
+      }
     });
 
     it('keeps the cache within its budget by dropping the least recently used build', async () => {
