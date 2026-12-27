@@ -80,7 +80,7 @@ function setup(items: Record<string, Record<string, unknown>>, canEdit = true) {
 }
 
 const item = (id: string, over: Record<string, unknown> = {}) => ({
-  id, type: 'data_layer', title: `T${id}`, access: 'org', ownerId: 'u-other', owner: { username: 'other', fullName: 'O Ther' },
+  id, type: 'data_layer', orgId: 'org-a', title: `T${id}`, access: 'org', ownerId: 'u-other', owner: { username: 'other', fullName: 'O Ther' },
   createdAt: new Date('2026-06-01T00:00:00Z'), data: { layers: [{ id: 'l' }] }, ...over,
 });
 const me = { id: 'u-me', orgId: 'org-a' } as unknown as AuthUser;
