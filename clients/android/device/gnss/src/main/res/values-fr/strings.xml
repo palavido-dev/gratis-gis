@@ -25,6 +25,7 @@
     <string name="loc_track_subtitle">Enregistre votre parcours écran éteint</string>
     <string name="loc_track_recording">Enregistrement : %1$d points, %2$s</string>
     <string name="loc_track_need_location">Autorisez la position pour enregistrer une trace.</string>
+    <string name="loc_track_need_signin">Connectez-vous pour enregistrer une trace.</string>
     <string name="loc_tracks_recent">Traces récentes</string>
     <string name="loc_tracks_none">Aucune trace pour l\'instant.</string>
     <string name="loc_track_summary">%1$d points · %2$s</string>

@@ -59,8 +59,15 @@ object TrackLogHost {
 
   internal fun publish(p: TrackProgress?) {
     _recording.value = p
-    if (p == null) recordingOwner = null
+    if (p == null) {
+      recordingOwner = null
+      closing = false
+    }
   }
+
+  /** Set the moment a recording is asked to end for who signs in, so no further fix is written while the service winds down. */
+  @Volatile
+  internal var closing: Boolean = false
 
   /** The user id of the person the recording in progress belongs to; null when none is running. */
   @Volatile
@@ -72,7 +79,10 @@ object TrackLogHost {
    * made it. A session that merely ended by itself does not call this: the recording goes on for the same person.
    */
   fun stopIfNotFor(context: Context, userId: String?) {
-    if (_recording.value != null && TrackOwnership.endsFor(recordingOwner, userId)) stop(context)
+    if (_recording.value != null && TrackOwnership.endsFor(recordingOwner, userId)) {
+      closing = true
+      stop(context)
+    }
   }
 
   /** Stop the recording and wait (up to [limitMs]) until its track is saved, e.g. before that person's tracks are deleted. */
@@ -168,7 +178,16 @@ class TrackLogService : Service() {
         if (fix.elapsedMs == lastSeen) return@collect
         lastSeen = fix.elapsedMs
         if (GpsBanners.isStale(fix, location.nowElapsedMs())) return@collect
-        if (track.onFix(fix, external = st.receiver != null)) {
+        if (TrackLogHost.closing) return@collect
+        // A point can arrive after the account's tracks were cleared (the clear gave up waiting): its track is gone, so drop it.
+        val saved = try {
+          track.onFix(fix, external = st.receiver != null)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          false
+        }
+        if (saved) {
           TrackLogHost.publish(track.progress)
           notify(track.progress)
         }
