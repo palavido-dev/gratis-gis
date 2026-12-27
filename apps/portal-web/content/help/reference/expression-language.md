@@ -125,7 +125,7 @@ as UTC. A date that falls exactly on midnight UTC shows as
 `2026-11-23`; any other shows with its time, as `2026-11-23T14:30:00Z`.
 
 `today()` is the date in the organization's time zone, which an
-administrator sets under **Admin > Branding** (UTC until someone
+administrator sets under **Admin > Organization settings** (UTC until someone
 does). Everything else works in UTC, so `hour()` of a time recorded
 in California is the UTC hour.
 

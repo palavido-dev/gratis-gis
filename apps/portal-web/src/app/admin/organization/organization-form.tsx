@@ -56,10 +56,15 @@ export function OrganizationForm({ initial, basemaps = [] }: Props) {
     setError(null);
     setSaving(true);
     try {
-      const body: Record<string, unknown> = {
-        timeZone: timeZone.trim() || null,
-        defaultBasemapId: defaultBasemapId || null,
-      };
+      // Only what changed, so a second tab or a second admin on this
+      // page writes only what they actually edited.
+      const body: Record<string, unknown> = {};
+      if ((timeZone.trim() || null) !== (initial.timeZone ?? null)) {
+        body.timeZone = timeZone.trim() || null;
+      }
+      if ((defaultBasemapId || null) !== (initial.defaultBasemapId ?? null)) {
+        body.defaultBasemapId = defaultBasemapId || null;
+      }
       const trimmedName = name.trim();
       if (trimmedName.length > 0 && trimmedName !== initial.name) {
         body.name = trimmedName;
