@@ -30,6 +30,9 @@ import java.util.UUID
 interface TrackLogEnvironment {
   val location: LocationSource
   fun storeFor(): TrackStore
+
+  /** False when nobody is signed in: a track needs a person to belong to, so none is recorded. */
+  fun hasOwner(): Boolean = true
 }
 
 object TrackLogHost {
@@ -111,7 +114,7 @@ class TrackLogService : Service() {
     ensureChannel()
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
     ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(TrackProgress()), type)
-    if (env == null || !TrackLogHost.allowed.value) {
+    if (env == null || !TrackLogHost.allowed.value || !env.hasOwner()) {
       stopSelf()
       return
     }

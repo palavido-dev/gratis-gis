@@ -234,6 +234,7 @@ class FieldApplication : Application() {
   private fun startTrackLog() {
     TrackLogHost.environment = object : TrackLogEnvironment {
       override val location: LocationSource get() = this@FieldApplication.locationSource
+      override fun hasOwner() = accountScope() != null
       override fun storeFor(): TrackStore {
         val scope = accountScope()
         return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
