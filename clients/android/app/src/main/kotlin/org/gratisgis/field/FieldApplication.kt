@@ -399,6 +399,8 @@ class FieldApplication : Application() {
         org.gratisgis.field.ui.details.EditDrafts.settle()
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
+        // Saved utility network copies are downloaded data of the account too.
+        networks.removeAllFor(marker.scope.userId, marker.scope.portal)
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
         org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
         org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
