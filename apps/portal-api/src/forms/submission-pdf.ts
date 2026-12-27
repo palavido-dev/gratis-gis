@@ -103,10 +103,9 @@ let fontBytes: Promise<{ regular: Buffer; bold: Buffer }> | null = null;
 function loadFonts(): Promise<{ regular: Buffer; bold: Buffer }> {
   fontBytes ??= (async () => {
     const dirs = [
-      process.env.GRATIS_GIS_RECEIPT_FONT_DIR ?? '',
       path.resolve(process.cwd(), 'content', 'fonts'),
       path.resolve(process.cwd(), 'apps', 'portal-api', 'content', 'fonts'),
-    ].filter(Boolean);
+    ];
     for (const dir of dirs) {
       try {
         const [regular, bold] = await Promise.all([
