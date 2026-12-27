@@ -1302,6 +1302,7 @@ export default async function ItemDetailPage(props: Props) {
             canEdit={itemCanEdit}
             switchedOff={(item as { collectingSwitchedOff?: boolean }).collectingSwitchedOff === true}
             inherited={(item as { collectorAccessInherited?: boolean }).collectorAccessInherited === true}
+            lendNarrowed={(item as { collectorLendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean } }).collectorLendNarrowed ?? null}
             layersWaiting={(item as { collectorLayersWaiting?: number }).collectorLayersWaiting ?? 0}
             waitingLayers={(item as { collectorLayersWaitingList?: { ref: string; title: string }[] }).collectorLayersWaitingList ?? []}
             hiddenLayers={(item as { collectorLayersWaitingHidden?: number }).collectorLayersWaitingHidden ?? 0}

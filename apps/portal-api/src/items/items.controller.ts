@@ -767,14 +767,19 @@ export class ItemsController {
 
   /** Who set a collection and how their own edit right narrows what it lends, for the collection page. */
   private async lendNarrowedBy(item: {
+    id: string;
     data: unknown;
     ownerId: string;
     orgId: string;
-  }): Promise<{ setterName: string; ownRecords: boolean; area: boolean } | null> {
+  }): Promise<{ setterName: string; ownRecords: boolean; area: boolean; closed: boolean } | null> {
     const authSync = this.authSync!;
+    const shares = await this.prisma.itemShare.findMany({
+      where: { itemId: item.id },
+      select: { geoLimit: true, geoBoundaryId: true },
+    });
     const limits = await setterLimitsOf(
       { items: this.items, sharing: this.sharing, principalFor: (id) => authSync.principalForUserId(id) },
-      item,
+      { ...item, shares },
     );
     if (!limits) return null;
     const who = await this.prisma.user.findFirst({
@@ -785,6 +790,7 @@ export class ItemsController {
       setterName: who?.fullName ?? '',
       ownRecords: limits.layers.some((l) => l.limit !== 'area'),
       area: limits.layers.some((l) => l.limit !== 'own-records'),
+      closed: limits.closes,
     };
   }
 
