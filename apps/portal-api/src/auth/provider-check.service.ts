@@ -197,7 +197,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
   constructor(private readonly prisma: PrismaService) {}
 
   async getToken(userId: string): Promise<StoredToken | null> {
-    return this.prisma.providerToken.findUnique({ where: { userId } });
+    return this.prisma.providerToken.findFirst({ where: { userId } });
   }
 
   async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
@@ -222,7 +222,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
   }
 
   async getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null> {
-    return this.prisma.providerCheckSecret.findUnique({
+    return this.prisma.providerCheckSecret.findFirst({
       where: { orgId_alias: { orgId, alias } },
       select: { ciphertext: true, iv: true },
     });
