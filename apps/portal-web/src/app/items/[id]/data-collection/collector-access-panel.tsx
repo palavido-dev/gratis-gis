@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Users } from 'lucide-react';
 import type {
@@ -39,6 +39,13 @@ const ACTIONS: Array<{ value: CollectorActions; key: string }> = [
   { value: 'add-edit-delete', key: 'collectorAccess.actionsAddEditDelete' },
 ];
 
+const ACTION_HINT: Record<CollectorActions, string> = {
+  none: 'collectorAccess.actionsHintNone',
+  add: 'collectorAccess.actionsHintAdd',
+  'add-edit': 'collectorAccess.actionsHintAddEdit',
+  'add-edit-delete': 'collectorAccess.actionsHintAddEditDelete',
+};
+
 const ROWS: Array<{ value: CollectorRows; key: string }> = [
   { value: 'all', key: 'collectorAccess.rowsAll' },
   { value: 'own', key: 'collectorAccess.rowsOwn' },
@@ -66,6 +73,7 @@ export function CollectorAccessPanel({
   waitingLayers = [],
   hiddenLayers = 0,
   viewerIsOwner = false,
+  layerList = null,
 }: {
   itemId: string;
   data: DataCollectionData;
@@ -81,6 +89,8 @@ export function CollectorAccessPanel({
   /** Waiting layers the viewer cannot open: counted, not named, and not offered for approval. */
   hiddenLayers?: number;
   viewerIsOwner?: boolean;
+  /** The collection's layers and what crews can do on each, drawn under the settings that decide it. */
+  layerList?: ReactNode;
 }) {
   const t = useT();
   const router = useRouter();
@@ -234,6 +244,7 @@ export function CollectorAccessPanel({
               </option>
             ))}
           </select>
+          <p className="mt-1 text-xs text-muted">{t(ACTION_HINT[actions])}</p>
         </div>
         <div>
           <label htmlFor="collector-rows" className={LABEL_CLASS}>
@@ -253,10 +264,12 @@ export function CollectorAccessPanel({
               </option>
             ))}
           </select>
-          {editOff && (
+          {editOff ? (
             <p id="collector-rows-hint" className="mt-1 text-xs text-muted">
               {t('collectorAccess.needsEditHint')}
             </p>
+          ) : (
+            <p className="mt-1 text-xs text-muted">{t(rows === 'own' ? 'collectorAccess.rowsHintOwn' : 'collectorAccess.rowsHintAll')}</p>
           )}
         </div>
         <div>
@@ -282,14 +295,16 @@ export function CollectorAccessPanel({
               </option>
             )}
           </select>
-          <p className="mt-1 text-xs text-muted">{t('collectorAccess.windowHint')}</p>
-          {editOff && (
+          {editOff ? (
             <p id="own-edit-window-hint" className="mt-1 text-xs text-muted">
               {t('collectorAccess.needsEditHint')}
             </p>
+          ) : (
+            <p className="mt-1 text-xs text-muted">{t('collectorAccess.windowHint')}</p>
           )}
         </div>
       </div>
+      {layerList}
     </section>
   );
 }

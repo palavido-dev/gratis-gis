@@ -46,8 +46,8 @@ export function DataCollectionDetail({
   waitingLayers = [],
   hiddenLayers = 0,
   viewerIsOwner = false,
-  lendNarrowed = null,
   layerSummary = null,
+  title = '',
 }: {
   itemId: string;
   initial: DataCollectionData;
@@ -61,13 +61,14 @@ export function DataCollectionDetail({
   waitingLayers?: { ref: string; title: string }[];
   hiddenLayers?: number;
   viewerIsOwner?: boolean;
-  /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
-  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
   /** What crews can do on each layer, for the people who manage the collection. */
   layerSummary?: LayerAccessSummaryData | null;
+  /** The collection's name, shown on the card that opens it. */
+  title?: string;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
+  const [showLink, setShowLink] = useState(false);
 
   const hasMap = typeof initial.mapId === 'string' && initial.mapId.length > 0;
   const targets = initial.targets ?? [];
@@ -95,6 +96,47 @@ export function DataCollectionDetail({
 
   const bindings = Object.entries(initial.formBindings ?? {});
 
+  const mapSection = !hasMap ? (
+    <section className="rounded-md border border-border bg-surface-1 p-4">
+      <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+        <ClipboardList className="h-3.5 w-3.5" />
+        Collects into
+      </h3>
+      <ul className="space-y-1 text-sm">
+        {targets.map((tg) => (
+          <li key={`${tg.dataLayerId}:${tg.layerKey ?? ''}`}>
+            <Link href={`/items/${tg.dataLayerId}`} className="text-accent hover:underline">
+              {tg.layerKey ?? tg.dataLayerId}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : (
+    <section className="rounded-md border border-border bg-surface-1 p-4">
+      <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+        <MapIcon className="h-3.5 w-3.5" />
+        Deployed map
+      </h3>
+      {mapItem === undefined ? (
+        <div className="flex items-center gap-2 text-xs text-muted">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Loading map...
+        </div>
+      ) : mapItem === null ? (
+        <p className="text-xs text-danger">The bound map is missing or you don&apos;t have access to it.</p>
+      ) : (
+        <Link
+          href={`/items/${mapItem.id}`}
+          className="inline-flex items-center gap-2 text-sm text-accent hover:underline"
+        >
+          {mapItem.title || 'Untitled map'}
+          <ExternalLink className="h-3.5 w-3.5" />
+        </Link>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-4">
       {viewerIsOwner && canEdit && (layersWaiting > 0 || switchedOff) && (
@@ -105,163 +147,94 @@ export function DataCollectionDetail({
           </a>
         </p>
       )}
-      {lendNarrowed && (
-        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
-          {lendNarrowed.closed || lendNarrowed.closedSome
-            ? t(lendNarrowed.closed ? 'collectorAccess.narrowedClosedBanner' : 'collectorAccess.narrowedClosedSomeBanner', {
-                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
-              })
-            : t('collectorAccess.narrowedBanner', {
-                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
-                what: t(
-                  lendNarrowed.ownRecords && lendNarrowed.area
-                    ? 'collectorAccess.narrowedBoth'
-                    : lendNarrowed.area
-                      ? 'collectorAccess.narrowedArea'
-                      : 'collectorAccess.narrowedOwn',
-                ),
-              })}
-          {viewerIsOwner && canEdit && (
-            <>
-              {' '}
-              {t('collectorAccess.narrowedOwnerHint')}{' '}
-              <a href="#collector-access" className="font-medium underline">
-                {t('collectorAccess.pageBannerLink')}
-              </a>
-            </>
-          )}
-        </p>
-      )}
-      <header className="flex items-start gap-3 rounded-md border border-border bg-surface-1 p-4">
-        <span
-          aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-violet-700/90 text-white"
-        >
-          <ClipboardList className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-ink-0">
-            Field deployment
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            Field collectors open this on a phone or tablet to add and
-            edit features. Forms come from each editable layer's schema
-            by default; bind a custom form per layer below to override.
-          </p>
-        </div>
-      </header>
 
-
-      {layerSummary ? <LayerAccessSummary summary={layerSummary} actions={collectorActionsOf(initial)} /> : null}
-
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} hiddenLayers={hiddenLayers} viewerIsOwner={viewerIsOwner} />
-
-      {!hasMap ? (
-        <section className="rounded-md border border-border bg-surface-1 p-4">
-          <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
-            <ClipboardList className="h-3.5 w-3.5" />
-            Collects into
-          </h3>
-          <ul className="space-y-1 text-sm">
-            {targets.map((tg) => (
-              <li key={`${tg.dataLayerId}:${tg.layerKey ?? ''}`}>
-                <Link
-                  href={`/items/${tg.dataLayerId}`}
-                  className="text-accent hover:underline"
-                >
-                  {tg.layerKey ?? tg.dataLayerId}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
       <section className="rounded-md border border-border bg-surface-1 p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
-          <MapIcon className="h-3.5 w-3.5" />
-          Deployed map
-        </h3>
-        {mapItem === undefined ? (
-          <div className="flex items-center gap-2 text-xs text-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Loading map...
-          </div>
-        ) : mapItem === null ? (
-          <p className="text-xs text-danger">
-            The bound map is missing or you don&apos;t have access to it.
-          </p>
-        ) : (
-          <Link
-            href={`/items/${mapItem.id}`}
-            className="inline-flex items-center gap-2 text-sm text-accent hover:underline"
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-violet-700/90 text-white"
           >
-            {mapItem.title || 'Untitled map'}
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ClipboardList className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-2xs font-medium uppercase tracking-wide text-muted">{t('collectorAccess.openKind')}</p>
+            {title ? <h2 className="text-base font-semibold text-ink-0">{title}</h2> : null}
+            <p className="mt-0.5 text-sm text-muted">{t('collectorAccess.openIntro')}</p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Link
+            href={`/items/${itemId}/field`}
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90"
+          >
+            {t('collectorAccess.openButton')}
           </Link>
+          <button
+            type="button"
+            aria-expanded={showLink}
+            aria-controls="collection-link-qr"
+            onClick={() => setShowLink((v) => !v)}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium hover:bg-surface-2"
+          >
+            <Smartphone className="h-4 w-4" />
+            {t(showLink ? 'collectorAccess.hideLink' : 'collectorAccess.getLink')}
+          </button>
+        </div>
+        {showLink && (
+          <div id="collection-link-qr" className="mt-4 space-y-4 border-t border-border pt-4">
+            <div>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{t('collectorAccess.qrBrowserTitle')}</h3>
+              <FieldHandoff path={`/items/${itemId}/field`} />
+            </div>
+            <div>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{t('field.appQrTitle')}</h3>
+              <p className="mb-3 text-xs text-muted">{t('field.appQrIntro')}</p>
+              <FieldHandoff path={`/open-in-app/${itemId}`} hint={t('field.appQrHint')} note="" />
+            </div>
+          </div>
         )}
       </section>
-      )}
+
+      <CollectorAccessPanel
+        itemId={itemId}
+        data={initial}
+        canEdit={canEdit}
+        switchedOff={switchedOff}
+        inherited={inherited}
+        layersWaiting={layersWaiting}
+        waitingLayers={waitingLayers}
+        hiddenLayers={hiddenLayers}
+        viewerIsOwner={viewerIsOwner}
+        layerList={
+          layerSummary ? (
+            <LayerAccessSummary
+              summary={layerSummary}
+              actions={collectorActionsOf(initial)}
+              mapId={hasMap ? (initial.mapId as string) : undefined}
+            />
+          ) : null
+        }
+      />
 
       {bindings.length > 0 ? (
         <section className="rounded-md border border-border bg-surface-1 p-4">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-            Custom form bindings
-          </h3>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Custom form bindings</h3>
           <ul className="space-y-1 text-sm">
             {bindings.map(([layerKey, binding]) => (
               <li key={layerKey} className="text-ink-1">
                 <span className="font-mono text-xs text-muted">{layerKey}</span>
                 <span className="mx-2 text-muted">&rarr;</span>
-                <Link
-                  href={`/items/${binding.formItemId}`}
-                  className="text-accent hover:underline"
-                >
+                <Link href={`/items/${binding.formItemId}`} className="text-accent hover:underline">
                   {binding.formItemId}
                 </Link>
               </li>
             ))}
           </ul>
           <p className="mt-2 text-2xs text-muted">
-            Layers without a binding fall through to a form drawn from
-            the layer&apos;s field schema.
+            Layers without a binding fall through to a form drawn from the layer&apos;s field schema.
           </p>
         </section>
       ) : null}
-
-      <section className="rounded-md border border-border bg-surface-1 p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
-          <ClipboardList className="h-3.5 w-3.5" />
-          Open in the field
-        </h3>
-        <p className="mb-3 text-xs text-muted">
-          {hasMap
-            ? 'Tap features to edit them, tap empty space to add new ones. '
-            : 'Fill in a form for each new record. '}
-          Forms come from each editable layer&apos;s schema unless a
-          custom form is bound above.
-        </p>
-        <Link
-          href={`/items/${itemId}/field`}
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90"
-        >
-          Open field-mode runtime
-        </Link>
-        {/* The button above only helps on the device you are already
-            on, and field collection is the one thing nobody wants on
-            a desktop. */}
-        <div className="mt-4 border-t border-border pt-4">
-          <FieldHandoff path={`/items/${itemId}/field`} />
-        </div>
-      </section>
-
-      <section className="rounded-md border border-border bg-surface-1 p-4">
-        <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
-          <Smartphone className="h-3.5 w-3.5" />
-          {t('field.appQrTitle')}
-        </h3>
-        <p className="mb-3 text-xs text-muted">{t('field.appQrIntro')}</p>
-        <FieldHandoff path={`/open-in-app/${itemId}`} hint={t('field.appQrHint')} note="" />
-      </section>
 
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
@@ -271,11 +244,11 @@ export function DataCollectionDetail({
 
       <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
+      {mapSection}
+
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
 
-      {hasMap ? (
-        <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />
-      ) : null}
+      {hasMap ? <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
     </div>
   );
 }
