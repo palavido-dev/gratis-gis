@@ -71,13 +71,21 @@ class SketchControlTest {
     // The canvas ignores touches until the picture behind it has loaded, and Done stays off until then: a slow runner
     // would otherwise lose the stroke, and Done would have nothing to save.
     compose.waitUntil(15_000) { runCatching { compose.onNodeWithTag("form.sketch.done.s").assertIsEnabled() }.isSuccess }
-    compose.onNodeWithTag("form.sketch.canvas.s").performTouchInput {
-      down(Offset(width * 0.1f, height * 0.1f))
-      moveTo(Offset(width * 0.5f, height * 0.5f))
-      moveTo(Offset(width * 0.9f, height * 0.2f))
-      up()
-    }
-    compose.fieldSettle()
+    // A stroke that lands before the canvas has started listening is lost, and Done would then close an empty drawing.
+    // The Undo button turns on once a stroke is in, so draw again until it is.
+    var tries = 0
+    do {
+      compose.onNodeWithTag("form.sketch.canvas.s").performTouchInput {
+        down(Offset(width * 0.1f, height * 0.1f))
+        moveTo(Offset(width * 0.5f, height * 0.5f))
+        moveTo(Offset(width * 0.9f, height * 0.2f))
+        up()
+      }
+      compose.fieldSettle()
+      val inked = runCatching { compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled() }.isSuccess
+      tries++
+    } while (!inked && tries < 5)
+    compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled() }.isSuccess }
   }
 
   @Test
