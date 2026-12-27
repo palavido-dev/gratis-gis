@@ -72,7 +72,8 @@ d('form mirror repair query against Postgres', () => {
       CREATE TABLE ${schema}.observation (
         scope text NOT NULL,
         entity uuid NOT NULL,
-        kind text NOT NULL
+        kind text NOT NULL,
+        tx_time timestamptz NOT NULL DEFAULT clock_timestamp()
       );
     `);
     const linked = (id: string) => JSON.stringify({ linkedLayerId: id });

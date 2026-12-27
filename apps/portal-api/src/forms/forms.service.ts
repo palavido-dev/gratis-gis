@@ -430,17 +430,18 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       .filter(([, b]) => b.nextAt > now)
       .map(([id]) => id);
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; has_parent?: boolean }>
+      Array<{ id: string; parent_last_kind?: string | null }>
     >`
       SELECT s.id,
-        EXISTS (
-          SELECT 1
+        (
+          SELECT o.kind
           FROM observation o
           WHERE o.entity = s.id
             AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
               || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
-            AND o.kind <> 'delete'
-        ) AS has_parent
+          ORDER BY o.tx_time DESC
+          LIMIT 1
+        ) AS parent_last_kind
       FROM form_submission s
       JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL
       JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
@@ -487,11 +488,21 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         groupIds: [],
         capabilities: new Set<string>(),
       } as AuthUser;
+      // What the layer last recorded for the parent row. Someone may
+      // have deleted a row on purpose, so the repair never brings one
+      // back: a deleted parent gets nothing, and below a live parent
+      // only entry rows that never existed are written.
+      const parentKind = row.parent_last_kind ?? null;
+      if (parentKind === 'delete') {
+        await this.markMirrored(submission.id);
+        this.repairBackoff.delete(submission.id);
+        continue;
+      }
       const ok = await this.mirrorWithRetry({
         // The parent row is already there (a submission the mirror
         // finished only in part, or one from before mirrored_at):
-        // write only the repeat entry rows that are missing.
-        childrenOnly: row.has_parent === true,
+        // write only the repeat entry rows that never existed.
+        childrenOnly: parentKind !== null,
         form,
         clientId: submission.clientId,
         submissionId: submission.id,
@@ -799,7 +810,28 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       capturedAt: args.capturedAt,
       submittedBy: args.submittedBy,
       user: args.user,
+      onlyNeverExisted: true,
     });
+  }
+
+  /**
+   * Which of `ids` the layer has any observation for, a delete
+   * included. A row that was deleted on purpose has one, so a repair
+   * that writes only ids with none cannot bring it back.
+   */
+  private async idsWithHistory(
+    layerId: string,
+    layerKey: string,
+    ids: readonly string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.$queryRaw<Array<{ entity: string }>>`
+      SELECT DISTINCT entity::text AS entity
+      FROM observation
+      WHERE scope = ${dataLayerScope(layerId, layerKey)}
+        AND entity = ANY(${[...ids]}::uuid[])
+    `;
+    return new Set(rows.map((r) => r.entity));
   }
 
   /**
@@ -894,6 +926,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     capturedAt: Date;
     submittedBy: string;
     user: AuthUser;
+    /** Repair: write only rows with no history in the layer, so a row
+     *  deleted on purpose stays deleted. */
+    onlyNeverExisted?: boolean;
   }): Promise<void> {
     const formData = args.formData;
     if (!formData || typeof formData !== 'object') return;
@@ -1039,19 +1074,33 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         inserts.push(row);
       }
 
-      if (inserts.length === 0) continue;
+      let toWrite = inserts;
+      if (args.onlyNeverExisted && inserts.length > 0) {
+        try {
+          const known = await this.idsWithHistory(
+            args.layerId,
+            target,
+            inserts.map((r) => r.globalId),
+          );
+          toWrite = inserts.filter((r) => !known.has(r.globalId));
+        } catch (err) {
+          failure ??= err;
+          continue;
+        }
+      }
+      if (toWrite.length === 0) continue;
 
       try {
         await this.dataLayerFeatures.insertFeatures(
           args.layerId,
           target,
-          inserts,
+          toWrite,
           args.user,
           { isTable },
         );
       } catch (err) {
         this.log.warn(
-          `repeat-group child-row insert failed (group=${q.id}, sublayer=${target}, count=${inserts.length}): ${
+          `repeat-group child-row insert failed (group=${q.id}, sublayer=${target}, count=${toWrite.length}): ${
             err instanceof Error ? err.message : err
           }`,
         );

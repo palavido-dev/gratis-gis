@@ -8,7 +8,7 @@
  * recording stand-in that, like the real one, skips an id it already
  * holds. Skipped unless TEST_DATABASE_URL is set.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
@@ -27,6 +27,12 @@ if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
 }
 
 jest.setTimeout(60_000);
+
+/** The id the service derives for a repeat entry row. */
+function stableId(parent: string, group: string, index: number): string {
+  const h = createHash('sha1').update(`${parent}:${group}:${index}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
 
 d('repeat entry rows repair against Postgres', () => {
   const schema = `gg_repeat_repair_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -91,12 +97,10 @@ d('repeat entry rows repair against Postgres', () => {
         const fresh = inputs.filter((i) => !rows.has(i.globalId));
         for (const i of fresh) {
           rows.add(i.globalId);
-          if (layerKey === 'submissions') {
-            await admin.query(
-              `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
-              [`data_layer:${layer}:submissions`, i.globalId],
-            );
-          }
+          await admin.query(
+            `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
+            [`data_layer:${layer}:${layerKey}`, i.globalId],
+          );
         }
         writes.push({ layerKey, ids: fresh.map((i) => i.globalId) });
         return { inserted: fresh.length, deduplicated: inputs.length - fresh.length, globalIds: [], insertedIndices: [] };
@@ -139,6 +143,17 @@ d('repeat entry rows repair against Postgres', () => {
     return id;
   }
 
+  /** Someone deletes a row from the layer on purpose. */
+  async function deleteRow(layerKey: string, id: string): Promise<void> {
+    held.get(layerKey)?.delete(id);
+    await admin.query(
+      `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'delete')`,
+      [`data_layer:${layer}:${layerKey}`, id],
+    );
+  }
+  const childIds = (id: string) =>
+    [0, 1].map((i) => stableId(id, 'checks', i));
+
   const markerOf = async (id: string) =>
     (await admin.query(`SELECT mirrored_at FROM ${schema}.form_submission WHERE id = $1`, [id])).rows[0]
       .mirrored_at as Date | null;
@@ -161,7 +176,10 @@ d('repeat entry rows repair against Postgres', () => {
         verified_attachment_keys text[] NOT NULL DEFAULT '{}',
         mirrored_at timestamptz
       );
-      CREATE TABLE ${schema}.observation (scope text NOT NULL, entity uuid NOT NULL, kind text NOT NULL);
+      CREATE TABLE ${schema}.observation (
+        scope text NOT NULL, entity uuid NOT NULL, kind text NOT NULL,
+        tx_time timestamptz NOT NULL DEFAULT clock_timestamp()
+      );
     `);
     await admin.query(
       `INSERT INTO ${schema}.item (id, org_id, data_json) VALUES ($1, $3, '{}'), ($2, $3, $4::jsonb)`,
@@ -240,5 +258,31 @@ d('repeat entry rows repair against Postgres', () => {
     await expect(service().reconcileFormMirrors()).resolves.toBe(0);
     expect(childCount()).toBe(0);
     expect(await markerOf(id)).toBeNull();
+  });
+
+  it('does not bring back a repeat row that someone deleted on purpose', async () => {
+    const id = await addSubmission({ withParent: true });
+    const [first, second] = childIds(id);
+    // The first row was written, then deleted; the second never was.
+    held.set('checks', new Set([first!]));
+    await admin.query(
+      `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
+      [`data_layer:${layer}:checks`, first],
+    );
+    await deleteRow('checks', first!);
+    await expect(service().reconcileFormMirrors()).resolves.toBe(1);
+    expect(held.get('checks')?.has(first!)).toBe(false);
+    expect(held.get('checks')?.has(second!)).toBe(true);
+    expect(await markerOf(id)).not.toBeNull();
+  });
+
+  it('writes nothing under a parent that was deleted on purpose', async () => {
+    const id = await addSubmission({ withParent: true });
+    await deleteRow('submissions', id);
+    await expect(service().reconcileFormMirrors()).resolves.toBe(0);
+    expect(childCount()).toBe(0);
+    expect(writes).toEqual([]);
+    // Settled: it is not picked up again.
+    expect(await markerOf(id)).not.toBeNull();
   });
 });
