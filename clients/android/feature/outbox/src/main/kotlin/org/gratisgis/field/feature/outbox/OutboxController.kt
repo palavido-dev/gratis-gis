@@ -134,6 +134,8 @@ sealed interface OutboxNotice {
   data object StillInConflict : OutboxNotice
   /** A re-apply could not read the portal's current version of the record: the record was not changed. */
   data object LiveRecordUnreadable : OutboxNotice
+  /** The write holds a picture too big for this phone and was not sent. */
+  data object StandInHeld : OutboxNotice
   data class Problem(val text: String) : OutboxNotice
 }
 
@@ -390,6 +392,8 @@ class OutboxController(private val env: OutboxEnvironment) {
       throw e
     } catch (e: org.gratisgis.field.feature.sync.LiveRecordUnreadable) {
       _state.update { it.copy(notice = OutboxNotice.LiveRecordUnreadable) }
+    } catch (e: org.gratisgis.field.feature.sync.StandInNotSent) {
+      _state.update { it.copy(notice = OutboxNotice.StandInHeld) }
     } catch (t: Throwable) {
       problem(t)
     } finally {

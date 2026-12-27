@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.core.engine.OversizedInline
 import org.gratisgis.field.feature.camera.FileTooLargeException
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.MediaSaver
@@ -66,6 +67,8 @@ data class FeatureEditState(
   val blobs: Map<String, BlobInfo> = emptyMap(),
   /** The names of the files each file question already holds on the record, in order (what Remove acts on). */
   val storedFiles: Map<String, List<String>> = emptyMap(),
+  /** Repeating sections that hold a picture too big for this phone: shown as they are and not editable here. */
+  val lockedRepeats: Set<String> = emptySet(),
 )
 
 /**
@@ -192,7 +195,11 @@ class FeatureEditViewModel(
       // The row is always read, also when the screen comes back from saved state after the system closed the app: an
       // unreadable row is then still never taken over. A readable one is not used then, the restored text is newer.
       val read = EditDrafts.find(app.db, key)
-      val found = if (restored == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
+      // A long edit is not in saved state (only the marker is): the database copy is the edit, and it is the same session's,
+      // so the person is not told it came back.
+      val longRestore = restored == SavedEditText.IN_DATABASE
+      val restoredText = restored.takeIf { !longRestore }
+      val found = if (restoredText == null || read is EditDrafts.Found.Unreadable) read else EditDrafts.Found.None
       draftUnreadable = found is EditDrafts.Found.Unreadable
       if (draftUnreadable) {
         unreadableKey = key
@@ -202,7 +209,8 @@ class FeatureEditViewModel(
       val kept = (found as? EditDrafts.Found.Readable)?.draft
       draftHash = kept?.schemaHash ?: current.layer.schemaHash
       val feature = if (kept != null) current.copy(properties = kept.properties, observationId = kept.base) else current
-      draftBase = feature.observationId to feature.properties
+      // The kept copy never holds a picture too big for this phone: its row must stay readable (a window of about 2 MB).
+      draftBase = feature.observationId to OversizedInline.strip(feature.properties)
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)
       _state.update { it.copy(layerLabel = feature.layer.label, canAttach = feature.layer.attachmentsEnabled) }
@@ -215,13 +223,18 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = (restored ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val back = (restoredText ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (draftUnreadable) _state.update { it.copy(message = app.getString(R.string.edit_draft_unreadable)) }
-      if (kept != null && back != null) {
+      if (kept != null && back != null && !longRestore) {
         val changed = kept.schemaHash != null && kept.schemaHash != feature.layer.schemaHash
         _state.update { it.copy(message = app.getString(if (changed) R.string.edit_resumed_changed_form else R.string.edit_resumed)) }
       }
-      if (back == null && !draftUnreadable) {
+      // An edit was under way (saved state says so) but its database copy is missing or unreadable: the photos held for it are
+      // kept, not swept as left over, and the person is told it could not be brought back.
+      if (longRestore && back == null) {
+        _state.update { it.copy(message = app.getString(R.string.edit_long_not_restored)) }
+      }
+      if (back == null && !draftUnreadable && !longRestore) {
         // A photo left over from an edit that was never saved is not this edit's.
         app.blobStore.deleteHeldFormPhotos(
           feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId,
@@ -231,7 +244,11 @@ class FeatureEditViewModel(
         )
       }
       // The service's own columns (leading underscore) are not answers.
-      original = JsonObject(feature.properties.filterKeys { !it.startsWith("_") })
+      // A picture too big for this phone (a sketch drawn on the web) is a stand-in here, whether the record came from the
+      // downloaded copy or straight from the portal, so no copy of the answers kept for this edit ever holds it whole.
+      original = JsonObject(OversizedInline.strip(feature.properties).filterKeys { !it.startsWith("_") })
+      // A repeat is sent whole, so one holding a stand-in cannot be edited without overwriting the real pictures.
+      val lockedRepeats = OversizedInline.lockedKeys(original)
       existingPhotos = s.blobIds.associateWith { photoList(original[it]) }
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
@@ -246,7 +263,7 @@ class FeatureEditViewModel(
       // The ids of the entries the kept edit had, so a recording that ends later still finds its entry; an edit kept before
       // they were stored gets them as it opens.
       val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back.get("entryIds")), EntryIds.lineageOf(back.get("entryIdsLineage"))) else first
-      _state.update { it.copy(model = s.model, snapshot = snap) }
+      _state.update { it.copy(model = s.model, snapshot = snap, lockedRepeats = lockedRepeats) }
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
       // The files held for the entries of a repeating group, each under its answer's path. The ones a waiting write of
@@ -874,6 +891,7 @@ class FeatureEditViewModel(
               }
             }
             closed = true
+            sketchDrafts.clear()
             persist(null)
             EditDrafts.settle()
             photoWatch?.cancel()

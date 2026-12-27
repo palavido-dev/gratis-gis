@@ -61,6 +61,9 @@ import { savePins } from '../data-layer/layer-rule-pins-save.js';
 import {
   assertNoReservedQuestionIds,
   nextRetiredIds,
+  nextRetiredTypes,
+  assertRetiredIdsKeepType,
+  RETIRED_TYPES_KEY,
   RETIRED_IDS_KEY,
   withoutRetiredIds,
 } from '../forms/submission-orphans.js';
@@ -4079,10 +4082,12 @@ export class ItemsService {
         }
       }
       assertNoReservedQuestionIds(merged);
+      assertRetiredIdsKeepType(prevData, merged);
       // Question ids the form used to have, so a response still queued
       // on a device is kept when its question was removed. Server
       // state: a client-supplied value is replaced.
       merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
+      merged[RETIRED_TYPES_KEY] = nextRetiredTypes(prevData, merged);
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.

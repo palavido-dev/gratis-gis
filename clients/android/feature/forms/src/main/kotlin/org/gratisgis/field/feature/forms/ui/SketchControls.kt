@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect
 import android.util.Base64
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,6 +80,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.core.engine.OversizedInline
 import org.gratisgis.field.feature.forms.model.SketchBudget
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -88,6 +91,7 @@ internal typealias Strokes = List<List<Float>>
 private val INK = Color(0xFF111827)
 
 /** The most numbers (two per point) kept in saved instance state: about 160 KB. */
+private const val SKETCH_LOG = "Sketch"
 private const val MAX_SAVED_FLOATS = 40_000
 
 /** A move closer than this many pixels to the last point is dropped: it adds nothing to the line and only grows the drawing. */
@@ -108,6 +112,11 @@ class SketchDrafts {
   /** Starts [path] with these strokes (fractions of the canvas, a flat x, y list per stroke); for tests of a long drawing. */
   fun hold(path: String, strokes: List<List<Float>>) {
     held[path] = mutableStateOf(strokes)
+  }
+
+  /** Every drawing in progress is let go: the record was sent, so no stroke may carry over to the next one. */
+  fun clear() {
+    held.clear()
   }
 
   /** The drawing is saved or given up: nothing is kept for it. */
@@ -237,13 +246,16 @@ fun SketchQuestion(
 ) {
   val answer = (stored as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
   val aspect = SketchBudget.aspect(q.aspectRatio)
+  // A sketch from the web too big for this phone is only a stand-in here: the portal still has the picture. It is shown as
+  // such, can be cleared (asking first) but not drawn over, and the stand-in is never sent (see OversizedInline).
+  val tooLarge = OversizedInline.isMarker(stored)
   var settled by remember(answer) { mutableStateOf(false) }
   val picture by produceState<Bitmap?>(null, answer) {
-    value = answer?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
+    value = answer?.takeIf { !tooLarge }?.let { withContext(Dispatchers.Default) { SketchRender.decode(it, DISPLAY_EDGE) } }
     settled = true
   }
   // A saved drawing that could not be read cannot be edited, because the new strokes would replace it with nothing.
-  val unreadable = answer != null && settled && picture == null
+  val unreadable = answer != null && settled && picture == null && !tooLarge
   var open by rememberSaveable { mutableStateOf(false) }
   var askClear by remember { mutableStateOf(false) }
   Column(modifier = Modifier.fillMaxWidth().testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,6 +278,11 @@ fun SketchQuestion(
           contentScale = ContentScale.Fit,
           modifier = Modifier.fillMaxSize().testTag("form.sketch.picture.$path"),
         )
+        tooLarge -> Text(
+          stringResource(R.string.form_sketch_too_large_here),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("form.sketch.too_large.$path"),
+        )
         answer != null -> Text(description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.sketch.picture.$path"))
         else -> Text(
           stringResource(R.string.form_sketch_empty),
@@ -285,7 +302,7 @@ fun SketchQuestion(
     }
     if (enabled) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!unreadable && (answer == null || settled)) {
+        if (!unreadable && !tooLarge && (answer == null || settled)) {
           Button(onClick = { open = true }, modifier = Modifier.testTag("form.sketch.open.$path")) {
             Text(stringResource(if (answer == null) R.string.form_sketch_draw else R.string.form_sketch_edit))
           }
@@ -302,7 +319,8 @@ fun SketchQuestion(
     AlertDialog(
       onDismissRequest = { askClear = false },
       title = { Text(stringResource(R.string.form_sketch_clear_title)) },
-      text = { Text(stringResource(R.string.form_sketch_clear_body)) },
+      // A drawing this phone cannot show is deleted on the portal without being seen: the question says so.
+      text = { Text(stringResource(if (tooLarge) R.string.form_sketch_clear_too_large_body else R.string.form_sketch_clear_body), modifier = Modifier.testTag("form.sketch.clear_body.$path")) },
       confirmButton = {
         TextButton(onClick = { askClear = false; onChange(null) }, modifier = Modifier.testTag("form.sketch.clear_confirm.$path")) {
           Text(stringResource(R.string.form_sketch_clear))
@@ -388,12 +406,30 @@ private fun SketchDrawing(
       return
     }
     busy = true
+    // Counts and sizes only, never the picture or the strokes themselves.
+    Log.d(SKETCH_LOG, "Done: ${drawn.size} strokes, background=${background != null}, otherChars=$otherChars, oneMax=$oneMax")
     scope.launch {
       val bg = background
       val fit = answer != null
-      val out = withContext(Dispatchers.Default) {
-        SketchBudget.export(photoBehind, otherChars, oneMax = oneMax) { width, jpeg -> SketchRender.render(width, aspect, bg, fit, drawn, jpeg) }
+      val started = System.currentTimeMillis()
+      // A picture that cannot be made is told to the person, and the strokes stay: the error is never swallowed, and
+      // Done is never left spinning.
+      val out = try {
+        withContext(Dispatchers.Default) {
+          SketchBudget.export(photoBehind, otherChars, oneMax = oneMax) { width, jpeg ->
+            val t = System.currentTimeMillis()
+            SketchRender.render(width, aspect, bg, fit, drawn, jpeg).also {
+              Log.d(SKETCH_LOG, "Made a picture: width=$width jpeg=$jpeg chars=${it.length} in ${System.currentTimeMillis() - t} ms")
+            }
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(SKETCH_LOG, "The picture could not be made: ${e.javaClass.simpleName}")
+        SketchBudget.Outcome.Failed
       }
+      Log.d(SKETCH_LOG, "Done finished in ${System.currentTimeMillis() - started} ms: ${out.javaClass.simpleName}")
       busy = false
       if (out is SketchBudget.Outcome.Saved) onSave(out.dataUrl) else refusal = out
     }
@@ -483,7 +519,13 @@ private fun SketchDrawing(
       onDismissRequest = { refusal = null },
       text = {
         Text(
-          stringResource(if (why == SketchBudget.Outcome.RecordFull) R.string.form_sketch_record_full else R.string.form_sketch_too_detailed),
+          stringResource(
+            when (why) {
+              SketchBudget.Outcome.RecordFull -> R.string.form_sketch_record_full
+              SketchBudget.Outcome.Failed -> R.string.form_sketch_failed
+              else -> R.string.form_sketch_too_detailed
+            },
+          ),
           modifier = Modifier.testTag("form.sketch.refused.$path"),
         )
       },

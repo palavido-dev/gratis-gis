@@ -43,7 +43,12 @@ enum SketchBudget {
         case tooDetailed
         /// It would fit alone, but this record already holds too many pictures.
         case recordFull
+        /// Not one version could be made (the picture could not be drawn or encoded): not a matter of size.
+        case failed
     }
+
+    /// What `encode` returns when it could not make the picture at all. It is longer than any limit, so nothing ever saves it.
+    static let encodingFailed = String(repeating: "x", count: SketchBudget.oneMax + 1)
 
     /// Characters of every inline picture ("data:image/...") in `answers`, at any depth.
     static func inlinePictureChars(_ answers: JSONValue?) -> Int {
@@ -63,11 +68,14 @@ enum SketchBudget {
         var tries: [(Int, Bool)] = [(widths[0], false)]
         if hasBackground { tries += widths.map { ($0, true) } } else { tries += widths.dropFirst().map { ($0, false) } }
         var smallest = Int.max
+        var failures = 0
         for (width, jpeg) in tries {
             let url = encode(width, jpeg)
+            if url == encodingFailed { failures += 1; continue }
             if url.count <= room { return .saved(dataUrl: url, width: width, jpeg: jpeg) }
             smallest = min(smallest, url.count)
         }
+        if failures == tries.count { return .failed }
         return smallest > oneMax ? .tooDetailed : .recordFull
     }
 }

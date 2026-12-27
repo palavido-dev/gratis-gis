@@ -39,6 +39,8 @@ data class ReadoutWords(
   val points: (Int, Int) -> String = { n, max -> "$n / $max" },
   /** A sketch's answer is a picture, so the readout says only that there is one. */
   val drawing: String = "Drawing",
+  /** What stands for an answer that is a picture too big for this phone. */
+  val tooLarge: String = "Too large for this phone",
   val photos: (Int) -> String,
 )
 
@@ -123,6 +125,7 @@ object FormReadout {
 
   private fun text(q: FormQuestion, answer: JsonElement?, words: ReadoutWords): String {
     if (answer == null || answer is JsonNull) return words.notSet
+    if (org.gratisgis.field.core.engine.OversizedInline.isMarker(answer)) return words.tooLarge
     val shown = when (q.kind) {
       QuestionKind.BOOLEAN -> AnswerCodec.toBoolean(answer)?.let { if (it) words.yes else words.no }
         ?: AnswerCodec.toText(answer)

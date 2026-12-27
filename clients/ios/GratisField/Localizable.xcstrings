@@ -14389,6 +14389,41 @@
         }
       }
     },
+    "edit_long_not_restored": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unsaved edit to this record could not be brought back. Photos you took for it are still kept on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre modification non enregistrée de cet enregistrement n'a pas pu être récupérée. Les photos prises pour elle sont toujours conservées sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo recuperar su edición sin guardar de este registro. Las fotos que tomó para ella siguen guardadas en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre nicht gespeicherte Änderung an diesem Datensatz konnte nicht wiederhergestellt werden. Die dafür aufgenommenen Fotos sind weiterhin auf diesem Telefon gespeichert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível recuperar sua edição não salva deste registro. As fotos que você tirou para ela continuam guardadas neste telefone."
+          }
+        }
+      }
+    },
     "edit_no_changes": {
       "extractionState": "manual",
       "localizations": {
@@ -18659,6 +18694,41 @@
         }
       }
     },
+    "form_repeat_picture_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This section holds a drawing that is too large for this phone. It stays as it is; change it on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette section contient un dessin trop volumineux pour ce téléphone. Elle reste telle quelle ; modifiez-la sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta sección contiene un dibujo demasiado grande para este teléfono. Se queda como está; cámbiela en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Abschnitt enthält eine Zeichnung, die für dieses Telefon zu groß ist. Er bleibt unverändert; ändern Sie ihn im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta seção contém um desenho grande demais para este telefone. Ela continua como está; altere-a na web."
+          }
+        }
+      }
+    },
     "form_required": {
       "extractionState": "manual",
       "localizations": {
@@ -19324,6 +19394,41 @@
         }
       }
     },
+    "form_sketch_clear_too_large_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This deletes the drawing on the portal. This phone can't show it, so you can't see what you are deleting."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela supprime le dessin sur le portail. Ce téléphone ne peut pas l'afficher, vous ne voyez donc pas ce que vous supprimez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto elimina el dibujo del portal. Este teléfono no puede mostrarlo, así que no puede ver lo que elimina."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dadurch wird die Zeichnung im Portal gelöscht. Dieses Telefon kann sie nicht anzeigen, Sie sehen also nicht, was Sie löschen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso exclui o desenho no portal. Este telefone não consegue exibi-lo, então você não vê o que está excluindo."
+          }
+        }
+      }
+    },
     "form_sketch_desc": {
       "extractionState": "manual",
       "localizations": {
@@ -19604,6 +19709,41 @@
         }
       }
     },
+    "form_sketch_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drawing could not be saved. Your strokes are still here, so try Done again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dessin n'a pas pu être enregistré. Vos traits sont toujours là, appuyez à nouveau sur Terminé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el dibujo. Sus trazos siguen aquí, así que vuelva a pulsar Listo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zeichnung konnte nicht gespeichert werden. Ihre Striche sind noch da, tippen Sie erneut auf Fertig."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar o desenho. Seus traços continuam aqui, então toque em Concluir de novo."
+          }
+        }
+      }
+    },
     "form_sketch_keep": {
       "extractionState": "manual",
       "localizations": {
@@ -19775,6 +19915,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este desenho é detalhado demais para ficar no telefone. Limpe-o e desenhe de forma mais simples, ou remova a imagem de fundo."
+          }
+        }
+      }
+    },
+    "form_sketch_too_large_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sketch too large to show here"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Croquis trop volumineux pour être affiché ici"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boceto demasiado grande para mostrarlo aquí"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skizze zu groß für die Anzeige hier"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esboço grande demais para ser exibido aqui"
           }
         }
       }
@@ -20125,6 +20300,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usar minha localização"
+          }
+        }
+      }
+    },
+    "form_value_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large for this phone. Change it on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop volumineux pour ce téléphone. Modifiez-le sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para este teléfono. Cámbielo en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu groß für dieses Telefon. Ändern Sie es im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grande demais para este telefone. Altere-o na web."
           }
         }
       }
@@ -32429,6 +32639,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu login expirou. Entre de novo e o envio continua."
+          }
+        }
+      }
+    },
+    "outbox_reason_sketch_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This edit holds a drawing that is too large for this phone to show. It was not sent, so the picture on the portal is safe. Discard this edit and change that record on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette modification contient un dessin trop volumineux pour ce téléphone. Elle n'a pas été envoyée, l'image du portail est donc intacte. Abandonnez cette modification et changez cet enregistrement sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta edición contiene un dibujo demasiado grande para este teléfono. No se envió, así que la imagen del portal está a salvo. Descarte esta edición y cambie ese registro en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Änderung enthält eine Zeichnung, die für dieses Telefon zu groß ist. Sie wurde nicht gesendet, das Bild im Portal ist also sicher. Verwerfen Sie diese Änderung und ändern Sie den Datensatz im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta edição contém um desenho grande demais para este telefone. Ela não foi enviada, então a imagem do portal está segura. Descarte esta edição e altere esse registro na web."
           }
         }
       }

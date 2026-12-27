@@ -636,9 +636,19 @@ export async function assertPostgisHostOnSave(
   if (readProtocol(next) !== 'postgis_live') return;
   const nextData = next as { port?: unknown; database?: unknown };
   if (typeof nextData.database === 'string') {
+    // A save that leaves the host, port and database as they were is not refused for a failed lookup.
+    const before = previous as { host?: unknown; port?: unknown; database?: unknown } | null;
+    const unchanged =
+      readProtocol(previous) === 'postgis_live' &&
+      typeof before?.host === 'string' &&
+      before.host.toLowerCase() === nextHost.toLowerCase() &&
+      before.port === nextData.port &&
+      before.database === nextData.database;
     await assertNotPortalDatabase(
       { host: nextHost, ...(typeof nextData.port === 'number' ? { port: nextData.port } : {}), database: nextData.database },
       lookup,
+      undefined,
+      unchanged ? 'allow' : 'refuse',
     );
   }
   const prevHost = readProtocol(previous) === 'postgis_live' ? readHost(previous) : null;
@@ -779,35 +789,50 @@ export function portalDatabaseTargets(env: Record<string, string | undefined> = 
   return out;
 }
 
-async function addressesOf(host: string, lookup: HostLookup): Promise<Set<string>> {
+/** The addresses a host names, or null when its name could not be resolved. */
+async function addressesOf(host: string, lookup: HostLookup): Promise<Set<string> | null> {
   const name = normalizePostgisHost(host).toLowerCase().replace(/^\[|\]$/g, '');
   const literal = unwrapIp(name);
   if (literal !== null) return new Set([literal]);
   try {
     return new Set((await lookup(name)).map((a) => unwrapIp(a.address.toLowerCase()) ?? a.address.toLowerCase()));
   } catch {
-    return new Set();
+    return null;
   }
 }
+
+export const HOST_UNRESOLVED_REFUSAL =
+  'The server name could not be looked up just now, so it could not be checked. Try again in a moment.';
 
 /**
  * Refuse a target that is the portal's own database: the same server (by name or by any address it
  * resolves to), the same port and the same database name. Other databases on that server are fine.
+ *
+ * When a name cannot be resolved the check cannot be made. A save or a test of a connection is then
+ * refused with a "try again" message; with `whenUnresolved: 'allow'` (used for connections already
+ * saved) the connection is left as it is, so a brief lookup failure never disables it.
  */
 export async function assertNotPortalDatabase(
   target: { host: string; port?: number; database: string },
   lookup: HostLookup = defaultLookup,
   env: Record<string, string | undefined> = process.env,
+  whenUnresolved: 'refuse' | 'allow' = 'refuse',
 ): Promise<void> {
   const own = portalDatabaseTargets(env).filter(
     (o) => o.database === target.database && o.port === (target.port && target.port > 0 ? target.port : 5432),
   );
   if (own.length === 0) return;
   const host = normalizePostgisHost(target.host).toLowerCase().replace(/^\[|\]$/g, '');
+  if (own.some((o) => o.host === host)) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
   const mine = await addressesOf(host, lookup);
+  let unresolved = mine === null;
   for (const o of own) {
-    if (o.host === host) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
     const theirs = await addressesOf(o.host, lookup);
-    for (const a of mine) if (theirs.has(a)) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
+    if (theirs === null) {
+      unresolved = true;
+      continue;
+    }
+    if (mine) for (const a of mine) if (theirs.has(a)) throw new BadRequestException(PORTAL_DATABASE_REFUSAL);
   }
+  if (unresolved && whenUnresolved === 'refuse') throw new BadRequestException(HOST_UNRESOLVED_REFUSAL);
 }

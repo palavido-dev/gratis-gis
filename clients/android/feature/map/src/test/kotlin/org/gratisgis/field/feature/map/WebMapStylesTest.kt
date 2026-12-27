@@ -197,13 +197,13 @@ class WebMapStylesTest {
   @Test
   fun labelTemplateBecomesATextExpression() {
     assertEquals(
-      """["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]""",
+      """["concat","Site ",["case",["==",["to-string",["get","site_id"]],"gratisgis:too-large-for-phone"],"",["upcase",["to-string",["get","site_id"]]]],": ",["case",["==",["to-string",["get","name"]],"gratisgis:too-large-for-phone"],"",["to-string",["get","name"]]]]""",
       WebMapStyles.labelTextExpression("Site {{site_id | upper}}: {{name}}").toString(),
     )
-    assertEquals("""["concat",["to-string",["get","name"]]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
+    assertEquals("""["concat",["case",["==",["to-string",["get","name"]],"gratisgis:too-large-for-phone"],"",["to-string",["get","name"]]]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
     assertEquals(JsonPrimitive("Plain"), WebMapStyles.labelTextExpression("Plain"))
     assertEquals(
-      """["concat",["to-string",["to-number",["get","pop"]]]]""",
+      """["concat",["case",["==",["to-string",["get","pop"]],"gratisgis:too-large-for-phone"],"",["to-string",["to-number",["get","pop"]]]]]""",
       WebMapStyles.labelTextExpression("{{pop | number}}").toString(),
     )
   }

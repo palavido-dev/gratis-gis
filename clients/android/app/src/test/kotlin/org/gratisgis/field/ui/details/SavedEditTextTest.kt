@@ -13,8 +13,8 @@ class SavedEditTextTest {
   }
 
   @Test
-  fun aLongEditAndNoEditLeaveSavedStateEmpty() {
-    assertNull(SavedEditText.of("x".repeat(SavedEditText.MAX_CHARS + 1)))
+  fun aLongEditLeavesOnlyTheMarkerAndNoEditLeavesNothing() {
+    assertEquals(SavedEditText.IN_DATABASE, SavedEditText.of("x".repeat(SavedEditText.MAX_CHARS + 1)))
     assertNull(SavedEditText.of(null))
   }
 }
