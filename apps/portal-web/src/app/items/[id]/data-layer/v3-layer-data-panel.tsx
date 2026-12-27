@@ -597,7 +597,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
               }}
             />
             <ImportButtonCluster
-              hasFeatures={(layer.featureCount ?? 0) > 0}
+              hasFeatures={(shownCount ?? 0) > 0}
               busy={busy !== null}
               onPickFile={(mode) => {
                 pendingModeRef.current = mode;
@@ -704,7 +704,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
             layerId={layer.id}
             geometryType={layer.geometryType}
             bbox={layer.bbox}
-            featureCount={layer.featureCount}
+            featureCount={shownCount}
           />
         </div>
       ) : null}
