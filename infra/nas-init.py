@@ -324,7 +324,45 @@ def org_mappers() -> list[dict]:
             },
         }
 
-    return [one("org"), one("org_role")]
+    return [one("org"), one("org_role"), *sign_in_claim_mappers()]
+
+
+def sign_in_claim_mappers() -> list[dict]:
+    """The idp_alias and idp_groups claims Admin > Sign-in depends on.
+
+    Keep in step with CLAIMS in infra/keycloak/reconcile-sign-in.py and
+    ensureClientClaim in apps/portal-api/src/admin/keycloak-admin.service.ts.
+    """
+    return [
+        {
+            "name": "idp_alias",
+            "protocol": "openid-connect",
+            "consentRequired": False,
+            "protocolMapper": "oidc-usersessionmodel-note-mapper",
+            "config": {
+                "user.session.note": "identity_provider",
+                "claim.name": "idp_alias",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+            },
+        },
+        {
+            "name": "idp_groups",
+            "protocol": "openid-connect",
+            "consentRequired": False,
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "config": {
+                "user.attribute": "idp_groups",
+                "claim.name": "idp_groups",
+                "jsonType.label": "String",
+                "multivalued": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    ]
 
 
 
@@ -1780,6 +1818,73 @@ def grant_service_account_roles(internal: str, auth: dict[str, str]) -> None:
     print("Keycloak admin service account can list and manage users.", flush=True)
 
 
+def reconcile_sign_in(internal: str, auth: dict[str, str]) -> None:
+    """Claims and the account page, for an install set up by an older release.
+
+    The same steps as infra/keycloak/reconcile-sign-in.py, which deploy.sh
+    runs. The portal's own Keycloak account cannot do either (no
+    manage-clients on purpose), so the master admin does them here on every
+    start. Safe to repeat.
+    """
+    base = f"{internal}/admin/realms/gratis-gis"
+    jhdr = {**auth, "Content-Type": "application/json"}
+
+    def get(path: str):
+        status, raw = _request(f"{base}{path}", "GET", None, auth)
+        return status, (json.loads(raw) if status == 200 and raw else None)
+
+    for client_id in ("portal-web", "field-app", "esri-desktop", "qgis-plugin", "arcgis-pro-addin"):
+        status, found = get(f"/clients?{urllib.parse.urlencode({'clientId': client_id})}")
+        if status != 200 or not found:
+            continue
+        cid = found[0]["id"]
+        status, have = get(f"/clients/{cid}/protocol-mappers/models")
+        if status != 200:
+            print(f"WARN: could not read the mappers of {client_id}.")
+            continue
+        for body in sign_in_claim_mappers():
+            mine = next((m for m in have or [] if m.get("name") == body["name"]), None)
+            if mine and mine.get("protocolMapper") == body["protocolMapper"]:
+                continue
+            if mine:
+                status, _ = _request(
+                    f"{base}/clients/{cid}/protocol-mappers/models/{mine['id']}",
+                    "PUT",
+                    json.dumps({**body, "id": mine["id"]}).encode(),
+                    jhdr,
+                )
+            else:
+                status, _ = _request(
+                    f"{base}/clients/{cid}/protocol-mappers/models", "POST", json.dumps(body).encode(), jhdr
+                )
+            if status not in (200, 201, 204):
+                print(f"WARN: could not add the {body['name']} claim to {client_id} (HTTP {status}).", flush=True)
+    status, found = get("/clients?clientId=account")
+    if status != 200 or not found:
+        return
+    acc = found[0]["id"]
+    roles = {}
+    for name in ("manage-account", "manage-account-links"):
+        status, role = get(f"/clients/{acc}/roles/{name}")
+        if status != 200 or not role:
+            return
+        roles[name] = role
+    _, realm = get("")
+    default_id = ((realm or {}).get("defaultRole") or {}).get("id")
+    pairs = [(roles["manage-account"]["id"], roles["manage-account-links"])]
+    if default_id:
+        pairs.append((default_id, roles["manage-account"]))
+    for parent, child in pairs:
+        status, rows = get(f"/roles-by-id/{parent}/composites")
+        if status != 200 or not any(r.get("id") == child["id"] for r in rows or []):
+            continue
+        status, _ = _request(
+            f"{base}/roles-by-id/{parent}/composites", "DELETE", json.dumps([child]).encode(), jhdr
+        )
+        if status not in (200, 204):
+            print(f"WARN: could not take {child['name']} away from everyone (HTTP {status}).", flush=True)
+
+
 def ensure_clients(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
     """Create any client the realm template has and this realm lacks.
 
@@ -1973,6 +2078,7 @@ def patch_keycloak(values: dict[str, str]) -> None:
     grant_service_account_roles(internal, auth)
     grant_admin_api_scope(internal, auth)
     ensure_clients(internal, auth, values)
+    reconcile_sign_in(internal, auth)
     ensure_default_offline_access(internal, auth)
     ensure_realm_events(internal, auth, values)
     sync_sign_in_address(internal, auth, values)
