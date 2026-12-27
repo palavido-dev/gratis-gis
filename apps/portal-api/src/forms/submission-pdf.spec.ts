@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
-import { PDFDocument } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, decodePDFRawStream, type PDFRawStream } from 'pdf-lib';
 
 import {
   formatSubmissionReceipt,
@@ -13,14 +8,62 @@ import {
   renderSubmissionPdf,
 } from './submission-pdf';
 
-/** Text a viewer would copy out of the PDF (poppler's pdftotext). */
-function extractText(bytes: Buffer): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'receipt-'));
-  const file = path.join(dir, 'r.pdf');
-  writeFileSync(file, bytes);
-  const out = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-  if (out.error) throw out.error;
-  return out.stdout;
+/**
+ * Text a viewer would copy out of the PDF, read back the way a viewer
+ * does: each line is drawn as one hex string in an embedded font, and
+ * that font's ToUnicode map says which characters the glyphs stand for.
+ * Done in the test itself so it needs no tool installed on the machine.
+ */
+async function extractText(bytes: Buffer): Promise<string> {
+  const doc = await PDFDocument.load(bytes);
+  const decode = (ref: unknown): string => {
+    const stream = doc.context.lookup(ref as never) as PDFRawStream;
+    return Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+  };
+  const lines: string[] = [];
+  for (const page of doc.getPages()) {
+    const fonts = page.node.Resources()!.lookup(PDFName.of('Font'), PDFDict);
+    const maps = new Map<string, Map<number, string>>();
+    for (const key of fonts.keys()) {
+      const font = fonts.lookup(key, PDFDict);
+      const cmap = new Map<number, string>();
+      const toUnicode = font.get(PDFName.of('ToUnicode'));
+      if (toUnicode) {
+        const text = decode(toUnicode);
+        const chr = (hex: string): string => Buffer.from(hex, 'hex').swap16().toString('utf16le');
+        for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+          for (const m of block[1]!.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+            cmap.set(parseInt(m[1]!, 16), chr(m[2]!));
+          }
+        }
+        for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+          for (const m of block[1]!.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+            const from = parseInt(m[1]!, 16);
+            const to = parseInt(m[2]!, 16);
+            const base = chr(m[3]!).codePointAt(0)!;
+            for (let c = from; c <= to; c++) cmap.set(c, String.fromCodePoint(base + (c - from)));
+          }
+        }
+      }
+      maps.set(String(key), cmap);
+    }
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+    const stream = refs.map((r) => decode(r)).join('\n');
+    for (const block of stream.split('BT').slice(1)) {
+      const font = /(\/\S+) [\d.]+ Tf/.exec(block)?.[1];
+      const cmap = font ? maps.get(font) : undefined;
+      let line = '';
+      for (const m of block.matchAll(/<([0-9A-Fa-f]+)> Tj/g)) {
+        const hex = m[1]!;
+        for (let i = 0; i + 4 <= hex.length; i += 4) {
+          line += cmap?.get(parseInt(hex.slice(i, i + 4), 16)) ?? '';
+        }
+      }
+      lines.push(line);
+    }
+  }
+  return lines.join('\n');
 }
 
 describe('submission pdf', () => {
@@ -69,13 +112,13 @@ describe('submission pdf', () => {
     const bytes = await renderSubmissionPdf(receipt('Broken (slat) café Ωμέγα Привет', 'Bench (report)'));
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(1);
-    const text = extractText(bytes);
+    const text = await extractText(bytes);
     expect(text).toContain('Bench (report)');
     expect(text).toContain('Broken (slat) café Ωμέγα Привет');
   });
 
   it('keeps the minus sign, degree sign and typographic punctuation', async () => {
-    const text = extractText(await renderSubmissionPdf(receipt('−12 °C, “quoted” – 5 € · ½')));
+    const text = await extractText(await renderSubmissionPdf(receipt('−12 °C, “quoted” – 5 € · ½')));
     expect(text).toContain('−12 °C, “quoted” – 5 € · ½');
   });
 
@@ -93,23 +136,23 @@ describe('submission pdf', () => {
   });
 
   it('marks an emoji instead of refusing the receipt, and says so once', async () => {
-    const text = extractText(await renderSubmissionPdf(receipt('Looks great 😀👍🏽 thanks ❤️ café')));
+    const text = await extractText(await renderSubmissionPdf(receipt('Looks great 😀👍🏽 thanks ❤️ café')));
     expect(text).toContain('Looks great [emoji] thanks');
     expect(text).toContain('café');
     expect(text.match(/\[emoji\]/g)!.length).toBeGreaterThanOrEqual(2);
     expect(text).toContain('Some symbols could not be printed');
     expect(text).toContain('The saved answer is unchanged.');
-    expect(extractText(await renderSubmissionPdf(receipt('plain')))).not.toContain('could not be printed');
+    expect(await extractText(await renderSubmissionPdf(receipt('plain')))).not.toContain('could not be printed');
   });
 
   it('draws an England flag as one marker, and handles composed, bidi and bold text', async () => {
     const flag = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
-    const text = extractText(await renderSubmissionPdf(receipt(`Team ${flag} ok`)));
+    const text = await extractText(await renderSubmissionPdf(receipt(`Team ${flag} ok`)));
     expect(text).toContain('Team [emoji] ok');
     // A decomposed accent is composed before it is drawn.
-    expect(extractText(await renderSubmissionPdf(receipt('Cafe\u0301')))).toContain('Café');
+    expect(await extractText(await renderSubmissionPdf(receipt('Cafe\u0301')))).toContain('Café');
     // Bidi controls are dropped, not refused.
-    expect(extractText(await renderSubmissionPdf(receipt('a\u202Eb\u200Fc')))).toContain('abc');
+    expect(await extractText(await renderSubmissionPdf(receipt('a\u202Eb\u200Fc')))).toContain('abc');
     // A tag character outside an emoji is still refused, with its code.
     const err = await renderSubmissionPdf(receipt('x\u{E0067}')).catch((e) => e);
     expect(err.characters).toEqual(['U+E0067']);
@@ -135,7 +178,7 @@ describe('submission pdf', () => {
     });
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBeGreaterThan(1);
-    expect(extractText(bytes).replace(/\s+/g, '')).toContain('W'.repeat(300));
+    expect((await extractText(bytes)).replace(/\s+/g, '')).toContain('W'.repeat(300));
   });
 
   it('stays small: the font is subset', async () => {
