@@ -164,6 +164,8 @@
     <string name="collections_manage">Diese Sammlung verwalten</string>
     <string name="collection_open_online">Nur online öffnen</string>
     <string name="collection_open_online_needs_connection">Braucht eine Verbindung</string>
+    <string name="collection_fetch_no_access">Sie haben keinen Zugriff auf die Formulare dieser Sammlung.</string>
+    <string name="collection_fetch_failed">Die Formulare konnten nicht geladen werden. Versuchen Sie es erneut.</string>
     <string name="location_bar_not_set">Nicht gesetzt</string>
     <string name="location_bar_update_point">Punkt aktualisieren</string>
     <string name="location_bar_undo">Rückgängig</string>

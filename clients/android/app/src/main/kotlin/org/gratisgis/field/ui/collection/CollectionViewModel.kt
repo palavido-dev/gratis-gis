@@ -180,12 +180,12 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   fun prepareOnline(onReady: () -> Unit) {
     // A second tap before the first has finished would fetch twice and open the form twice.
     if (_state.value.preparing) return
-    val client = app.portal ?: return fail("Not connected")
-    val scope = app.accountScope() ?: return fail("Signed out")
+    val client = app.portal ?: return fail(problemText(FormFetchProblem.SignIn))
+    val scope = app.accountScope() ?: return fail(problemText(FormFetchProblem.SignIn))
     _state.update { it.copy(preparing = true, error = null) }
     viewModelScope.launch {
       try {
-        val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
+        val downloader = app.offlineEnvironment.downloader() ?: throw PortalError.Auth(401, "no portal session")
         withContext(Dispatchers.IO) { downloader.provision(client.getItem(_state.value.collection.id), scope) }
         // The form list is read from the database: wait for it, or the form would be looked for in an empty list.
         reload()
@@ -195,7 +195,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       } catch (t: Throwable) {
         // The person gets the plain line (as on the iPhone); the raw text goes to the log.
         android.util.Log.w("CollectionPage", "fetching the forms failed", t)
-        fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_open_online_needs_connection))
+        fail(problemText(FormFetchProblem.of(t)))
       } finally {
         _state.update { it.copy(preparing = false) }
       }
@@ -300,6 +300,8 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       }
     }
   }
+
+  private fun problemText(problem: FormFetchProblem): String = getApplication<Application>().getString(problem.message)
 
   private fun fail(message: String) {
     _state.update { it.copy(error = message) }

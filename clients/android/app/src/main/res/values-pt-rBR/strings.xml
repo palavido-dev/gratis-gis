@@ -164,6 +164,8 @@
     <string name="collections_manage">Gerenciar esta coleção</string>
     <string name="collection_open_online">Abrir somente online</string>
     <string name="collection_open_online_needs_connection">Precisa de conexão</string>
+    <string name="collection_fetch_no_access">Você não tem acesso aos formulários desta coleção.</string>
+    <string name="collection_fetch_failed">Não foi possível buscar os formulários. Tente novamente.</string>
     <string name="location_bar_not_set">Não definido</string>
     <string name="location_bar_update_point">Atualizar ponto</string>
     <string name="location_bar_undo">Desfazer</string>

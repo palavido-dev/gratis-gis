@@ -177,8 +177,9 @@ private struct CollectionContent: View {
             guard !preparing else { return }
             preparing = true
             Task {
-                let ok = await app.provision(collectionId: collectionId)
-                if !ok { startError = String(localized: "collection_open_online_needs_connection") }
+                let problem = await app.provisionOutcome(collectionId: collectionId)
+                let ok = problem == nil
+                if let problem { startError = problem.message }
                 preparing = false
                 await loadStart()
                 await list.refreshLocal()

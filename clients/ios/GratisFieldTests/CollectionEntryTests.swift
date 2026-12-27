@@ -59,3 +59,23 @@ final class CollectionEntryTests: XCTestCase {
         XCTAssertTrue(try item(#"{"id":"c","title":"C","type":"data_collection","data":{"mapId":"m"}}"#).isUsable)
     }
 }
+
+final class FormFetchProblemTests: XCTestCase {
+    func testALostConnectionIsToldAsNeedingOne() {
+        XCTAssertEqual(FormFetchProblem(URLError(.notConnectedToInternet)), .noConnection)
+        XCTAssertEqual(FormFetchProblem(URLError(.timedOut)), .noConnection)
+    }
+
+    func testAnExpiredSignInAsksForANewOne() {
+        XCTAssertEqual(FormFetchProblem(PortalError.auth(status: 401, message: "expired", code: nil)), .signIn)
+    }
+
+    func testARefusalSaysTheAccountHasNoAccess() {
+        XCTAssertEqual(FormFetchProblem(PortalError.auth(status: 403, message: "forbidden", code: nil)), .noAccess)
+    }
+
+    func testAnythingElseSaysItCouldNotFetchAndToTryAgain() {
+        XCTAssertEqual(FormFetchProblem(PortalError.server(status: 500, message: "boom")), .other)
+        XCTAssertEqual(FormFetchProblem(CocoaError(.fileReadUnknown)), .other)
+    }
+}

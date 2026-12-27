@@ -172,6 +172,8 @@
     <string name="collections_manage">Manage this collection</string>
     <string name="collection_open_online">Open online only</string>
     <string name="collection_open_online_needs_connection">Needs a connection</string>
+    <string name="collection_fetch_no_access">You don\'t have access to this collection\'s forms.</string>
+    <string name="collection_fetch_failed">Couldn\'t fetch the forms. Try again.</string>
     <string name="location_bar_not_set">Not set</string>
     <string name="location_bar_update_point">Update Point</string>
     <string name="location_bar_undo">Undo</string>

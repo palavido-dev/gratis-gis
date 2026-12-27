@@ -773,4 +773,21 @@ final class FieldFlowTests: FieldUITestCase {
         wait(for: [XCTNSPredicateExpectation(predicate: one, object: tile)], timeout: 15)
         XCTAssertEqual(tile.label, "Drafts, 1", "the draft is gone after the dialog was dismissed")
     }
+
+    /// A form-only collection that is not on the phone: the page's one button, New survey, fetches the form and opens it
+    /// on that one tap, with no second button to find.
+    func testNewSurveyOnACollectionNotOnThePhoneOpensTheFormInOneTap() {
+        FixtureHooks.call("set", query: "formfirst=1")
+        launchAndSignIn()
+        let card = app.staticTexts["Fixture crew check-in"]
+        XCTAssertTrue(waitFor(card, 30, "the form-only collection is not listed"))
+        card.tap()
+        let start = element("collection.start_online")
+        XCTAssertTrue(waitFor(start, 20, "the collection page has no New survey button"))
+        XCTAssertEqual(start.label, "New survey")
+        shot("new-survey-before")
+        start.tap()
+        XCTAssertTrue(waitFor(app.buttons["Submit"], 30, "one tap on New survey did not open the form"))
+        shot("new-survey-form")
+    }
 }
