@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// Unsent work made on another address of what may be the same portal. Nothing moves until the person says so.
+extension AppModel {
+    /// Look for unsent work filed under another address. Changes nothing when offline or when nothing passes the new address's check.
+    func lookForMovedWork(includeKept: Bool = false) async {
+        guard addressOffer == nil, !addressLooking, let scope = await accountScope(), let client else { return }
+        addressLooking = true
+        defer { addressLooking = false }
+        let found = await AddressMove.find(db: database, scope: scope, includeKept: includeKept) { await client.checkFieldAccess(collectionId: $0) }
+        // The person may have signed out or switched while the new address was being asked.
+        if case .ask(let offer) = found, await accountScope() == scope { addressOffer = offer }
+    }
+
+    func moveWorkHere(_ offer: AddressMove.Offer) async {
+        addressOffer = nil
+        guard let scope = await accountScope(), scope.portal == offer.to else { return }
+        await AddressMove.apply(db: database, scope: scope, offer: offer)
+        await refreshAddressWaiting()
+    }
+
+    func keepWorkWhereItIs(_ offer: AddressMove.Offer) async {
+        addressOffer = nil
+        guard let scope = await accountScope() else { return }
+        await AddressMove.keep(db: database, scope: scope, from: offer.from)
+        await refreshAddressWaiting()
+    }
+
+    func refreshAddressWaiting() async {
+        guard let scope = await accountScope() else { addressWaiting = nil; return }
+        addressWaiting = await AddressMove.waiting(db: database, scope: scope)
+    }
+
+    /// Signing out takes any question about it away, so the next person never sees it.
+    func clearAddressQuestion() {
+        addressOffer = nil
+        addressWaiting = nil
+    }
+}
