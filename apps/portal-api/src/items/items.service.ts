@@ -1740,6 +1740,11 @@ export class ItemsService {
       ...r,
       data: redactItemData(r.type, r.data, {
         canEdit,
+        canConfigure: this.sharing.canConfigure(
+          user,
+          r as unknown as Item,
+          r.shares ?? [],
+        ),
         readsAllFeatures: (policy) =>
           this.sharing.readsAllFeatures(
             user,

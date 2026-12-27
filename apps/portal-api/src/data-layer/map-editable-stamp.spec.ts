@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { redactItemData } from '../items/item-data-redact.js';
 import { editableSetBy, layerTicked, stampEditableSetBy, withoutEditableSetBy } from './map-editable-stamp.js';
 
 const dl = (id: string, itemId: string, ticked?: boolean, extra: Record<string, unknown> = {}) => ({
@@ -47,6 +48,15 @@ describe('who ticked a map layer', () => {
     expect(stampOf(stampEditableSetBy(ticked, map(dl('a', 'other', true)), 'matt'), 'a')).toBe('matt');
   });
 
+  it('leaves a tick made before the record existed without a name across an unrelated save', () => {
+    const prev = map(dl('a', 'x', true));
+    const out = stampEditableSetBy(prev, map(dl('a', 'x', true, { title: 'renamed' })), 'matt');
+    expect(stampOf(out, 'a')).toBeNull();
+    expect(layerTicked((out as { layers: unknown[] }).layers[0])).toBe(true);
+    const off = stampEditableSetBy(out, map(dl('a', 'x', false)), 'matt');
+    expect(stampOf(stampEditableSetBy(off, map(dl('a', 'x', true)), 'dana'), 'a')).toBe('dana');
+  });
+
   it('does not stamp layers that are not data layers, and leaves a map without layers alone', () => {
     const out = stampEditableSetBy(null, map({ id: 'g', source: { kind: 'geojson-url' }, interactions: { editingEnabled: true } }), 'dana');
     expect(stampOf(out, 'g')).toBeNull();
@@ -58,5 +68,16 @@ describe('who ticked a map layer', () => {
     const out = withoutEditableSetBy(map(dl('a', 'x', true, { editableSetBy: 'dana' })));
     expect(stampOf(out, 'a')).toBeNull();
     expect(layerTicked((out as { layers: unknown[] }).layers[0])).toBe(true);
+  });
+});
+
+describe('who ticked a map layer, for readers', () => {
+  const data = map(dl('a', 'x', true, { editableSetBy: 'dana' }));
+  const by = (d: unknown) => ((d as { layers: Array<Record<string, unknown>> }).layers[0]!).editableSetBy;
+
+  it('is kept for someone who can configure the map and removed for everyone else', () => {
+    expect(by(redactItemData('map', data, { canEdit: true, canConfigure: true }))).toBe('dana');
+    expect(by(redactItemData('map', data, { canEdit: true }))).toBeUndefined();
+    expect(by(redactItemData('map', data, { canEdit: false }))).toBeUndefined();
   });
 });

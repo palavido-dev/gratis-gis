@@ -34,9 +34,9 @@ export function editableSetBy(layer: unknown): string | null {
  * The map data to store when `editorId` saves `next` over `prev` (null on create).
  *
  * Every layer entry first loses what the client sent for the stamp. A data layer entry whose switch is on then
- * keeps the stamp it had in the stored map, as long as it was on there already and still draws the same layer.
- * Any other ticked entry (a new one, one that was off, or one that now draws another layer) is stamped with
- * `editorId`. An entry whose switch is off has no stamp.
+ * keeps what the stored map had for it (a name, or none), as long as it was on there already and still draws
+ * the same layer. Any other ticked entry (a new one, one that was off, or one that now draws another layer) is
+ * stamped with `editorId`. An entry whose switch is off has no stamp.
  */
 export function stampEditableSetBy(prev: unknown, next: unknown, editorId: string): unknown {
   const data = asData(next);
@@ -53,8 +53,13 @@ export function stampEditableSetBy(prev: unknown, next: unknown, editorId: strin
     const was = typeof rest.id === 'string' ? before.get(rest.id) : undefined;
     const wasSrc = was ? dataLayerSource(was) : null;
     const sameLayer = !!wasSrc && wasSrc.itemId === src.itemId && wasSrc.layerKey === src.layerKey;
-    const kept = was && sameLayer && layerTicked(was) ? editableSetBy(was) : null;
-    return { ...rest, [EDITABLE_SET_BY]: kept ?? editorId };
+    // A tick that is already stored stays as it is, with or without a name: a tick made before the
+    // record existed is not credited to whoever saves the map next.
+    if (was && sameLayer && layerTicked(was)) {
+      const kept = editableSetBy(was);
+      return kept ? { ...rest, [EDITABLE_SET_BY]: kept } : rest;
+    }
+    return { ...rest, [EDITABLE_SET_BY]: editorId };
   });
   return { ...data, layers };
 }
