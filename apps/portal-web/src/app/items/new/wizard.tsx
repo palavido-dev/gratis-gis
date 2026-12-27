@@ -103,6 +103,10 @@ import {
 } from '@/lib/service-probe';
 import { DataCollectionBuilder } from './data-collection-builder';
 import { DataCollectionTargetsBuilder } from './data-collection-targets-builder';
+import {
+  DataCollectionFormPicker,
+  type ChosenCollectionForm,
+} from './data-collection-form-picker';
 import { PostgisConnectionBuilder } from './postgis-connection-builder';
 import { BasemapConfigSection } from '../_components/basemap-config-section';
 import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
@@ -607,9 +611,14 @@ export function NewItemWizard({
     null,
   );
   // Map-first (pick a map) or form-first (pick tables and layers).
+  // Starts on a form unless the person arrived with a map in hand.
   const [dataCollectionMode, setDataCollectionMode] = useState<'map' | 'form'>(
-    'map',
+    searchParams?.get('map') ? 'map' : 'form',
   );
+  // Form-first: the form chosen by name, or (no custom form) layers and tables.
+  const [dataCollectionForm, setDataCollectionForm] =
+    useState<ChosenCollectionForm | null>(null);
+  const [dataCollectionUseLayers, setDataCollectionUseLayers] = useState(false);
   const [dataCollectionTargets, setDataCollectionTargets] = useState<
     DataCollectionTarget[]
   >([]);
@@ -1401,7 +1410,29 @@ export function NewItemWizard({
       // falls through to schema-derived forms (Field Maps default)
       // and online-only mode until an author opts in on the detail
       // page.
-      if (dataCollectionMode === 'form') {
+      if (dataCollectionMode === 'form' && !dataCollectionUseLayers) {
+        // Started from a form: collect into the form's own Submissions
+        // table and bind the form to it, so collectors get this form
+        // and not one generated from the table's fields.
+        if (!dataCollectionForm) {
+          setError(t('dataCollectionForm.pickForm'));
+          return;
+        }
+        const dc: DataCollectionData = {
+          version: 1,
+          entry: 'form',
+          targets: [
+            {
+              dataLayerId: dataCollectionForm.dataLayerId,
+              layerKey: dataCollectionForm.layerKey,
+            },
+          ],
+          formBindings: {
+            [dataCollectionForm.layerKey]: { formItemId: dataCollectionForm.formId },
+          },
+        };
+        data = dc;
+      } else if (dataCollectionMode === 'form') {
         if (dataCollectionTargets.length === 0) {
           setError('Pick at least one table or layer for this data collection.');
           return;
@@ -2208,12 +2239,101 @@ export function NewItemWizard({
     </>
   );
 
+  const collectionStartEl = (
+    type === 'data_collection' ? (
+        <>
+          <fieldset className="space-y-2 rounded-md border border-border bg-surface-1 p-4">
+            <legend className="px-1 text-sm font-semibold">
+              {t('dataCollectionMode.label')}
+            </legend>
+            {(['map', 'form'] as const).map((m) => (
+              <label
+                key={m}
+                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
+                  dataCollectionMode === m
+                    ? 'border-accent bg-accent/10'
+                    : 'border-border bg-surface-0'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="data-collection-mode"
+                  checked={dataCollectionMode === m}
+                  onChange={() => setDataCollectionMode(m)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-ink-0">
+                    {t(m === 'map' ? 'dataCollectionMode.map' : 'dataCollectionMode.form')}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t(
+                      m === 'map'
+                        ? 'dataCollectionMode.mapHelp'
+                        : 'dataCollectionMode.formHelp',
+                    )}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {dataCollectionMode === 'map' ? (
+            <DataCollectionBuilder
+              value={dataCollectionMapId}
+              onChange={setDataCollectionMapId}
+            />
+          ) : dataCollectionUseLayers ? (
+            <DataCollectionTargetsBuilder
+              value={dataCollectionTargets}
+              onChange={setDataCollectionTargets}
+            />
+          ) : (
+            <DataCollectionFormPicker
+              value={dataCollectionForm}
+              onChange={(f) => {
+                setDataCollectionForm(f);
+                if (f && !userEditedTitleRef.current && !title.trim()) setTitle(f.title);
+              }}
+              onUseLayers={() => setDataCollectionUseLayers(true)}
+            />
+          )}
+          {dataCollectionMode === 'form' && dataCollectionUseLayers ? (
+            <p className="text-xs text-muted">
+              <button
+                type="button"
+                onClick={() => setDataCollectionUseLayers(false)}
+                className="text-accent hover:underline"
+              >
+                {t('dataCollectionForm.backToForms')}
+              </button>
+            </p>
+          ) : null}
+        </>
+      ) : null
+  );
+
   // The order people decide things in. A custom app: the map it is built
   // on, the starting template, its name, who sees it. Everything optional
   // (metadata import, description, tags, thumbnail) waits behind one
   // closed line. The other types keep the plain form.
   const identityLayout =
-    type === 'custom' ? (
+    type === 'data_collection' ? (
+      <>
+        {collectionStartEl}
+        {titleEl}
+        {visibilityEl}
+        <details className="group rounded-md border border-border bg-surface-1">
+          <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink-1">
+            {t('newItem.optionalDetails')}
+          </summary>
+          <div className="space-y-6 px-3 pb-4 pt-2">
+            {importerEl}
+            {detailsEl}
+            {thumbnailEl}
+          </div>
+        </details>
+      </>
+    ) : type === 'custom' ? (
       <>
         {mapEl}
         {templateEl}
@@ -2322,56 +2442,6 @@ export function NewItemWizard({
         />
       ) : null}
 
-      {type === 'data_collection' ? (
-        <>
-          <fieldset className="space-y-2 rounded-md border border-border bg-surface-1 p-4">
-            <legend className="px-1 text-sm font-semibold">
-              {t('dataCollectionMode.label')}
-            </legend>
-            {(['map', 'form'] as const).map((m) => (
-              <label
-                key={m}
-                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
-                  dataCollectionMode === m
-                    ? 'border-accent bg-accent/10'
-                    : 'border-border bg-surface-0'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="data-collection-mode"
-                  checked={dataCollectionMode === m}
-                  onChange={() => setDataCollectionMode(m)}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-ink-0">
-                    {t(m === 'map' ? 'dataCollectionMode.map' : 'dataCollectionMode.form')}
-                  </span>
-                  <span className="block text-xs text-muted">
-                    {t(
-                      m === 'map'
-                        ? 'dataCollectionMode.mapHelp'
-                        : 'dataCollectionMode.formHelp',
-                    )}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {dataCollectionMode === 'map' ? (
-            <DataCollectionBuilder
-              value={dataCollectionMapId}
-              onChange={setDataCollectionMapId}
-            />
-          ) : (
-            <DataCollectionTargetsBuilder
-              value={dataCollectionTargets}
-              onChange={setDataCollectionTargets}
-            />
-          )}
-        </>
-      ) : null}
 
       {type === 'postgis_connection' ? (
         <PostgisConnectionBuilder
