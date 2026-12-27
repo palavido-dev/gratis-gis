@@ -56,6 +56,7 @@ function fake(opts: { tags?: string[]; targetKeys?: Array<Record<string, unknown
       featureScopeFor: async () => ({ geoLimit: null, rowScope: 'all', userId: 'owner' }),
       canEdit: () => false,
       readsAllFeatures: () => false,
+      canConfigure: () => false,
     },
     authSync: { principalForUserId: async () => owner },
     redactRow: (u: AuthUser, r: unknown) => ItemsService.prototype.redactRow.call(self, u, r),

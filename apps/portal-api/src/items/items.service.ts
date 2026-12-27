@@ -262,6 +262,7 @@ import {
   stampCollectorMapLayers,
   stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
+import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import {
   layerDataHasRules,
   withoutRulesSetBy,
@@ -1748,6 +1749,11 @@ export class ItemsService {
       ...r,
       data: redactItemData(r.type, r.data, {
         canEdit,
+        canConfigure: this.sharing.canConfigure(
+          user,
+          r as unknown as Item,
+          r.shares ?? [],
+        ),
         readsAllFeatures: (policy) =>
           this.sharing.readsAllFeatures(
             user,
@@ -2106,6 +2112,10 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+    // Record who ticked each layer's "Editable in field deployments" switch.
+    if (input.type === 'map') {
+      resolvedData = stampEditableSetBy(null, resolvedData, user.id) as Prisma.InputJsonValue;
+    }
 
     // A new data collection starts with the default collector access
     // (add and edit everyone's records). One that already exists has no
@@ -4272,6 +4282,8 @@ export class ItemsService {
       // the browser never sees) instead of the browser's copy.
       if (item.type === 'map' && nextData !== undefined) {
         nextData = carryMapDrawingsFrom(locked.data, nextData);
+        // Layers newly marked editable are credited to this person; the others keep what the stored map says.
+        nextData = stampEditableSetBy(locked.data, nextData, user.id) as Prisma.InputJsonValue;
       }
       return writeItem(tx);
     });

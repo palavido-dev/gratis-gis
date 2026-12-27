@@ -13,6 +13,19 @@ describe('cleanImportedItemData', () => {
     expect(data).toEqual({ collectorAccess: { actions: 'add', rows: 'own' } });
   });
 
+  it('drops who ticked a map layer, which names a user of the source install', () => {
+    const { data } = cleanImportedItemData(
+      {
+        type: 'map',
+        data: { layers: [{ id: 'a', source: { kind: 'data-layer', itemId: 'x' }, interactions: { editingEnabled: true }, editableSetBy: 'user-from-elsewhere' }] },
+      },
+      new Set(),
+    );
+    const layer = (data as { layers: Array<Record<string, unknown>> }).layers[0]!;
+    expect(layer).not.toHaveProperty('editableSetBy');
+    expect(layer.interactions).toEqual({ editingEnabled: true });
+  });
+
   it('drops the copy point an archive carries on a layer, and the older source fields for it', () => {
     const { data } = cleanImportedItemData(
       {
