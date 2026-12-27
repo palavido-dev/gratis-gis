@@ -106,6 +106,13 @@ class AuthSessionTest {
     assertNull(store.loadPending())
     assertEquals(set, store.load())
     assertEquals(set.accessToken, session.accessToken())
+    // A first sign-in asks for no new password; one after a sign-out does, once.
+    assertNull(p["prompt"])
+    session.signOut(endAtServer = false)
+    val again = session.beginSignIn(config)
+    assertEquals("login", again.parameters["prompt"])
+    session.completeSignIn(Url("gratisgis://auth-callback?state=${store.loadPending()!!.state}&code=abc"))
+    assertNull(session.beginSignIn(config).parameters["prompt"])
   }
 
   @Test
