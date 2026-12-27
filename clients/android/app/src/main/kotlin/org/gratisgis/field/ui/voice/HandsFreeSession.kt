@@ -5,7 +5,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -406,10 +414,15 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   }
 }
 
-/** The strip on the map while a session is on: what to say, whether it is listening, and the way out. */
+/**
+ * The strip on the map while a session is on: one status (a dot and the words), what is being said as it is said,
+ * the last result, and the way out. Hidden while a point's form is up, because the form has the same strip.
+ */
 @Composable
-fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
-  if (!state.on) return
+fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modifier = Modifier) {
+  if (!state.on || hidden) return
+  val status = state.mic.status
+  val dot = if (status == SpeechStatus.Hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
   Surface(
     color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -422,30 +435,41 @@ fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
       Column(Modifier.weight(1f)) {
-        Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodyMedium)
-        val status = state.mic.status
-        if (status != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+          if (status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
           Text(
-            stringResource(
-              when (status) {
-                SpeechStatus.Listening -> FormsR.string.voice_status_listening
-                SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
-                SpeechStatus.Working -> FormsR.string.voice_status_working
-                SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
-                SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
-                SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
-                SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
-              },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("voice.points.status"),
+            if (status != null) {
+              stringResource(
+                when (status) {
+                  SpeechStatus.Listening -> FormsR.string.voice_status_listening
+                  SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
+                  SpeechStatus.Working -> FormsR.string.voice_status_working
+                  SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
+                  SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
+                  SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
+                  SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
+                },
+              )
+            } else {
+              ""
+            },
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+              .testTag("voice.points.status")
+              // Read out as it changes, so TalkBack says "Hearing you" and "Listening" without a touch.
+              .semantics { liveRegion = LiveRegionMode.Polite },
           )
         }
         // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
         (state.mic.partial ?: state.mic.notCommand)?.let {
-          Text("\u201C$it\u201D", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice.points.heard"))
+          Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
         }
-        state.mic.lines.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        val last = state.mic.lines.firstOrNull()
+        if (last != null) {
+          Text(last, style = MaterialTheme.typography.bodySmall)
+        } else if (state.mic.partial == null && state.mic.notCommand == null) {
+          Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodySmall)
+        }
       }
       OutlinedButton(
         onClick = state::end,

@@ -2,6 +2,11 @@
 package org.gratisgis.field.feature.forms.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -104,9 +109,11 @@ fun FormContent(
   callbacks: FormCallbacks,
   modifier: Modifier = Modifier,
   blobs: Map<String, BlobInfo> = emptyMap(),
+  /** The answer path just filled by voice: that question is scrolled into view and highlighted for a moment. */
+  spotlight: String? = null,
 ) {
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response)
+    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response, spotlight = spotlight)
   }
 }
 
@@ -120,6 +127,7 @@ private fun QuestionRow(
   prefix: String,
   /** The object this question's answer lives in: the response, or the entry. */
   scope: JsonObject,
+  spotlight: String? = null,
 ) {
   if (q.kind == QuestionKind.SKIPPED || q.kind == QuestionKind.PAGE) return
   val path = prefix + q.id
@@ -133,7 +141,7 @@ private fun QuestionRow(
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(q.label, style = MaterialTheme.typography.titleMedium)
-      for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope)
+      for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope, spotlight)
     }
     QuestionKind.REPEAT -> if (path in cb.lockedRepeats) {
       Column(modifier = Modifier.fillMaxWidth().testTag("form.repeat.locked.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -141,15 +149,31 @@ private fun QuestionRow(
         Text(stringResource(R.string.form_repeat_picture_too_large), style = MaterialTheme.typography.bodyMedium)
       }
     } else {
-      RepeatGroup(q, path, snap, cb, blobs, scope, error)
+      RepeatGroup(q, path, snap, cb, blobs, scope, error, spotlight)
     }
     QuestionKind.DIVIDER -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
     QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.$path")) {
       Text(q.label, style = MaterialTheme.typography.bodyLarge)
       q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
-    else -> Column(
-      modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
+    else -> {
+      val lit = spotlight == path
+      val inView = remember { BringIntoViewRequester() }
+      // The question a spoken value just went into: scrolled into view and tinted for a moment, so the person sees it land.
+      LaunchedEffect(lit) { if (lit) inView.bringIntoView() }
+      val highlight = MaterialTheme.colorScheme.primaryContainer
+      Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .bringIntoViewRequester(inView)
+        .then(
+          if (lit) {
+            Modifier.background(highlight, MaterialTheme.shapes.medium).border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium).padding(8.dp)
+          } else {
+            Modifier
+          },
+        )
+        .testTag("form.q.$path"),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       QuestionBody(q, path, scope, snap, state, cb, blobs)
@@ -162,6 +186,7 @@ private fun QuestionRow(
           modifier = Modifier.testTag("form.error.$path"),
         )
       }
+    }
     }
   }
 }
@@ -176,6 +201,7 @@ private fun RepeatGroup(
   blobs: Map<String, BlobInfo>,
   scope: JsonObject,
   error: String?,
+  spotlight: String? = null,
 ) {
   val entries = (scope[q.id] as? JsonArray).orEmpty()
   val atMax = q.maxEntries != null && entries.size >= q.maxEntries
@@ -219,7 +245,7 @@ private fun RepeatGroup(
             }
           }
           for (child in q.children) {
-            QuestionRow(child, snap, cb, blobs, prefix = ResponsePath.entryPrefix(path, i), scope = entryObject)
+            QuestionRow(child, snap, cb, blobs, prefix = ResponsePath.entryPrefix(path, i), scope = entryObject, spotlight = spotlight)
           }
         }
       }

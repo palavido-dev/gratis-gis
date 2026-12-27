@@ -42,6 +42,17 @@ class VoiceMic(private val context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val clearNotCommand = Runnable { notCommand = null }
 
+  /** The answer path of the question the last spoken value went into: the form scrolls to it and highlights it for a moment. */
+  var spotlight by mutableStateOf<String?>(null)
+    private set
+  private val clearSpotlight = Runnable { spotlight = null }
+
+  fun markFilled(path: String) {
+    main.removeCallbacks(clearSpotlight)
+    spotlight = path
+    main.postDelayed(clearSpotlight, SPOTLIGHT_MS)
+  }
+
   fun showNotCommand(text: String?) {
     main.removeCallbacks(clearNotCommand)
     notCommand = text?.takeIf { it.isNotBlank() }
@@ -104,6 +115,8 @@ class VoiceMic(private val context: Context) {
     status = null
     partial = null
     showNotCommand(null)
+    main.removeCallbacks(clearSpotlight)
+    spotlight = null
   }
 
   /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */
@@ -166,3 +179,6 @@ class CarriedWords {
 
 /** How long a phrase that was not a command stays on screen. */
 private const val NOT_COMMAND_MS = 3_000L
+
+/** How long the question just filled by voice stays highlighted. */
+private const val SPOTLIGHT_MS = 2_500L

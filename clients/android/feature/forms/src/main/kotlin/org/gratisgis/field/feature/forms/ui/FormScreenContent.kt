@@ -92,6 +92,14 @@ fun FormScreenContent(
   // hides or shows ahead of it does not move the person to another page.
   var pageKey by rememberSaveable { mutableIntStateOf(0) }
   val index = currentPosition(pages, pageKey)
+  // A value just spoken into a question on another page: go to that page so it can be shown.
+  val spotlight = voice?.spotlight
+  LaunchedEffect(spotlight) {
+    if (!paged || spotlight == null) return@LaunchedEffect
+    val id = spotlight.substringBefore('[').substringBefore('.')
+    val on = pages.indexOfFirst { shown -> shown.page.questions.any { q -> id in q.idsWithin() } }
+    if (on >= 0 && on != index) pageKey = pages[on].position
+  }
   // A submit the engine refused: show the first page that has a message.
   LaunchedEffect(snapshot.errors, snapshot.submitAttempted) {
     if (!paged || snapshot.errors.isEmpty()) return@LaunchedEffect
@@ -142,10 +150,10 @@ fun FormScreenContent(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.testTag("form.page.title"),
           )
-          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight)
           if (index == pages.size - 1 && attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         } else {
-          FormContent(model.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(model.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight)
           if (attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         }
       }
