@@ -57,6 +57,19 @@
 # not for whoever runs the script, so tables that later migrations
 # create are covered.
 #
+# Who may connect: a new database lets every login on the server connect
+# to it (the PUBLIC right). This script removes that right and grants
+# CONNECT only to the logins the portal uses: the app login, the system
+# login, the table owner (migrations, backups, partition maintenance) and
+# the login that runs the script. The superuser and the database owner
+# always can; replication connections do not use a database, and the
+# Keycloak login connects to its own database, so none of those change.
+# Before it revokes, the script lists any other login that can connect
+# now. A login of your own (reporting, monitoring, a BI tool) is on that
+# list; it needs one line, run as the administrator:
+#   GRANT CONNECT ON DATABASE <database> TO <login>;
+# KEEP_PUBLIC_CONNECT=1 leaves the PUBLIC right as it is.
+#
 # ROLES_ONLY=1 creates the two logins and stops (see the note in the script).
 # Optional: DB_NAME (default: the database in OWNER_DATABASE_URL),
 # APP_ROLE and SYSTEM_ROLE (default gratisgis_app, gratisgis_system).
@@ -214,6 +227,42 @@ SELECT (:'roles_only' = '1') AS stop_here \gset
 \endif
 
 GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";
+
+-- Connecting is limited to the logins the portal uses. The table owner and
+-- the login running this script keep it by an explicit grant; the database
+-- owner and superusers always have it. Other logins that can connect now
+-- are listed first, with the line that gives one back.
+\set keep_public 0
+\getenv keep_public KEEP_PUBLIC_CONNECT
+SELECT (:'keep_public' = '1') AS keep_public_connect \gset
+SELECT (rolsuper OR pg_has_role(current_user, (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db'), 'MEMBER')) AS can_revoke
+  FROM pg_roles WHERE rolname = current_user \gset
+\if :keep_public_connect
+  \echo 'create-db-roles: KEEP_PUBLIC_CONNECT=1, every login on this server can still connect to the database.'
+\elif :can_revoke
+  SELECT count(*) > 0 AS has_others
+    FROM pg_roles r
+   WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname !~ '^pg_'
+     AND r.rolname NOT IN (:'app', :'sys', :'owner', current_user)
+     AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
+     AND has_database_privilege(r.oid, :'db', 'CONNECT') \gset
+  \if :has_others
+    SELECT format('create-db-roles: these logins can connect to %s now and will not after this run: %s. To give one back, run as the administrator:  GRANT CONNECT ON DATABASE %I TO <login>;',
+                  :'db', string_agg(r.rolname, ', ' ORDER BY r.rolname), :'db') AS others_msg
+      FROM pg_roles r
+     WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname !~ '^pg_'
+       AND r.rolname NOT IN (:'app', :'sys', :'owner', current_user)
+       AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
+       AND has_database_privilege(r.oid, :'db', 'CONNECT') \gset
+    \echo :others_msg
+  \endif
+  REVOKE CONNECT ON DATABASE :"db" FROM PUBLIC;
+  GRANT CONNECT ON DATABASE :"db" TO :"owner";
+  SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', current_user) \gexec
+\else
+  \echo 'create-db-roles: this login cannot change who may connect (it is not a superuser or a member of the database owner), so that was left as it is.'
+\endif
+
 GRANT USAGE ON SCHEMA public TO :"app", :"sys";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app", :"sys";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app", :"sys";
