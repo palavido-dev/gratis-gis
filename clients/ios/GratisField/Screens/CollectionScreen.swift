@@ -31,6 +31,8 @@ private struct CollectionContent: View {
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
     @State private var preparing = false
+    /// This page is the screen showing. A fetch that ends after the person went on to another screen opens nothing over it.
+    @State private var shown = true
     @State private var startError: String?
     /// A tapped draft whose collection is no longer on the phone: say why, and offer the download. The draft stays.
     @State private var draftIssue: DraftIssue?
@@ -70,6 +72,8 @@ private struct CollectionContent: View {
         }
         .background(Contour.surface0)
         .fieldScreen(title: "")
+        .onAppear { shown = true }
+        .onDisappear { shown = false }
         .task { await download.loadLocal() }
         .task { await loadStart() }
         .task {
@@ -169,15 +173,17 @@ private struct CollectionContent: View {
         var a = CollectionPageActions()
         a.newRecord = { index in if info.targets.indices.contains(index) { openNew(info.targets[index]) } }
         a.startOnline = {
+            // A second tap before the first has finished would fetch twice and open the form twice.
+            guard !preparing else { return }
+            preparing = true
             Task {
-                preparing = true
                 let ok = await app.provision(collectionId: collectionId)
                 if !ok { startError = String(localized: "collection_open_online_needs_connection") }
                 preparing = false
                 await loadStart()
                 await list.refreshLocal()
                 // One form: open it now. Several: the page now shows a button for each.
-                if ok, info.targets.count == 1 { openNew(info.targets[0]) }
+                if ok, shown, info.targets.count == 1 { openNew(info.targets[0]) }
             }
         }
         a.openMap = { router.push(.map(collectionId: collectionId)) }

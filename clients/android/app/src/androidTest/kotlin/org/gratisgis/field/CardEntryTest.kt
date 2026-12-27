@@ -2,6 +2,7 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -55,6 +56,22 @@ class CardEntryTest {
     // No collection page in between: the form itself.
     flow.waitForTag("form.input.name")
     org.junit.Assert.assertFalse(flow.hasTag("collection.status"))
+  }
+
+  @Test
+  fun theNewSurveyButtonOfACollectionNotOnThePhoneOpensTheFormInOneTap() {
+    startWithFormOnlyCollection()
+    // Offline the card cannot fetch the form, so it opens the collection's page.
+    flow.app.connectivity.setOverride(false)
+    compose.onNodeWithText(formTitle).performClick()
+    flow.waitForTag("collection.start_online")
+    // The connection is back: one tap fetches the form and opens it, with no second tap on a second button.
+    flow.app.connectivity.setOverride(true)
+    flow.waitFor(what = "the New survey button to be on") {
+      runCatching { compose.onNodeWithTag("collection.start_online").assertIsEnabled() }.isSuccess
+    }
+    compose.onNodeWithTag("collection.start_online").performClick()
+    flow.waitForTag("form.input.name")
   }
 
   @Test

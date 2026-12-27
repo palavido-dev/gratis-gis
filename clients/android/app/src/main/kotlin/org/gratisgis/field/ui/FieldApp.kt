@@ -290,7 +290,8 @@ fun FieldApp(viewModel: HomeViewModel) {
                 home = HomeSurface.Map
                 pop()
               },
-              onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+              // Only while this page is the screen showing: a fetch that ends after the person went on to another screen opens nothing over it.
+              onNewRecord = { layer -> if (backStack.lastOrNull() == key) backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(CollectionOutboxDestination(item.id)) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onOpenTap = { backStack.add(TapDestination(item.id)) },
