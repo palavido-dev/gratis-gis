@@ -3548,6 +3548,7 @@ export const en = {
     queryPlaceholder: 'Query any field...',
     loading: 'Loading...',
     rows: '{count, plural, one {# row} other {# rows}}',
+    rowsOfLayer: '{count} of {total} rows in this map area',
     selectedSuffix: ' · {count} selected',
     inExtent: 'In extent',
     extentUnavailable: 'Map viewport not available yet',

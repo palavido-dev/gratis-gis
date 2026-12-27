@@ -3266,6 +3266,7 @@ export const de: Partial<CatalogShape> = {
     queryPlaceholder: 'Beliebiges Feld abfragen...',
     loading: 'Wird geladen...',
     rows: '{count, plural, one {# Zeile} other {# Zeilen}}',
+    rowsOfLayer: '{count} von {total} Zeilen in diesem Kartenausschnitt',
     selectedSuffix: ' · {count} ausgewählt',
     inExtent: 'Im Ausschnitt',
     extentUnavailable: 'Kartenausschnitt noch nicht verfügbar',

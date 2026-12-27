@@ -3265,6 +3265,7 @@ export const fr: Partial<CatalogShape> = {
     queryPlaceholder: "Interroger n'importe quel champ...",
     loading: 'Chargement...',
     rows: '{count, plural, one {# ligne} other {# lignes}}',
+    rowsOfLayer: '{count} sur {total} lignes dans cette zone de la carte',
     selectedSuffix: ' · {count} sélectionnées',
     inExtent: "Dans l'étendue",
     extentUnavailable: "La vue de la carte n'est pas encore disponible",

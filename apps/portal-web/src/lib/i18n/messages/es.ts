@@ -3254,6 +3254,7 @@ export const es: Partial<CatalogShape> = {
     queryPlaceholder: 'Consultar cualquier campo...',
     loading: 'Cargando...',
     rows: '{count, plural, one {# fila} other {# filas}}',
+    rowsOfLayer: '{count} de {total} filas en esta zona del mapa',
     selectedSuffix: ' · {count} seleccionadas',
     inExtent: 'En la extensión',
     extentUnavailable: 'La vista del mapa aún no está disponible',
