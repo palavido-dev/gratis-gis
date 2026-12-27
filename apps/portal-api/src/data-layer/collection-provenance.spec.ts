@@ -280,3 +280,18 @@ describe('owner saving after the collection was handed over', () => {
   });
 });
 
+
+describe('the marker for collections that follow the map\'s marks', () => {
+  const stamp = (prevData: unknown, nextData: unknown) =>
+    stampCollectorAccessProvenance({ ownerId: 'o', editorId: 'o', prevData, nextData }) as Record<string, unknown>;
+
+  it('is set on create and never taken from the client elsewhere', () => {
+    expect(stamp(null, { mapId: 'm' }).layerMarks).toBe('map');
+    expect(stamp({ mapId: 'm' }, { mapId: 'm', layerMarks: 'map' }).layerMarks).toBeUndefined();
+  });
+
+  it('is carried on every later save of a collection that has it', () => {
+    expect(stamp({ layerMarks: 'map' }, { mapId: 'm' }).layerMarks).toBe('map');
+    expect(stamp({ layerMarks: 'map' }, { mapId: 'm', layerMarks: 'other' }).layerMarks).toBe('map');
+  });
+});

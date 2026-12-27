@@ -9,7 +9,13 @@ import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection, type ItemFinder } from './data-collection-link.js';
-import { collectorAccessSetBy, collectorMapLayers, mapLayerRef } from './collection-provenance.js';
+import {
+  collectionUsesLayerMarks,
+  collectorAccessSetBy,
+  collectorMapLayers,
+  mapLayerRef,
+} from './collection-provenance.js';
+import { editableSetBy, layerTicked } from './map-editable-stamp.js';
 
 /**
  * What a write through a data collection may do (`x-data-collection-id`).
@@ -189,7 +195,54 @@ export async function collectionWriteGrant(
   // settings were last saved: a layer someone added to the map since is not
   // covered. A collection with no record is switched off until it is saved.
   let usedMap = map;
-  if (typeof mapId === 'string' && mapId.length > 0) {
+  let markedTickers: AuthUser[] = [];
+  const followsMarks = typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data);
+  if (typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data)) {
+    // The map marks which layers crews may edit. A layer counts while it is marked, the person who
+    // marked it can edit the layer now (as the owner can), and the collection lends something.
+    if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+    const layers = (map?.data as { layers?: unknown } | null)?.layers;
+    const marked: unknown[] = [];
+    // Who ticked the layers that count, for the narrowing below (the owner's own right is checked above).
+    const tickers = new Map<string, AuthUser>();
+    const recorded = new Set(collectorMapLayers(dc.item.data) ?? []);
+    const canEditNow = new Map<string, Promise<AuthUser | null>>();
+    for (const l of Array.isArray(layers) ? layers : []) {
+      const src = (l as { source?: { kind?: unknown; itemId?: unknown; layerKey?: unknown } } | null)?.source;
+      if (src?.kind !== 'data-layer' || src.itemId !== dataLayerId || !layerTicked(l)) continue;
+      const by = editableSetBy(l);
+      if (!by) {
+        // A tick with no name (made before layers carried one, or imported) counts only where the owner
+        // put the layer in the collection's own record, as the owner's tick.
+        if (recorded.has(mapLayerRef(dataLayerId, typeof src.layerKey === 'string' ? src.layerKey : undefined))) {
+          marked.push(l);
+        }
+        continue;
+      }
+      if (!canEditNow.has(by)) {
+        canEditNow.set(
+          by,
+          (async () => {
+            const marker = by === dc.ownerId ? owner : await deps.principalFor(by);
+            if (!marker || marker.orgId !== dc.item.orgId) return null;
+            try {
+              await deps.items.assertCanEditData(marker, dataLayerId);
+              return marker;
+            } catch {
+              return null;
+            }
+          })(),
+        );
+      }
+      const marker = await canEditNow.get(by);
+      if (marker) {
+        marked.push(l);
+        tickers.set(by, marker);
+      }
+    }
+    markedTickers = [...tickers.values()];
+    usedMap = map ? ({ data: { layers: marked } } as { data: typeof map.data }) : null;
+  } else if (typeof mapId === 'string' && mapId.length > 0) {
     const recorded = collectorMapLayers(dc.item.data);
     if (!recorded) {
       // A collection that grants nothing has nothing to switch off.
@@ -247,6 +300,20 @@ export async function collectionWriteGrant(
     action: 'edit',
     layerPolicy: policy,
   });
+  // A collection that follows the map's marks also lends no more than the person who set it and the people
+  // who ticked the layer hold: their own edit scope narrows the grant like the owner's.
+  const lenders: AuthUser[] = [];
+  if (followsMarks) {
+    const setBy = collectorAccessSetBy(dc.item.data);
+    if (setBy && setBy !== dc.ownerId) {
+      const setter = await deps.principalFor(setBy);
+      if (setter) lenders.push(setter);
+    }
+    for (const t of markedTickers) if (t.id !== dc.ownerId && !lenders.some((x) => x.id === t.id)) lenders.push(t);
+  }
+  const lenderScopes = await Promise.all(
+    lenders.map((p) => deps.sharing.featureScopeFor(p, layerItem, layerShares, { action: 'edit', layerPolicy: policy })),
+  );
   const reach = await deps.sharing.collectionReach(user, dc.item, shares);
   // Adding a photo to a record is part of adding it, so an add-only
   // collection allows it on the caller's own records.
@@ -255,6 +322,7 @@ export async function collectionWriteGrant(
     access.rows === 'own' ||
     reach.rowScope === 'own' ||
     ownerScope.rowScope === 'own' ||
+    lenderScopes.some((sc) => sc.rowScope === 'own') ||
     policy === 'own-rows-only' ||
     addOnlyAttach
       ? 'own'
@@ -262,7 +330,10 @@ export async function collectionWriteGrant(
   return {
     collectionId: dc.id,
     rowScope,
-    geoLimit: combineAreas(reach.geoLimit, ownerScope.geoLimit),
+    geoLimit: [ownerScope.geoLimit, ...lenderScopes.map((sc) => sc.geoLimit)].reduce(
+      (acc, g) => combineAreas(acc, g),
+      reach.geoLimit,
+    ),
     ownEditWindow: dc.ownEditWindow,
   };
 }
