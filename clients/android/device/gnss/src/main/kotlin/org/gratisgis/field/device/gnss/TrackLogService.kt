@@ -39,6 +39,15 @@ interface TrackLogEnvironment {
   fun ownerId(): String? = null
 }
 
+/** When a recording ends because of who is signed in. */
+object TrackOwnership {
+  /** A recording of [owner] ends when a different person [signedIn] arrives; the same person signing in again keeps it. */
+  fun endsFor(owner: String?, signedIn: String?): Boolean = owner != null && owner != signedIn
+
+  /** The clear of a removed account ends a recording of that account only. */
+  fun endsForClear(owner: String?, clearedUser: String): Boolean = owner != null && owner == clearedUser
+}
+
 object TrackLogHost {
   @Volatile
   var environment: TrackLogEnvironment? = null
@@ -63,8 +72,7 @@ object TrackLogHost {
    * made it. A session that merely ended by itself does not call this: the recording goes on for the same person.
    */
   fun stopIfNotFor(context: Context, userId: String?) {
-    val owner = recordingOwner ?: return
-    if (_recording.value != null && owner != userId) stop(context)
+    if (_recording.value != null && TrackOwnership.endsFor(recordingOwner, userId)) stop(context)
   }
 
   /** Stop the recording and wait (up to [limitMs]) until its track is saved, e.g. before that person's tracks are deleted. */
