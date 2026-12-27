@@ -49,8 +49,7 @@ class SpeechLoop(
   /** When the microphone last closed and why, until the recognizer reports it is ready again; for the gap log. */
   private var closedAt = 0L
   private var closedWhy = ""
-  private var segmented = false
-  private var segments = 0
+  private val session = ListenSession()
 
   private fun closed(why: String) {
     if (closedAt == 0L) {
@@ -62,6 +61,12 @@ class SpeechLoop(
   /** Apply new hints now: the recognizer is cancelled and started again, not rebuilt. */
   fun refresh() {
     if (!running || suspended) return
+    // Someone is in the middle of a phrase (the first value after "point"): it finishes first, then this restarts.
+    if (!session.requestRefresh()) return
+    restartNow()
+  }
+
+  private fun restartNow() {
     main.removeCallbacksAndMessages(null)
     closed("hints")
     recognizer?.cancel()
@@ -132,7 +137,12 @@ class SpeechLoop(
       putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
       putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
       if (Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints()))
-      if (segmented) putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SEGMENTED_SESSION)
+      if (session.asked && Build.VERSION.SDK_INT >= 33) {
+        // The extra names the kind of segmented session, and that kind's own extra must be set too. A long minimum
+        // length keeps the recognizer open across phrases; each phrase still ends on the silence lengths above.
+        putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, SEGMENTED_MINIMUM_MS)
+      }
     }
 
   private fun listen() {
@@ -143,8 +153,7 @@ class SpeechLoop(
       onStatus(SpeechStatus.Unavailable)
       return
     }
-    segmented = canSegment()
-    segments = 0
+    session.begin(canSegment(), SystemClock.elapsedRealtime())
     try {
       recognizer?.startListening(intent())
     } catch (e: Exception) {
@@ -159,17 +168,21 @@ class SpeechLoop(
   private val listener = object : RecognitionListener {
     override fun onReadyForSpeech(params: Bundle?) {
       if (closedAt != 0L) {
-        Log.d(TAG, "microphone was closed ${SystemClock.elapsedRealtime() - closedAt} ms (${closedWhy}${if (segmented) ", segmented" else ""})")
+        Log.d(TAG, "microphone was closed ${SystemClock.elapsedRealtime() - closedAt} ms (${closedWhy}${if (session.segmented) ", segmented" else ""})")
         closedAt = 0L
       }
       onStatus(SpeechStatus.Listening)
     }
-    override fun onBeginningOfSpeech() = onStatus(SpeechStatus.Hearing)
+    override fun onBeginningOfSpeech() {
+      session.speechBegan()
+      onStatus(SpeechStatus.Hearing)
+    }
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() {
       // In a segmented session the recognizer is still open: this is the end of a phrase, not of listening.
-      if (!segmented) closed("phrase end")
+      session.speechEnded()
+      if (!session.segmented) closed("phrase end")
       onStatus(SpeechStatus.Working)
     }
     override fun onPartialResults(partialResults: Bundle?) {
@@ -185,14 +198,19 @@ class SpeechLoop(
     override fun onSegmentResults(segmentResults: Bundle) {
       if (suspended) return
       failures = 0
-      segments++
+      val restart = session.segment()
+      // The microphone never closed: a gap noted at the end of this phrase was not one.
+      closedAt = 0L
       deliver(segmentResults)
       onStatus(SpeechStatus.Listening)
+      // The hints changed while this phrase was being said: they apply now that it is over.
+      if (restart) restartNow()
     }
 
     override fun onEndOfSegmentedSession() {
       if (suspended) return
-      Log.d(TAG, "segmented session ended after $segments phrases")
+      Log.d(TAG, "segmented session ended after ${session.segments} phrases")
+      session.ended()
       closed("session end")
       again(80)
     }
@@ -209,7 +227,9 @@ class SpeechLoop(
       if (suspended) return
       failures = 0
       closed("result")
-      deliver(results)
+      // Phrases that already came as segments are not handled again from the whole-session result.
+      if (session.deliverFinal()) deliver(results) else onPartial(null)
+      session.ended()
       again(80)
     }
 
@@ -217,6 +237,10 @@ class SpeechLoop(
       if (suspended) return
       onPartial(null)
       closed("error $error")
+      if (session.refusedSegmenting(error, SystemClock.elapsedRealtime())) {
+        Log.d(TAG, "segmented session refused (error $error), one start per phrase from now on")
+      }
+      session.ended()
       when (error) {
         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { failures = 0; again(60) }
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> again(900)
@@ -251,3 +275,6 @@ class SpeechLoop(
 enum class SpeechStatus { Listening, Hearing, Working, Unavailable, NoPermission, NoLanguagePack, NeedsSignal }
 
 private const val TAG = "VoiceMic"
+
+/** The minimum length that keeps a segmented session open: long enough that it only ends by itself rarely. */
+private const val SEGMENTED_MINIMUM_MS = 120_000L
