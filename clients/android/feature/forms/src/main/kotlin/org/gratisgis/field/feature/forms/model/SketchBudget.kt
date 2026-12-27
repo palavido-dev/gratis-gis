@@ -59,6 +59,9 @@ object SketchBudget {
 
     /** It would fit alone, but this record already holds too many pictures. */
     data object RecordFull : Outcome
+
+    /** The picture could not be made at all (an error, not a size): the strokes stay, and the person is told. */
+    data object Failed : Outcome
   }
 
   /** Characters of every inline picture ("data:image/...") in [answers], at any depth. */

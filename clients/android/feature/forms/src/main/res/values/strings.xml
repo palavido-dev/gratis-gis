@@ -143,11 +143,16 @@
     <string name="form_sketch_keep">Keep drawing</string>
     <string name="form_sketch_empty">No drawing yet</string>
     <string name="form_sketch_too_detailed">This drawing is too detailed to keep on the phone. Clear it and draw it simpler, or remove the picture behind it.</string>
+    <string name="form_sketch_failed">The drawing could not be saved. Your strokes are still here, so try Done again.</string>
     <string name="form_sketch_record_full">This form already holds as many drawings as fit on the phone. Clear another drawing first.</string>
     <string name="form_sketch_desc">Drawing</string>
     <string name="form_sketch_canvas">Drawing area. Draw with a finger or a stylus.</string>
     <string name="form_sketch_background_missing">The picture behind this drawing is not available, so you are drawing on a blank page.</string>
     <string name="form_sketch_cannot_edit">The saved drawing can\'t be edited on this phone. You can clear it and draw again.</string>
+    <string name="form_sketch_clear_too_large_body">This deletes the drawing on the portal. This phone can\'t show it, so you can\'t see what you are deleting.</string>
+    <string name="form_value_too_large">Too large for this phone. Change it on the web.</string>
+    <string name="form_repeat_picture_too_large">This section holds a drawing that is too large for this phone. It stays as it is; change it on the web.</string>
+    <string name="form_sketch_too_large_here">Sketch too large to show here</string>
     <string name="form_sketch_lost">Your unfinished drawing could not be kept after the app was closed. Please draw it again.</string>
     <string name="form_sketch_clear_title">Clear this drawing?</string>
     <string name="form_sketch_clear_body">The saved drawing is removed from this answer.</string>

@@ -113,4 +113,17 @@ final class SketchBudgetTests: XCTestCase {
         XCTAssertEqual(SketchBudget.fit(200, 100, in: 100, 100), CGRect(x: 0, y: 25, width: 100, height: 50))
         XCTAssertEqual(SketchBudget.fit(50, 200, in: 100, 100), CGRect(x: 37, y: 0, width: 25, height: 100))
     }
+
+    func testAPictureThatCannotBeMadeAtAnyWidthIsAFailureNotATooBigDrawing() {
+        XCTAssertEqual(SketchBudget.export(hasBackground: false, otherChars: 0) { _, _ in SketchBudget.encodingFailed }, .failed)
+    }
+
+    func testAPictureThatCannotBeMadeAtOneWidthIsTriedAgainSmaller() {
+        var first = true
+        let outcome = SketchBudget.export(hasBackground: false, otherChars: 0) { _, _ in
+            defer { first = false }
+            return first ? SketchBudget.encodingFailed : self.url(1_000)
+        }
+        if case .saved = outcome {} else { XCTFail("the second width should have been saved, got \(outcome)") }
+    }
 }

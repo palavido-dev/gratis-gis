@@ -139,6 +139,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         notSet = app.getString(R.string.details_not_set),
         unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
         drawing = app.getString(FormsR.string.form_sketch_desc),
+        tooLarge = app.getString(FormsR.string.form_value_too_large),
         points = { n, max -> app.getString(if (max == 1) FormsR.string.form_hotspot_count_one else FormsR.string.form_hotspot_count_other, n, max) },
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )

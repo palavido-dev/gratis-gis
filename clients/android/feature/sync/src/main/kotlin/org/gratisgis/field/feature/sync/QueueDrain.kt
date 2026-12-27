@@ -311,10 +311,20 @@ class QueueDrain(
 
   private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
-    val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
+    val stored = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
+    // An answer that is only the stand-in for a picture too big for this phone means "keep the portal's": it is left out of an
+    // update so the other answers still go. A stand-in inside a repeat cannot be left out (the repeat goes whole), so that
+    // write is refused.
+    val properties = if (r.op == "update") JsonObject(stored.filterValues { !org.gratisgis.field.core.engine.OversizedInline.isMarker(it) }) else stored
     var head: String? = null
     var sent: JsonObject? = null
     var photoIds: List<String> = emptyList()
+    // The stand-in for a picture too big for this phone is never an answer: sending it would overwrite the real picture the
+    // server holds. Nothing leaves the phone; the row stays in the Outbox with this reason.
+    val nothingLeft = r.op == "update" && properties.isEmpty() && stored.isNotEmpty() && geometry == null
+    if ((r.op == "insert" || r.op == "update") && (nothingLeft || org.gratisgis.field.core.engine.OversizedInline.containsMarker(properties))) {
+      return Replay.Refused(message("sync.sketchTooLarge"), terminal = true)
+    }
     return try {
       when (r.op) {
         "insert" -> {

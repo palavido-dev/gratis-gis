@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import org.gratisgis.field.core.engine.OversizedInline
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.QuestionState
 import org.gratisgis.field.feature.forms.R
@@ -83,6 +84,11 @@ class FormCallbacks(
   val loadPicture: PictureLoader = { _, _ -> null },
   /** Drawings in progress, kept by the form screen's view model so a rotation never loses them. */
   val sketchDrafts: SketchDrafts = SketchDrafts(),
+  /**
+   * Repeating sections of the record being edited that hold a picture too big for this phone. A repeat is sent whole, so
+   * editing one entry would overwrite the real pictures in the others: it is shown as it is, with a line saying to change it on the web.
+   */
+  val lockedRepeats: Set<String> = emptySet(),
 )
 
 /**
@@ -129,7 +135,14 @@ private fun QuestionRow(
       Text(q.label, style = MaterialTheme.typography.titleMedium)
       for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope)
     }
-    QuestionKind.REPEAT -> RepeatGroup(q, path, snap, cb, blobs, scope, error)
+    QuestionKind.REPEAT -> if (path in cb.lockedRepeats) {
+      Column(modifier = Modifier.fillMaxWidth().testTag("form.repeat.locked.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(q.label, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.form_repeat_picture_too_large), style = MaterialTheme.typography.bodyMedium)
+      }
+    } else {
+      RepeatGroup(q, path, snap, cb, blobs, scope, error)
+    }
     QuestionKind.DIVIDER -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
     QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.$path")) {
       Text(q.label, style = MaterialTheme.typography.bodyLarge)
@@ -241,6 +254,13 @@ private fun QuestionBody(
   val enabled = state?.readOnly != true
   val label = if (required) "${q.label} *" else q.label
   val value = scope[q.id]
+  // Any answer that is only the stand-in for a picture too big for this phone is shown as that and cannot be typed over: a
+  // changed value would be sent and overwrite the portal's. (A sketch shows it in its own way.)
+  if (q.kind != QuestionKind.SKETCH && OversizedInline.isMarker(value)) {
+    Text(label, style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.form_value_too_large), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.q.too_large.$path"))
+    return
+  }
   when (q.kind) {
     QuestionKind.TEXT, QuestionKind.MULTILINE, QuestionKind.EMAIL, QuestionKind.URL,
     QuestionKind.PHONE, QuestionKind.NUMBER, QuestionKind.INTEGER,
