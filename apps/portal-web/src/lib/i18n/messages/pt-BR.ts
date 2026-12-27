@@ -3248,6 +3248,7 @@ export const ptBR: Partial<CatalogShape> = {
     queryPlaceholder: 'Consultar qualquer campo...',
     loading: 'Carregando...',
     rows: '{count, plural, one {# linha} other {# linhas}}',
+    rowsOfLayer: '{count} de {total} linhas nesta área do mapa',
     selectedSuffix: ' · {count} selecionadas',
     inExtent: 'Na extensão',
     extentUnavailable: 'A vista do mapa ainda não está disponível',
