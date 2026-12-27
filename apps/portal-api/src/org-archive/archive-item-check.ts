@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
+import { assertNoReservedQuestionIds, withoutRetiredIds } from '../forms/submission-orphans.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
 import {
@@ -73,6 +74,7 @@ export async function checkImportedItem(item: {
     assertItemAssetKey(type, data);
     assertRenderSafeData(type, data);
     if (type === 'form') {
+      assertNoReservedQuestionIds(data);
       const stamped = stampFormEngineVersion(data as Json);
       assertFormPatternsCompile(stamped);
       assertFormNotifyLimits(stamped);
@@ -165,7 +167,7 @@ export function cleanImportedItemData(
     data = dropCopyPoints(rec);
   }
   data = sanitizeAttributionInData(data);
-  if (item.type === 'form') data = stampFormEngineVersion(data as Json);
+  if (item.type === 'form') data = stampFormEngineVersion(withoutRetiredIds(data) as Json);
   if (item.type === 'script') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[SOURCE_EDITED_BY];

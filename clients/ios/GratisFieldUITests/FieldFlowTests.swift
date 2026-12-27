@@ -514,6 +514,98 @@ final class FieldFlowTests: FieldUITestCase {
         shot("slider-kept-in-draft")
     }
 
+    /// Dragging a hotspot marker inside a form that scrolls moves the point and leaves the form where it was: the marker takes
+    /// the touch, so the scroll view behind it does not scroll.
+    func testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm() {
+        FixtureHooks.call("set", query: "hotspot=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let picture = element("form.hotspot.picture.spot")
+        // Scroll the form until the picture can be touched, as the slider test does (the form is a sheet, not the whole screen).
+        for _ in 0..<8 where !picture.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(picture, 10, "the form has no hotspot picture"))
+        XCTAssertTrue(picture.isHittable, "the picture cannot be touched")
+        // A tap in the middle places the first point.
+        picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        let marker = element("form.hotspot.point.spot.1")
+        XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
+        let before = marker.label
+        let top = picture.frame.minY
+        // Drag the marker a little up and to the left, staying inside the part of the picture that is on screen.
+        let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -40, dy: -20)))
+        let moved = NSPredicate(format: "label != %@", before)
+        wait(for: [XCTNSPredicateExpectation(predicate: moved, object: marker)], timeout: 10)
+        XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
+        XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the marker was dragged")
+        shot("hotspot-dragged")
+    }
+
+    /// Draw, Done, reopen for Edit, add a stroke: the first drawing is still there afterwards (Edit draws on top of it, it does
+    /// not start from a blank page).
+    func testEditingASketchKeepsTheEarlierDrawing() {
+        FixtureHooks.call("set", query: "sketch=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let open = element("form.sketch.open.plan")
+        for _ in 0..<8 where !open.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(open, 10, "the form has no sketch question"))
+        open.tap()
+        let canvas = element("form.sketch.canvas.plan")
+        XCTAssertTrue(waitFor(canvas, 15, "the drawing screen did not open"))
+        func stroke(from a: CGVector, to b: CGVector) {
+            canvas.coordinate(withNormalizedOffset: a).press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: b))
+        }
+        stroke(from: CGVector(dx: 0.1, dy: 0.2), to: CGVector(dx: 0.9, dy: 0.2))
+        element("form.sketch.done.plan").tap()
+        let preview = element("form.sketch.picture.plan")
+        XCTAssertTrue(waitFor(preview, 20, "Done did not save a picture"))
+        sleep(1)
+        let first = darkPixels(preview.screenshot().image)
+        XCTAssertGreaterThan(first, 50, "the first drawing shows no ink")
+        let edit = element("form.sketch.open.plan")
+        for _ in 0..<4 where !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        XCTAssertTrue(waitFor(canvas, 15, "the drawing screen did not open again"))
+        // The canvas ignores touches until the saved drawing has loaded, and Done stays off until then: wait for Done to be
+        // enabled before drawing, or the stroke is lost.
+        let done = element("form.sketch.done.plan")
+        XCTAssertTrue(waitFor(done, 10, "no Done on the second go"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: done)], timeout: 15)
+        XCTAssertTrue(done.isEnabled, "the saved drawing did not load")
+        stroke(from: CGVector(dx: 0.1, dy: 0.8), to: CGVector(dx: 0.9, dy: 0.8))
+        done.tap()
+        // The picture from the first round still exists, so wait for the drawing screen to close, then read the ink until it
+        // has grown (the new picture decodes after the screen is gone).
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: canvas)], timeout: 15)
+        XCTAssertTrue(waitFor(preview, 20, "the second Done did not save"))
+        var second = 0
+        for _ in 0..<20 {
+            second = darkPixels(preview.screenshot().image)
+            if Double(second) > Double(first) * 1.5 { break }
+            usleep(500_000)
+        }
+        XCTAssertGreaterThan(second, first, "the second drawing has no more ink than the first")
+        XCTAssertGreaterThan(Double(second), Double(first) * 1.5, "the earlier drawing is missing: the second picture has only about one stroke of ink (\(first) then \(second))")
+        shot("sketch-edited")
+    }
+
+    /// Pixels that are dark ink (the pen colour), so two screenshots of the same preview can be compared by how much was drawn.
+    private func darkPixels(_ image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 0 }
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var n = 0
+        var i = 0
+        while i < data.count { if data[i] < 90 && data[i + 1] < 90 && data[i + 2] < 100 { n += 1 }; i += 4 }
+        return n
+    }
+
     /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
     func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()

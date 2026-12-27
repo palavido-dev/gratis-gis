@@ -536,6 +536,11 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
     ...NO_CONTROL('no submission seeded'),
   }),
+  'GET /api/forms/:id/submissions/:submissionId/kept-file': read({
+    params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
+    query: { key: '=feature-attachment/o/00000000-0000-4000-8000-000000000002/none.jpg' },
+    ...NO_CONTROL('no submission seeded'),
+  }),
   'POST /api/forms/:id/submissions': write({
     params: { id: 'form:private' },
     body: () => ({

@@ -2278,6 +2278,9 @@ export const de: Partial<CatalogShape> = {
     preparing: 'Wird vorbereitet…',
     unsupportedText:
       'Dieser Beleg kann einige Zeichen der Antworten nicht darstellen ({chars}). Die Antworten sind unverändert gespeichert. Lies sie auf der Seite „Antworten“.',
+    keptAnswers:
+      '{count, plural, one {# Antwort auf eine aus diesem Formular entfernte Frage wurde aufbewahrt.} other {# Antworten auf aus diesem Formular entfernte Fragen wurden aufbewahrt.}}',
+    keptCut: 'Einige waren zu zahlreich oder zu lang, um vollständig aufbewahrt zu werden.',
   },
   errorReason: {
     unknown: 'unbekannter Fehler',
@@ -8373,6 +8376,15 @@ export const de: Partial<CatalogShape> = {
   },
   collectorAccess: {
     title: 'Was Erfasser tun können',
+    inheritedNote: 'Diese Einstellungen hat jemand anderes gewählt. Sehen Sie sie durch, bevor Sie etwas ändern, denn mit dem Speichern gelten Sie als die Person, die sie festgelegt hat.',
+    inheritedConfirm: 'Ich habe diese Einstellungen geprüft',
+    layersWaiting: 'Neue Kartenebenen warten ({count}). Erfasser können sie erst nutzen, wenn der Eigentümer diese Einstellungen speichert.',
+    layersWaitingOwner: 'Neue Kartenebenen warten ({count}). Erfasser können sie erst nutzen, wenn Sie diese Einstellungen speichern.',
+    approveAsIs: 'Diese Einstellungen unverändert speichern',
+    willOpen: 'Diese Ebenen werden für Erfasser geöffnet: {names}.',
+    hiddenLayers: "{count} wartende Ebene(n), die Sie nicht öffnen können, bleiben für Erfasser gesperrt.",
+    pageBanner: "Neue Kartenebenen warten auf Ihre Freigabe, oder die Erfassung ist aus, bis Sie die Einstellungen prüfen.",
+    pageBannerLink: "Prüfen",
     switchedOff: 'Das Erfassen über diese Sammlung ist ausgeschaltet. Speichern Sie die Einstellungen erneut, um es wieder einzuschalten. Bleibt es ausgeschaltet, kann die Person, die es zuletzt eingerichtet hat, die Ebenen möglicherweise nicht mehr bearbeiten.',
     intro: 'Dies gilt für alle, für die diese Sammlung freigegeben ist und die nicht schon Bearbeitungsrechte für die Ebene selbst haben. Wer Bearbeitungsrechte hat, behält sie. Es funktioniert nur bei Ebenen, die der Eigentümer der Sammlung bearbeiten kann, und nur bei denen, die diese Sammlung verwendet. Wenn jemand anderes als der Eigentümer diese Einstellungen ändert, muss auch diese Person die Ebenen bearbeiten können. Andernfalls wird das Erfassen angehalten, bis der Eigentümer die Einstellungen erneut speichert.',
     actionsNone: 'Nichts Zusätzliches (nur Personen mit Bearbeitungsrechten für die Ebenen können erfassen)',

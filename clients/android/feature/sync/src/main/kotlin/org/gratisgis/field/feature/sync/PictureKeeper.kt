@@ -28,7 +28,7 @@ object PictureAccount {
   fun key(userId: String, portal: String): String = "$userId|$portal"
 }
 
-/** The picture addresses a form's questions name: an image display's picture and each image choice's picture. */
+/** The picture addresses a form's questions name: an image display's or hotspot's picture and each image choice's picture. */
 object PictureRefs {
   fun fromQuestions(questions: JsonElement?): List<String> {
     val out = LinkedHashSet<String>()
@@ -36,7 +36,8 @@ object PictureRefs {
       for (el in (list as? JsonArray).orEmpty()) {
         val q = el as? JsonObject ?: continue
         when (str(q["type"])) {
-          "image-display" -> str(q["imageUrl"])?.let { if (it.isNotBlank()) out += it }
+          "image-display", "image-hotspot" -> str(q["imageUrl"])?.let { if (it.isNotBlank()) out += it }
+          "sketch" -> str(q["backgroundImageUrl"])?.let { if (it.isNotBlank()) out += it }
           "image-choice" -> for (c in (q["choices"] as? JsonArray).orEmpty()) {
             (c as? JsonObject)?.let { o -> str(o["imageUrl"])?.let { if (it.isNotBlank()) out += it } }
           }

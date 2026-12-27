@@ -68,6 +68,8 @@ function setup(opts: { visitRule?: string; bottleRule?: string } = {}) {
   ];
   const updatedAt = new Date('2026-03-01T00:00:00.000Z');
   const prisma = {
+    // No form is linked to the layer, so no map answer rules apply.
+    $queryRaw: jest.fn(async () => []),
     item: {
       findFirst: jest.fn(async () => ({ data: { version: 3, layers }, ownerId: null, updatedAt })),
       findMany: jest.fn(async (args: { where?: { id?: { in?: string[] } } }) =>

@@ -3420,6 +3420,8 @@ d('observation-log read paths against real PostGIS', () => {
       });
       return new DataLayerFeaturesService(
         {
+          // No form is linked to the layer, so no map answer rules apply.
+          $queryRaw: async () => [],
           item: {
             findFirst: async () => itemRow(),
             findMany: async () => [],

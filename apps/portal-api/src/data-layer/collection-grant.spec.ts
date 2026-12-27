@@ -2,6 +2,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { stampCollectorAccessProvenance, stampCollectorMapLayersOnSave } from './collection-provenance.js';
 import { collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
 
 const LAYER = '50000000-0000-4000-8000-000000000001';
@@ -258,5 +259,35 @@ describe('a form\'s own Submissions table', () => {
   it('is no exception for a frozen layer that is not a form\'s own', async () => {
     const d = deps({ tags: [], mapKeys: ['submissions'], data: { collectorAccess: { actions: 'none' } } });
     await expect(run(d, 'create', 'submissions')).resolves.toBeNull();
+  });
+});
+
+describe('collection write grant after a co-manager saves', () => {
+  it('keeps the layers the owner approved and does not cover a layer new on the map', async () => {
+    const prev = {
+      mapId: MAP,
+      collectorAccess: { actions: 'add-edit', rows: 'all' },
+      collectorAccessSetBy: 'owner',
+      collectorMapLayers: [`${LAYER}|sites`],
+    };
+    const mapNow = {
+      layers: ['sites', 'other'].map((layerKey) => ({ source: { kind: 'data-layer', itemId: LAYER, layerKey } })),
+    };
+    const stored = stampCollectorMapLayersOnSave({
+      ownerId: 'owner',
+      editorId: 'manager',
+      prevData: prev,
+      nextData: stampCollectorAccessProvenance({
+        ownerId: 'owner',
+        editorId: 'manager',
+        prevData: prev,
+        nextData: { ...prev, title: 'Renamed' },
+      }),
+      mapData: mapNow,
+    });
+    const d = deps({ mapKeys: ['sites', 'other'], data: stored });
+    await expect(run(d, 'update', 'sites')).resolves.toMatchObject({ rowScope: 'all' });
+    await expect(run(d, 'update', 'other')).resolves.toBeNull();
+    await expect(run(d, 'create', 'other')).resolves.toBeNull();
   });
 });

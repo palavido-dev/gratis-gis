@@ -51,11 +51,21 @@ final class HandsFreeTests: XCTestCase {
         hands.begin(layer)
         alive.append(capture)
         alive.append(source)
+        sessions.append(hands)
         return (hands, capture, source, box)
     }
 
     /// The session holds the capture model weakly, so the test keeps it (and the fix source) alive.
     private var alive: [AnyObject] = []
+
+    /// Every session a test starts is ended when the test ends, so its spoken feedback cannot run into the next test.
+    private var sessions: [HandsFreeState] = []
+
+    override func tearDown() async throws {
+        for hands in sessions { await MainActor.run { hands.end() } }
+        sessions = []
+        try await super.tearDown()
+    }
 
     final class Box { var placed: [PlacedFeature] = [] }
 

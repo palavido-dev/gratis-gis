@@ -11,28 +11,24 @@
     "area-buffer",
     "geoshape",
     "geotrace",
-    "image-hotspot",
     "matrix-dropdown",
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
     "pick-feature",
     "route",
-    "sketch",
     "video"
   ],
   "ios": [
     "area-buffer",
     "geoshape",
     "geotrace",
-    "image-hotspot",
     "matrix-dropdown",
     "matrix-multi",
     "matrix-rating",
     "matrix-single",
     "pick-feature",
     "route",
-    "sketch",
     "video"
   ],
   "situations": {
