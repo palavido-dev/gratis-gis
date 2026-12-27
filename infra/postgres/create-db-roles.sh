@@ -57,6 +57,21 @@
 # not for whoever runs the script, so tables that later migrations
 # create are covered.
 #
+# Who may connect: a new database lets every login on the server connect
+# to it (the PUBLIC right). This script removes that right and grants
+# CONNECT only to the logins the portal uses: the app login, the system
+# login, the table owner (migrations, backups, partition maintenance) and
+# the login that runs the script. The superuser and the database owner
+# always can; replication connections do not use a database, and the
+# Keycloak login connects to its own database, so none of those change.
+# Before it revokes, the script lists any other login that can connect
+# now. A login of your own (reporting, monitoring, a BI tool) is on that
+# list; it needs one line, run as the administrator:
+#   GRANT CONNECT ON DATABASE <database> TO <login>;
+# KEEP_PUBLIC_CONNECT=1 leaves the PUBLIC right as it is. The Keycloak
+# login (KEYCLOAK_DB_USER, default keycloak) uses its own database and is
+# not listed.
+#
 # ROLES_ONLY=1 creates the two logins and stops (see the note in the script).
 # Optional: DB_NAME (default: the database in OWNER_DATABASE_URL),
 # APP_ROLE and SYSTEM_ROLE (default gratisgis_app, gratisgis_system).
@@ -88,7 +103,7 @@ gg_pg_env_from_url OWNER_DATABASE_URL
 unset OWNER_DATABASE_URL
 export APP_DB_PASSWORD SYSTEM_DB_PASSWORD
 
-psql -v ON_ERROR_STOP=1 -q -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" <<'SQL'
+psql -v ON_ERROR_STOP=1 -q -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" -v kc="${KEYCLOAK_DB_USER:-keycloak}" <<'SQL'
 \getenv app_pw APP_DB_PASSWORD
 \getenv sys_pw SYSTEM_DB_PASSWORD
 SELECT current_database() AS db,
@@ -214,6 +229,47 @@ SELECT (:'roles_only' = '1') AS stop_here \gset
 \endif
 
 GRANT CONNECT ON DATABASE :"db" TO :"app", :"sys";
+
+-- Connecting is limited to the logins the portal uses. The table owner and
+-- the login running this script keep it by an explicit grant; the database
+-- owner and superusers always have it. Other logins that can connect now
+-- are listed first, with the line that gives one back.
+\set keep_public 0
+\getenv keep_public KEEP_PUBLIC_CONNECT
+SELECT (:'keep_public' = '1') AS keep_public_connect \gset
+SELECT (rolsuper OR pg_has_role(current_user, (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db'), 'MEMBER')) AS can_revoke
+  FROM pg_roles WHERE rolname = current_user \gset
+\if :keep_public_connect
+  \echo 'create-db-roles: KEEP_PUBLIC_CONNECT=1, every login on this server can still connect to the database.'
+\elif :can_revoke
+  -- Only logins that can connect through the default right alone: one with an explicit
+  -- grant (itself or through a role it belongs to) keeps it, so it is not listed. A login with
+  -- the replication attribute does not use a database, so it is left out too.
+  CREATE TEMP TABLE gg_connect_losers AS
+    SELECT r.rolname
+      FROM pg_roles r
+     WHERE r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolreplication AND r.rolname !~ '^pg_'
+       AND r.rolname NOT IN (:'app', :'sys', :'owner', :'kc', current_user)
+       AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
+       AND has_database_privilege(r.oid, :'db', 'CONNECT')
+       AND NOT EXISTS (
+         SELECT 1
+           FROM aclexplode(coalesce((SELECT datacl FROM pg_database WHERE datname = :'db'),
+                                    acldefault('d', (SELECT datdba FROM pg_database WHERE datname = :'db')))) a
+          WHERE a.grantee <> 0 AND a.privilege_type = 'CONNECT' AND pg_has_role(r.oid, a.grantee, 'MEMBER'));
+  SELECT count(*) > 0 AS has_others FROM gg_connect_losers \gset
+  \if :has_others
+    SELECT format('create-db-roles: these logins can connect to %s now and will not after this run: %s. To give one back, run as the administrator:  GRANT CONNECT ON DATABASE %I TO <login>;',
+                  :'db', string_agg(rolname, ', ' ORDER BY rolname), :'db') AS others_msg FROM gg_connect_losers \gset
+    \echo :others_msg
+  \endif
+  REVOKE CONNECT ON DATABASE :"db" FROM PUBLIC;
+  GRANT CONNECT ON DATABASE :"db" TO :"owner";
+  SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', current_user) \gexec
+\else
+  \echo 'create-db-roles: this login cannot change who may connect (it is not a superuser or a member of the database owner), so that was left as it is.'
+\endif
+
 GRANT USAGE ON SCHEMA public TO :"app", :"sys";
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app", :"sys";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app", :"sys";
