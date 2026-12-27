@@ -242,6 +242,7 @@ import {
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
@@ -3904,7 +3905,20 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData: input.data,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
+        ownerId: item.ownerId,
+        editorId: user.id,
+        prevData: item.data ?? {},
+        nextData,
+        mapData: mapRow ? mapRow.data : null,
+      }) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({
