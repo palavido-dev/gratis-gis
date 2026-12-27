@@ -40,7 +40,12 @@ interface Props {
 export default async function ItemsPage(props: Props) {
   const locale = await getServerLocale();
   const searchParams = await props.searchParams;
-  const scope: 'mine' | 'all' =
+  const scopeIsExplicit =
+    searchParams.scope === 'all' ||
+    searchParams.scope === 'mine' ||
+    searchParams.mine === 'true' ||
+    searchParams.mine === 'false';
+  let scope: 'mine' | 'all' =
     searchParams.scope === 'all'
       ? 'all'
       : searchParams.scope === 'mine'
@@ -116,12 +121,28 @@ export default async function ItemsPage(props: Props) {
       activeFolder = null;
     }
   } else {
-    const qs = new URLSearchParams();
-    if (scope === 'mine') qs.set('mine', 'true');
-    if (searchParams.q) qs.set('q', searchParams.q);
-    items = await apiFetch<ItemWithShares[]>(
-      `/api/items${qs.toString() ? `?${qs}` : ''}`,
-    );
+    const load = (s: 'mine' | 'all') => {
+      const qs = new URLSearchParams();
+      if (s === 'mine') qs.set('mine', 'true');
+      if (searchParams.q) qs.set('q', searchParams.q);
+      return apiFetch<ItemWithShares[]>(
+        `/api/items${qs.toString() ? `?${qs}` : ''}`,
+      );
+    };
+    items = await load(scope);
+    // Someone who owns nothing and cannot create anything would land
+    // on an empty page, so open on everything they can see. Only when
+    // no scope was asked for: a link to My items still opens My items.
+    if (
+      scope === 'mine' &&
+      !scopeIsExplicit &&
+      !searchParams.q &&
+      items.length === 0 &&
+      !hasCapability(meEarly, 'can_publish_items')
+    ) {
+      scope = 'all';
+      items = await load('all');
+    }
   }
 
   const me = meEarly;
