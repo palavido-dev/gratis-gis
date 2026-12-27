@@ -22,6 +22,7 @@ import { ImportedInviteService } from '../admin/imported-invite.service.js';
 import { ArchiveImportService } from '../org-archive/archive-importer.js';
 import { runAsOrg } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { CollectionGrantReportService } from '../data-layer/collection-grant-report.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
@@ -47,6 +48,7 @@ const USAGE = `Usage:
   operator org:get <org id>
   operator photos:register [--apply] [--again] [--max-items <n>]
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
+  operator collections:grant-report [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
 
@@ -61,6 +63,11 @@ date range, oldest first, as CSV or JSON lines. A date alone covers the whole
 day, UTC. Without --out it writes to standard output. On a single-org install
 it uses the only organization; a hosted install needs --org. Works on any
 install.
+
+collections:grant-report lists data collections with a map and a Manage share where a recorded map layer
+can be edited by the owner but by none of the people who hold the Manage share. It only reads. Open each
+one in the portal, check its layers and save it as the owner. A single-org install uses its only
+organization; a hosted install needs --org. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -113,7 +120,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -200,6 +207,27 @@ async function main(): Promise<number> {
       console.log(JSON.stringify(summary, null, 2));
       if (values.apply !== true)
         console.error('Dry run: nothing was written. Add --apply to register the photos.');
+      return 0;
+    }
+    if (command === 'collections:grant-report') {
+      const { values } = parseArgs({ args: rest, options: { org: { type: 'string' } } });
+      let orgId = values.org;
+      if (!orgId) {
+        if (isMultiTenant()) {
+          console.error('This install serves many organizations. Name one with --org <org id>.');
+          return 2;
+        }
+        const orgs = await app.get(PrismaService).organization.findMany({ select: { id: true }, take: 2 });
+        if (orgs.length !== 1) {
+          console.error('Could not tell which organization to report on. Name one with --org <org id>.');
+          return 2;
+        }
+        orgId = orgs[0]!.id;
+      }
+      const target = orgId;
+      const rows = await runAsOrg(target, () => app.get(CollectionGrantReportService).report(target));
+      console.log(JSON.stringify(rows, null, 2));
+      console.error(`${rows.length} collection(s) to look at. Nothing was changed.`);
       return 0;
     }
     if (command === 'audit:export') {
