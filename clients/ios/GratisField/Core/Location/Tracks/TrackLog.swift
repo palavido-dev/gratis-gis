@@ -10,7 +10,7 @@ import Foundation
 final class TrackLog: ObservableObject {
     /// Nil when no track is being recorded.
     @Published private(set) var recording: TrackProgress?
-    /// Every track on the device, newest first.
+    /// The signed-in person's tracks, newest first.
     @Published private(set) var tracks: [TrackRecord] = []
     /// The person asked for a recording but precise location is not allowed.
     @Published private(set) var needsLocation = false
@@ -152,7 +152,8 @@ final class TrackLog: ObservableObject {
     }
 
     func refresh() async {
-        tracks = (try? await database.tracks()) ?? []
+        guard let owner = await scope() else { tracks = []; return }
+        tracks = (try? await database.tracks(userId: owner.userId, portal: owner.portal)) ?? []
     }
 
     /// The GPX file of a track, ready for the share sheet.
