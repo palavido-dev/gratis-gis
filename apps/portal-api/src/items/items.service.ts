@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clearMapRulesCache } from '../data-layer/map-answer-write.js';
 import { withMapDefaultsForReader } from './map-defaults.js';
 import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
@@ -246,6 +247,7 @@ import {
 } from '../scripts/script-provenance.js';
 import {
   CollectorSettingsConfirmRequired,
+  confirmedCollectorLayers,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
@@ -2155,6 +2157,7 @@ export class ItemsService {
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
       assertFormNotifyLimits(formChecked);
       if (alreadyLinked) {
@@ -2181,6 +2184,7 @@ export class ItemsService {
       // a form needs is derived from its content on every write and
       // never taken from the client.
       resolvedData = stampFormEngineVersion(resolvedData) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(resolvedData);
       assertFormNotifyLimits(resolvedData);
     }
@@ -3965,6 +3969,7 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
+      const confirmedLayers = confirmedCollectorLayers(input.data);
       try {
         nextData = stampCollectorAccessProvenance({
           ownerId: item.ownerId,
@@ -3991,6 +3996,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
         mapData: mapRow ? mapRow.data : null,
+        confirmedLayers,
       }) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
@@ -4067,6 +4073,7 @@ export class ItemsService {
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
       nextData = stampFormEngineVersion(merged) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(nextData);
       assertFormNotifyLimits(nextData);
     }

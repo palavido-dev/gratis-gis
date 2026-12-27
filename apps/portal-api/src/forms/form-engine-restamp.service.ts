@@ -55,7 +55,7 @@ export class FormEngineRestampService implements OnApplicationBootstrap {
         const perOrg = Object.entries(result.perOrg).map(([org, n]) => `${org}: ${n}`).join(', ');
         this.log.log(`Brought the engine stamp of ${result.changed} forms up to date (${perOrg})`);
       }
-      if (result.failed > 0) this.log.warn(`Form engine restamp left ${result.failed} forms for the next try`);
+      if (result.failed > 0) this.log.warn(`Form engine restamp left ${result.failed} forms for the next try: ${result.failedIds.join(', ')}`);
     } catch (err) {
       this.log.warn(`Form engine restamp stopped: ${err instanceof Error ? err.message : err}`);
     }
