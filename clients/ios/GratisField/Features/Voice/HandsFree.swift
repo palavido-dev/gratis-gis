@@ -350,6 +350,8 @@ final class HandsFreeState: ObservableObject {
     func mapHeard(_ heard: Heard) {
         let split = heard.alternatives.map { parser.parseSplit($0, stopAtPoint: true) }
             .first { sp in sp.commands.contains { if case .unrecognized = $0 { return false } else { return true } } }
+        // Not a command: shown for a moment so the person sees what the phone heard (a misheard "point"), never kept.
+        if split == nil { mic.showNotCommand(heard.alternatives.first) }
         for c in split?.commands ?? [] {
             if c == .resume {
                 mic.paused = false
@@ -472,7 +474,16 @@ struct HandsFreeBar: View {
                         Text(VoiceBar.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                             .accessibilityIdentifier("voice.points.status")
                     }
-                    if let line = mic.lines.first {
+                    // What is being said as it is said, or a phrase that was not a command: on screen only, gone in moments.
+                    if let heard = mic.partial ?? mic.notCommand {
+                        Text(LocalizedStringKey(mic.partial != nil ? "voice_you_said" : "voice_not_command"))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                        Text(verbatim: "\u{201C}\(heard)\u{201D}").font(FieldFont.body).foregroundStyle(Contour.ink)
+                            .accessibilityIdentifier("voice.points.heard")
+                        if mic.partial == nil {
+                            Text("voice_say_point_again").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                        }
+                    } else if let line = mic.lines.first {
                         Text(verbatim: line).font(FieldFont.caption).foregroundStyle(Contour.ink)
                     }
                 }

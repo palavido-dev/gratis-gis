@@ -195,6 +195,11 @@ struct VoiceBar: View {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")
             }
+            if let heard = mic.partial {
+                Text("voice_you_said").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                Text(verbatim: "\u{201C}\(heard)\u{201D}").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    .accessibilityIdentifier("form.voice.heard")
+            }
             ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
                 Text(verbatim: line).font(FieldFont.body).foregroundStyle(Contour.ink)
             }
