@@ -80,7 +80,7 @@ describe('submission pdf', () => {
   });
 
   it('refuses text it cannot draw instead of printing question marks', async () => {
-    for (const value of ['東京', 'Café 京都', 'مرحبا', 'שלום', 'ไทย', '😀']) {
+    for (const value of ['東京', 'Café 京都', 'مرحبا', 'שלום', 'ไทย']) {
       await expect(renderSubmissionPdf(receipt(value))).rejects.toBeInstanceOf(
         ReceiptTextUnsupportedError,
       );
@@ -90,6 +90,22 @@ describe('submission pdf', () => {
     );
     const err = await renderSubmissionPdf(receipt('Site 東京 and 京都')).catch((e) => e);
     expect(err.characters).toEqual(['東', '京', '都']);
+  });
+
+  it('marks an emoji instead of refusing the receipt, and says so once', async () => {
+    const text = extractText(await renderSubmissionPdf(receipt('Looks great 😀👍🏽 thanks ❤️ café')));
+    expect(text).toContain('Looks great [emoji] thanks');
+    expect(text).toContain('café');
+    expect(text.match(/\[emoji\]/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(text).toContain('Some symbols could not be printed');
+    expect(text).toContain('The saved answer is unchanged.');
+    expect(extractText(await renderSubmissionPdf(receipt('plain')))).not.toContain('could not be printed');
+  });
+
+  it('still refuses an emoji beside text it cannot draw', async () => {
+    await expect(renderSubmissionPdf(receipt('東京 😀'))).rejects.toBeInstanceOf(
+      ReceiptTextUnsupportedError,
+    );
   });
 
   it('splits a long receipt across pages and wraps a long word', async () => {

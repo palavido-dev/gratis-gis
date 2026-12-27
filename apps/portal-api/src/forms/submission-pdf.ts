@@ -141,8 +141,14 @@ function drawable(cp: number): boolean {
   );
 }
 
+/** Printed in place of an emoji the font cannot draw. */
+export const EMOJI_MARKER = '[emoji]';
+const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u20e3]$/u;
+
 function normalise(text: string): string {
-  return text.replace(/[\t\r\n\u00a0]+/g, ' ').replace(/[\u200b\u200c\u200d\ufeff]/g, '');
+  return text
+    .replace(/[\t\r\n\u00a0]+/g, ' ')
+    .replace(/[\u200b\u200c\u200d\ufeff\ufe0e\ufe0f]/g, '');
 }
 
 export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<Buffer> {
@@ -153,13 +159,28 @@ export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<B
   const bold = await doc.embedFont(bytes.bold, { subset: true });
   const has = new Set(regular.getCharacterSet());
   const lacks = new Set<string>();
+  let emojiSeen = false;
   const check = (text: string): string => {
-    const clean = normalise(text);
-    for (const ch of clean) {
+    let out = '';
+    let inEmoji = false;
+    for (const ch of normalise(text)) {
       const cp = ch.codePointAt(0)!;
-      if (!drawable(cp) || !has.has(cp)) lacks.add(ch);
+      if (drawable(cp) && has.has(cp)) {
+        out += ch;
+        inEmoji = false;
+      } else if (EMOJI.test(ch)) {
+        // A picture the font has no glyph for. It is marked, not
+        // refused: the words around it are right, and the saved answer
+        // keeps the picture.
+        if (!inEmoji) out += EMOJI_MARKER;
+        emojiSeen = true;
+        inEmoji = true;
+      } else {
+        lacks.add(ch);
+        inEmoji = false;
+      }
     }
-    return clean;
+    return out;
   };
 
   const fonts = { F1: bold, F2: regular } as const;
@@ -193,6 +214,15 @@ export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<B
     add(line.value.trim() || '(blank)', 'F2', 10, 14);
   }
   if (lacks.size > 0) throw new ReceiptTextUnsupportedError([...lacks].slice(0, 12));
+  if (emojiSeen) {
+    add(
+      `Some symbols could not be printed and are shown as ${EMOJI_MARKER}. The saved answer is unchanged.`,
+      'F2',
+      9,
+      20,
+      26,
+    );
+  }
 
   for (const pageRows of paginate(rows)) {
     const page = doc.addPage([PAGE_W, PAGE_H]);
