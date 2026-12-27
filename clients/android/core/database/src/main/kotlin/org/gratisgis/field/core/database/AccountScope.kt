@@ -35,6 +35,14 @@ data class AccountScope(val userId: String, val portal: String) {
     row != null && row.ownerUserId != null && !ownsCollection(row)
 
   /**
+   * Whether this account's own downloaded copy of the collection is on the phone. Cached features and what is derived
+   * from them (a record's details, the parents a new record can link to) are read only then, because the cache is keyed
+   * by collection and holds whatever the last person to download it pulled.
+   */
+  fun hasDownloadedCopy(row: CollectionEntity?): Boolean =
+    row != null && row.downloadedAt != null && ownsCollection(row)
+
+  /**
    * Same rule as the queue's `isQueueRowOwnedBy` in shared-types: a
    * draft with no owner predates owners and belongs to whoever is
    * signed in, so work saved in good faith on an older build is not

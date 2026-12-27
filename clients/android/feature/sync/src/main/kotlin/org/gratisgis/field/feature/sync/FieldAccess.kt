@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
 
 /**
@@ -54,8 +55,14 @@ data class CollectionFieldAccess(
   fun encode(): String = json.encodeToString(serializer(), this)
 
   companion object {
-    /** The `form` table key a collection's access is kept under (the same key iOS uses). */
+    /**
+     * The `form` table key an entry kept before access was stored per person is under (the same key iOS used). Such an
+     * entry was written by whoever downloaded the collection last, so it is read only for that person.
+     */
     fun key(collectionId: String): String = "field-access:$collectionId"
+
+    /** The key one person's access to a collection is kept under on one portal (the same key iOS uses). */
+    fun keyFor(collectionId: String, scope: AccountScope): String = "field-access:${scope.userId}:${scope.portal}:$collectionId"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -68,8 +75,16 @@ data class CollectionFieldAccess(
         }.getOrNull()
       }
 
-    /** The access stored for [collectionId] by the last download; null when none was ever stored. */
-    suspend fun load(db: FieldDatabase, collectionId: String): CollectionFieldAccess? =
-      decode(db.forms().get(key(collectionId))?.schemaJson)
+    /**
+     * The access [scope] was given for [collectionId] by its last download; null when none was stored for this person
+     * (or nobody is signed in), so what another person on the phone was allowed is never applied to this one.
+     */
+    suspend fun load(db: FieldDatabase, collectionId: String, scope: AccountScope?): CollectionFieldAccess? {
+      if (scope == null) return null
+      decode(db.forms().get(keyFor(collectionId, scope))?.schemaJson)?.let { return it }
+      // An entry from before access was kept per person is this person's only when they downloaded the collection.
+      val row = db.collections().get(collectionId) ?: return null
+      return if (scope.ownsCollection(row)) decode(db.forms().get(key(collectionId))?.schemaJson) else null
+    }
   }
 }

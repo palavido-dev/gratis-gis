@@ -1161,7 +1161,7 @@ class FormCaptureViewModel(
   private suspend fun linkToParent(engine: org.gratisgis.field.core.engine.FieldEngine, properties: JsonObject): JsonObject? {
     // An engine error must not block the save: the portal decides when the device could not.
     val result = try {
-      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry, app.accountScope())
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
       throw e
     } catch (e: Exception) {

@@ -83,7 +83,12 @@ class FeatureLoader(private val app: FieldApplication) {
     val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext gone
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
-    val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    // The cache holds whatever the last person to download the collection pulled: only this account's own copy is read.
+    val cached = if (account.hasDownloadedCopy(app.db.collections().get(ref.collectionId))) {
+      app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    } else {
+      null
+    }
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A refused insert is not drawn on the map, but its sheet must still open so the person can discard it. The
     // portal has never had it, so nothing is asked of the portal for it.
@@ -126,7 +131,7 @@ class FeatureLoader(private val app: FieldApplication) {
     val row = app.db.collections().get(ref.collectionId)
     val account = app.accountScope() ?: return LiveFeature.Gone
     // Only this account's downloaded copy is read from Room; another account's is a live collection to this one.
-    if (row == null || (row.downloadedAt != null && account.ownsCollection(row))) return LiveFeature.Gone
+    if (row == null || account.hasDownloadedCopy(row)) return LiveFeature.Gone
     if (!app.connectivity.online.value) return LiveFeature.Unreachable
     val client = app.portal ?: return LiveFeature.Gone
     return try {
