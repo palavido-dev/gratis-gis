@@ -7001,6 +7001,7 @@ export const de: Partial<CatalogShape> = {
       showingOnly: "Nur angezeigt:",
       truncatedBins: "Die ersten 250 Bereiche werden angezeigt.",
       truncatedGroups: "Die 50 größten Gruppen werden angezeigt.",
+      truncatedTimeGroups: 'Die 50 größten Zeiträume, in zeitlicher Reihenfolge. Einige Zeiträume fehlen.',
     },
     chrome: {
       addWidgetsFrom: "Fügen Sie eine Karte, eine Ebenenliste und weitere Widgets über die",
