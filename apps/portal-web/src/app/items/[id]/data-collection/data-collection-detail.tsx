@@ -43,6 +43,7 @@ export function DataCollectionDetail({
   inherited = false,
   layersWaiting = 0,
   waitingLayers = [],
+  hiddenLayers = 0,
   viewerIsOwner = false,
 }: {
   itemId: string;
@@ -55,6 +56,7 @@ export function DataCollectionDetail({
   /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
   layersWaiting?: number;
   waitingLayers?: { ref: string; title: string }[];
+  hiddenLayers?: number;
   viewerIsOwner?: boolean;
 }) {
   const t = useT();
@@ -88,6 +90,14 @@ export function DataCollectionDetail({
 
   return (
     <div className="space-y-4">
+      {viewerIsOwner && canEdit && (layersWaiting > 0 || switchedOff) && (
+        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
+          {t('collectorAccess.pageBanner')}{' '}
+          <a href="#collector-access" className="font-medium underline">
+            {t('collectorAccess.pageBannerLink')}
+          </a>
+        </p>
+      )}
       <header className="flex items-start gap-3 rounded-md border border-border bg-surface-1 p-4">
         <span
           aria-hidden="true"
@@ -222,7 +232,7 @@ export function DataCollectionDetail({
 
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
 
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} viewerIsOwner={viewerIsOwner} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} hiddenLayers={hiddenLayers} viewerIsOwner={viewerIsOwner} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

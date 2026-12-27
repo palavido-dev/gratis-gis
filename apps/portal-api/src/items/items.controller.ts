@@ -717,13 +717,34 @@ export class ItemsController {
       item.ownerId === user.id &&
       collectorSettingsChosenByAnother(item.data, item.ownerId);
     // Map layers added since the settings were last saved are closed to collectors until the owner saves.
-    const waitingList =
-      item.type === 'data_collection' && canFix && !switchedOff ? await collectorLayersWaitingList(this.prisma, item) : [];
-    const waiting = waitingList.length;
+    const waitingResult =
+      item.type === 'data_collection' && canFix
+        ? await collectorLayersWaitingList(
+            this.prisma,
+            item,
+            async (layerId) => {
+              try {
+                const layer = await this.items.get(user, layerId);
+                return this.sharing.canRead(user, layer, layer.shares ?? []);
+              } catch {
+                return false;
+              }
+            },
+            switchedOff,
+          )
+        : { layers: [], hidden: 0 };
+    const waitingList = waitingResult.layers;
+    const waiting = waitingList.length + waitingResult.hidden;
     const flags = {
       ...(switchedOff ? { collectingSwitchedOff: true } : {}),
       ...(inherited ? { collectorAccessInherited: true } : {}),
-      ...(waiting > 0 ? { collectorLayersWaiting: waiting, collectorLayersWaitingList: waitingList } : {}),
+      ...(waiting > 0
+        ? {
+            collectorLayersWaiting: waiting,
+            collectorLayersWaitingList: waitingList,
+            ...(waitingResult.hidden > 0 ? { collectorLayersWaitingHidden: waitingResult.hidden } : {}),
+          }
+        : {}),
     };
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);

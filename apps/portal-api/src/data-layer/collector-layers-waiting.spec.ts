@@ -29,10 +29,26 @@ describe('collector layers waiting', () => {
 
   it('names the waiting layers and gives the references a confirm sends back', async () => {
     const data = { mapId: 'm', collectorMapLayers: ['a|'] };
-    const list = await collectorLayersWaitingList(prismaWith(map('a', 'b', 'c')) as never, { data, orgId: 'o' });
-    expect(list).toEqual([
+    const out = await collectorLayersWaitingList(prismaWith(map('a', 'b', 'c')) as never, { data, orgId: 'o' }, async () => true);
+    expect(out.hidden).toBe(0);
+    expect(out.layers).toEqual([
       { ref: 'b|', title: 'Culverts' },
       { ref: 'c|', title: 'Inlets' },
     ]);
+  });
+
+  it('counts a layer the viewer cannot open without its title or reference', async () => {
+    const data = { mapId: 'm', collectorMapLayers: ['a|'] };
+    const out = await collectorLayersWaitingList(prismaWith(map('a', 'b', 'c')) as never, { data, orgId: 'o' }, async (id) => id !== 'c');
+    expect(out).toEqual({ layers: [{ ref: 'b|', title: 'Culverts' }], hidden: 1 });
+    expect(JSON.stringify(out)).not.toContain('Inlets');
+  });
+
+  it('lists every map layer for a collection with no record, so turning it on is one step', async () => {
+    const data = { mapId: 'm' };
+    const out = await collectorLayersWaitingList(prismaWith(map('b', 'c')) as never, { data, orgId: 'o' }, async () => true, true);
+    expect(out.layers.map((l) => l.ref)).toEqual(['b|', 'c|']);
+    const off = await collectorLayersWaitingList(prismaWith(map('b', 'c')) as never, { data, orgId: 'o' }, async () => true);
+    expect(off.layers).toEqual([]);
   });
 });

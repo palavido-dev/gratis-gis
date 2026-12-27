@@ -17,6 +17,7 @@ const SAVE_ATTEMPTS = 3;
  * `confirmed` is sent by the collector settings panel after the owner has checked settings that
  * someone else chose; the server refuses a change to them without it. `layers` lists the map layers
  * (`itemId|layerKey`) the owner was shown: the server opens only those, and a layer added since keeps waiting.
+ * A save without `layers` (any other panel) opens no waiting layer.
  */
 export async function patchCollectionData(
   itemId: string,
@@ -40,7 +41,14 @@ export async function patchCollectionData(
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(
           withExpectedUpdatedAt(
-            { data: options.confirmed ? { ...merged, confirmCollectorAccess: { layers: options.layers ?? [] } } : merged },
+            {
+              data: {
+                ...merged,
+                // The layers the owner was shown. The server opens only these, and a layer added since keeps waiting.
+                ...(options.layers ? { collectorLayersShown: options.layers } : {}),
+                ...(options.confirmed ? { confirmCollectorAccess: { layers: options.layers ?? [] } } : {}),
+              },
+            },
             item.updatedAt,
           ),
         ),

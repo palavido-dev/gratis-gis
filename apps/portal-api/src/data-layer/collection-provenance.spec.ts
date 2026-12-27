@@ -132,10 +132,36 @@ describe('saving a collection with the map record', () => {
     expect(collectorMapLayers(out)).toEqual(['a|']);
   });
 
-  it('records the whole map when the owner saves', () => {
+  it('keeps a new layer waiting when the owner saves without a list of layers', () => {
     const out = save('alice', same, mapWith('a', 'b', 'l'));
     expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+
+  it('records the layers the owner was shown, and not a layer added after', () => {
+    const data = { ...same, collectorLayersShown: ['l|'] };
+    const out = stampCollectorMapLayersOnSave({
+      ownerId: 'alice',
+      editorId: 'alice',
+      prevData: saved,
+      nextData: stampCollectorAccessProvenance({ ownerId: 'alice', editorId: 'alice', prevData: saved, nextData: data }),
+      mapData: mapWith('a', 'b', 'l', 'late'),
+      confirmedLayers: confirmedCollectorLayers(data),
+    });
     expect(collectorMapLayers(out)).toEqual(['a|', 'b|', 'l|']);
+    expect('collectorLayersShown' in out).toBe(false);
+  });
+
+  it('records the whole map when the owner chooses a map the collection did not have', () => {
+    const { mapId: _m, collectorMapLayers: _c, ...noMap } = saved;
+    const out = save('alice', same, mapWith('a', 'b'), noMap);
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+
+  it('keeps an owner-set collection with no record off when the owner saves without a list', () => {
+    const { collectorMapLayers: _gone, ...noRecord } = saved;
+    const out = save('alice', same, mapWith('a', 'b'), noRecord);
+    expect(collectorMapLayers(out)).toBeNull();
   });
 
   it('credits a co-manager who changes the targets, access or map choice, and records the whole map', () => {

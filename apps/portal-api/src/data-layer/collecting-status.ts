@@ -56,21 +56,40 @@ async function waitingLayerRefs(
 }
 
 /**
- * The waiting layers with a name to show the owner: the data layer item's title, and the layer key when the
- * item has more than one layer. The references are what a confirm sends back.
+ * The waiting layers for the owner to review. Each one the viewer can open comes with a name (the data
+ * layer item's title, and the layer key when it has one) and the reference a confirm sends back. Layers
+ * the viewer cannot open are only counted in `hidden`: no title is returned and they are not offered for
+ * approval. A collection with no record of its layers lists every layer its map draws when
+ * `allIfUnrecorded` is set, so turning it on takes one step.
  */
 export async function collectorLayersWaitingList(
   prisma: Pick<PrismaService, 'item'>,
   item: { data: unknown; orgId: string },
-): Promise<{ ref: string; title: string }[]> {
-  const refs = await waitingLayerRefs(prisma, item);
-  if (refs.length === 0) return [];
+  canOpen: (itemId: string) => Promise<boolean>,
+  allIfUnrecorded = false,
+): Promise<{ layers: { ref: string; title: string }[]; hidden: number }> {
+  const data = (item.data ?? null) as { mapId?: unknown } | null;
+  let refs = await waitingLayerRefs(prisma, item);
+  if (allIfUnrecorded && !collectorMapLayers(data) && typeof data?.mapId === 'string' && data.mapId.length > 0) {
+    const map = await prisma.item.findFirst({ where: { id: data.mapId, orgId: item.orgId }, select: { data: true } });
+    refs = map ? mapDataLayerRefs(map.data) : [];
+  }
+  if (refs.length === 0) return { layers: [], hidden: 0 };
   const ids = [...new Set(refs.map((r) => r.split('|')[0]!))];
-  const rows = await prisma.item.findMany({ where: { id: { in: ids }, orgId: item.orgId }, select: { id: true, title: true } });
-  const titles = new Map(rows.map((r) => [r.id, r.title]));
-  return refs.map((ref) => {
-    const [id, key] = ref.split('|') as [string, string | undefined];
-    const base = titles.get(id) ?? id;
-    return { ref, title: key ? `${base} (${key})` : base };
+  const openable = new Set<string>();
+  for (const id of ids) if (await canOpen(id)) openable.add(id);
+  const rows = await prisma.item.findMany({
+    where: { id: { in: [...openable] }, orgId: item.orgId },
+    select: { id: true, title: true },
   });
+  const titles = new Map(rows.map((r) => [r.id, r.title]));
+  const layers: { ref: string; title: string }[] = [];
+  let hidden = 0;
+  for (const ref of refs) {
+    const [id, key] = ref.split('|') as [string, string | undefined];
+    const base = titles.get(id);
+    if (!openable.has(id) || base === undefined) hidden += 1;
+    else layers.push({ ref, title: key ? `${base} (${key})` : base });
+  }
+  return { layers, hidden };
 }

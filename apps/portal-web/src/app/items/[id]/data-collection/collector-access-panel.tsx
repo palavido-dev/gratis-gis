@@ -64,6 +64,7 @@ export function CollectorAccessPanel({
   inherited = false,
   layersWaiting = 0,
   waitingLayers = [],
+  hiddenLayers = 0,
   viewerIsOwner = false,
 }: {
   itemId: string;
@@ -77,6 +78,8 @@ export function CollectorAccessPanel({
   layersWaiting?: number;
   /** The waiting layers by name, with the references a confirm sends back. */
   waitingLayers?: { ref: string; title: string }[];
+  /** Waiting layers the viewer cannot open: counted, not named, and not offered for approval. */
+  hiddenLayers?: number;
   viewerIsOwner?: boolean;
 }) {
   const t = useT();
@@ -165,7 +168,7 @@ export function CollectorAccessPanel({
   }
 
   return (
-    <section aria-busy={saving} className="rounded-md border border-border bg-surface-1 p-4">
+    <section id="collector-access" aria-busy={saving} className="rounded-md border border-border bg-surface-1 p-4">
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
         <Users className="h-3.5 w-3.5" />
         {t('collectorAccess.title')}
@@ -198,6 +201,9 @@ export function CollectorAccessPanel({
         <p className="mb-2 text-xs">
           {t('collectorAccess.willOpen', { names: waitingLayers.map((l) => l.title).join(', ') })}
         </p>
+      )}
+      {viewerIsOwner && canEdit && !approved && hiddenLayers > 0 && (
+        <p className="mb-2 text-xs">{t('collectorAccess.hiddenLayers', { count: hiddenLayers })}</p>
       )}
       {viewerIsOwner && canEdit && !needsCheck && !approved && (inherited || layersWaiting > 0) && (
         <button
