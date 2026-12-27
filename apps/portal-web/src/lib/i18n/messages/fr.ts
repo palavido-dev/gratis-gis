@@ -4050,6 +4050,7 @@ export const fr: Partial<CatalogShape> = {
     emptySharedDescription:
       "Quand un collègue partage du contenu avec vous ou votre groupe, il apparaîtra ici.",
     createAnItem: 'Créer un élément',
+    browseAvailable: 'Parcourir les éléments disponibles',
   },
   trash: {
     restore: 'Restaurer',

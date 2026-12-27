@@ -4355,6 +4355,7 @@ export const en = {
     emptySharedDescription:
       'When a teammate shares content with you or your group, it will show up here.',
     createAnItem: 'Create an item',
+    browseAvailable: 'Browse available items',
   },
   trash: {
     restore: 'Restore',

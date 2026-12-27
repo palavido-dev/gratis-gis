@@ -4061,6 +4061,7 @@ export const de: Partial<CatalogShape> = {
     emptySharedDescription:
       'Wenn Kollegen Inhalte mit Ihnen oder Ihrer Gruppe teilen, erscheinen sie hier.',
     createAnItem: 'Element erstellen',
+    browseAvailable: 'Verfügbare Elemente durchsuchen',
   },
   trash: {
     restore: 'Wiederherstellen',

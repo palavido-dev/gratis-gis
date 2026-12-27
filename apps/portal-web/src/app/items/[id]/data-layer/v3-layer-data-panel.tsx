@@ -486,6 +486,36 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
     }
   }
 
+  // The stored featureCount is stamped by the importer and a nightly
+  // pass, so it drifts after edits and submissions. The data table
+  // below counts live rows, so this heading asks for the same live
+  // count and only falls back to the stored one while it loads or if
+  // the request fails.
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/layers/${encodeURIComponent(layer.id)}/aggregate?agg=count`,
+          { headers: { accept: 'application/json' } },
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          groups?: Array<{ values?: Record<string, number> }>;
+        };
+        const value = body.groups?.[0]?.values?.count;
+        if (!cancelled && typeof value === 'number') setLiveCount(value);
+      } catch {
+        /* keep the stored count */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [itemId, layer.id]);
+  const shownCount = liveCount ?? layer.featureCount;
+
   return (
     <li className="px-3 py-2.5">
       <div className="flex items-center gap-3">
@@ -499,11 +529,11 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
             </span>
             {' · '}
             <span className="font-mono">{layer.name}</span>
-            {typeof layer.featureCount === 'number' ? (
+            {typeof shownCount === 'number' ? (
               <>
                 {' · '}
-                {fmt.number(layer.featureCount)} feature
-                {layer.featureCount === 1 ? '' : 's'}
+                {fmt.number(shownCount)} feature
+                {shownCount === 1 ? '' : 's'}
               </>
             ) : null}
           </p>

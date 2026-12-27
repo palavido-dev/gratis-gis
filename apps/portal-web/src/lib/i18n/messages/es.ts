@@ -4036,6 +4036,7 @@ export const es: Partial<CatalogShape> = {
     emptySharedDescription:
       'Cuando un compañero comparta contenido contigo o con tu grupo, aparecerá aquí.',
     createAnItem: 'Crear un elemento',
+    browseAvailable: 'Explorar elementos disponibles',
   },
   trash: {
     restore: 'Restaurar',

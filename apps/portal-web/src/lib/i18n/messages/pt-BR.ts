@@ -4037,6 +4037,7 @@ export const ptBR: Partial<CatalogShape> = {
     emptySharedDescription:
       'Quando um colega compartilhar conteúdo com você ou seu grupo, ele aparecerá aqui.',
     createAnItem: 'Criar um item',
+    browseAvailable: 'Explorar itens disponíveis',
   },
   trash: {
     restore: 'Restaurar',
