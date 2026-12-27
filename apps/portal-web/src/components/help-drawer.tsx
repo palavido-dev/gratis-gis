@@ -167,6 +167,24 @@ export function HelpDrawerProvider({
     };
   }, [state.slug]);
 
+  // Keyboard users: remember what had focus when the drawer opened and
+  // hand focus back to it on close, so Escape does not drop them at the
+  // top of the page.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (state.open && !wasOpenRef.current) {
+      const el = document.activeElement;
+      openerRef.current =
+        el instanceof HTMLElement && el !== document.body ? el : null;
+    } else if (!state.open && wasOpenRef.current) {
+      const el = openerRef.current;
+      openerRef.current = null;
+      if (el && el.isConnected) el.focus();
+    }
+    wasOpenRef.current = state.open;
+  }, [state.open]);
+
   // Global keyboard shortcut: "?" opens the drawer with search
   // focused.  Doesn't fire when the user is typing in a form
   // input.  Escape closes.

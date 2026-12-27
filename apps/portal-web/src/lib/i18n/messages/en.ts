@@ -5430,7 +5430,7 @@ export const en = {
   /** Admin → Landing page / branding (#162). */
   adminBranding: {
     pageIntro:
-      'What unauthenticated visitors see at the root of the portal. Changes apply immediately.',
+      'What unauthenticated visitors see at the root of the portal. Changes go live when you save.',
     errLoadTitle: 'Could not load branding config',
     errLoad: 'Could not load branding config.',
     orgNameLabel: 'Organization name',
