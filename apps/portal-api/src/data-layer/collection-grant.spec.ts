@@ -359,6 +359,20 @@ describe('a collection that follows the map\'s marks', () => {
     await expect(run(noOwner, 'update')).resolves.toBeNull();
   });
 
+  it('an imported marked collection lends on its ticked layers and not on the others, as the importing owner', async () => {
+    // Import keeps the marker, drops every name, and records the map's layers for the importing owner.
+    const imported = [
+      entry({ editableSetBy: undefined }),
+      entry({ editableSetBy: undefined, interactions: { editingEnabled: false } }, 'other'),
+      entry({ editableSetBy: undefined, interactions: {} }, 'strict'),
+    ];
+    const recordedAll = [`${LAYER}|sites`, `${LAYER}|other`, `${LAYER}|strict`];
+    const d = () => marked(imported, { collectorMapLayers: recordedAll });
+    await expect(run(d(), 'create', 'sites')).resolves.not.toBeNull();
+    await expect(run(d(), 'create', 'other')).resolves.toBeNull();
+    await expect(run(d(), 'create', 'strict')).resolves.toBeNull();
+  });
+
   it('narrows the grant to what the person who ticked the layer, and the one who set it, can edit', async () => {
     const county = { type: 'Polygon', coordinates: [] };
     const byTicker = marked([entry()], { collectorAccessSetBy: 'owner' });
