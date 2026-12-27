@@ -174,9 +174,18 @@ enum AddressMove {
     }
 
     /// Trade the versions, so the person can open the other one. Trading again undoes it; nothing is deleted.
-    static func switchVersions(db: FieldDatabase, scope: AccountScope, from: String, now: Date = Date()) async -> Int {
-        (try? await db.swapOtherVersions(userId: scope.userId, from: from, to: scope.portal,
-                                         at: ISO8601DateFormatter().string(from: now))) ?? 0
+    /// What a switch did: records traded, and records left alone because an edit screen has them open.
+    struct Switched: Equatable {
+        let swapped: Int
+        let open: Int
+    }
+
+    /// A record whose edit is open on a screen (`open`) is skipped, since that screen would save over whichever version it finds.
+    static func switchVersions(db: FieldDatabase, scope: AccountScope, from: String, open: Set<String> = [], now: Date = Date()) async -> Switched {
+        let all = ((try? await db.otherVersions(userId: scope.userId, from: from, to: scope.portal)) ?? []).count
+        let swapped = (try? await db.swapOtherVersions(userId: scope.userId, from: from, to: scope.portal,
+                                                       at: ISO8601DateFormatter().string(from: now), open: open)) ?? 0
+        return Switched(swapped: swapped, open: all - swapped)
     }
 
     private static func filed(db: FieldDatabase, scope: AccountScope) async -> [FiledElsewhere] {

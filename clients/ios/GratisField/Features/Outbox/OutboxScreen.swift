@@ -9,6 +9,7 @@ struct OutboxScreen: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
     @State private var askRescue = false
+    @State private var versionOpen = 0
     /// Opened from a collection's page: its records and photos are listed first.
     var focusCollectionId: String?
 
@@ -142,9 +143,13 @@ struct OutboxScreen: View {
                         .font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         .accessibilityIdentifier("outbox.other_version")
                     Spacer()
-                    Button("outbox_other_version_switch") { Task { await app.switchToOtherVersion() } }
+                    Button("outbox_other_version_switch") { Task { versionOpen = await app.switchToOtherVersion() } }
                         .font(FieldFont.secondary).foregroundStyle(Contour.accent)
                         .accessibilityIdentifier("outbox.other_version_switch")
+                }
+                if versionOpen > 0 {
+                    Text("outbox_other_version_open").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .accessibilityIdentifier("outbox.other_version_open")
                 }
             }
         }

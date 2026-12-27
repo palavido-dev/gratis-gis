@@ -153,9 +153,11 @@ extension FieldDatabase {
     }
 
     /// Trade the two versions of each such record, so the one that was kept aside becomes the one the record opens with.
-    func swapOtherVersions(userId: String, from: String, to: String, at: String) async throws -> Int {
+    /// A record whose kept edit is in `open` (an edit screen holds it and will write it) is left alone. Returns how many were traded.
+    func swapOtherVersions(userId: String, from: String, to: String, at: String, open: Set<String> = []) async throws -> Int {
         try await queue.write { db in
             let pairs = try Self.otherVersions(db, userId: userId, from: from, to: to)
+                .filter { !open.contains($0.oldKey) && !open.contains($0.newKey) }
             for pair in pairs {
                 guard var old = try FormRecord.fetchOne(db, key: pair.oldKey), var current = try FormRecord.fetchOne(db, key: pair.newKey) else { continue }
                 let oldJson = old.schemaJson

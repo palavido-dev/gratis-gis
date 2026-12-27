@@ -38,10 +38,13 @@ extension AppModel {
     }
 
     /// Open the other version of those records instead (the two trade places; doing it again trades back).
-    func switchToOtherVersion() async {
-        guard let scope = await accountScope(), let other = await AddressMove.otherVersions(db: database, scope: scope) else { return }
-        _ = await AddressMove.switchVersions(db: database, scope: scope, from: other.from)
+    /// Returns how many were left alone because an edit screen has them open; the Outbox tells the person to close it first.
+    @discardableResult
+    func switchToOtherVersion() async -> Int {
+        guard let scope = await accountScope(), let other = await AddressMove.otherVersions(db: database, scope: scope) else { return 0 }
+        let done = await AddressMove.switchVersions(db: database, scope: scope, from: other.from, open: OpenEdits.keys())
         await refreshAddressWaiting()
+        return done.open
     }
 
     /// Signing out takes any question about it away, so the next person never sees it.
