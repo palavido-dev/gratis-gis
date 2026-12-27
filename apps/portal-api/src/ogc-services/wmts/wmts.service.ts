@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import { publicListScope, scopedWhere } from '../../common/list-scope.js';
@@ -52,6 +52,12 @@ function layersOf(item: ItemRow, hideExtent = false): WmtsLayerInfo[] {
   return out;
 }
 
+/** Most data layer items one capabilities list reads, newest first, so one request cannot read every layer of an install. */
+const MAX_LISTED_ITEMS = 1000;
+
+/** The layers of a capabilities list. `truncated` is set when more items exist than the list shows. */
+export type ListedLayers = WmtsLayerInfo[] & { truncated?: true };
+
 /**
  * The layers a WMTS service offers and the vector tile behind each tile.
  *
@@ -63,6 +69,8 @@ function layersOf(item: ItemRow, hideExtent = false): WmtsLayerInfo[] {
  */
 @Injectable()
 export class WmtsService {
+  private readonly log = new Logger(WmtsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly items: ItemsService,
@@ -70,23 +78,36 @@ export class WmtsService {
     private readonly v3: DataLayerFeaturesService,
   ) {}
 
-  async listSignedIn(user: AuthUser, itemId?: string): Promise<WmtsLayerInfo[]> {
+  async listSignedIn(user: AuthUser, itemId?: string): Promise<ListedLayers> {
     const rows = await this.prisma.item.findMany({
       where: { AND: [{ type: 'data_layer' }, this.sharing.listWhere(user), ...(itemId ? [{ id: itemId }] : [])] },
       select: { id: true, title: true, description: true, data: true, bbox: true },
       orderBy: { updatedAt: 'desc' },
+      take: MAX_LISTED_ITEMS + 1,
     });
-    return rows.flatMap((r) => layersOf(r));
+    return this.capped(rows, (r) => layersOf(r));
   }
 
-  async listPublic(itemId?: string, orgSlug?: string): Promise<WmtsLayerInfo[]> {
+  async listPublic(itemId?: string, orgSlug?: string): Promise<ListedLayers> {
     const { scope } = await publicListScope(this.prisma, { slug: orgSlug });
     const rows = await this.prisma.item.findMany({
       where: scopedWhere({ type: 'data_layer', access: 'public', deletedAt: null, ...(itemId ? { id: itemId } : {}) }, scope),
       select: { id: true, title: true, description: true, data: true, bbox: true, ...PUBLIC_TIER_SELECT },
       orderBy: { updatedAt: 'desc' },
+      take: MAX_LISTED_ITEMS + 1,
     });
-    return rows.flatMap((r) => layersOf(r, typeof r.publicGeoBoundaryId === 'string' && r.publicGeoBoundaryId !== ''));
+    return this.capped(rows, (r) => layersOf(r, typeof r.publicGeoBoundaryId === 'string' && r.publicGeoBoundaryId !== ''));
+  }
+
+  /** The layers of at most MAX_LISTED_ITEMS items. Past that the answer says it is cut, and a warning is logged. */
+  private capped<T>(rows: T[], toLayers: (row: T) => WmtsLayerInfo[]): ListedLayers {
+    const cut = rows.length > MAX_LISTED_ITEMS;
+    const layers: ListedLayers = rows.slice(0, MAX_LISTED_ITEMS).flatMap(toLayers);
+    if (cut) {
+      layers.truncated = true;
+      this.log.warn(`A WMTS capabilities list reached its limit of ${MAX_LISTED_ITEMS} data layer items; older layers are not listed.`);
+    }
+    return layers;
   }
 
   /** The vector tile for a signed-in caller. Throws OgcServiceError for a layer that is missing, hidden or a table. */

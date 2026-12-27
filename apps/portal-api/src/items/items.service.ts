@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clearMapRulesCache } from '../data-layer/map-answer-write.js';
 import { withMapDefaultsForReader } from './map-defaults.js';
 import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
@@ -245,9 +246,12 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import {
+  CollectorSettingsConfirmRequired,
+  confirmedCollectorLayers,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
@@ -2153,6 +2157,7 @@ export class ItemsService {
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
       assertFormNotifyLimits(formChecked);
       if (alreadyLinked) {
@@ -2179,6 +2184,7 @@ export class ItemsService {
       // a form needs is derived from its content on every write and
       // never taken from the client.
       resolvedData = stampFormEngineVersion(resolvedData) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(resolvedData);
       assertFormNotifyLimits(resolvedData);
     }
@@ -3963,13 +3969,35 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      nextData = stampCollectorAccessProvenance({
+      const confirmedLayers = confirmedCollectorLayers(input.data);
+      try {
+        nextData = stampCollectorAccessProvenance({
+          ownerId: item.ownerId,
+          editorId: user.id,
+          prevData: item.data ?? {},
+          nextData: input.data,
+        }) as Prisma.InputJsonValue;
+      } catch (e) {
+        if (e instanceof CollectorSettingsConfirmRequired) {
+          throw new ConflictException({ code: 'collector_settings_confirm', message: e.message });
+        }
+        throw e;
+      }
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
-        nextData: input.data,
+        nextData,
+        mapData: mapRow ? mapRow.data : null,
+        confirmedLayers,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({
@@ -4045,6 +4073,7 @@ export class ItemsService {
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
       nextData = stampFormEngineVersion(merged) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(nextData);
       assertFormNotifyLimits(nextData);
     }
