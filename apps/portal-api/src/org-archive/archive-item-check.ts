@@ -18,6 +18,7 @@ import {
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
 import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
+import { withoutEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
 import { RULE_PINS_KEY } from '../data-layer/layer-rule-pins.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
@@ -174,6 +175,8 @@ export function cleanImportedItemData(
   // The record of who set a collection's access names a user of the
   // source install and is server state: drop it, so the importing owner's
   // own right on each layer is what the collection can lend.
+  // On a map, who ticked each layer's field switch names a user of the source install: drop it.
+  if (item.type === 'map') data = withoutEditableSetBy(data) as typeof data;
   if (item.type === 'data_collection') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[COLLECTOR_ACCESS_SET_BY];
