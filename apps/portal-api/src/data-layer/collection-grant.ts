@@ -9,7 +9,13 @@ import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection, type ItemFinder } from './data-collection-link.js';
-import { collectorAccessSetBy, collectorMapLayers, mapLayerRef } from './collection-provenance.js';
+import {
+  collectionUsesLayerMarks,
+  collectorAccessSetBy,
+  collectorMapLayers,
+  mapLayerRef,
+} from './collection-provenance.js';
+import { editableSetBy, layerTicked } from './map-editable-stamp.js';
 
 /**
  * What a write through a data collection may do (`x-data-collection-id`).
@@ -189,7 +195,37 @@ export async function collectionWriteGrant(
   // settings were last saved: a layer someone added to the map since is not
   // covered. A collection with no record is switched off until it is saved.
   let usedMap = map;
-  if (typeof mapId === 'string' && mapId.length > 0) {
+  if (typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data)) {
+    // The map marks which layers crews may edit. A layer counts while it is marked, the person who
+    // marked it can edit the layer now (as the owner can), and the collection lends something.
+    if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+    const layers = (map?.data as { layers?: unknown } | null)?.layers;
+    const marked: unknown[] = [];
+    const canEditNow = new Map<string, Promise<boolean>>();
+    for (const l of Array.isArray(layers) ? layers : []) {
+      const src = (l as { source?: { kind?: unknown; itemId?: unknown } } | null)?.source;
+      if (src?.kind !== 'data-layer' || src.itemId !== dataLayerId || !layerTicked(l)) continue;
+      const by = editableSetBy(l);
+      if (!by) continue;
+      if (!canEditNow.has(by)) {
+        canEditNow.set(
+          by,
+          (async () => {
+            const marker = by === dc.ownerId ? owner : await deps.principalFor(by);
+            if (!marker || marker.orgId !== dc.item.orgId) return false;
+            try {
+              await deps.items.assertCanEditData(marker, dataLayerId);
+              return true;
+            } catch {
+              return false;
+            }
+          })(),
+        );
+      }
+      if (await canEditNow.get(by)) marked.push(l);
+    }
+    usedMap = map ? ({ data: { layers: marked } } as { data: typeof map.data }) : null;
+  } else if (typeof mapId === 'string' && mapId.length > 0) {
     const recorded = collectorMapLayers(dc.item.data);
     if (!recorded) {
       // A collection that grants nothing has nothing to switch off.

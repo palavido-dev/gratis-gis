@@ -2127,9 +2127,14 @@ export class ItemsService {
       !Array.isArray(resolvedData) &&
       !('collectorAccess' in resolvedData)
     ) {
+      // A collection that uses a map lends nothing by default: people edit a layer through their own
+      // access, and the owner chooses to lend. A form-first collection keeps the default.
+      const hasMap =
+        typeof (resolvedData as { mapId?: unknown }).mapId === 'string' &&
+        (resolvedData as { mapId: string }).mapId.length > 0;
       resolvedData = {
         ...(resolvedData as Record<string, Prisma.InputJsonValue>),
-        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+        collectorAccess: hasMap ? { actions: 'none', rows: 'all' } : { ...DEFAULT_COLLECTOR_ACCESS },
       } as Prisma.InputJsonValue;
     }
 

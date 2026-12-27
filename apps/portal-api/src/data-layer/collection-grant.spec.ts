@@ -33,6 +33,8 @@ function deps(opts: {
   ownerGone?: boolean;
   layerOrg?: string;
   mapKeys?: Array<string | undefined>;
+  /** Replaces the map's layer entries. */
+  mapLayers?: unknown[];
 }) {
   const dc = {
     id: DC,
@@ -63,7 +65,7 @@ function deps(opts: {
           type: 'map',
           deletedAt: null,
           data: {
-            layers: (opts.mapKeys ?? ['sites']).map((k) => ({
+            layers: opts.mapLayers ?? (opts.mapKeys ?? ['sites']).map((k) => ({
               id: 'l',
               source: { kind: 'data-layer', itemId: LAYER, ...(k ? { layerKey: k } : {}) },
             })),
@@ -289,5 +291,60 @@ describe('collection write grant after a co-manager saves', () => {
     await expect(run(d, 'update', 'sites')).resolves.toMatchObject({ rowScope: 'all' });
     await expect(run(d, 'update', 'other')).resolves.toBeNull();
     await expect(run(d, 'create', 'other')).resolves.toBeNull();
+  });
+});
+
+describe('a collection that follows the map\'s marks', () => {
+  const entry = (extra: Record<string, unknown> = {}, key = 'sites') => ({
+    id: 'l',
+    source: { kind: 'data-layer', itemId: LAYER, layerKey: key },
+    interactions: { editingEnabled: true },
+    editableSetBy: 'setter',
+    ...extra,
+  });
+  const marked = (mapLayers: unknown[], extra: Record<string, unknown> = {}) =>
+    deps({ mapLayers, data: { layerMarks: 'map', collectorMapLayers: undefined, ...extra } });
+
+  it('lends on a layer the map marks editable, with no list of recorded layers', async () => {
+    await expect(run(marked([entry()]), 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+
+  it('lends nothing on a layer that is switched off, missing the switch, or not marked by anyone', async () => {
+    await expect(run(marked([entry({ interactions: { editingEnabled: false } })]), 'create')).resolves.toBeNull();
+    await expect(run(marked([entry({ interactions: {} })]), 'create')).resolves.toBeNull();
+    await expect(run(marked([entry({ editableSetBy: undefined })]), 'create')).resolves.toBeNull();
+  });
+
+  it('does not lend on another sublayer of the same data layer', async () => {
+    await expect(run(marked([entry()]), 'create', 'other')).resolves.toBeNull();
+  });
+
+  it('closes when the person who marked the layer can no longer edit it, or is gone', async () => {
+    await expect(run(deps({ mapLayers: [entry()], setterCanEdit: false, data: { layerMarks: 'map', collectorMapLayers: undefined } }), 'create')).resolves.toBeNull();
+    const gone = marked([entry({ editableSetBy: 'nobody' })]);
+    gone.principalFor.mockImplementation(async (id: string) => (id === 'owner' ? owner : null));
+    await expect(run(gone, 'create')).resolves.toBeNull();
+  });
+
+  it('closes when the owner can no longer edit the layer', async () => {
+    const d = deps({ mapLayers: [entry()], ownerCanEdit: false, data: { layerMarks: 'map', collectorMapLayers: undefined } });
+    await expect(run(d, 'create')).resolves.toBeNull();
+  });
+
+  it('is counted for any entry of the layer that is marked, and a collection that lends nothing lends nothing', async () => {
+    const two = [entry({ id: 'a', interactions: { editingEnabled: false } }), entry({ id: 'b' })];
+    await expect(run(marked(two), 'create')).resolves.toMatchObject({ rowScope: 'all' });
+    await expect(run(marked([entry()], { collectorAccess: { actions: 'none' } }), 'create')).resolves.toBeNull();
+  });
+
+  it('keeps the add-only and own-records limits of the owner\'s setting', async () => {
+    const d = marked([entry()], { collectorAccess: { actions: 'add', rows: 'own' } });
+    await expect(run(d, 'create')).resolves.toMatchObject({ rowScope: 'own' });
+    await expect(run(d, 'update')).rejects.toThrow(/add records but not change/);
+  });
+
+  it('an older collection without the marker still follows its recorded layers', async () => {
+    const d = deps({ mapLayers: [entry({ interactions: { editingEnabled: false }, editableSetBy: undefined })] });
+    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
   });
 });
