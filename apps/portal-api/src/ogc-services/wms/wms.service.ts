@@ -48,7 +48,7 @@ export class WmsService {
 
   async list(user: AuthUser | null, itemId?: string, orgSlug?: string): Promise<WmtsLayerInfo[]> {
     if (itemId) {
-      const row = await this.prisma.item.findFirst({ where: { id: itemId, deletedAt: null, ...(user ? { orgId: user.orgId } : {}) }, select: { type: true } });
+      const row = await this.prisma.item.findFirst({ where: user ? { id: itemId, deletedAt: null, orgId: user.orgId } : { id: itemId, deletedAt: null }, select: { type: true } });
       if (row?.type === 'map') return this.mapInfos(user, itemId);
     }
     return this.wfs.list(user, itemId, orgSlug);
