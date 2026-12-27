@@ -61,9 +61,12 @@ struct ParentLinker {
     let db: FieldDatabase
     let engine: FieldEngine
 
-    func apply(collectionId: String, layer: LayerRecord, properties: [String: JSONValue], geometry: JSONValue?) async throws -> ParentLinkResult {
+    /// `account` is whose phone copy the parents are read from. Another person's copy is never used: the portal decides then.
+    func apply(collectionId: String, layer: LayerRecord, properties: [String: JSONValue], geometry: JSONValue?,
+               account: AccountScope?) async throws -> ParentLinkResult {
         let none = ParentLinkResult(properties: properties, choices: [], parentNames: [:])
         guard let geometry, geometry != .null else { return none }
+        guard let account, account.hasDownloadedCopy(try await db.collection(id: collectionId)) else { return none }
         let all = await LayerRules.load(db: db, collectionId: collectionId)
         let rules = LayerRules.linkRules(all[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
         if rules.isEmpty { return none }

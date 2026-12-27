@@ -91,6 +91,14 @@ struct AccountScope: Equatable {
         row.ownerUserId == userId && row.portal == portal
     }
 
+    /// Whether this account's own downloaded copy of the collection is on the phone. Cached records and what is derived
+    /// from them (the parents a new record can link to) are read only then, because the cache is keyed by collection and
+    /// holds whatever the last person to download it pulled.
+    func hasDownloadedCopy(_ row: CollectionRecord?) -> Bool {
+        guard let row else { return false }
+        return row.downloadedAt != nil && ownsCollection(row)
+    }
+
     /// A draft is this account's only when it started it, on this portal.
     func ownsDraft(_ row: DraftRecord) -> Bool {
         row.ownerUserId == userId && row.portal == portal

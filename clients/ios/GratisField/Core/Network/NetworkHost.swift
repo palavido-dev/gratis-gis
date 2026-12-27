@@ -116,6 +116,14 @@ final class NetworkHost {
         return copies.sorted { $0.bytes > $1.bytes }
     }
 
+    /// Delete every saved copy this account has (the organization's clear of a removed account).
+    func removeAll(userId: String, portal: String) {
+        let key = Self.key(userId: userId, portal: portal)
+        if holder?.key == key { holder = nil }
+        if cached?.key == key { cached = nil }
+        try? FileManager.default.removeItem(at: directory(key))
+    }
+
     /// Delete one saved copy by hand (the person asked). Nothing else is touched.
     func removeCopy(_ id: String) async {
         if let loader = try? await loader() { await loader.forget(id) }

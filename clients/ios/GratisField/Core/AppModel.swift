@@ -738,7 +738,7 @@ final class AppModel: ObservableObject {
         let rows = Self.ownEdits(queuedAll, of: globalId, dataLayerId: dataLayerId, layerKey: layerKey, account: account)
         // Another account's downloaded copy is not read; the portal answers for it below.
         let collectionRow = try? await db.collection(id: collectionId)
-        let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
+        let readable = account?.hasDownloadedCopy(collectionRow) ?? false
         var cached: FeatureRecord?
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
@@ -970,7 +970,7 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
-                    let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
+                    let access = (await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope))?
                         .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
@@ -1556,6 +1556,8 @@ final class AppModel: ObservableObject {
             LayerVisibility.clearAll()
             CameraMemory.clearAll()
             clearSessionCaches()
+            // Saved utility network copies are downloaded data of the account too.
+            networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
             var list = HeldWork.removing(heldWorks, scope: marker.scope)
             if let found { list = HeldWork.replacing(list, with: found) }
             saveHeld(list)
@@ -1775,6 +1777,8 @@ final class AppModel: ObservableObject {
         PreviewFiles.clear()
         CollectionPreviews().clear()
         FormPictures.shared.clearAll()
+        // A rescue file is a copy made from work still in the database, so it is not kept for whoever holds the phone next.
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-rescue", isDirectory: true))
     }
 
     func signOut() async {

@@ -734,7 +734,8 @@ extension QueueDrain {
         // no placeholder can leave the phone in a record.
         guard let held = try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId) else { return false }
         if held.contains(where: { Self.isEntryFile($0) }) { return false }
-        guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
+        let owner: AccountScope? = r.ownerUserId.flatMap { u in r.portal.map { AccountScope(userId: u, portal: $0) } }
+        guard let access = await CollectionFieldAccess.load(db: db, collectionId: r.collectionId, scope: owner) else { return false }
         if !access.photosAfterRecord {
             if access.hasOwnEditWindow { return false }
             if access.entry(dataLayerId: r.dataLayerId, layerKey: r.layerKey)?.canEdit != true { return false }
@@ -769,7 +770,7 @@ extension QueueDrain {
         }
         if mine.isEmpty { return pass }
         let queued = Set(waiting.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
-        let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))
+        let access = await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope)
         var byFeature: [String: [BlobRecord]] = [:]
         for b in mine { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
         for (key, rows) in byFeature.sorted(by: { $0.key < $1.key }) {
