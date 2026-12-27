@@ -36,11 +36,31 @@ class VoiceNoticeTest {
     startVoice()
     assertEquals("the question is shown", 1, questions)
     assertEquals("nothing starts before the answer", 0, started)
-    gate.answered()
+    gate.answered(false) { true }
     assertEquals(1, started)
     startVoice()
     assertEquals("no second question after a no", 1, questions)
     assertEquals(2, started)
+  }
+
+  @Test
+  fun aDismissedQuestionIsAskedAgainNextTime() {
+    startVoice()
+    gate.answered(false) { false }
+    assertEquals(1, started)
+    startVoice()
+    assertEquals("a dismissal is not a no", 2, questions)
+  }
+
+  @Test
+  fun aSessionSwitchedOffAndOnDuringTheQuestionStartsListeningOnce() {
+    startVoice()
+    on = false
+    on = true
+    startVoice()
+    assertEquals("one question", 1, questions)
+    gate.answered(true) { false }
+    assertEquals("one start", 1, started)
   }
 
   @Test
@@ -55,7 +75,7 @@ class VoiceNoticeTest {
   fun listeningDoesNotBeginWhenTheSessionEndedDuringTheQuestion() {
     startVoice()
     on = false
-    gate.answered()
+    gate.answered(false) { true }
     assertEquals(0, started)
   }
 }
