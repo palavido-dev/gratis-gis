@@ -2511,6 +2511,41 @@
         }
       }
     },
+    "audio_limit_reached": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This question is full. Delete a recording to record another."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette question est pleine. Supprimez un enregistrement pour en faire un autre."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pregunta está llena. Elimine una grabación para hacer otra."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Frage ist voll. Löschen Sie eine Aufnahme, um eine weitere aufzunehmen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pergunta está cheia. Exclua uma gravação para fazer outra."
+          }
+        }
+      }
+    },
     "audio_not_added": {
       "extractionState": "manual",
       "localizations": {
@@ -16590,6 +16625,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arquivos: %1$lld"
+          }
+        }
+      }
+    },
+    "form_file_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some files were not added: this question reached its limit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains fichiers n'ont pas été ajoutés : cette question a atteint sa limite."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos archivos no se agregaron: esta pregunta alcanzó su límite."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Dateien wurden nicht hinzugefügt: Diese Frage hat ihr Limit erreicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns arquivos não foram adicionados: esta pergunta atingiu o limite."
           }
         }
       }

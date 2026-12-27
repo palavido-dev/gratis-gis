@@ -217,6 +217,7 @@ fun FeatureHost(
               onAddEntry = vm::addEntry,
               onRemoveEntry = vm::removeEntry,
               onRecordAudio = { question -> audioFor = question },
+              fileRoom = vm::fileRoom,
               onPickFile = { question, accept ->
                 fileFor = question
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())

@@ -221,6 +221,25 @@ class FormModelParserTest {
   }
 
   @Test
+  fun anAudioOrFileQuestionHoldsItsMaxCountOnlyWhenOneIsSet() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"a1","type":"audio","label":"A1"},
+        {"id":"a2","type":"audio","label":"A2","maxCount":2},
+        {"id":"f1","type":"file","label":"F1"},
+        {"id":"f3","type":"file","label":"F3","maxCount":3},
+        {"id":"p","type":"photo","label":"P"}
+      ]}""",
+    )
+    assertEquals(null, m.fileCap("a1"))
+    assertEquals(2, m.fileCap("a2"))
+    assertEquals(null, m.fileCap("f1"))
+    assertEquals(3, m.fileCap("f3"))
+    assertEquals(3, m.fileCap("g[1].f3"))
+    assertEquals("a photo has its own rule", null, m.fileCap("p"))
+  }
+
+  @Test
   fun aPhotoQuestionHoldsItsMaxCountOrOne() {
     val m = parse(
       """{"title":"T","questions":[

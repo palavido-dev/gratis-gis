@@ -131,4 +131,5 @@
     <string name="form_hotspot_move_up">Mover hacia arriba</string>
     <string name="form_hotspot_move_down">Mover hacia abajo</string>
     <string name="form_hotspot_remove">Quitar el punto</string>
+    <string name="form_file_limit">Algunos archivos no se agregaron: esta pregunta alcanzó su límite.</string>
 </resources>
