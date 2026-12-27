@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { useT } from '@/lib/i18n/locale-context';
+import { shouldRetryCallback } from '@/lib/signin-retry';
 
 /**
  * Starts the Keycloak redirect. Mounted only after the server has
@@ -33,16 +34,33 @@ export function SignInClient({
   // it again from that page is what made an unreachable or misconfigured
   // identity provider loop forever on "Redirecting...", so the page says
   // what happened and leaves the next attempt to the person.
-  const failed = params.get('error') !== null;
+  const errorCode = params.get('error');
+  // A callback that fails after the person has already signed in at the
+  // provider (the sign-in cookie was gone, a second tab started over, the
+  // page was open a long while) is cured by starting again: the provider
+  // still has their session, so it completes without asking for anything.
+  // Once per minute, so a cause that does not go away shows the message
+  // instead of looping.
+  const [callbackGaveUp, setCallbackGaveUp] = useState(false);
+  const decided = useRef(false);
+  const failed = errorCode !== null && (errorCode !== 'OAuthCallback' || callbackGaveUp);
 
   useEffect(() => {
+    // Decide once, even when React runs this effect twice in development.
+    if (errorCode === 'OAuthCallback' && !decided.current) {
+      decided.current = true;
+      if (!shouldRetryCallback(safeSessionStorage())) {
+        setCallbackGaveUp(true);
+        return;
+      }
+    }
     if (failed) return;
     void signIn(
       'keycloak',
       { callbackUrl },
       providerHint === null ? undefined : { kc_idp_hint: providerHint },
     );
-  }, [callbackUrl, failed, providerHint]);
+  }, [callbackUrl, errorCode, failed, providerHint]);
 
   if (failed) {
     return (
@@ -80,4 +98,12 @@ export function SignInClient({
       </div>
     </div>
   );
+}
+
+function safeSessionStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
 }
