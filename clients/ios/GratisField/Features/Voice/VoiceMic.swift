@@ -28,6 +28,24 @@ final class VoiceMic: ObservableObject {
     var sessionOver = false
     /// The last few things heard and what was done with them, newest first.
     @Published private(set) var lines: [String] = []
+    /// What is being said right now. For the screen only: never acted on, stored or logged, cleared when the phrase ends.
+    @Published private(set) var partial: String?
+    /// A phrase that was not a command, shown for a moment so the person sees what the phone heard, then cleared. Like
+    /// `partial` it is never stored or logged: people talk near their phones.
+    @Published private(set) var notCommand: String?
+    private var notCommandToken = 0
+
+    func showNotCommand(_ text: String?) {
+        notCommandToken += 1
+        let mine = notCommandToken
+        let trimmed = text?.trimmingCharacters(in: .whitespaces)
+        notCommand = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        guard notCommand != nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if self?.notCommandToken == mine { self?.notCommand = nil }
+        }
+    }
 
     /// Who gets what is heard. Nil: nobody is in front, so it is dropped.
     private(set) var handler: ((Heard) -> Void)?
@@ -105,7 +123,8 @@ final class VoiceMic: ObservableObject {
         guard loop == nil else { return }
         guard let l = SpeechLoop(hints: { [weak self] in self?.hints ?? [] }, locale: VoiceSupport.locale,
                                  onHeard: { [weak self] heard in self?.handler?(heard) },
-                                 onStatus: { [weak self] s in self?.statusChanged(s) }) else {
+                                 onStatus: { [weak self] s in self?.statusChanged(s) },
+                                 onPartial: { [weak self] text in self?.partial = text }) else {
             status = .unavailable
             return
         }
@@ -130,6 +149,8 @@ final class VoiceMic: ObservableObject {
         loop = nil
         active = false
         status = nil
+        partial = nil
+        showNotCommand(nil)
         if had { releaseAudioSoon() }
     }
 
