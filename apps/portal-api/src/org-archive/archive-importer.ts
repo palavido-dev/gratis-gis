@@ -27,7 +27,8 @@ import {
   sha256Hex,
   type ArchiveManifest,
 } from './archive-format.js';
-import { stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
+import { LAYER_MARKS, collectionUsesLayerMarks, stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
+import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
 import { endRepeatForMentionsIn } from '../data-layer/move-repeat-db.js';
 import type {
@@ -1061,7 +1062,25 @@ export class ArchiveImportService {
       s === null ? null : rewriteString(s, rw);
     const itemIdOf = (old: string): string => maps.ids.get(old) ?? old;
     const uploadedKeys = new Set([...rw.objects.values()].map((o) => o.key));
+    // A collection made under the rule that follows the map's marks arrives marked again, and the layers
+    // its map had ticked are credited to the map's imported owner, so it keeps working only where that
+    // person can edit the layer. An older collection arrives as it was, with no marker.
     const cleanData = (f: {
+      type: string;
+      title: string;
+      data: unknown;
+      ownerId?: string | null;
+    }): Prisma.InputJsonValue => {
+      const cleaned = cleanDataBase(f);
+      if (f.type === 'map') {
+        return stampEditableSetBy(null, cleaned, owner(f.ownerId ?? null)) as Prisma.InputJsonValue;
+      }
+      if (f.type === 'data_collection' && collectionUsesLayerMarks(f.data)) {
+        return { ...(cleaned as Record<string, Prisma.InputJsonValue>), [LAYER_MARKS]: 'map' } as Prisma.InputJsonValue;
+      }
+      return cleaned;
+    };
+    const cleanDataBase = (f: {
       type: string;
       title: string;
       data: unknown;
