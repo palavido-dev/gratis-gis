@@ -108,6 +108,16 @@ class NasInitTests(unittest.TestCase):
             "https://mynas.tail1234.ts.net/auth",
         )
 
+    def test_sign_in_languages_are_turned_on_once_and_never_overwritten(self):
+        fresh = self.mod.apply_sign_in_realm({}, "http://nas:8080/auth", ["http://nas"])
+        self.assertTrue(fresh["internationalizationEnabled"])
+        self.assertEqual(fresh["supportedLocales"], ["en", "de", "es", "fr", "pt-BR"])
+        self.assertEqual(fresh["defaultLocale"], "en")
+        chosen = {"internationalizationEnabled": True, "supportedLocales": ["de"], "defaultLocale": "de"}
+        kept = self.mod.apply_sign_in_realm(chosen, "http://nas:8080/auth", ["http://nas"])
+        self.assertEqual(kept["supportedLocales"], ["de"])
+        self.assertEqual(kept["defaultLocale"], "de")
+
     def test_lan_caddy_refuses_keycloak_on_another_host(self):
         caddy = self.mod.caddy_lan("8080", "", ["192.168.4.15"])
         self.assertIn("not host 192.168.4.15", caddy)

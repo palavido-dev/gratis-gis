@@ -16,6 +16,10 @@ it has no manage-clients role on purpose:
    authenticator apps and first-time password changes go through Keycloak's
    own sign-in and required-action pages, which need neither role.
 
+3. The sign-in languages (English, German, Spanish, French, Brazilian
+   Portuguese), switched on once for a realm that has none. A realm that
+   already chose its languages keeps them.
+
 Runs as the master admin, from deploy.sh (through kcadm in the Keycloak
 container), from the NAS start (nas-init.py carries the same steps) and from
 the live test. `--check` changes nothing and exits 1 when something is
@@ -246,6 +250,34 @@ def account_page_off(api, say, fix: bool, rep: Report) -> None:
                     say(f"REPORT: {label} {who} holds {name} directly. Remove it in Keycloak's admin console.")
 
 
+LANGUAGES = ["en", "de", "es", "fr", "pt-BR"]
+
+
+def languages_on(api, say, fix: bool, rep: Report) -> None:
+    """Switch on the sign-in languages the portal ships, once.
+
+    A realm that already has languages switched on keeps whatever it chose.
+    A realm imported by an older release never had them, so its sign-in
+    pages stayed English. This is a nicety, not a security setting: it is
+    never counted as something wrong, so --check and doctor.sh ignore it.
+    """
+    st, realm = api("GET", "")
+    if st != 200 or not isinstance(realm, dict):
+        rep.fail(f"could not read the realm's languages (status {st}).")
+        return
+    if realm.get("internationalizationEnabled"):
+        return
+    if not fix:
+        say("NOTE: sign-in languages are off (pages stay in English).")
+        return
+    body = {**realm, "internationalizationEnabled": True, "supportedLocales": LANGUAGES, "defaultLocale": "en"}
+    st, _ = api("PUT", "", body)
+    if st < 300:
+        say("turned on the sign-in languages (en, de, es, fr, pt-BR).")
+    else:
+        rep.fail(f"could not turn on the sign-in languages (status {st}).")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--kcadm")
@@ -270,6 +302,7 @@ def main() -> int:
     rep = Report()
     claims_on(api, say, fix, rep)
     account_page_off(api, say, fix, rep)
+    languages_on(api, say, fix, rep)
     # A read or write that failed is never "all in order": exit 1 in both
     # modes. --check also exits 1 when something is still to do.
     if rep.failed:

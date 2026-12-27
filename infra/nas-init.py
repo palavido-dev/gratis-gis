@@ -402,6 +402,9 @@ def apply_sign_in_client(client: dict, origins: list[str]) -> dict:
     return updated
 
 
+SIGN_IN_LANGUAGES = ("en", "de", "es", "fr", "pt-BR")
+
+
 def apply_sign_in_realm(realm: dict, auth_url: str, origins: list[str]) -> dict:
     """Keep the realm frontend URL and SSL mode aligned with sign-in.
 
@@ -411,6 +414,12 @@ def apply_sign_in_realm(realm: dict, auth_url: str, origins: list[str]) -> dict:
     those exact origins are registered as redirects.
     """
     updated = dict(realm)
+    # Turn on the sign-in languages the portal ships, once. A realm that
+    # already has languages switched on keeps whatever it chose.
+    if not updated.get("internationalizationEnabled"):
+        updated["internationalizationEnabled"] = True
+        updated["supportedLocales"] = list(SIGN_IN_LANGUAGES)
+        updated["defaultLocale"] = "en"
     updated["sslRequired"] = (
         "external" if origins and all(origin.startswith("https://") for origin in origins) else "none"
     )
@@ -498,6 +507,9 @@ def build_realm(values: dict[str, str]) -> dict:
         "enabled": True,
         "displayName": "Portal",
         "loginTheme": "keycloak",
+        "internationalizationEnabled": True,
+        "supportedLocales": list(SIGN_IN_LANGUAGES),
+        "defaultLocale": "en",
         "registrationAllowed": False,
         "resetPasswordAllowed": True,
         "sslRequired": "external" if https else "none",
