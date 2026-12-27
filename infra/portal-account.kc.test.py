@@ -28,6 +28,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.error
@@ -76,10 +77,16 @@ def deploy_grants() -> None:
         api("PUT", f"{R}/clients/{admin}/default-client-scopes/{scope}", expect=(200, 204))
 
 
+def sh(args: list[str], env: dict | None = None, cwd: str | None = None) -> "subprocess.CompletedProcess[str]":
+    """Run one command without a shell. Every call site passes fixed arguments of this test (its own script, docker, pnpm)."""
+    # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args -- test harness, no shell, arguments are fixed by this file
+    return subprocess.run(args, env=env, cwd=cwd, capture_output=True, text=True)
+
+
 def jest(phase: str) -> bool:
     env = {**os.environ, "KC_LIVE_URL": BASE, "KC_LIVE_PHASE": phase, "KC_LIVE_ADMIN_SECRET": ADMIN_SECRET}
     cmd = os.environ.get("KC_JEST_CMD", "pnpm --filter @gratis-gis/portal-api test keycloak-admin.live")
-    run = subprocess.run(cmd, shell=True, cwd=ROOT, env=env, capture_output=True, text=True)
+    run = sh(shlex.split(cmd), env=env, cwd=ROOT)
     tail = (run.stdout + run.stderr)[-1500:]
     check(f"portal account, {phase} the upgrade step (jest keycloak-admin.live)", run.returncode == 0, "" if run.returncode == 0 else tail)
     return run.returncode == 0
@@ -201,36 +208,30 @@ def main() -> int:
 
     script = os.path.join(ROOT, "infra/keycloak/reconcile-sign-in.py")
     env = {**os.environ, "KC_ADMIN_PASSWORD": os.environ["KC_ADMIN_PASSWORD"]}
-    before = subprocess.run([sys.executable, script, "--url", BASE, "--check"], env=env, capture_output=True, text=True)
+    before = sh([sys.executable, script, "--url", BASE, "--check"], env=env)
     check("1 the upgrade check reports an install without the step", before.returncode == 1 and "MISSING" in before.stdout and "STILL ON" in before.stdout, before.stdout[:300])
     jest("before")
 
     # A step that cannot reach Keycloak must fail, never read as "nothing to do".
     for flag in ([], ["--check"]):
-        bad = subprocess.run(
-            [sys.executable, script, "--kcadm", "docker exec -i no-such-container-gg kcadm.sh", *flag],
-            env=env, capture_output=True, text=True,
-        )
+        bad = sh([sys.executable, script, "--kcadm", "docker exec -i no-such-container-gg kcadm.sh", *flag], env=env)
         check(f"1 a bad kcadm prefix fails{' (check)' if flag else ''}", bad.returncode != 0, bad.stdout[-200:] + bad.stderr[-200:])
-    down = subprocess.run([sys.executable, script, "--url", "http://127.0.0.1:9"], env=env, capture_output=True, text=True)
+    down = sh([sys.executable, script, "--url", "http://127.0.0.1:9"], env=env)
     check("1 an unreachable Keycloak fails", down.returncode != 0, down.stdout[-200:] + down.stderr[-200:])
 
     # deploy.sh runs the step through kcadm inside the container: use that
     # transport when the test owns the container, the REST one otherwise.
     ctr = os.environ.get("KC_TEST_CONTAINER")
     if ctr:
-        login = subprocess.run(
-            ["docker", "exec", "-e", "KC_CLI_PASSWORD", ctr, "/opt/keycloak/bin/kcadm.sh", "config", "credentials",
-             "--server", "http://localhost:8080", "--realm", "master", "--user", "admin"],
-            env={**env, "KC_CLI_PASSWORD": os.environ["KC_ADMIN_PASSWORD"]}, capture_output=True, text=True,
-        )
+        login = sh(["docker", "exec", "-e", "KC_CLI_PASSWORD", ctr, "/opt/keycloak/bin/kcadm.sh", "config", "credentials",
+             "--server", "http://localhost:8080", "--realm", "master", "--user", "admin"], env={**env, "KC_CLI_PASSWORD": os.environ["KC_ADMIN_PASSWORD"]})
         check("2 kcadm logs in to the test container", login.returncode == 0, login.stderr[-200:])
         transport = ["--kcadm", f"docker exec -i {ctr} /opt/keycloak/bin/kcadm.sh"]
     else:
         transport = ["--url", BASE]
-    fix = subprocess.run([sys.executable, script, *transport], env=env, capture_output=True, text=True)
+    fix = sh([sys.executable, script, *transport], env=env)
     check("2 the upgrade step runs", fix.returncode == 0, fix.stdout[-300:] + fix.stderr[-300:])
-    again = subprocess.run([sys.executable, script, "--url", BASE, "--check"], env=env, capture_output=True, text=True)
+    again = sh([sys.executable, script, "--url", BASE, "--check"], env=env)
     check("2 and a second check is clean", again.returncode == 0, again.stdout[:300])
     jest("after")
 

@@ -78,11 +78,14 @@ class Rest:
 
     def __init__(self, url: str, user: str, password: str, realm: str) -> None:
         self.url = url.rstrip("/")
+        if urllib.parse.urlparse(self.url).scheme not in ("http", "https"):
+            raise SystemExit("--url must be an http or https address")
         self.realm = realm
         form = urllib.parse.urlencode(
             {"grant_type": "password", "client_id": "admin-cli", "username": user, "password": password}
         ).encode()
         req = urllib.request.Request(f"{self.url}/realms/master/protocol/openid-connect/token", data=form)
+        # nosemgrep: dynamic-urllib-use-detected -- the address is checked above to be http or https
         with urllib.request.urlopen(req, timeout=30) as resp:
             self.token = json.load(resp)["access_token"]
 
@@ -93,6 +96,7 @@ class Rest:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(f"{self.url}/admin/realms/{self.realm}{path}", data=data, headers=headers, method=method)
         try:
+            # nosemgrep: dynamic-urllib-use-detected -- the address was checked in __init__ to be http or https
             with urllib.request.urlopen(req, timeout=30) as resp:
                 raw = resp.read()
                 return resp.status, (json.loads(raw) if raw else None)
@@ -118,6 +122,7 @@ class Kcadm:
         if body is not None:
             cmd += ["-f", "-"]
         try:
+            # nosemgrep: dangerous-subprocess-use-audit -- no shell; the prefix is the operator's own --kcadm flag and the rest are fixed kcadm verbs and names
             run = subprocess.run(cmd, input=None if body is None else json.dumps(body), capture_output=True, text=True)
         except OSError:
             return 599, None  # the command could not be started
