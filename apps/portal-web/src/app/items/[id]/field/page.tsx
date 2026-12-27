@@ -260,11 +260,17 @@ export default async function FieldRuntimePage(props: Props) {
       target: true,
     });
   }
+  // A collection that follows the map's marks counts a layer as editable only when the map stores an
+  // actual tick; a layer with no stored switch is view only there.
+  const followsMarks =
+    !!dc.mapId && (dc as unknown as { layerMarks?: unknown }).layerMarks === 'map';
   for (const ml of mapData?.layers ?? []) {
     if (ml.source?.kind !== 'data-layer') continue;
     const ref: LayerRef = {
       dataLayerId: ml.source.itemId,
-      mapLayerEditable: ml.interactions?.editingEnabled !== false,
+      mapLayerEditable: followsMarks
+        ? ml.interactions?.editingEnabled === true
+        : ml.interactions?.editingEnabled !== false,
     };
     if (ml.source.layerKey) ref.layerKey = ml.source.layerKey;
     const key = `${ref.dataLayerId}:${ref.layerKey ?? ''}`;
@@ -318,8 +324,6 @@ export default async function FieldRuntimePage(props: Props) {
   // server: the map's own switch is only part of it (a layer is also view only to people whose own
   // access is narrower). When the answer cannot be read the page falls back to the map's switch, and the
   // server still refuses what is not allowed.
-  const followsMarks =
-    !!dc.mapId && (dc as unknown as { layerMarks?: unknown }).layerMarks === 'map';
   const fieldAccess = followsMarks
     ? await fetchItem<{ layers?: Array<{ dataLayerId: string; layerKey: string; canAdd: boolean }> }>(
         `/api/items/${params.id}/field-access`,
