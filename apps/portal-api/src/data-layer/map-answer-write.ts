@@ -8,6 +8,7 @@ import {
   normalizeMapAnswer,
   type MapQuestionType,
 } from '@gratis-gis/form-schema';
+import { bufferGeometry } from './map-answer-derive';
 
 /**
  * The one place the answers to the map questions (path, area, area buffer, pick a feature, route) are cleaned on their
@@ -106,6 +107,19 @@ export function mapRulesFor(forms: readonly unknown[], layerKey: string): MapRul
   return { types, repeats };
 }
 
+/**
+ * Why a calculation or a rename may not write into one of these fields, or null when it may. A map question's field (and
+ * a repeating group that holds one) only ever takes a drawn or picked answer.
+ */
+export function mapFieldRefusal(rules: MapRules, names: readonly string[], what: string): string | null {
+  for (const name of names) {
+    if (rules.types.has(name) || rules.repeats.has(name)) {
+      return `${what} "${name}": it holds the answers to a map question (a path, area, buffer, picked feature or route), which can only be drawn or picked on a map.`;
+    }
+  }
+  return null;
+}
+
 /** The same value with every object's keys in sorted order, so two spellings of one value compare equal. */
 function canonical(v: unknown): string {
   return JSON.stringify(v, (_k, val: unknown) => {
@@ -117,6 +131,20 @@ function canonical(v: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
+/**
+ * The area buffer's polygon, always worked out here from the answer's own point and distance. What a client sent as the
+ * polygon was already dropped, so a stored polygon is only ever the server's. An answer that cannot make one is kept
+ * without it (the stops-only route works the same way), and one that is missing it gets it on the next write.
+ */
+function withDerived(type: MapQuestionType, answer: unknown, fillOnly = false): unknown {
+  if (type !== 'area-buffer' || answer === null || typeof answer !== 'object' || Array.isArray(answer)) return answer;
+  const geometry = bufferGeometry(answer);
+  if (geometry === null) return answer;
+  const have = (answer as Record<string, unknown>).geometry;
+  if (have !== undefined && (fillOnly || same(have, geometry))) return answer;
+  return { ...(answer as Record<string, unknown>), geometry };
+}
+
 function cleanOne(
   id: string,
   type: MapQuestionType,
@@ -124,15 +152,19 @@ function cleanOne(
   stored: unknown,
 ): unknown {
   if (value === null || value === undefined) return value;
-  // Unchanged from what the record holds: leave it be.
-  if (stored !== undefined && stored !== null && same(value, stored)) return value;
+  // Unchanged from what the record holds: leave it be (a missing derived value is still filled in).
+  if (stored !== undefined && stored !== null && same(value, stored)) return withDerived(type, value, true);
   if (isLegacyPointList(value)) {
     if ((value as unknown[]).length > MAX_GEOMETRY_VERTICES) {
       throw new MapAnswerError(`"${id}" can have at most ${MAX_GEOMETRY_VERTICES} points.`);
     }
     return value;
   }
-  const next = normalizeMapAnswer(type, value);
+  // Plain text, a number or a yes/no is never a map answer (a calculation or an import could put one there).
+  if (typeof value !== 'object') {
+    throw new MapAnswerError(`"${id}" holds a map answer and cannot be set to plain text, a number or a yes/no.`);
+  }
+  const next = withDerived(type, normalizeMapAnswer(type, value));
   return same(next, value) ? value : next;
 }
 

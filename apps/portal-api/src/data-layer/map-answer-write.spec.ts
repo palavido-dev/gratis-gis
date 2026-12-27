@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   MapAnswerError,
+  NO_MAP_RULES,
   cachedMapRules,
   cleanMapAnswers,
   cleanMapAnswersBatch,
   clearMapRulesCache,
+  mapFieldRefusal,
   mapRulesFor,
   type MapRules,
 } from './map-answer-write.js';
@@ -72,7 +74,12 @@ describe('cleanMapAnswers', () => {
       pick: { itemId: 'i', layerKey: 'l', featureId: 'f', displayLabel: 'Pole 4' },
     })!;
     expect((out.path as { coordinates: number[][] }).coordinates[0]).toEqual([1.1234568, 2]);
-    expect(out.buffer).toEqual({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5 });
+    // What the client sent as the polygon is gone; the server's own is in its place (64 corners, closed).
+    const buffer = out.buffer as { input: unknown; distanceMeters: number; geometry: { type: string; coordinates: number[][][] } };
+    expect(buffer.input).toEqual({ type: 'Point', coordinates: [1, 2] });
+    expect(buffer.distanceMeters).toBe(5);
+    expect(buffer.geometry.type).toBe('Polygon');
+    expect(buffer.geometry.coordinates[0]).toHaveLength(65);
     expect(out.route).toEqual({ waypoints: [[1, 2], [3, 4]], profile: 'walking' });
     expect(out.pick).toEqual({ itemId: 'i', layerKey: 'l', featureId: 'f' });
   });
@@ -166,5 +173,31 @@ describe('cachedMapRules', () => {
     await expect(cachedMapRules('i', 'main', load, 1_000)).rejects.toThrow('db');
     await new Promise((r) => setImmediate(r));
     await expect(cachedMapRules('i', 'main', load, 1_001)).resolves.toBe(rules);
+  });
+
+  it('fills in a missing buffer polygon on the next write, and leaves a stored one alone', () => {
+    const answer = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 500 };
+    const filled = cleanMapAnswers(rules, { buffer: answer }, { buffer: answer })!;
+    expect((filled.buffer as { geometry: { type: string } }).geometry.type).toBe('Polygon');
+    const again = cleanMapAnswers(rules, { buffer: filled.buffer }, { buffer: filled.buffer })!;
+    expect(again.buffer).toBe(filled.buffer);
+  });
+
+  it('keeps an answer whose polygon cannot be made, without one', () => {
+    const odd = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: -4 };
+    expect(cleanMapAnswers(rules, { buffer: odd })).toEqual({ buffer: odd });
+  });
+
+  it('refuses plain text, a number or a yes/no as a map answer, and clears with null', () => {
+    expect(() => cleanMapAnswers(rules, { path: 'a text' })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { buffer: 12 })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { pick: true })).toThrow(MapAnswerError);
+    expect(cleanMapAnswers(rules, { path: null })).toEqual({ path: null });
+  });
+
+  it('says why a calculation or a rename may not touch a map question field', () => {
+    expect(mapFieldRefusal(rules, ['name'], 'A calculation cannot write')).toBeNull();
+    expect(mapFieldRefusal(rules, ['name', 'path'], 'A calculation cannot write')).toContain('"path"');
+    expect(mapFieldRefusal(NO_MAP_RULES, ['path'], 'x')).toBeNull();
   });
 });
