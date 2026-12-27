@@ -527,4 +527,5 @@
     <string name="address_move_body">%1$d itens não enviados foram feitos em %2$s. Este endereço, %3$s, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal.</string>
     <string name="address_move_send">Enviar aqui</string>
     <string name="address_move_keep">Deixar lá</string>
+    <string name="signin_end_pending">Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente.</string>
 </resources>

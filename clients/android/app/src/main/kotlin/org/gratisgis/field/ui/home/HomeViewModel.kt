@@ -489,12 +489,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(confirmIssuer = null) }
   }
 
-  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
+  private suspend fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
     app.settings.portalUrl = url
     app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
     app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
+    // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
+    // browser from carrying them into this sign-in or stopping it with an error page. Say so once if it still cannot be ended.
+    if (!app.auth.prepareSignIn()) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_end_pending)) }
+      return
+    }
     AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly))
   }
 
