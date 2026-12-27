@@ -17,9 +17,9 @@ function prisma(mapLayers: unknown[], shares: Array<{ itemId: string; principalT
     item: {
       findFirst: jest.fn(async () => ({ data: { layers: mapLayers } })),
       findMany: jest.fn(async () => [
-        { id: A, title: 'Hydrants' },
-        { id: B, title: 'Access points' },
-        { id: C, title: 'Boundary' },
+        { id: A, title: 'Hydrants', data: { layers: [{ id: 'sites', geometryType: 'point' }] } },
+        { id: B, title: 'Access points', data: { layers: [{ id: 'sites', geometryType: 'point' }] } },
+        { id: C, title: 'Boundary', data: { layers: [{ id: 'sites' }] } },
       ]),
     },
     itemShare: { findMany: jest.fn(async () => shares) },
@@ -79,6 +79,17 @@ describe('collectionLayerSummary', () => {
 
   it('gives nothing for a collection without layers', async () => {
     const r = await collectionLayerSummary(prisma([]), { ...base, data: { collectorAccess: { actions: 'add' } } }, open);
-    expect(r).toEqual({ rows: [], hidden: 0 });
+    expect(r).toEqual({ rows: [], hidden: 0, hasShape: false });
+  });
+
+  it('says whether any layer draws shapes, and assumes one might when a layer is hidden', async () => {
+    const tableOnly = { collectorAccess: { actions: 'add' }, targets: [{ dataLayerId: C, layerKey: 'sites' }] };
+    const r = await collectionLayerSummary(prisma([]), { ...base, data: tableOnly }, open);
+    expect(r.rows[0]).toMatchObject({ shape: false });
+    expect(r.hasShape).toBe(false);
+    const hidden = await collectionLayerSummary(prisma([]), { ...base, data: tableOnly }, async () => false);
+    expect(hidden).toMatchObject({ hidden: 1, hasShape: true });
+    const drawn = { collectorAccess: { actions: 'add' }, targets: [{ dataLayerId: A, layerKey: 'sites' }] };
+    expect((await collectionLayerSummary(prisma([]), { ...base, data: drawn }, open)).hasShape).toBe(true);
   });
 });

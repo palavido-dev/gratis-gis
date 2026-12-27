@@ -8,8 +8,9 @@ import { useT } from '@/lib/i18n/locale-context';
 export type LayerAccessState = 'crews' | 'view-only' | 'retick' | 'waiting' | 'own';
 
 export interface LayerAccessSummaryData {
-  rows: Array<{ ref: string; title: string; state: LayerAccessState; ownEditors: number }>;
+  rows: Array<{ ref: string; title: string; state: LayerAccessState; ownEditors: number; shape: boolean }>;
   hidden: number;
+  hasShape: boolean;
 }
 
 /** What the saved collector setting lets crews do, as one of the four actions. */

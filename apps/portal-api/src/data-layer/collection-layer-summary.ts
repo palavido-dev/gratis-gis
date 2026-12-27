@@ -21,12 +21,16 @@ export interface LayerAccessRow {
   state: LayerAccessState;
   /** People and groups with their own edit (or admin) share on the data layer. They keep it whatever the collection says. */
   ownEditors: number;
+  /** The layer draws shapes (points, lines or polygons), not a table. */
+  shape: boolean;
 }
 
 export interface LayerAccessSummary {
   rows: LayerAccessRow[];
   /** Layers the viewer cannot open: counted, never named. */
   hidden: number;
+  /** Some layer of the collection draws shapes. True when a layer the viewer cannot open might. */
+  hasShape: boolean;
 }
 
 /**
@@ -55,7 +59,7 @@ export async function collectionLayerSummary(
       return typeof o?.dataLayerId === 'string' ? [mapLayerRef(o.dataLayerId, typeof o.layerKey === 'string' ? o.layerKey : undefined)] : [];
     });
   }
-  if (refs.length === 0) return { rows: [], hidden: 0 };
+  if (refs.length === 0) return { rows: [], hidden: 0, hasShape: false };
 
   const stateOf = (ref: string): LayerAccessState => {
     if (!lends) return 'own';
@@ -72,13 +76,23 @@ export async function collectionLayerSummary(
   const openable = new Set<string>();
   for (const id of ids) if (await canOpen(id)) openable.add(id);
   const [titles, shares] = await Promise.all([
-    prisma.item.findMany({ where: { id: { in: [...openable] }, orgId: item.orgId }, select: { id: true, title: true } }),
+    prisma.item.findMany({ where: { id: { in: [...openable] }, orgId: item.orgId }, select: { id: true, title: true, data: true } }),
     prisma.itemShare.findMany({
       where: { itemId: { in: [...openable] }, permission: { in: ['edit', 'admin'] } },
       select: { itemId: true, principalType: true, principalId: true },
     }),
   ]);
   const titleOf = new Map(titles.map((r) => [r.id, r.title]));
+  const shapeOf = (id: string, key: string | undefined): boolean => {
+    const subs = ((titles.find((r) => r.id === id)?.data as { layers?: unknown } | null)?.layers ?? []) as Array<{
+      id?: unknown;
+      geometryType?: unknown;
+      parentLayerId?: unknown;
+    }>;
+    const drawsShape = (l: { geometryType?: unknown }) => typeof l.geometryType === 'string' && l.geometryType.length > 0;
+    if (key) return subs.some((l) => l.id === key && drawsShape(l));
+    return subs.some((l) => l.parentLayerId === undefined && drawsShape(l));
+  };
   const editors = new Map<string, Set<string>>();
   for (const s of shares) {
     const set = editors.get(s.itemId) ?? new Set<string>();
@@ -94,7 +108,7 @@ export async function collectionLayerSummary(
       hidden += 1;
       continue;
     }
-    rows.push({ ref, title: key ? `${base} (${key})` : base, state: stateOf(ref), ownEditors: editors.get(id)?.size ?? 0 });
+    rows.push({ ref, title: key ? `${base} (${key})` : base, state: stateOf(ref), ownEditors: editors.get(id)?.size ?? 0, shape: shapeOf(id, key) });
   }
-  return { rows, hidden };
+  return { rows, hidden, hasShape: hidden > 0 || rows.some((r) => r.shape) };
 }
