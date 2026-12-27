@@ -6,6 +6,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { auditRetentionDays } from '../admin/admin-audit.service.js';
 import { collectorMapLayers } from './collection-provenance.js';
 
 /** One data collection whose approved map layers the owner should check. */
@@ -14,18 +15,20 @@ export interface CollectionGrantReportRow {
   title: string;
   ownerId: string;
   /**
-   * Other people who can edit the collection today: Manage shares on it, and the map's owner and
-   * people with an edit or Manage share on the map, directly or through a group.
+   * Other people who can edit the collection or its map, or who held an edit or Manage share on either
+   * (from the share and unshare audit events): shares on the collection, the map's owner, and shares on the
+   * map, directly or through a group (a group counts as its current members).
    */
   editorIds: string[];
-  /** Recorded map layers (`itemId|layerKey`) the owner can edit and none of those people can. */
+  /** Recorded map layers (`itemId|layerKey`) the owner can edit and at least one of those people cannot. */
   layers: string[];
   /**
-   * `no_current_editor`: the layers above are not editable by anyone else who can edit the collection now.
-   * `cannot_tell`: nobody else can edit the collection now; the saved data does not show whether
-   * someone who has since lost access chose the layers, so the owner should check them.
+   * `listed`: the layers above are ones at least one of those people cannot edit.
+   * `cannot_tell`: the saved data cannot show who chose the layers, because nobody else is known to have
+   * edited the collection or its map, or a group has or had an edit or Manage share on either (changes to
+   * group membership are not recorded). The owner should check every recorded layer.
    */
-  status: 'no_current_editor' | 'cannot_tell';
+  status: 'listed' | 'cannot_tell';
   updatedAt: string;
 }
 
@@ -74,19 +77,20 @@ export class CollectionGrantReportService {
       if (typeof data?.mapId !== 'string' || !refs || refs.length === 0) continue;
       const access = resolveCollectorAccess(data as { collectorAccess?: unknown });
       if (!access.canAdd) continue;
-      const managers = await this.editorsOf(c.id, data.mapId, c.ownerId, c.orgId);
+      const { ids: managers, groupShare } = await this.editorsOf(c.id, data.mapId, c.ownerId, c.orgId);
+      const unknown = groupShare || managers.length === 0;
       const flagged: string[] = [];
       for (const ref of refs) {
         const layerId = ref.split('|')[0] ?? '';
         if (!layerId || !(await canEdit(c.ownerId, layerId))) continue;
-        let any = false;
+        let someoneCannot = unknown;
         for (const m of managers) {
-          if (await canEdit(m, layerId)) {
-            any = true;
+          if (!(await canEdit(m, layerId))) {
+            someoneCannot = true;
             break;
           }
         }
-        if (!any) flagged.push(ref);
+        if (someoneCannot) flagged.push(ref);
       }
       if (flagged.length > 0) {
         out.push({
@@ -95,7 +99,7 @@ export class CollectionGrantReportService {
           ownerId: c.ownerId,
           editorIds: managers,
           layers: flagged,
-          status: managers.length === 0 ? 'cannot_tell' : 'no_current_editor',
+          status: unknown ? 'cannot_tell' : 'listed',
           updatedAt: c.updatedAt.toISOString(),
         });
       }
@@ -103,32 +107,62 @@ export class CollectionGrantReportService {
     return out;
   }
 
-  private async editorsOf(collectionId: string, mapId: string, ownerId: string, orgId: string): Promise<string[]> {
-    const ids = new Set<string>();
-    await this.addShared(ids, collectionId, ['admin']);
-    await this.addShared(ids, mapId, ['edit', 'admin']);
-    const map = await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { ownerId: true } });
-    if (map) ids.add(map.ownerId);
-    ids.delete(ownerId);
-    return [...ids];
+  /** How far back the share history goes, for the command's output. */
+  async historyWindow(orgId: string): Promise<{ oldest: Date | null; retentionDays: number }> {
+    const first = await this.prisma.adminAuditEvent.findFirst({
+      where: { orgId },
+      orderBy: { at: 'asc' },
+      select: { at: true },
+    });
+    return { oldest: first?.at ?? null, retentionDays: auditRetentionDays() };
   }
 
-  private async addShared(ids: Set<string>, itemId: string, permissions: Array<'edit' | 'admin'>): Promise<void> {
-    const shares = await this.prisma.itemShare.findMany({
-      where: { itemId, permission: { in: permissions } },
-      select: { principalType: true, principalId: true },
-    });
-    const groups: string[] = [];
-    for (const s of shares) {
-      if (s.principalType === 'user') ids.add(s.principalId);
-      else groups.push(s.principalId);
+  private async editorsOf(
+    collectionId: string,
+    mapId: string,
+    ownerId: string,
+    orgId: string,
+  ): Promise<{ ids: string[]; groupShare: boolean }> {
+    const ids = new Set<string>();
+    let groupShare = false;
+    const groups = new Set<string>();
+    const add = (type: string, id: string) => {
+      if (type === 'user') ids.add(id);
+      else groups.add(id);
+    };
+    // Current shares.
+    for (const [itemId, permissions] of [
+      [collectionId, ['admin']],
+      [mapId, ['edit', 'admin']],
+    ] as Array<[string, Array<'edit' | 'admin'>]>) {
+      const shares = await this.prisma.itemShare.findMany({
+        where: { itemId, permission: { in: permissions } },
+        select: { principalType: true, principalId: true },
+      });
+      for (const sh of shares) add(sh.principalType, sh.principalId);
     }
-    if (groups.length > 0) {
+    // Shares that were given and later removed. The collection counts at edit and above, as the map does.
+    const events = await this.prisma.adminAuditEvent.findMany({
+      where: { orgId, action: 'item.share', outcome: 'succeeded', targetId: { in: [collectionId, mapId] } },
+      select: { detail: true },
+    });
+    for (const ev of events) {
+      const d = ev.detail as { principalType?: unknown; principalId?: unknown; permission?: unknown } | null;
+      if (d?.permission !== 'edit' && d?.permission !== 'admin') continue;
+      if (typeof d.principalId !== 'string' || typeof d.principalType !== 'string') continue;
+      add(d.principalType, d.principalId);
+    }
+    if (groups.size > 0) {
+      groupShare = true;
       const members = await this.prisma.groupMember.findMany({
-        where: { groupId: { in: groups } },
+        where: { groupId: { in: [...groups] } },
         select: { userId: true },
       });
       for (const m of members) ids.add(m.userId);
     }
+    const map = await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { ownerId: true } });
+    if (map) ids.add(map.ownerId);
+    ids.delete(ownerId);
+    return { ids: [...ids], groupShare };
   }
 }

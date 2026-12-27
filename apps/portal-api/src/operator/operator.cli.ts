@@ -66,7 +66,8 @@ install.
 
 collections:grant-report lists map collections whose approved map layers the owner should check. It only
 reads. Open each one, check its layers and save it as the owner. A single-org install uses its only
-organization; a hosted install needs --org. Works on any install.
+organization; a hosted install needs --org. Works on any install. It reads who shared the collection
+and its map from the audit, which keeps a limited time; the command says how far back it can see.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -224,9 +225,16 @@ async function main(): Promise<number> {
         orgId = orgs[0]!.id;
       }
       const target = orgId;
-      const rows = await runAsOrg(target, () => app.get(CollectionGrantReportService).report(target));
+      const reporter = app.get(CollectionGrantReportService);
+      const rows = await runAsOrg(target, () => reporter.report(target));
+      const window = await runAsOrg(target, () => reporter.historyWindow(target));
       console.log(JSON.stringify(rows, null, 2));
       console.error(`${rows.length} collection(s) to look at. Nothing was changed.`);
+      console.error(
+        window.oldest
+          ? `Sharing changes can be seen back to ${window.oldest.toISOString().slice(0, 10)}. The audit keeps ${window.retentionDays} days, so shares removed before that are not seen.`
+          : `No sharing history is recorded. The audit keeps ${window.retentionDays} days.`,
+      );
       return 0;
     }
     if (command === 'audit:export') {
