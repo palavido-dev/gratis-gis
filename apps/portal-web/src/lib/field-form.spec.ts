@@ -82,6 +82,22 @@ describe('pickRowTitle', () => {
     ).toBe('4');
   });
 
+  it('does not headline a timestamp, an id or who submitted it', () => {
+    expect(
+      pickRowTitle({
+        submitted_at: '2026-12-27T16:53:31.175Z',
+        report_id: 'R-1042',
+        submitted_by: 'tester',
+        issue_type: 'Other',
+        severity: 'Low',
+      }),
+    ).toBe('Other');
+  });
+
+  it('falls back to a date or id when it is all the record has', () => {
+    expect(pickRowTitle({ taken: '2026-12-27', site_id: 'S9' })).toBe('2026-12-27');
+  });
+
   it('shortens long values and returns null when nothing fits', () => {
     expect(pickRowTitle({ d: 'x'.repeat(80) })).toBe(`${'x'.repeat(57)}...`);
     expect(pickRowTitle({ location: { lat: 1 } })).toBeNull();
