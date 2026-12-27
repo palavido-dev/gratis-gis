@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { collectingSwitchedOff, collectorLayersWaitingList } from '../data-layer/collecting-status.js';
+import { collectionLayerSummary } from '../data-layer/collection-layer-summary.js';
 import { collectorAccessSetBy } from '../data-layer/collection-provenance.js';
 import { isUuidShape, UuidPathPipe } from '../common/uuid-shape.js';
 import {
