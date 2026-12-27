@@ -206,6 +206,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         self.capturedHash = capturedHash
     }
 
+    /// The kept edit this screen told `OpenEdits` it has open, so it is told again when the screen goes.
+    private var openEditKey: String?
+
+    deinit {
+        if let openEditKey { OpenEdits.markClosed(openEditKey) }
+    }
+
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
@@ -275,6 +282,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
         model.fetchPickList = fetchPickList
+        // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
+        if setup.editing != nil, !unreadable {
+            model.openEditKey = model.editDraftKey
+            OpenEdits.markOpen(model.editDraftKey)
+        }
         if placedByForm {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]

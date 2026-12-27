@@ -159,6 +159,32 @@ final class AddressMoveTests: XCTestCase {
         XCTAssertEqual(earlier?.schemaJson, "earlier")
     }
 
+    func testARecordWhoseEditIsOpenOnAScreenIsNotSwitched() async throws {
+        let db = try FieldDatabase()
+        let (oldKey, newKey) = keys()
+        try await db.upsert(FormRecord(id: oldKey, schemaJson: "earlier", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.upsert(FormRecord(id: newKey, schemaJson: "later", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:05:00.000Z"))
+        let swapped = try await db.swapOtherVersions(userId: "u1", from: old, to: new, at: "2026-12-26T00:00:00.000Z", open: [newKey])
+        XCTAssertEqual(swapped, 0)
+        let current = try await db.form(id: newKey)
+        let earlier = try await db.form(id: oldKey)
+        XCTAssertEqual(current?.schemaJson, "later")
+        XCTAssertEqual(earlier?.schemaJson, "earlier")
+    }
+
+    func testAKeyStaysOpenUntilEveryScreenThatOpenedItHasClosed() {
+        let key = "editdraft/https://p/api/u1/c1/dl/pts/open-edits-test"
+        OpenEdits.markOpen(key)
+        OpenEdits.markOpen(key)
+        XCTAssertTrue(OpenEdits.keys().contains(key))
+        OpenEdits.markClosed(key)
+        XCTAssertTrue(OpenEdits.keys().contains(key), "one screen is still open")
+        OpenEdits.markClosed(key)
+        XCTAssertFalse(OpenEdits.keys().contains(key))
+        OpenEdits.markClosed(key)
+        XCTAssertFalse(OpenEdits.keys().contains(key), "closing too often changes nothing")
+    }
+
     func testAKeptEditsCounterpartIsTheSameRecordUnderTheCurrentAddress() {
         let scope = AccountScope(userId: "u1", portal: new)
         let (oldKey, newKey) = keys()

@@ -30823,6 +30823,41 @@
         }
       }
     },
+    "outbox_other_version_open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish or close the open edit of that record first, then switch."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez ou fermez d'abord la modification ouverte de cet enregistrement, puis changez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termine o cierre primero la edición abierta de ese registro y luego cambie."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden oder schließen Sie zuerst die geöffnete Bearbeitung dieses Datensatzes und wechseln Sie dann."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conclua ou feche primeiro a edição aberta desse registro e depois mude."
+          }
+        }
+      }
+    },
     "outbox_other_version_switch": {
       "extractionState": "manual",
       "localizations": {

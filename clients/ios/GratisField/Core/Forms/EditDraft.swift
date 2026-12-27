@@ -66,3 +66,26 @@ struct EditDraft: Equatable {
         "editdraft/\(scope.portal)/\(scope.userId)/" + (collectionId.map { "\($0)/" } ?? "")
     }
 }
+
+/// Which kept edits an edit screen has open right now. While one is, the Outbox does not swap that record's two versions, because
+/// the screen would save over whichever it finds.
+enum OpenEdits {
+    private static let lock = NSLock()
+    private static var counts: [String: Int] = [:]
+
+    static func markOpen(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        counts[key, default: 0] += 1
+    }
+
+    static func markClosed(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard let n = counts[key] else { return }
+        if n <= 1 { counts[key] = nil } else { counts[key] = n - 1 }
+    }
+
+    static func keys() -> Set<String> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(counts.keys)
+    }
+}

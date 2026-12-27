@@ -86,4 +86,5 @@
     <string name="outbox_filed_elsewhere_review">Hierher senden</string>
     <string name="outbox_other_version">Eine andere Fassung von %1$d unfertigen Änderungen bleibt von der früheren Adresse %2$s erhalten.</string>
     <string name="outbox_other_version_switch">Zu dieser Fassung wechseln</string>
+    <string name="outbox_other_version_open">Beenden oder schließen Sie zuerst die geöffnete Bearbeitung dieses Datensatzes und wechseln Sie dann.</string>
 </resources>
