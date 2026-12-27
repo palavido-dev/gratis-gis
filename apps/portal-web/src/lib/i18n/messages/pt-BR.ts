@@ -578,7 +578,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "As pessoas em campo abrem isto para coletar dados, com um formulário ou em um mapa.",
   },
   custom: {
     label: 'Web app',
@@ -1140,6 +1140,7 @@ export const ptBR: Partial<CatalogShape> = {
     count: '{count} selecionadas',
   },
   dataCollectionForm: {
+    createCollection: "Criar coleta",
     backToForms: "Voltar a escolher um formulário",
     pickForm: "Escolha um formulário para esta coleta.",
     title: 'Escolha um formulário',
@@ -1161,7 +1162,7 @@ export const ptBR: Partial<CatalogShape> = {
     map: 'Em um mapa',
     mapHelp: 'As pessoas abrem um mapa, tocam em uma camada e posicionam um elemento.',
     form: 'Com um formulário',
-    formHelp: 'As pessoas abrem um formulário e o enviam. A localização só é pedida quando uma camada tem forma.',
+    formHelp: "As pessoas abrem um formulário e o enviam. A localização só é pedida quando o formulário precisa de uma.",
     pickTargets: 'Escolha pelo menos uma tabela ou camada para esta coleta.',
   },
   tapButtons: {

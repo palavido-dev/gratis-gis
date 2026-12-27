@@ -739,7 +739,7 @@ export const en = {
     data_collection: {
       label: 'Data collection',
       desc:
-        'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+        "People in the field open this to collect data, with a form or on a map.",
     },
     custom: {
       label: 'Web app',
@@ -1309,6 +1309,7 @@ export const en = {
     count: '{count} selected',
   },
   dataCollectionForm: {
+    createCollection: "Create collection",
     backToForms: "Back to choosing a form",
     pickForm: "Choose a form for this collection.",
     title: 'Choose a form',
@@ -1330,7 +1331,7 @@ export const en = {
     map: 'On a map',
     mapHelp: 'Collectors open a map, tap a layer and place a feature.',
     form: 'With a form',
-    formHelp: 'Collectors open a form and submit it. A location is asked for only when a layer has a shape.',
+    formHelp: "Collectors open a form and submit it. A location is asked for only when the form needs one.",
     pickTargets: 'Pick at least one table or layer for this collection.',
   },
   tapButtons: {

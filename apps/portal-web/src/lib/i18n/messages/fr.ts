@@ -580,7 +580,7 @@ export const fr: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "Les personnes sur le terrain l’ouvrent pour collecter des données, avec un formulaire ou sur une carte.",
   },
   custom: {
     label: 'Web app',
@@ -1142,6 +1142,7 @@ export const fr: Partial<CatalogShape> = {
     count: '{count} sélectionnées',
   },
   dataCollectionForm: {
+    createCollection: "Créer la collecte",
     backToForms: "Retour au choix d’un formulaire",
     pickForm: "Choisissez un formulaire pour cette collecte.",
     title: 'Choisissez un formulaire',
@@ -1163,7 +1164,7 @@ export const fr: Partial<CatalogShape> = {
     map: 'Sur une carte',
     mapHelp: 'Les personnes ouvrent une carte, touchent une couche et placent un objet.',
     form: 'Avec un formulaire',
-    formHelp: 'Les personnes ouvrent un formulaire et l\'envoient. Un emplacement n\'est demandé que lorsqu\'une couche a une forme.',
+    formHelp: "Les personnes ouvrent un formulaire et l’envoient. Un emplacement n’est demandé que lorsque le formulaire en a besoin.",
     pickTargets: 'Choisissez au moins une table ou une couche pour cette collecte.',
   },
   tapButtons: {

@@ -2246,7 +2246,7 @@ export function NewItemWizard({
             <legend className="px-1 text-sm font-semibold">
               {t('dataCollectionMode.label')}
             </legend>
-            {(['map', 'form'] as const).map((m) => (
+            {(['form', 'map'] as const).map((m) => (
               <label
                 key={m}
                 className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
@@ -2552,7 +2552,11 @@ export function NewItemWizard({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            {type === 'custom' ? t('newItem.createAndOpenBuilder') : 'Create item'}
+            {type === 'custom'
+              ? t('newItem.createAndOpenBuilder')
+              : type === 'data_collection'
+                ? t('dataCollectionForm.createCollection')
+                : 'Create item'}
           </button>
         ) : null}
       </div>

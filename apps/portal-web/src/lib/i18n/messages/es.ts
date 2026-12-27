@@ -582,7 +582,7 @@ export const es: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Recolección de datos',
-    desc: 'Despliegue en modo campo: toca entidades en un mapa para añadirlas o editarlas. Los formularios salen del esquema de la capa por defecto.',
+    desc: "Las personas en campo lo abren para recopilar datos, con un formulario o en un mapa.",
   },
   custom: {
     label: 'Aplicación web',
@@ -1144,6 +1144,7 @@ export const es: Partial<CatalogShape> = {
     count: '{count} seleccionadas',
   },
   dataCollectionForm: {
+    createCollection: "Crear colección",
     backToForms: "Volver a elegir un formulario",
     pickForm: "Elige un formulario para esta colección.",
     title: 'Elige un formulario',
@@ -1165,7 +1166,7 @@ export const es: Partial<CatalogShape> = {
     map: 'En un mapa',
     mapHelp: 'Las personas abren un mapa, tocan una capa y colocan un elemento.',
     form: 'Con un formulario',
-    formHelp: 'Las personas abren un formulario y lo envían. Solo se pide una ubicación cuando una capa tiene forma.',
+    formHelp: "Las personas abren un formulario y lo envían. Solo se pide una ubicación cuando el formulario la necesita.",
     pickTargets: 'Elige al menos una tabla o capa para esta recopilación.',
   },
   tapButtons: {
