@@ -161,6 +161,7 @@ class FieldApplication : Application() {
       override val location: LocationSource get() = this@FieldApplication.locationSource
       override val receiver: ExternalGnssSource get() = gnssReceiver
       override val tracks: TrackDao get() = db.tracks()
+      override fun trackOwner() = accountScope()?.let { org.gratisgis.field.device.gnss.TrackOwner(it.userId, it.portal) }
     }
   }
 
@@ -233,6 +234,8 @@ class FieldApplication : Application() {
   private fun startTrackLog() {
     TrackLogHost.environment = object : TrackLogEnvironment {
       override val location: LocationSource get() = this@FieldApplication.locationSource
+      override fun hasOwner() = accountScope() != null
+      override fun ownerId() = accountScope()?.userId
       override fun storeFor(): TrackStore {
         val scope = accountScope()
         return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
@@ -397,6 +400,8 @@ class FieldApplication : Application() {
       try {
         // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
         org.gratisgis.field.ui.details.EditDrafts.settle()
+        // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+        if (org.gratisgis.field.device.gnss.TrackOwnership.endsForClear(TrackLogHost.recordingOwner, marker.scope.userId)) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
         // Saved utility network copies are downloaded data of the account too.
@@ -524,6 +529,13 @@ class FieldApplication : Application() {
     appScope.launch {
       auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
     }
+    // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
+    // walking a line); someone else signing in does, and the track is saved under the person who made it.
+    appScope.launch {
+      auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
+        runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+      }
+    }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
     appScope.launch { runCatching { reconcileDrafts() } }
@@ -618,6 +630,11 @@ class FieldApplication : Application() {
         plain = { url, max -> fetcher.fetch(url, max) },
       ),
     )
+  }
+
+  /** The person signed out themselves: a recording of theirs ends and is saved under them. */
+  fun endTrackRecording() {
+    if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
