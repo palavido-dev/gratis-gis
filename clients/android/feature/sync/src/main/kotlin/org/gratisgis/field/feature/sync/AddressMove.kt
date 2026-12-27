@@ -26,7 +26,7 @@ object AddressMove {
   data class Needs(val writes: List<QueuedNeed>, val anyWrite: Boolean)
 
   /** Collections that passed, to move from [from] to [to]. [access] is what the new address answered for each. */
-  data class Offer(val from: String, val to: String, val collectionIds: List<String>, val items: Int, val access: Map<String, String>)
+  data class Offer(val userId: String, val from: String, val to: String, val collectionIds: List<String>, val items: Int, val access: Map<String, String>)
 
   sealed interface Found {
     data object NoWork : Found
@@ -104,6 +104,7 @@ object AddressMove {
     db: FieldDatabase,
     scope: AccountScope,
     includeKept: Boolean = false,
+    nowMs: () -> Long = System::currentTimeMillis,
     check: suspend (collectionId: String) -> FieldAccessCheck,
   ): Found {
     val kept = if (includeKept) emptySet() else keptOld(db, scope)
@@ -115,7 +116,7 @@ object AddressMove {
       var items = 0
       for (pair in pairs) {
         // A write being sent now may already have reached the old address: leave this collection for the next look.
-        if (db.addressMoves().sendingCount(scope.userId, from, pair.collectionId) > 0) { unverified = true; continue }
+        if (db.addressMoves().isSending(scope.userId, from, pair.collectionId, nowMs())) { unverified = true; continue }
         when (val answer = check(pair.collectionId)) {
           is FieldAccessCheck.Answered -> {
             val decoded = CollectionFieldAccess.decode(answer.json)
@@ -130,16 +131,24 @@ object AddressMove {
           FieldAccessCheck.NoAnswer -> unverified = true
         }
       }
-      if (passed.isNotEmpty()) return Found.Ask(Offer(from, scope.portal, passed, items, access))
+      if (passed.isNotEmpty()) return Found.Ask(Offer(scope.userId, from, scope.portal, passed, items, access))
     }
     return if (unverified) Found.Unverified else Found.NoWork
   }
 
-  /** Files the offered collections' work under the new address, keeping every id. Safe to repeat. */
-  suspend fun apply(db: FieldDatabase, scope: AccountScope, offer: Offer) {
+  /** Whether this offer was made for [scope]: the person it is for, on the address it would send to. */
+  fun isFor(offer: Offer, scope: AccountScope?): Boolean = scope != null && scope.userId == offer.userId && scope.portal == offer.to
+
+  /**
+   * Files the offered collections' work under the new address, keeping every id. Safe to repeat. Does nothing unless [scope] is
+   * the person and address the offer was made for, so one person's answers never land in another's cache.
+   */
+  suspend fun apply(db: FieldDatabase, scope: AccountScope, offer: Offer, nowMs: () -> Long = System::currentTimeMillis) {
+    if (!isFor(offer, scope)) return
     val old = AccountScope(scope.userId, offer.from)
     for (id in offer.collectionIds) {
-      db.addressMoves().move(scope.userId, offer.from, offer.to, id)
+      // A write that started sending since the question was asked keeps its collection where it is until the next look.
+      if (!db.addressMoves().move(scope.userId, offer.from, offer.to, id, nowMs())) continue
       offer.access[id]?.let {
         db.forms().upsert(FormEntity(id = CollectionFieldAccess.keyFor(id, scope), schemaJson = it, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
       }

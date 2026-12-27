@@ -168,6 +168,7 @@ class TrackLogService : Service() {
     session = track
     val location = env.location
     held = location.hold()
+    TrackLogHost.closing = false
     TrackLogHost.publish(TrackProgress())
     TrackLogHost.recordingOwner = env.ownerId()
     collector = s.launch {
