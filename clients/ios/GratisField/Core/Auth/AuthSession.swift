@@ -82,7 +82,7 @@ actor AuthSession {
         }
         // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
         // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
-        for endpoint in [config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint].compactMap({ $0 }) {
+        for endpoint in [config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint, config.revocationEndpoint].compactMap({ $0 }) {
             guard SignInTrust.sameOrigin(key, endpoint) else {
                 throw SignInError.failed(String(localized: "msg_signin_endpoints"))
             }
@@ -155,15 +155,39 @@ actor AuthSession {
         return set
     }
 
-    /// Forget the session locally. The Keycloak offline session stays revocable
-    /// server-side; ending it from the device is later work.
-    func signOut() {
+    /// How long the sign-in server gets to end the session after a sign-out.
+    static let endSessionLimit: TimeInterval = 5
+
+    /// The background ask to the sign-in server after the latest sign-out, kept so a test can wait for it.
+    private(set) var endSessionTask: Task<Void, Never>?
+
+    /// Forget the session on the phone, then ask the sign-in server to end it as well so a copy of the refresh token
+    /// taken earlier stops working. The ask is best effort: it runs in the background with a short limit, never delays
+    /// the sign-out, and is skipped with no connection. Pass `endAtServer: false` when the server already refused the
+    /// session or the account was removed.
+    func signOut(endAtServer: Bool = true) {
+        let held = tokens
         // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
         revocation?.clear()
         store.clear()
         store.savePending(nil)
         tokens = nil
         changeContinuation.yield(false)
+        if endAtServer, let held {
+            endSessionTask = Task { await self.endServerSession(held) }
+        }
+    }
+
+    /// Revoke the refresh token at the sign-in server. Never throws; gives up after `endSessionLimit`.
+    func endServerSession(_ held: TokenSet) async {
+        guard let refresh = held.refreshToken, let issuer = held.issuer else { return }
+        guard let config = try? await discover(issuer: issuer) else { return }
+        let useRevocation = config.revocationEndpoint != nil
+        guard let endpoint = config.revocationEndpoint ?? config.endSessionEndpoint else { return }
+        let fields: [(String, String)] = useRevocation
+            ? [("client_id", clientId), ("token", refresh), ("token_type_hint", "refresh_token")]
+            : [("client_id", clientId), ("refresh_token", refresh)]
+        _ = try? await postForm(endpoint, fields, timeout: Self.endSessionLimit)
     }
 
     /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
@@ -188,7 +212,7 @@ actor AuthSession {
         guard outcome == .confirmed else { return }
         revocation?.clear()
         await onRevoked?()
-        signOut()
+        signOut(endAtServer: false)
     }
 
     /// The access token held now, fresh or not, without any refresh.
@@ -260,13 +284,13 @@ actor AuthSession {
     /// Ends the session only if it is still the one the caller read, so a refresh
     /// that was overtaken by a new sign-in cannot sign the new user out.
     private func signOutAndNil(ifStill read: TokenSet) -> String? {
-        if tokens == read { signOut() }
+        if tokens == read { signOut(endAtServer: false) }
         return nil
     }
 
-    private func postForm(_ endpoint: String, _ fields: [(String, String)]) async throws -> (Data, Int) {
+    private func postForm(_ endpoint: String, _ fields: [(String, String)], timeout: TimeInterval = 20) async throws -> (Data, Int) {
         guard let url = URL(string: endpoint) else { throw SignInError.failed("Bad token endpoint") }
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -320,9 +344,12 @@ enum SignInTrust {
         issuer.trimmingTrailingSlashes().lowercased() + " " + apiBaseUrl.trimmingTrailingSlashes().lowercased()
     }
 
-    static func needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?) -> Bool {
+    /// `fromLink` is true when the person did not type the address but it came from a link or QR code (and the phone is
+    /// not managed): a portal this phone has not signed in to before (`trusted` is nil) is then confirmed once even when
+    /// everything is on its own host, because a printed look-alike address would otherwise lead straight to a sign-in page.
+    static func needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?, fromLink: Bool = false) -> Bool {
         let portal = host(portalUrl)
-        if portal == host(issuer) && portal == host(apiBaseUrl) { return false }
+        if portal == host(issuer) && portal == host(apiBaseUrl) { return fromLink && trusted == nil }
         guard let trusted else { return true }
         return trusted != fingerprint(issuer: issuer, apiBaseUrl: apiBaseUrl)
     }
@@ -343,14 +370,19 @@ enum SignInTrust {
         return !host.isEmpty
     }
 
-    /// The apps sign in over https. Plain http is for a test server on this machine or the local network only.
+    /// The apps sign in over https. Release builds refuse plain http for every address, as the Android app does; a debug
+    /// build still allows it to a test server on this machine or the local network.
     static func isAllowedAddress(_ url: String) -> Bool {
         guard let u = URL(string: url), let host = u.host?.lowercased(), let scheme = u.scheme?.lowercased() else { return false }
         if scheme == "https" { return true }
+        #if DEBUG
         guard scheme == "http" else { return false }
         if host == "localhost" || host.hasSuffix(".local") { return true }
         let parts = host.split(separator: ".").compactMap { Int($0) }
         guard parts.count == 4, !host.contains(where: \.isLetter) else { return false }
         return parts[0] == 127 || parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && (16...31).contains(parts[1]))
+        #else
+        return false
+        #endif
     }
 }

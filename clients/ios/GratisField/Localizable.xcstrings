@@ -36528,6 +36528,41 @@
         }
       }
     },
+    "signin_confirm_new_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This address came from a link or QR code, and this phone has not signed in to it before. Only continue if you know and trust %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette adresse vient d’un lien ou d’un code QR, et ce téléphone ne s’y est jamais connecté. Continuez seulement si vous connaissez %1$@ et lui faites confiance."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta dirección viene de un enlace o un código QR, y este teléfono no ha iniciado sesión en ella antes. Continúa solo si conoces y confías en %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Adresse stammt aus einem Link oder QR-Code, und dieses Telefon hat sich dort noch nie angemeldet. Fahren Sie nur fort, wenn Sie %1$@ kennen und ihm vertrauen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este endereço veio de um link ou de um código QR, e este telefone nunca entrou nele antes. Continue só se você conhece e confia em %1$@."
+          }
+        }
+      }
+    },
     "signin_confirm_title": {
       "extractionState": "manual",
       "localizations": {
