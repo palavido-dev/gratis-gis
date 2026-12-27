@@ -6963,6 +6963,7 @@ export const ptBR: Partial<CatalogShape> = {
       showingOnly: "Mostrando apenas",
       truncatedBins: "Mostrando as primeiras 250 faixas.",
       truncatedGroups: "Mostrando os 50 maiores grupos.",
+      truncatedTimeGroups: 'Mostrando os 50 maiores períodos, em ordem cronológica. Alguns períodos estão faltando.',
     },
     chrome: {
       addWidgetsFrom: "Adicione um mapa, uma lista de camadas e outros widgets na",

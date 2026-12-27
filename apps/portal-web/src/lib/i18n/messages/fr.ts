@@ -6975,6 +6975,7 @@ export const fr: Partial<CatalogShape> = {
       showingOnly: "Affichage limité à",
       truncatedBins: "Affichage des 250 premières plages.",
       truncatedGroups: "Affichage des 50 plus grands groupes.",
+      truncatedTimeGroups: 'Les 50 plus grandes périodes, dans l\'ordre chronologique. Certaines périodes manquent.',
     },
     chrome: {
       addWidgetsFrom: "Ajoutez une carte, une liste de couches et d'autres widgets depuis la",
