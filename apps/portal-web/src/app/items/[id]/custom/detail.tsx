@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { suggestMeasures, type KpiSuggestion, type SuggestField } from '@/lib/kpi-suggestions';
+import { suggestMeasures, widgetSourceId, type KpiSuggestion, type SuggestField } from '@/lib/kpi-suggestions';
 import { isStaleItemSave, useGuardedItemPatch } from '@/lib/item-version';
 import { useT } from '@/lib/i18n/locale-context';
 import { inlineMdToHtml } from '@/lib/inline-md';
@@ -4066,6 +4066,7 @@ function AppProperties({
         {canEdit && app.blueprint === 'dashboard' && sources[0] ? (
           <DashboardSuggestions
             source={sources[0]}
+            sourceIds={sources.map((o) => o.id)}
             page={page}
             onUpdatePage={onUpdatePage}
           />
@@ -4084,13 +4085,17 @@ function AppProperties({
  */
 export function DashboardSuggestions({
   source,
+  sourceIds,
   page,
   onUpdatePage,
 }: {
   source: AppDataSource;
+  /** Every source's id in author order, to resolve legacy indexes. */
+  sourceIds: string[];
   page: CustomPage;
   onUpdatePage: (patch: Partial<CustomPage>) => void;
 }) {
+  const t = useT();
   const [fields, setFields] = useState<SuggestField[] | null>(null);
   const { dataLayerId, layerKey } = source.layer;
   useEffect(() => {
@@ -4114,7 +4119,13 @@ export function DashboardSuggestions({
     };
   }, [dataLayerId, layerKey]);
 
-  const widgets = allWidgetsDeep(page.widgets ?? []);
+  // Only widgets that read the same source the fields came from: a
+  // tile on another layer must not get a field it does not have.
+  const widgets = allWidgetsDeep(page.widgets ?? []).filter(
+    (w) =>
+      (w.config.kind === 'indicator' || w.config.kind === 'chart') &&
+      widgetSourceId(w.config, sourceIds) === source.id,
+  );
   const emptyTile = widgets.find(
     (w) =>
       w.config.kind === 'indicator' &&
@@ -4124,6 +4135,15 @@ export function DashboardSuggestions({
   const plainChart = widgets.find(
     (w) => w.config.kind === 'chart' && !w.config.groupBy,
   );
+  const textOf = (s: KpiSuggestion) =>
+    t(
+      s.kind === 'count-by'
+        ? 'appSuggestions.countBy'
+        : s.kind === 'avg'
+          ? 'appSuggestions.average'
+          : 'appSuggestions.total',
+      { field: s.fieldLabel },
+    );
   // Not offered again once a widget on the page already uses it.
   const used = (s: KpiSuggestion) =>
     widgets.some((w) =>
@@ -4154,7 +4174,8 @@ export function DashboardSuggestions({
               ...w.config,
               aggregate: s.kind,
               valueField: s.field,
-              label: s.text,
+              // A caption the person typed stays.
+              ...(w.config.label?.trim() ? {} : { label: textOf(s) }),
             },
           } as CustomWidget;
         }
@@ -4165,8 +4186,8 @@ export function DashboardSuggestions({
 
   return (
     <Field
-      label="Suggested from your data"
-      hint="Fields this layer has. A click fills the next empty tile or chart."
+      label={t('appSuggestions.heading')}
+      hint={t('appSuggestions.hint')}
     >
       <div className="flex flex-wrap gap-1.5">
         {suggestions.map((s) => (
@@ -4176,7 +4197,7 @@ export function DashboardSuggestions({
             onClick={() => apply(s)}
             className="inline-flex h-7 items-center rounded-full border border-border bg-surface-1 px-2.5 text-xs text-ink-1 hover:border-accent/50 hover:bg-surface-2"
           >
-            {s.text}
+            {textOf(s)}
           </button>
         ))}
       </div>

@@ -1494,6 +1494,13 @@ export const fr: Partial<CatalogShape> = {
     errIndexNeedsField:
       'Ajoutez une couche et choisissez un champ pour l’index, ou désactivez l’index.',
   },
+  appSuggestions: {
+    heading: 'Suggestions tirées de vos données',
+    hint: 'Champs de cette couche. Un clic remplit la prochaine tuile ou le prochain graphique vide.',
+    countBy: 'Nombre par {field}',
+    average: 'Moyenne de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     legendButton: 'Légende',
     tableButton: 'Table attributaire',

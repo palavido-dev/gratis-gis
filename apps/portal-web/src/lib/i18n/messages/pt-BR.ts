@@ -1490,6 +1490,13 @@ export const ptBR: Partial<CatalogShape> = {
     errIndexNeedsField:
       'Adicione uma camada e escolha um campo para o índice, ou desative o índice.',
   },
+  appSuggestions: {
+    heading: 'Sugestões a partir dos seus dados',
+    hint: 'Campos desta camada. Um clique preenche o próximo bloco ou gráfico vazio.',
+    countBy: 'Contagem por {field}',
+    average: 'Média de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     legendButton: 'Legenda',
     tableButton: 'Tabela de atributos',

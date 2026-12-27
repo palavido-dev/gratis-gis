@@ -1497,6 +1497,13 @@ export const de: Partial<CatalogShape> = {
     errIndexNeedsField:
       'Fügen Sie eine Ebene hinzu und wählen Sie ein Feld für das Verzeichnis, oder schalten Sie das Verzeichnis aus.',
   },
+  appSuggestions: {
+    heading: 'Vorschläge aus Ihren Daten',
+    hint: 'Felder dieses Layers. Ein Klick füllt die nächste leere Kachel oder das nächste Diagramm.',
+    countBy: 'Anzahl nach {field}',
+    average: 'Durchschnitt {field}',
+    total: 'Summe {field}',
+  },
   mapEditor: {
     legendButton: 'Legende',
     tableButton: 'Attributtabelle',

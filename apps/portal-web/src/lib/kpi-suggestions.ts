@@ -13,9 +13,27 @@ export interface SuggestField {
   domainType?: string | undefined;
 }
 
-export type KpiSuggestion =
-  | { kind: 'count-by'; field: string; text: string }
-  | { kind: 'avg' | 'sum'; field: string; text: string };
+/** What to offer; the caller words it in the person's language. */
+export interface KpiSuggestion {
+  kind: 'count-by' | 'avg' | 'sum';
+  field: string;
+  /** The field's own label (or name), as the person knows it. */
+  fieldLabel: string;
+}
+
+/**
+ * Which data source a widget reads: its own source id when it has one,
+ * otherwise the legacy index into the app's sources, the same order
+ * the runtime uses.
+ */
+export function widgetSourceId(
+  cfg: { sourceId?: string | undefined; targetIndex?: number | undefined },
+  sourceIds: readonly string[],
+): string | undefined {
+  if (cfg.sourceId !== undefined) return cfg.sourceId;
+  if (typeof cfg.targetIndex === 'number') return sourceIds[cfg.targetIndex];
+  return undefined;
+}
 
 /** Numbers that are really identifiers, years or codes. */
 const NOT_A_MEASURE =
@@ -25,35 +43,33 @@ const MAX_SUGGESTIONS = 3;
 
 export function suggestMeasures(fields: readonly SuggestField[]): KpiSuggestion[] {
   const label = (f: SuggestField) => f.label?.trim() || f.name;
+  const hasPickList = (f: SuggestField) =>
+    f.domainType === 'coded-value' || f.domainType === 'coded-value-ref';
+  // A field with a pick list is a category, whatever its storage type:
+  // a number with a pick list is counted by, never averaged or added.
   const pickLists = fields.filter(
     (f) =>
-      f.type === 'string' &&
-      (f.domainType === 'coded-value' || f.domainType === 'coded-value-ref') &&
+      hasPickList(f) &&
+      (f.type === 'string' || f.type === 'number') &&
       !f.name.startsWith('_'),
   );
   const numbers = fields.filter(
     (f) =>
       f.type === 'number' &&
+      !hasPickList(f) &&
       !NOT_A_MEASURE.test(f.name) &&
       !NOT_A_MEASURE.test(label(f)),
   );
+  const make = (kind: KpiSuggestion['kind'], f: SuggestField): KpiSuggestion => ({
+    kind,
+    field: f.name,
+    fieldLabel: label(f),
+  });
   const out: KpiSuggestion[] = [];
-  if (pickLists[0]) {
-    out.push({
-      kind: 'count-by',
-      field: pickLists[0].name,
-      text: `Count by ${label(pickLists[0]).toLowerCase()}`,
-    });
-  }
-  if (numbers[0]) {
-    out.push({ kind: 'avg', field: numbers[0].name, text: `Average ${label(numbers[0]).toLowerCase()}` });
-  }
-  if (numbers[1] ?? numbers[0]) {
-    const n = numbers[1] ?? numbers[0]!;
-    out.push({ kind: 'sum', field: n.name, text: `Total ${label(n).toLowerCase()}` });
-  }
-  if (out.length < MAX_SUGGESTIONS && pickLists[1]) {
-    out.push({ kind: 'count-by', field: pickLists[1].name, text: `Count by ${label(pickLists[1]).toLowerCase()}` });
-  }
+  if (pickLists[0]) out.push(make('count-by', pickLists[0]));
+  if (numbers[0]) out.push(make('avg', numbers[0]));
+  const n = numbers[1] ?? numbers[0];
+  if (n) out.push(make('sum', n));
+  if (out.length < MAX_SUGGESTIONS && pickLists[1]) out.push(make('count-by', pickLists[1]));
   return out.slice(0, MAX_SUGGESTIONS);
 }

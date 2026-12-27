@@ -1649,6 +1649,13 @@ export const en = {
     errBestFit: 'Could not work out the best fit. Pick a closeness yourself.',
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
   },
+  appSuggestions: {
+    heading: 'Suggested from your data',
+    hint: 'Fields this layer has. A click fills the next empty tile or chart.',
+    countBy: 'Count by {field}',
+    average: 'Average {field}',
+    total: 'Total {field}',
+  },
   mapEditor: {
     legendButton: 'Legend',
     tableButton: 'Attribute table',

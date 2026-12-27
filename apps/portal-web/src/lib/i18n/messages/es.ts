@@ -1491,6 +1491,13 @@ export const es: Partial<CatalogShape> = {
     errBestFit: 'No se pudo calcular el mejor ajuste. Elija usted la cercanía.',
     errIndexNeedsField: 'Añada una capa y elija un campo para el índice, o desactive el índice.',
   },
+  appSuggestions: {
+    heading: 'Sugerencias de tus datos',
+    hint: 'Campos de esta capa. Un clic rellena el siguiente recuadro o gráfico vacío.',
+    countBy: 'Recuento por {field}',
+    average: 'Promedio de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     legendButton: 'Leyenda',
     tableButton: 'Tabla de atributos',
