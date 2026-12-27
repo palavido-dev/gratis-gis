@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   judge,
   parseAllowedIps,
-  PROVIDER_ONLY_MESSAGE,
+  providerRequiredBody,
   type ProviderOnlyPolicy,
   type ProviderOnlyVerdict,
 } from './provider-only.js';
@@ -134,7 +134,10 @@ export class ProviderOnlyService {
   ): Promise<void> {
     const v = await this.verdict(user.orgId, { userId: user.id, idpAlias, ip: req.ip });
     if (v === 'ok') return;
-    if (v === 'refused') throw new UnauthorizedException(PROVIDER_ONLY_MESSAGE);
+    if (v === 'refused') {
+      const policy = await this.policyFor(user.orgId);
+      throw new UnauthorizedException(providerRequiredBody(policy?.alias ?? null));
+    }
     void this.audit
       ?.record({
         orgId: user.orgId,
