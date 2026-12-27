@@ -23,6 +23,10 @@ interface TokenStore {
    *  the process being killed behind the Custom Tab. */
   fun loadPending(): PendingSignIn?
   fun savePending(pending: PendingSignIn?)
+
+  /** True from a sign-out until the next sign-in finishes: the browser may still hold the last person's sign-in cookie. */
+  fun loadFreshLogin(): Boolean = false
+  fun saveFreshLogin(needed: Boolean) {}
 }
 
 data class PendingSignIn(val verifier: String, val state: String, val issuer: String)
@@ -35,6 +39,9 @@ class InMemoryTokenStore : TokenStore {
   override fun clear() { tokens = null }
   override fun loadPending(): PendingSignIn? = pending
   override fun savePending(pending: PendingSignIn?) { this.pending = pending }
+  private var freshLogin = false
+  override fun loadFreshLogin(): Boolean = freshLogin
+  override fun saveFreshLogin(needed: Boolean) { freshLogin = needed }
 }
 
 /**
@@ -80,6 +87,12 @@ class KeystoreTokenStore(context: Context) : TokenStore {
     e.apply()
   }
 
+  override fun loadFreshLogin(): Boolean = prefs.getBoolean(KEY_FRESH_LOGIN, false)
+
+  override fun saveFreshLogin(needed: Boolean) {
+    prefs.edit().putBoolean(KEY_FRESH_LOGIN, needed).apply()
+  }
+
   private fun key(): SecretKey {
     val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -114,6 +127,7 @@ class KeystoreTokenStore(context: Context) : TokenStore {
     const val KEY_PENDING_VERIFIER = "pending.verifier"
     const val KEY_PENDING_STATE = "pending.state"
     const val KEY_PENDING_ISSUER = "pending.issuer"
+    const val KEY_FRESH_LOGIN = "fresh.login"
     const val ANDROID_KEYSTORE = "AndroidKeyStore"
     const val KEY_ALIAS = "gratisgis.field.tokens"
     const val TRANSFORM = "AES/GCM/NoPadding"

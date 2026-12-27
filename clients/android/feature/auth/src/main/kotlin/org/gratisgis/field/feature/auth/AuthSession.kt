@@ -121,6 +121,8 @@ class AuthSession(
       parameters.append("state", state)
       parameters.append("code_challenge", Pkce.challenge(verifier))
       parameters.append("code_challenge_method", "S256")
+      // After a sign-out the browser may still hold the last person's sign-in cookie: ask for the password again once.
+      if (store.loadFreshLogin()) parameters.append("prompt", "login")
       // The organization requires its identity provider: go straight there instead of showing a password form.
       providerHint?.trim()?.takeIf { it.isNotEmpty() }?.let { parameters.append("kc_idp_hint", it) }
     }.build()
@@ -164,6 +166,7 @@ class AuthSession(
       throw SignInException("The sign-in server did not match the one confirmed")
     }
     revocation?.clear()
+    store.saveFreshLogin(false)
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set
@@ -185,6 +188,7 @@ class AuthSession(
     synchronized(stateLock) {
       store.clear()
       store.savePending(null)
+      store.saveFreshLogin(true)
       _tokens.value = null
     }
     if (endAtServer && held != null) {
