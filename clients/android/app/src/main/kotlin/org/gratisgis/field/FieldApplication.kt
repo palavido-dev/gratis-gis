@@ -235,6 +235,7 @@ class FieldApplication : Application() {
     TrackLogHost.environment = object : TrackLogEnvironment {
       override val location: LocationSource get() = this@FieldApplication.locationSource
       override fun hasOwner() = accountScope() != null
+      override fun ownerId() = accountScope()?.userId
       override fun storeFor(): TrackStore {
         val scope = accountScope()
         return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
@@ -399,6 +400,8 @@ class FieldApplication : Application() {
       try {
         // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
         org.gratisgis.field.ui.details.EditDrafts.settle()
+        // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+        if (TrackLogHost.recordingOwner == marker.scope.userId) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
@@ -522,11 +525,13 @@ class FieldApplication : Application() {
     // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
     // the person signed out or the session was found dead.
     appScope.launch {
-      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect {
-        clearSessionCaches()
-        // A recording belongs to the person who started it. It ends and is saved under them when they sign out, so the
-        // next person's movements are never added to it.
-        if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this@FieldApplication) }
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
+    }
+    // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
+    // walking a line); someone else signing in does, and the track is saved under the person who made it.
+    appScope.launch {
+      auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
+        runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
       }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
@@ -623,6 +628,11 @@ class FieldApplication : Application() {
         plain = { url, max -> fetcher.fetch(url, max) },
       ),
     )
+  }
+
+  /** The person signed out themselves: a recording of theirs ends and is saved under them. */
+  fun endTrackRecording() {
+    if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
