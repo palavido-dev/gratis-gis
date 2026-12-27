@@ -97,13 +97,32 @@ final class VoiceFeedback: NSObject, AVSpeechSynthesizerDelegate {
         return u
     }
 
+    /// Objects of finished sessions that are kept alive for a few seconds. Apple's audio code can still call back into a
+    /// synthesizer or a player after it was stopped; if it is already freed, that call lands on memory used for something
+    /// else (the crash "-[AVAudioPCMBuffer finishedPlaying:]: unrecognized selector"). Nothing here is heard or called back:
+    /// speech and tones are stopped and the delegates cleared before they are put in here.
+    private static var retired: [(id: Int, objects: [AnyObject])] = []
+    private static var retiredCount = 0
+    static var retiredNow: Int { retired.count }
+    static var retireSeconds: Double = 5
+
+    /// Stops everything, clears every callback, and only then keeps the objects alive for [retireSeconds]. The audio
+    /// session is not held by this: VoiceMic gives it back on its own schedule.
     func release() {
         failsafe?.invalidate()
         failsafe = nil
-        synth.stopSpeaking(at: .immediate)
         synth.delegate = nil
-        players.forEach { $0.stop() }
+        synth.stopSpeaking(at: .immediate)
+        players.forEach { $0.delegate = nil; $0.stop() }
+        let keep: [AnyObject] = [synth] + players
         players = []
+        Self.retiredCount += 1
+        let id = Self.retiredCount
+        Self.retired.append((id, keep))
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.retireSeconds * 1_000_000_000))
+            Self.retired.removeAll { $0.id == id }
+        }
     }
 
     private func finished() {
