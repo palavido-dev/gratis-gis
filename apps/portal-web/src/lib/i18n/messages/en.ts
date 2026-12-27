@@ -2435,6 +2435,9 @@ export const en = {
     downloadFailed: 'The receipt could not be downloaded.',
     downloadPdf: 'Download PDF',
     preparing: 'Preparing…',
+    keptAnswers:
+      '{count, plural, one {# answer to a question removed from this form was kept.} other {# answers to questions removed from this form were kept.}}',
+    keptCut: 'Some were too many or too long to keep in full.',
   },
   // Lower case: interpolated as the {reason} of another sentence when
   // a thrown value carries no message of its own.

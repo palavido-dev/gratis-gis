@@ -12,6 +12,11 @@ import {
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
 import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import {
+  collectRetainedAnswers,
+  readRetiredIds,
+  RETAINED_KEY,
+} from './submission-orphans.js';
 import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
@@ -227,13 +232,23 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       Math.abs(dto.utcOffsetMinutes) <= 14 * 60
         ? dto.utcOffsetMinutes
         : 0;
-    const { response, validation } = withEvaluationClock(
+    const { response: cleanedResponse, validation } = withEvaluationClock(
       { now: captured, utcOffsetMinutes: offset },
       () => {
         const cleaned = cleanSubmission(schema, dto.response as FormResponse);
         return { response: cleaned, validation: validate(schema, cleaned) };
       },
     );
+    // Answers to questions the form no longer has are kept with the
+    // response instead of being dropped (see submission-orphans.ts).
+    const retained = collectRetainedAnswers(
+      schema,
+      dto.response as Record<string, unknown>,
+      readRetiredIds(form.data),
+    );
+    const response: Record<string, unknown> = retained
+      ? { ...cleanedResponse, [RETAINED_KEY]: retained }
+      : cleanedResponse;
     if (!validation.ok) {
       const details = validation.errors
         .map((e) => `${e.questionId}: ${e.message}`)
@@ -573,6 +588,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       submitted_by: args.submittedBy,
       schema_version: args.schemaVersion,
     };
+    // Answers kept from removed questions live in the stored response
+    // only; they are not columns of the layer.
+    delete properties[RETAINED_KEY];
 
     // #323: extract the geometry value from the response when the
     // form has a geo-question binding. The paired-layer-upgrade

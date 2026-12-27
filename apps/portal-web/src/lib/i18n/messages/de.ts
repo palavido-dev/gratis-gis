@@ -2276,6 +2276,9 @@ export const de: Partial<CatalogShape> = {
     downloadFailed: 'Der Beleg konnte nicht heruntergeladen werden.',
     downloadPdf: 'PDF herunterladen',
     preparing: 'Wird vorbereitet…',
+    keptAnswers:
+      '{count, plural, one {# Antwort auf eine aus diesem Formular entfernte Frage wurde aufbewahrt.} other {# Antworten auf aus diesem Formular entfernte Fragen wurden aufbewahrt.}}',
+    keptCut: 'Einige waren zu zahlreich oder zu lang, um vollständig aufbewahrt zu werden.',
   },
   errorReason: {
     unknown: 'unbekannter Fehler',

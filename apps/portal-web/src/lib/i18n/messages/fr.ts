@@ -2273,6 +2273,9 @@ export const fr: Partial<CatalogShape> = {
     downloadFailed: 'Impossible de télécharger le reçu.',
     downloadPdf: 'Télécharger le PDF',
     preparing: 'Préparation…',
+    keptAnswers:
+      '{count, plural, one {# réponse à une question supprimée de ce formulaire a été conservée.} other {# réponses à des questions supprimées de ce formulaire ont été conservées.}}',
+    keptCut: 'Certaines étaient trop nombreuses ou trop longues pour être conservées en entier.',
   },
   errorReason: {
     unknown: 'erreur inconnue',

@@ -340,7 +340,7 @@ describe('FormsService.submit cleaning', () => {
     linkedLayerId: LAYER_ID,
   };
 
-  it('drops hidden answers and unknown keys before storing and mirroring', async () => {
+  it('drops hidden answers before storing and mirroring, and keeps unknown keys apart', async () => {
     const m = makeMocks({ formData: schema });
     await m.service.submit('form-1', makeUser(), {
       ...VALID_DTO,
@@ -357,7 +357,15 @@ describe('FormsService.submit cleaning', () => {
         { data: { response: Record<string, unknown> } },
       ]
     )[0].data.response;
-    expect(stored).toEqual({ kind: 'tree', grp: [{ result: 'ok' }] });
+    // Hidden answers drop. Keys the form never had are kept as plain
+    // text under the reserved key, not as answers.
+    expect(stored).toEqual({
+      kind: 'tree',
+      grp: [{ result: 'ok' }],
+      __retained: {
+        unrecognized: { injected: '<script>', 'grp[0].extra': 'x' },
+      },
+    });
     await flush();
     const props = (
       m.dataLayerFeatures.insertFeatures.mock.calls[0] as unknown as [
@@ -368,6 +376,24 @@ describe('FormsService.submit cleaning', () => {
     )[2][0]!.properties;
     expect(props).not.toHaveProperty('detail');
     expect(props).not.toHaveProperty('injected');
+    expect(props).not.toHaveProperty('__retained');
+  });
+
+  it('keeps the answer to a question removed since capture, as sent', async () => {
+    const m = makeMocks({ formData: { ...schema, retiredQuestionIds: ['notes'] } });
+    await m.service.submit('form-1', makeUser(), {
+      ...VALID_DTO,
+      response: { kind: 'tree', notes: 'seen at dusk' },
+    });
+    const stored = (
+      m.prisma.formSubmission.create.mock.calls[0] as unknown as [
+        { data: { response: Record<string, unknown> } },
+      ]
+    )[0].data.response;
+    expect(stored).toEqual({
+      kind: 'tree',
+      __retained: { removed: { notes: 'seen at dusk' } },
+    });
   });
 });
 

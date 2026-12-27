@@ -2268,6 +2268,9 @@ export const es: Partial<CatalogShape> = {
     downloadFailed: 'No se pudo descargar el recibo.',
     downloadPdf: 'Descargar PDF',
     preparing: 'Preparando…',
+    keptAnswers:
+      '{count, plural, one {Se conservó # respuesta a una pregunta eliminada de este formulario.} other {Se conservaron # respuestas a preguntas eliminadas de este formulario.}}',
+    keptCut: 'Algunas eran demasiadas o demasiado largas para conservarlas completas.',
   },
   errorReason: {
     unknown: 'error desconocido',

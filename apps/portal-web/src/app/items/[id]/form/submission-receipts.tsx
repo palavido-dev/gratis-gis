@@ -9,6 +9,29 @@ import { useT } from '@/lib/i18n/locale-context';
 interface SubmissionRow {
   id: string;
   capturedAt: string;
+  response?: unknown;
+}
+
+interface KeptAnswers {
+  entries: Array<[string, string]>;
+  cut: boolean;
+}
+
+/** Answers the server kept from questions no longer on the form (the
+ *  reserved key written when the response was stored), as plain text. */
+function keptAnswers(response: unknown): KeptAnswers | null {
+  if (!response || typeof response !== 'object') return null;
+  const kept = (response as Record<string, unknown>).__retained;
+  if (!kept || typeof kept !== 'object') return null;
+  const k = kept as { removed?: unknown; unrecognized?: unknown; cut?: unknown };
+  const entries: Array<[string, string]> = [];
+  for (const group of [k.removed, k.unrecognized]) {
+    if (!group || typeof group !== 'object') continue;
+    for (const [key, value] of Object.entries(group)) {
+      entries.push([key, typeof value === 'string' ? value : JSON.stringify(value)]);
+    }
+  }
+  return entries.length === 0 ? null : { entries, cut: k.cut === true };
 }
 
 /**
@@ -99,7 +122,8 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
       ) : (
         <ul className="mt-2 space-y-1">
           {rows.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-3">
+            <li key={row.id}>
+             <div className="flex items-center justify-between gap-3">
               <span className="text-xs text-ink-1">
                 {fmt.dateTime(row.capturedAt) || row.capturedAt}
               </span>
@@ -114,6 +138,27 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
                   ? t('submissionReceipts.preparing')
                   : t('submissionReceipts.downloadPdf')}
               </button>
+             </div>
+             {(() => {
+               const kept = keptAnswers(row.response);
+               if (!kept) return null;
+               return (
+                 <details className="mt-1 text-2xs text-muted">
+                   <summary className="cursor-pointer">
+                     {t('submissionReceipts.keptAnswers', { count: kept.entries.length })}
+                     {kept.cut ? ` ${t('submissionReceipts.keptCut')}` : ''}
+                   </summary>
+                   <dl className="mt-1 space-y-0.5">
+                     {kept.entries.map(([key, value]) => (
+                       <div key={key} className="flex gap-2">
+                         <dt className="font-medium text-ink-1">{key}</dt>
+                         <dd className="break-all">{value}</dd>
+                       </div>
+                     ))}
+                   </dl>
+                 </details>
+               );
+             })()}
             </li>
           ))}
         </ul>

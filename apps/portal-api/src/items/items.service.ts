@@ -57,6 +57,7 @@ import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
 import { savePins } from '../data-layer/layer-rule-pins-save.js';
+import { nextRetiredIds, RETIRED_IDS_KEY } from '../forms/submission-orphans.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -4044,6 +4045,10 @@ export class ItemsService {
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
+      // Question ids the form used to have, so a response still queued
+      // on a device is kept when its question was removed. Server
+      // state: a client-supplied value is replaced.
+      merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
       nextData = stampFormEngineVersion(merged) as Prisma.InputJsonValue;
       assertFormPatternsCompile(nextData);
       assertFormNotifyLimits(nextData);
