@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ForbiddenException } from '@nestjs/common';
 
+import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { stampCollectorAccessProvenance, stampCollectorMapLayersOnSave } from './collection-provenance.js';
 import { collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
@@ -35,6 +36,8 @@ function deps(opts: {
   mapKeys?: Array<string | undefined>;
   /** Replaces the map's layer entries. */
   mapLayers?: unknown[];
+  /** The edit scope of a given person, when it differs from the owner's. */
+  scopeBy?: Record<string, { rowScope: 'all' | 'own'; geoLimit: unknown | null }>;
 }) {
   const dc = {
     id: DC,
@@ -76,7 +79,10 @@ function deps(opts: {
     sharing: {
       canCollectThrough: jest.fn(() => opts.collects ?? true),
       collectionReach: jest.fn(async () => ({ userId: 'u', ...(opts.reach ?? { rowScope: 'all', geoLimit: null }) })),
-      featureScopeFor: jest.fn(async () => ({ userId: 'owner', ...(opts.ownerScope ?? { rowScope: 'all', geoLimit: null }) })),
+      featureScopeFor: jest.fn(async (who: AuthUser) => ({
+        userId: who.id,
+        ...(opts.scopeBy?.[who.id] ?? (who.id === 'owner' ? opts.ownerScope : undefined) ?? { rowScope: 'all', geoLimit: null }),
+      })),
     },
     principalFor: jest.fn(async (id: string) =>
       id === 'setter' ? setter : opts.ownerGone ? null : owner,
@@ -341,6 +347,43 @@ describe('a collection that follows the map\'s marks', () => {
     const d = marked([entry()], { collectorAccess: { actions: 'add', rows: 'own' } });
     await expect(run(d, 'create')).resolves.toMatchObject({ rowScope: 'own' });
     await expect(run(d, 'update')).rejects.toThrow(/add records but not change/);
+  });
+
+  it('counts a tick with no name only where the owner recorded the layer', async () => {
+    const unnamed = [entry({ editableSetBy: undefined })];
+    await expect(run(marked(unnamed, { collectorMapLayers: [`${LAYER}|sites`] }), 'update')).resolves.toMatchObject({ rowScope: 'all' });
+    await expect(run(marked(unnamed, { collectorMapLayers: [`${LAYER}|other`] }), 'update')).resolves.toBeNull();
+    await expect(run(marked(unnamed), 'update')).resolves.toBeNull();
+    // The owner's right on the layer is still checked.
+    const noOwner = deps({ mapLayers: unnamed, ownerCanEdit: false, data: { layerMarks: 'map', collectorMapLayers: [`${LAYER}|sites`] } });
+    await expect(run(noOwner, 'update')).resolves.toBeNull();
+  });
+
+  it('narrows the grant to what the person who ticked the layer, and the one who set it, can edit', async () => {
+    const county = { type: 'Polygon', coordinates: [] };
+    const byTicker = marked([entry()], { collectorAccessSetBy: 'owner' });
+    byTicker.sharing.featureScopeFor.mockImplementation(async (who: AuthUser) => ({
+      userId: who.id,
+      rowScope: who.id === 'setter' ? 'own' : 'all',
+      geoLimit: null,
+    }));
+    await expect(run(byTicker, 'update')).resolves.toMatchObject({ rowScope: 'own' });
+    const area = deps({ mapLayers: [entry()], scopeBy: { setter: { rowScope: 'all', geoLimit: county } }, data: { layerMarks: 'map', collectorMapLayers: undefined } });
+    const g = await run(area, 'update');
+    expect(g?.geoLimit).toEqual(county);
+    const twoAreas = deps({
+      mapLayers: [entry()],
+      ownerScope: { rowScope: 'all', geoLimit: { type: 'Polygon', coordinates: [[1]] } },
+      scopeBy: { setter: { rowScope: 'all', geoLimit: county } },
+      data: { layerMarks: 'map', collectorMapLayers: undefined },
+    });
+    // Two different areas close the grant.
+    expect((await run(twoAreas, 'update'))?.geoLimit).toEqual(CLOSED_GEO_LIMIT);
+  });
+
+  it('does not narrow an older collection by who set it', async () => {
+    const d = deps({ data: { collectorAccessSetBy: 'setter' }, scopeBy: { setter: { rowScope: 'own', geoLimit: null } } });
+    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
   });
 
   it('an older collection without the marker still follows its recorded layers', async () => {
