@@ -179,10 +179,15 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(stringResource(R.string.loc_track_title), style = MaterialTheme.typography.titleMedium)
-          Text(stringResource(R.string.loc_track_subtitle), color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+          Text(
+            stringResource(if (owner == null) R.string.loc_track_need_signin else R.string.loc_track_subtitle),
+            color = colors.muted,
+            style = MaterialTheme.typography.bodyMedium,
+          )
         }
         Switch(
           checked = recording != null,
+          enabled = owner != null || recording != null,
           onCheckedChange = { on ->
             if (!on) {
               TrackLogHost.stop(context)

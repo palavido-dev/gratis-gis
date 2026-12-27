@@ -25,6 +25,7 @@
     <string name="loc_track_subtitle">Grava seu percurso com a tela desligada</string>
     <string name="loc_track_recording">Gravando: %1$d pontos, %2$s</string>
     <string name="loc_track_need_location">Permita a localização para gravar uma trilha.</string>
+    <string name="loc_track_need_signin">Entre para gravar uma trilha.</string>
     <string name="loc_tracks_recent">Trilhas recentes</string>
     <string name="loc_tracks_none">Nenhuma trilha ainda.</string>
     <string name="loc_track_summary">%1$d pontos · %2$s</string>
