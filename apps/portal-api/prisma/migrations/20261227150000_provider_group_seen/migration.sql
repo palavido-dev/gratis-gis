@@ -9,11 +9,11 @@
 CREATE TABLE IF NOT EXISTS "provider_group_seen" (
   "org_id"     UUID           NOT NULL,
   "alias"      TEXT           NOT NULL,
-  "group_id"   TEXT           NOT NULL,
+  "provider_group_id"   TEXT           NOT NULL,
   "label"      TEXT,
   "first_seen" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "last_seen"  TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "provider_group_seen_pkey" PRIMARY KEY ("org_id", "alias", "group_id"),
+  CONSTRAINT "provider_group_seen_pkey" PRIMARY KEY ("org_id", "alias", "provider_group_id"),
   CONSTRAINT "provider_group_seen_org_id_fkey" FOREIGN KEY ("org_id")
     REFERENCES "organization" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );

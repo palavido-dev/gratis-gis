@@ -751,7 +751,7 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       [layer, id, `seed-${id}`],
     ],
     [
-      `INSERT INTO provider_group_seen (org_id, alias, group_id, label) VALUES ($1, 'seed', 'seed-group', 'Seed')
+      `INSERT INTO provider_group_seen (org_id, alias, provider_group_id, label) VALUES ($1, 'seed', 'seed-group', 'Seed')
        ON CONFLICT DO NOTHING`,
       [id],
     ],

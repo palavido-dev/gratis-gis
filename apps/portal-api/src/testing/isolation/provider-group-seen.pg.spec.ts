@@ -53,8 +53,8 @@ d('provider_group_seen, as the app and system logins', () => {
     return c;
   }
   const groups = async (c: Client): Promise<string[]> =>
-    (await c.query<{ group_id: string }>('SELECT group_id FROM provider_group_seen ORDER BY group_id')).rows.map(
-      (r) => r.group_id,
+    (await c.query<{ provider_group_id: string }>('SELECT provider_group_id FROM provider_group_seen ORDER BY provider_group_id')).rows.map(
+      (r) => r.provider_group_id,
     );
 
   beforeAll(async () => {
@@ -78,9 +78,9 @@ d('provider_group_seen, as the app and system logins', () => {
   it('a sign-in (system work) records the groups for the person\'s org', async () => {
     await recordGroupsSeen(system as never, A, 'entra', ['g-1', 'g-2']);
     await recordGroupsSeen(system as never, B, 'entra', ['g-9']);
-    expect((await owner.query('SELECT group_id FROM provider_group_seen WHERE org_id = $1 ORDER BY 1', [A])).rows).toEqual([
-      { group_id: 'g-1' },
-      { group_id: 'g-2' },
+    expect((await owner.query('SELECT provider_group_id FROM provider_group_seen WHERE org_id = $1 ORDER BY 1', [A])).rows).toEqual([
+      { provider_group_id: 'g-1' },
+      { provider_group_id: 'g-2' },
     ]);
   });
 
@@ -93,10 +93,10 @@ d('provider_group_seen, as the app and system logins', () => {
 
   it('an org names its own group but cannot write or rename another org\'s', async () => {
     const a = await as(A, 'org');
-    expect((await a.query("UPDATE provider_group_seen SET label = 'Admins' WHERE group_id = 'g-1'")).rowCount).toBe(1);
-    expect((await a.query("UPDATE provider_group_seen SET label = 'Hijack' WHERE group_id = 'g-9'")).rowCount).toBe(0);
+    expect((await a.query("UPDATE provider_group_seen SET label = 'Admins' WHERE provider_group_id = 'g-1'")).rowCount).toBe(1);
+    expect((await a.query("UPDATE provider_group_seen SET label = 'Hijack' WHERE provider_group_id = 'g-9'")).rowCount).toBe(0);
     await expect(
-      a.query("INSERT INTO provider_group_seen (org_id, alias, group_id) VALUES ($1, 'entra', 'x')", [B]),
+      a.query("INSERT INTO provider_group_seen (org_id, alias, provider_group_id) VALUES ($1, 'entra', 'x')", [B]),
     ).rejects.toMatchObject({ code: '42501' });
   });
 });
