@@ -1138,6 +1138,55 @@ d('org archive', () => {
     expect(report.warnings.join('\n')).toMatch(/Forged script.*not in the archive/);
   });
 
+  it('an imported collection that follows the map keeps its marker, and its map ticks arrive without a name and stay recorded', async () => {
+    const forged = join(work, 'forged-marked-collection.zip');
+    const MAP = '88888888-8888-4888-8888-888888888881';
+    const COLLECTION = '88888888-8888-4888-8888-888888888882';
+    const TICKED = '88888888-8888-4888-8888-888888888883';
+    const UNTOUCHED = '88888888-8888-4888-8888-888888888884';
+    await forge(archivePath, forged, (files, manifest) => {
+      const folder = JSON.parse(files.get(`items/${FOLDER_A}/item.json`)!.toString('utf8'));
+      const layer = (id: string, ticked: boolean) => ({
+        id: `l-${id}`,
+        source: { kind: 'data-layer', itemId: id, layerKey: 'sites' },
+        interactions: ticked ? { editingEnabled: true } : {},
+        ...(ticked ? { editableSetBy: ALICE_A } : {}),
+      });
+      const base = { ...folder, ownerId: ALICE_A, shares: [], layers: [] };
+      files.set(
+        `items/${MAP}/item.json`,
+        Buffer.from(
+          JSON.stringify({ ...base, id: MAP, type: 'map', title: 'Marked map', data: { layers: [layer(TICKED, true), layer(UNTOUCHED, false)] } }),
+        ),
+      );
+      files.set(
+        `items/${COLLECTION}/item.json`,
+        Buffer.from(
+          JSON.stringify({
+            ...base,
+            id: COLLECTION,
+            type: 'data_collection',
+            title: 'Marked collection',
+            data: { mapId: MAP, layerMarks: 'map', collectorAccess: { actions: 'add-edit', rows: 'all' }, collectorAccessSetBy: ALICE_A },
+          }),
+        ),
+      );
+      void manifest;
+    });
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    const map = (await dst.query(`SELECT id, data_json FROM item WHERE title = 'Marked map'`)).rows[0];
+    const collection = (await dst.query(`SELECT data_json FROM item WHERE title = 'Marked collection'`)).rows[0];
+    expect(collection.data_json.layerMarks).toBe('map');
+    expect(collection.data_json.collectorAccessSetBy).toBeUndefined();
+    const ticked = map.data_json.layers.find((l: { id: string }) => l.id === `l-${TICKED}`);
+    const untouched = map.data_json.layers.find((l: { id: string }) => l.id === `l-${UNTOUCHED}`);
+    expect(ticked.interactions.editingEnabled).toBe(true);
+    expect(ticked.editableSetBy).toBeUndefined();
+    expect(untouched.interactions.editingEnabled).not.toBe(true);
+    // The ticked layer is in the collection's own record, which is what lets an unnamed tick lend.
+    expect(collection.data_json.collectorMapLayers).toContain(`${TICKED}|sites`);
+  });
+
   it('a killed import is removed by the next run, which then imports once', async () => {
     const forged = join(work, 'forged-killed.zip');
     await forge(archivePath, forged, (_files, manifest) => {
