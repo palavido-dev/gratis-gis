@@ -53,7 +53,7 @@ final class MatrixQuestionTests: XCTestCase {
         ]
         let words = ReadoutWords(yes: "Yes", no: "No", notSet: "Not set", photos: { "\($0)" })
         let rows = FormReadout.rows(questions: model.questions, response: response, states: [:], words: words)
-        XCTAssertEqual(rows.first(where: { $0.id == "g" })?.value, "Pump: Working\nValve: Broken\nold: ok")
+        XCTAssertEqual(rows.first(where: { $0.id == "g" })?.value, "Pump: Working\nValve: Broken\nold: Working")
         XCTAssertEqual(rows.first(where: { $0.id == "h" })?.value, "Staff: 4")
     }
 

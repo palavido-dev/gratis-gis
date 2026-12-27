@@ -126,7 +126,8 @@ class FormReadoutTest {
       ).jsonObject,
     )
     val response = Json.parseToJsonElement("""{"g":{"r2":"bad","r1":"ok","old":"ok"}}""").jsonObject
-    assertEquals("Pump: Working\nValve: Broken\nold: ok", FormReadout.rows(form.questions, response, emptyMap(), words).single().value)
+    // A row the form no longer has reads by its id, with the label of the column it holds (here "ok" is "Working").
+    assertEquals("Pump: Working\nValve: Broken\nold: Working", FormReadout.rows(form.questions, response, emptyMap(), words).single().value)
   }
 
   @Test
