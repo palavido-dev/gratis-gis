@@ -186,6 +186,7 @@ export const fr: Partial<CatalogShape> = {
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
       signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
+      organization: { title: 'Paramètres de l’organisation', desc: 'Nom, fuseau horaire et fond de carte par défaut des nouvelles cartes.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },
@@ -1501,6 +1502,11 @@ export const fr: Partial<CatalogShape> = {
     errBestFit: 'Impossible de déterminer le meilleur choix. Choisissez vous-même la proximité.',
     errIndexNeedsField:
       'Ajoutez une couche et choisissez un champ pour l’index, ou désactivez l’index.',
+  },
+  adminOrganization: {
+    title: 'Paramètres de l’organisation',
+    pageIntro: 'Valeurs par défaut pour les cartes et le travail de terrain.',
+    mapDefaultsTitle: 'Valeurs par défaut des cartes',
   },
   mapEditor: {
     legendButton: 'Légende',
