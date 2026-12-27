@@ -239,7 +239,7 @@ export default async function ItemDetailPage(props: Props) {
   };
   try {
     [item, me] = await Promise.all([
-      apiFetch<ItemWithShares>(`/api/items/${params.id}`),
+      apiFetch<ItemWithShares>(`/api/items/${params.id}?include=layerSummary`),
       // /api/users/me serializes the full AuthUser plus profile
       // bits; orgId is always present even though older callers only
       // typed id+orgRole. Add it here so #296's view-side download

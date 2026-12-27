@@ -246,6 +246,7 @@ export async function collectionLendBasis(
   let markedTickers: AuthUser[] = [];
   // Refs of ticked layers whose named marker can no longer edit them: the tick does not count.
   const skippedTicks: string[] = [];
+  const countedTicks = new Set<string>();
   const followsMarks =
     typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data);
   if (typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data)) {
@@ -267,12 +268,13 @@ export async function collectionLendBasis(
       if (!by) {
         // A tick with no name (made before layers carried one, or imported) counts only where the owner
         // put the layer in the collection's own record, as the owner's tick.
-        if (
-          recorded.has(
-            mapLayerRef(dataLayerId, typeof src.layerKey === 'string' ? src.layerKey : undefined),
-          )
-        ) {
+        const ref = mapLayerRef(
+          dataLayerId,
+          typeof src.layerKey === 'string' ? src.layerKey : undefined,
+        );
+        if (recorded.has(ref)) {
           marked.push(l);
+          countedTicks.add(ref);
         }
         continue;
       }
@@ -294,6 +296,9 @@ export async function collectionLendBasis(
       const marker = await canEditNow.get(by);
       if (marker) {
         marked.push(l);
+        countedTicks.add(
+          mapLayerRef(dataLayerId, typeof src.layerKey === 'string' ? src.layerKey : undefined),
+        );
         tickers.set(by, marker);
       } else {
         skippedTicks.push(
@@ -341,15 +346,21 @@ export async function collectionLendBasis(
   );
   const lenders: AuthUser[] = [];
   if (setter) lenders.push(setter);
-  else if (setById && setById !== dc.ownerId) {
-    const found = await deps.principalFor(setById);
-    if (found) lenders.push(found);
-  }
   if (followsMarks) {
     for (const t of markedTickers)
       if (t.id !== dc.ownerId && !lenders.some((x) => x.id === t.id)) lenders.push(t);
   }
-  return { ok: true, owner, layerItem, sublayers, used, access, lenders, skippedTicks };
+  // A layer drawn twice, where one entry still counts, still lends: only a ref with no counting entry is paused.
+  return {
+    ok: true,
+    owner,
+    layerItem,
+    sublayers,
+    used,
+    access,
+    lenders,
+    skippedTicks: skippedTicks.filter((r) => !countedTicks.has(r)),
+  };
 }
 
 /**

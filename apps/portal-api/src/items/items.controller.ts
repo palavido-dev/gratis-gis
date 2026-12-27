@@ -679,7 +679,11 @@ export class ItemsController {
   @GuestAllowed()
   @McpReadable()
   @Get(':id')
-  async get(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
+  async get(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+    @Query('include') include?: string,
+  ) {
     let stored: Awaited<ReturnType<ItemsService['getForReader']>>;
     try {
       stored = await this.items.getForReader(user, id);
@@ -748,8 +752,9 @@ export class ItemsController {
     // What crews can do on each layer, only for the people who manage the collection (the same people who see the
     // other owner notes). Layers the viewer cannot open are counted, never named; share counts go only with
     // layers the viewer manages.
+    // It costs a permission check or two per layer, so only the collection page asks for it (?include=layerSummary).
     const layerSummary =
-      item.type === 'data_collection' && this.authSync && (canFix || this.sharing.canConfigure(user, item, item.shares ?? []))
+      item.type === 'data_collection' && include === 'layerSummary' && this.authSync && (canFix || this.sharing.canConfigure(user, item, item.shares ?? []))
         ? await this.layerSummaryFor(user, item)
         : null;
     const flags = {

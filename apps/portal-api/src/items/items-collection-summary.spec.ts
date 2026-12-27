@@ -87,6 +87,7 @@ describe('GET /items/:id for a data collection: the per-layer summary', () => {
     const out = (await controller.get(
       { id: OWNER, orgId: 'o', orgRole: 'member' } as never,
       DC,
+      'layerSummary',
     )) as {
       collectorLayerSummary?: { rows: Array<{ title: string; state: string }>; hidden: number };
     };
@@ -102,6 +103,7 @@ describe('GET /items/:id for a data collection: the per-layer summary', () => {
     const out = (await controller.get(
       { id: READER, orgId: 'o', orgRole: 'member' } as never,
       DC,
+      'layerSummary',
     )) as {
       collectorLayerSummary?: { rows: Array<{ title: string }>; hidden: number };
     };
@@ -110,11 +112,21 @@ describe('GET /items/:id for a data collection: the per-layer summary', () => {
     expect(JSON.stringify(out.collectorLayerSummary)).not.toContain('Secret');
   });
 
+  it('is worked out only when the page asks for it', async () => {
+    const { controller } = build(true);
+    const out = (await controller.get(
+      { id: OWNER, orgId: 'o', orgRole: 'member' } as never,
+      DC,
+    )) as Record<string, unknown>;
+    expect(out.collectorLayerSummary).toBeUndefined();
+  });
+
   it('is not sent to someone who only reads the collection', async () => {
     const { controller } = build(false);
     const out = (await controller.get(
       { id: READER, orgId: 'o', orgRole: 'member' } as never,
       DC,
+      'layerSummary',
     )) as Record<string, unknown>;
     expect(out.collectorLayerSummary).toBeUndefined();
   });

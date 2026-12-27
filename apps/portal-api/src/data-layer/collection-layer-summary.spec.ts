@@ -221,6 +221,16 @@ describe('collectionLayerSummary', () => {
       expect(r.rows[0]).toMatchObject({ state: 'paused', pause: 'marker' });
     });
 
+    it('does not pause a layer drawn twice when one entry still counts', async () => {
+      const r = await summary(
+        [entry(A, true, 'marker'), entry(A, true, 'owner')],
+        { data: marked },
+        open,
+        { cannotEdit: { marker: [A] } },
+      );
+      expect(r.rows.map((x) => x.state)).toEqual(['crews']);
+    });
+
     it('pauses a layer when the owner and the setter hold different areas', async () => {
       const r = await summary(
         [entry(A, true, 'owner')],
