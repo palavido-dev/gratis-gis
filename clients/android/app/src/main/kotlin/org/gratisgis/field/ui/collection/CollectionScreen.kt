@@ -128,7 +128,8 @@ fun CollectionScreen(
   )
   val actions = CollectionPageActions(
     newRecord = { index -> s.formLayers.getOrNull(index)?.let(onNewRecord) },
-    startOnline = { viewModel.prepareOnline { } },
+    // One tap: fetch the forms, then open the form. When the collection has several forms, the page shows a button for each.
+    startOnline = { viewModel.prepareOnline { viewModel.state.value.formLayers.singleOrNull()?.let(onNewRecord) } },
     openMap = onOpenMap,
     openOutbox = onOpenOutbox,
     showDrafts = showDrafts,

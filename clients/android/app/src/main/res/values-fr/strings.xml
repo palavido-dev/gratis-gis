@@ -66,7 +66,6 @@
     <string name="collection_draft_unknown_layer">Entité</string>
     <string name="collection_new_survey">Nouveau relevé</string>
     <string name="collection_new_named">Nouveau : %1$s</string>
-    <string name="collection_start_online">Commencer sans télécharger</string>
     <string name="collection_waiting_title">En attente d\'envoi</string>
     <string name="collection_queued_row">%1$s, %2$s, en file depuis %3$s</string>
     <plurals name="collections_drafts">

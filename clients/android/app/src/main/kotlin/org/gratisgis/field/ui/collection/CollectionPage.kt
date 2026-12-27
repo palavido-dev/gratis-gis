@@ -154,12 +154,13 @@ internal fun CollectionPageContent(
           )
         }
       } else if (!p.hasLayers) {
-        // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
+        // Nothing on the device to fill in yet: one tap fetches the forms (no records, no map) and opens the form.
         PrimaryButton(
-          text = stringResource(R.string.collection_start_online),
+          text = stringResource(R.string.collection_new_survey),
           onClick = a.startOnline,
           enabled = !p.busy && !p.preparing && p.online,
           loading = p.preparing,
+          icon = FieldIcons.plus,
           modifier = Modifier.fillMaxWidth().testTag("collection.start_online"),
         )
         if (!p.online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)

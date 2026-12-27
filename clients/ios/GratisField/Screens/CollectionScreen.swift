@@ -176,6 +176,8 @@ private struct CollectionContent: View {
                 preparing = false
                 await loadStart()
                 await list.refreshLocal()
+                // One form: open it now. Several: the page now shows a button for each.
+                if ok, info.targets.count == 1 { openNew(info.targets[0]) }
             }
         }
         a.openMap = { router.push(.map(collectionId: collectionId)) }

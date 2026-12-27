@@ -74,7 +74,6 @@
     <string name="collection_draft_unknown_layer">Feature</string>
     <string name="collection_new_survey">New survey</string>
     <string name="collection_new_named">New %1$s</string>
-    <string name="collection_start_online">Start without downloading</string>
     <string name="collection_waiting_title">Waiting to send</string>
     <string name="collection_queued_row">%1$s, %2$s, queued %3$s</string>
     <plurals name="collections_drafts">
