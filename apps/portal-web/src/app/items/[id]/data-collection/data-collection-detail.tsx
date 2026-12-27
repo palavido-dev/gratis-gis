@@ -127,7 +127,7 @@ export function DataCollectionDetail({
     <section className="rounded-md border border-border bg-surface-1 p-4">
       <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
         <MapIcon className="h-3.5 w-3.5" />
-        Deployed map
+        {t('collectorAccess.mapTitle')}
       </h3>
       {mapItem === undefined ? (
         <div className="flex items-center gap-2 text-xs text-muted">
@@ -234,7 +234,9 @@ export function DataCollectionDetail({
           canEdit={canEdit}
           layers={
             layerSummary
-              ? layerSummary.rows.map((r) => ({ ref: r.ref, title: r.title }))
+              ? layerSummary.rows
+                  .filter((r) => r.state !== 'view-only' || r.ownEditors > 0)
+                  .map((r) => ({ ref: r.ref, title: r.title }))
               : bindings.map(([key]) => ({ ref: `|${key}`, title: key }))
           }
         />

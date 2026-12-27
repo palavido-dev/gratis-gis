@@ -3983,7 +3983,8 @@ export const en = {
     switchedOff:
       'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro: "Applies to everyone this collection is shared with. People who can already edit a layer keep that access.",
-    actionsNone: 'Nothing extra (only people with edit access to the layers can collect)',
+    actionsNone: 'Nothing extra',
+    mapTitle: 'Map',
     actionsLabel: 'Collectors can',
     actionsAdd: 'Add records only',
     actionsAddEdit: 'Add and edit records',
@@ -4002,7 +4003,7 @@ export const en = {
     crewsAddEditDelete: "Crews can add, edit and delete records",
     stateRetick: "Editing is paused until this layer is marked editable on the map again.",
     stateWaiting: "Editing is paused until you save these settings.",
-    stateOwn: "Only people who can edit the layer themselves",
+    stateOwn: "Only people with their own edit access",
     crewsView: "Crews can view",
     changeOnMap: "Change on the map",
     ownEditorsOne: "1 person or group can also edit it directly",
