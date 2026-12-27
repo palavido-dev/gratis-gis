@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: when a form's author removes a question, an answer to it that was already captured on a device is no longer dropped when the response is sent. It is kept with the response, shown to the form owner under Receipts, and deleted with the response. Answers to questions removed before this release are kept only as text, so a photo among them is kept in storage but not shown on the layer record. Photos kept this way are not added to the layer's attachments; the form owner and organization admins open them from the Receipts list, and they are cleared by the orphan purge once the form is deleted.
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 
 - Upgrading: after an upgrade the server brings the engine stamp of every saved form up to date once, in the background. Some older forms (those saved before the repeat minimum, required signature and similar rules were registered) will now correctly ask an older phone app to update, where before the app opened them and the server later refused the record. Nothing about the forms themselves changes, and their last-edited time does not move. A form that cannot be updated is tried again daily.

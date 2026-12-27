@@ -340,7 +340,7 @@ describe('FormsService.submit cleaning', () => {
     linkedLayerId: LAYER_ID,
   };
 
-  it('drops hidden answers and unknown keys before storing and mirroring', async () => {
+  it('drops hidden answers before storing and mirroring, and keeps unknown keys apart', async () => {
     const m = makeMocks({ formData: schema });
     await m.service.submit('form-1', makeUser(), {
       ...VALID_DTO,
@@ -357,7 +357,15 @@ describe('FormsService.submit cleaning', () => {
         { data: { response: Record<string, unknown> } },
       ]
     )[0].data.response;
-    expect(stored).toEqual({ kind: 'tree', grp: [{ result: 'ok' }] });
+    // Hidden answers drop. Keys the form never had are kept as plain
+    // text under the reserved key, not as answers.
+    expect(stored).toEqual({
+      kind: 'tree',
+      grp: [{ result: 'ok' }],
+      __retained: {
+        unrecognized: { injected: '<script>', 'grp[0].extra': 'x' },
+      },
+    });
     await flush();
     const props = (
       m.dataLayerFeatures.insertFeatures.mock.calls[0] as unknown as [
@@ -368,6 +376,24 @@ describe('FormsService.submit cleaning', () => {
     )[2][0]!.properties;
     expect(props).not.toHaveProperty('detail');
     expect(props).not.toHaveProperty('injected');
+    expect(props).not.toHaveProperty('__retained');
+  });
+
+  it('keeps the answer to a question removed since capture, as sent', async () => {
+    const m = makeMocks({ formData: { ...schema, retiredQuestionIds: ['notes'] } });
+    await m.service.submit('form-1', makeUser(), {
+      ...VALID_DTO,
+      response: { kind: 'tree', notes: 'seen at dusk' },
+    });
+    const stored = (
+      m.prisma.formSubmission.create.mock.calls[0] as unknown as [
+        { data: { response: Record<string, unknown> } },
+      ]
+    )[0].data.response;
+    expect(stored).toEqual({
+      kind: 'tree',
+      __retained: { removed: { notes: 'seen at dusk' } },
+    });
   });
 });
 
@@ -502,5 +528,83 @@ describe('FormsService access by organization', () => {
     await expect(m.service.count('form-1', makeUser())).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('FormsService.keptFile', () => {
+  const ORG1 = '11111111-1111-4111-8111-111111111111';
+  const ORG2 = '22222222-2222-4222-8222-222222222222';
+  const KEY = `feature-attachment/o/${ORG1}/photo-1.jpg`;
+  const OTHER_ORG_KEY = `feature-attachment/o/${ORG2}/photo-2.jpg`;
+  const descriptor = (key: string) => ({
+    name: 'p.jpg',
+    mimeType: 'image/jpeg',
+    sizeBytes: 10,
+    url: 'u',
+    key,
+  });
+  const stored = (over: Record<string, unknown> = {}) => ({
+    response: { __retained: { removed: { photo: [descriptor(KEY)] } } },
+    verifiedAttachmentKeys: [KEY],
+    ...over,
+  });
+  const owner = (): AuthUser => ({ ...makeUser(), id: 'owner-1', orgId: ORG1 }) as AuthUser;
+  const admin = (): AuthUser =>
+    ({ ...makeUser(), id: 'admin-1', orgId: ORG1, orgRole: 'admin' }) as AuthUser;
+  const reader = (): AuthUser => ({ ...makeUser(), orgId: ORG1 }) as AuthUser;
+  const make = (sub: unknown = stored()) => {
+    const m = makeMocks({ form: { orgId: ORG1 } });
+    m.prisma.formSubmission.findFirst.mockImplementation((async () => sub) as never);
+    return m;
+  };
+
+  it('opens a kept file for the form owner and for an org admin', async () => {
+    for (const who of [owner(), admin()]) {
+      const got = await make().service.keptFile('form-1', 'sub-1', KEY, who);
+      expect(got).toMatchObject({ storageKey: KEY, fileName: 'p.jpg', orgId: ORG1 });
+    }
+  });
+
+  it('refuses someone who can only read the form or the layer', async () => {
+    await expect(make().service.keptFile('form-1', 'sub-1', KEY, reader())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('answers not found for a person in another organization', async () => {
+    const other = { ...admin(), orgId: ORG2 } as AuthUser;
+    await expect(make().service.keptFile('form-1', 'sub-1', KEY, other)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a key the response names but the server never verified', async () => {
+    const m = make(stored({ verifiedAttachmentKeys: [] }));
+    await expect(m.service.keptFile('form-1', 'sub-1', KEY, owner())).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a made-up response that names a file from another organization', async () => {
+    const m = make({
+      response: { __retained: { removed: { photo: [descriptor(OTHER_ORG_KEY)] } } },
+      verifiedAttachmentKeys: [OTHER_ORG_KEY],
+    });
+    await expect(m.service.keptFile('form-1', 'sub-1', OTHER_ORG_KEY, owner())).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a key that is not among the kept answers, or only in plain text', async () => {
+    const asText = make({
+      response: { __retained: { unrecognized: { photo: JSON.stringify([descriptor(KEY)]) } } },
+      verifiedAttachmentKeys: [KEY],
+    });
+    await expect(asText.service.keptFile('form-1', 'sub-1', KEY, owner())).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(
+      make().service.keptFile('form-1', 'sub-1', `feature-attachment/o/${ORG1}/other.jpg`, owner()),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

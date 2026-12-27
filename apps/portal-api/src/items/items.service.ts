@@ -58,6 +58,12 @@ import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
 import { savePins } from '../data-layer/layer-rule-pins-save.js';
+import {
+  assertNoReservedQuestionIds,
+  nextRetiredIds,
+  RETIRED_IDS_KEY,
+  withoutRetiredIds,
+} from '../forms/submission-orphans.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -2156,6 +2162,7 @@ export class ItemsService {
           && formData.linkedLayerId.length > 0;
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
+      assertNoReservedQuestionIds(formData);
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
       clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
@@ -2183,7 +2190,9 @@ export class ItemsService {
       // Same server-state rule as the link above: the engine version
       // a form needs is derived from its content on every write and
       // never taken from the client.
-      resolvedData = stampFormEngineVersion(resolvedData) as Prisma.InputJsonValue;
+      resolvedData = stampFormEngineVersion(
+        withoutRetiredIds(resolvedData),
+      ) as Prisma.InputJsonValue;
       clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(resolvedData);
       assertFormNotifyLimits(resolvedData);
@@ -4069,6 +4078,11 @@ export class ItemsService {
           merged.linkedLayerKey = prevData.linkedLayerKey;
         }
       }
+      assertNoReservedQuestionIds(merged);
+      // Question ids the form used to have, so a response still queued
+      // on a device is kept when its question was removed. Server
+      // state: a client-supplied value is replaced.
+      merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
