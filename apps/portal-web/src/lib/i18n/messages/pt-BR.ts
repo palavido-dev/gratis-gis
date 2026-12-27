@@ -2236,7 +2236,8 @@ export const ptBR: Partial<CatalogShape> = {
       'Abre o designer de layout de impressão com este mapa já conectado aos elementos Mapa, Legenda, Escala e Seta de norte.',
     pickSection: 'Usar um layout existente',
     pickEmpty:
-      'Ainda não há layouts de impressão disponíveis. Use "Criar um novo layout" acima para criar um.',
+      'Ainda não há layouts de impressão disponíveis. Use "Criar um novo layout" abaixo para criar um.',
+    pickEmptyNoCreate: 'Ainda não há layouts de impressão disponíveis para você. Peça ao proprietário do mapa ou a um administrador para compartilhar um.',
     layoutPreview: 'Layout',
     layoutPreviewHint:
       'Passe o mouse sobre um layout para ver a estrutura da página.',

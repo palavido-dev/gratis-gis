@@ -2241,7 +2241,8 @@ export const fr: Partial<CatalogShape> = {
       'Ouvre le concepteur de mise en page avec cette carte déjà connectée aux éléments Carte, Légende, Échelle et Rose des vents.',
     pickSection: 'Utiliser une mise en page existante',
     pickEmpty:
-      "Aucune mise en page d'impression pour le moment. Utilisez « Créer une nouvelle mise en page » ci-dessus pour en créer une.",
+      "Aucune mise en page d'impression pour le moment. Utilisez « Créer une nouvelle mise en page » ci-dessous pour en créer une.",
+    pickEmptyNoCreate: "Aucune mise en page d'impression n'est disponible pour vous. Demandez au propriétaire de la carte ou à un administrateur d'en partager une.",
     layoutPreview: 'Mise en page',
     layoutPreviewHint:
       'Survolez une mise en page pour voir la structure de la page.',
