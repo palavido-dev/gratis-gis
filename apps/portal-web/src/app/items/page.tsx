@@ -400,6 +400,7 @@ export default async function ItemsPage(props: Props) {
             />))
           ) : (
             <ItemsView
+              scope={scope}
               items={items}
               currentUser={me}
               folders={folders}
