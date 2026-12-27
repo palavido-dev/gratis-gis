@@ -28,4 +28,11 @@ describe('shouldZoomToFirstLayer', () => {
     expect(shouldZoomToFirstLayer({ ...base, map: { ...fresh, center: [1, 2] } })).toBe(false);
     expect(shouldZoomToFirstLayer({ ...base, map: { ...fresh, defaultExtentBoundaryId: 'b' } })).toBe(false);
   });
+  it('reads the live camera: a search result then a second layer does not zoom away', () => {
+    // First layer was empty (no zoom). The person then searched and the
+    // camera flew to a result; the map state still holds the default
+    // view. The rule is fed the live camera, which has moved.
+    const live = { ...fresh, center: [-122.4, 37.8] as [number, number], zoom: 15 };
+    expect(shouldZoomToFirstLayer({ ...base, map: live })).toBe(false);
+  });
 });

@@ -1748,7 +1748,13 @@ export function MapEditor({
         alreadyDone: autoZoomDone.current,
         userMoved: userMovedCamera.current,
         openedWithLayers: openedWithLayers.current,
-        map: mapRefForProfile.current,
+        // The live camera, not the map state: a search result or a
+        // zoom-to moves the view without touching the state, and a
+        // view the person just chose must not be zoomed away from.
+        map: {
+          ...mapRefForProfile.current,
+          ...(canvasRef.current?.getCamera() ?? {}),
+        },
       })
     ) {
       return;
