@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.feature.forms.model.HotspotPoints
 import org.gratisgis.field.feature.forms.model.QuestionKind
 
 /** One line of a record read back: the question's label and its answer as text. */
@@ -33,6 +34,8 @@ data class ReadoutWords(
   val notSet: String,
   /** What a stored file with no name is called. */
   val unnamedFile: String = "File",
+  /** An image hotspot's answer: how many points are placed, and how many the question allows. */
+  val points: (Int, Int) -> String = { n, max -> "$n / $max" },
   val photos: (Int) -> String,
 )
 
@@ -124,6 +127,7 @@ object FormReadout {
       QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
+      QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
       QuestionKind.IMAGE_CHOICE ->
         if (q.multi) AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) } else label(q, AnswerCodec.toText(answer))
       QuestionKind.SELECT_MANY, QuestionKind.RANKING -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }

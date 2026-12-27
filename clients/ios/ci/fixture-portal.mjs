@@ -51,6 +51,8 @@ let attachments = 0;
 let storedFiles = 0;
 // Whether the form carries a slider question (/__fixture/set?slider=1). The iPhone tests alone ask for it.
 let withSlider = false;
+// Whether the form carries an image hotspot question with an inline picture (/__fixture/set?hotspot=1). The iPhone tests alone ask for it.
+let withHotspot = false;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
 const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
@@ -208,6 +210,7 @@ function itemsRoute(req, res, url, body, parts) {
       // A document question, only for the tests that take a stored file off a record (it lengthens every form).
       if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
+      if (withHotspot) form.data.questions.push({ id: 'spot', type: 'image-hotspot', label: 'Spot', imageUrl: `data:image/png;base64,${PHOTO_PNG.toString('base64')}`, maxPoints: 3 });
       return ok(res, JSON.stringify(form));
     }
     if (id === IDS.dataLayer) {
@@ -316,12 +319,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
         if (seenCalls.size > 500) seenCalls.delete(seenCalls.values().next().value);
       }
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };
