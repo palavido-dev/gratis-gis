@@ -143,6 +143,7 @@ fun FormCaptureScreen(
         onSaveSignature = viewModel::saveSignature,
         onScanBarcode = { question -> overlay = FormOverlay.Scan(question) },
         onRecordAudio = { question -> overlay = FormOverlay.Audio(question, viewModel.question(question)?.maxDurationSec) },
+        fileRoom = viewModel::fileRoom,
         onPickFile = { question, accept ->
           pickingFor = question
           picker.launch(AcceptFilter.mimeTypes(accept).toTypedArray())
