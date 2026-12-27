@@ -124,6 +124,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, 
     }
     // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which one to open.
     var versionTick by remember { mutableIntStateOf(0) }
+    var versionOpen by remember { mutableIntStateOf(0) }
     val otherVersion by produceState<FiledUnderAnotherAddress?>(null, environment, rows, versionTick) { value = environment.otherVersionKept() }
     otherVersion?.let { note ->
       Row(
@@ -142,8 +143,16 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, 
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.clickable(role = Role.Button) {
-            scope.launch { environment.switchToOtherVersion(); versionTick++ }
+            scope.launch { versionOpen = environment.switchToOtherVersion(); versionTick++ }
           }.testTag("outbox.other_version_switch"),
+        )
+      }
+      if (versionOpen > 0) {
+        Text(
+          stringResource(R.string.outbox_other_version_open),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.other_version_open"),
         )
       }
     }

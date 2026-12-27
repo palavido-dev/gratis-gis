@@ -118,10 +118,13 @@ interface AddressMoveDao {
     }
   }
 
-  /** Trade the two versions of each such record, so the one that was kept aside becomes the one the record opens with. */
+  /**
+   * Trade the two versions of each such record, so the one that was kept aside becomes the one the record opens with. A record
+   * whose kept edit is in [open] (an edit screen holds it and will write it) is left alone. Returns how many were traded.
+   */
   @Transaction
-  suspend fun swapOtherVersions(userId: String, from: String, to: String, at: String): Int {
-    val pairs = otherVersions(userId, from, to)
+  suspend fun swapOtherVersions(userId: String, from: String, to: String, at: String, open: Set<String> = emptySet()): Int {
+    val pairs = otherVersions(userId, from, to).filter { it.oldKey !in open && it.newKey !in open }
     for (pair in pairs) {
       val old = keptRow(pair.oldKey) ?: continue
       val current = keptRow(pair.newKey) ?: continue

@@ -78,8 +78,11 @@ interface OutboxEnvironment {
   /** Records whose unfinished edit exists in two versions, one made at an earlier address. Both are kept; the default has none. */
   suspend fun otherVersionKept(): FiledUnderAnotherAddress? = null
 
-  /** Open the other version of those records instead (the two trade places; doing it again trades back). */
-  suspend fun switchToOtherVersion() {}
+  /**
+   * Open the other version of those records instead (the two trade places; doing it again trades back). Returns how many were left
+   * alone because an edit screen has them open; the Outbox tells the person to close it first.
+   */
+  suspend fun switchToOtherVersion(): Int = 0
 
   /** Hand the saved copies to the system share sheet (nothing else: no cloud picker, no schedule). The default does nothing. */
   fun shareRescueFiles(files: List<java.io.File>) {}

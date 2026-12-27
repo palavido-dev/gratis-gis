@@ -127,6 +127,17 @@ class AddressMoveTest {
   }
 
   @Test
+  fun aRecordWhoseEditIsOpenOnAScreenIsNotSwitched() = runBlocking {
+    val oldKey = EditDraftKeys.record(AccountScope("u1", old), "c1", "dl", "pts", "g1")
+    val newKey = EditDraftKeys.record(AccountScope("u1", new), "c1", "dl", "pts", "g1")
+    db.forms().upsert(FormEntity(oldKey, "earlier", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(newKey, "later", null, "2026-12-25T10:05:00Z"))
+    assertEquals(0, db.addressMoves().swapOtherVersions("u1", old, new, "2026-12-26T00:00:00Z", open = setOf(newKey)))
+    assertEquals("later", db.forms().get(newKey)?.schemaJson)
+    assertEquals("earlier", db.forms().get(oldKey)?.schemaJson)
+  }
+
+  @Test
   fun workAlreadyUnderTheCurrentAddressIsNotFiledElsewhere() = runBlocking {
     db.queue().upsert(queued("q1", "c1", "u1", new))
     assertEquals(emptyList<FiledElsewhere>(), db.addressMoves().filedElsewhere("u1", new))
