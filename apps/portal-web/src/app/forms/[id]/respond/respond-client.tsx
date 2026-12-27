@@ -8,6 +8,7 @@ import { FormRuntime, type SubmitOutcome } from '@/components/form-runtime';
 import {
   classifySendStatus,
   drain,
+  effectiveStatus,
   getQueuedRow,
   listQueued,
   queueSubmission,
@@ -310,13 +311,13 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                     {r.needsSignIn ? (
                       <span className="block text-2xs text-warn">{t('formOutbox.signInNote')}</span>
                     ) : null}
-                    {r.status === 'failed' && r.lastError ? (
+                    {effectiveStatus(r) === 'failed' && r.lastError ? (
                       <span className="block break-words text-2xs text-warn">
                         {t('formOutbox.reason', { reason: reasonText(r.lastError) })}
                       </span>
                     ) : null}
                   </span>
-                  {r.status === 'failed' && !isAnonymousSubmission(r) ? (
+                  {effectiveStatus(r) === 'failed' && !isAnonymousSubmission(r) ? (
                     <button
                       type="button"
                       disabled={draining}
@@ -345,7 +346,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                           : 'bg-surface-2 text-muted'
                       }`}
                     >
-                      {r.status === 'failed'
+                      {effectiveStatus(r) === 'failed'
                         ? t('formOutbox.statusFailed')
                         : r.status === 'sending'
                           ? t('formOutbox.statusSending')

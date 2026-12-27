@@ -258,7 +258,7 @@ export async function queueCorrection(opts: {
     const get = store.get(opts.replaces);
     get.onsuccess = () => {
       const old = get.result as QueuedSubmission | undefined;
-      if (old && old.status === 'failed') store.delete(opts.replaces);
+      if (old && effectiveStatus(old) === 'failed') store.delete(opts.replaces);
     };
     t.oncomplete = () => resolve();
     t.onerror = () => reject(t.error);
@@ -292,6 +292,27 @@ async function listPending(): Promise<QueuedSubmission[]> {
 }
 
 /**
+ * True for a stored failure that was not a refusal: the reason starts
+ * with a 401, 408, 429 or 5xx status (the background sender writes
+ * "502 ..."), or reads like a network error (older pages stored
+ * "Failed to fetch" as a refusal). Such a row is treated as waiting:
+ * it is sent again with its same id and offers no Edit button.
+ */
+export function failureWasNotARefusal(lastError: string | undefined): boolean {
+  const text = (lastError ?? '').trim();
+  if (!text) return false;
+  if (/^(401|408|429|5\d\d)\b/.test(text)) return true;
+  return /failed to fetch|networkerror|network request failed|load failed|network error|timed? ?out|connection (?:reset|refused|closed)|ERR_(?:INTERNET|NETWORK|CONNECTION)/i.test(text);
+}
+
+/** 'failed' only for a real refusal; a stored failure that was not one counts as waiting. */
+export function effectiveStatus(
+  row: Pick<QueuedSubmission, 'status' | 'lastError'>,
+): QueuedSubmission['status'] {
+  return row.status === 'failed' && failureWasNotARefusal(row.lastError) ? 'queued' : row.status;
+}
+
+/**
  * What to tell the person after a send attempt, from the row as it is
  * stored now. A missing row is treated as sent (it was pruned or
  * removed); a row still waiting is "saved on the device", not a
@@ -302,7 +323,7 @@ export function outcomeOfRow(
   shorten: (raw: string | undefined) => string = (r) => r ?? '',
 ): { kind: 'sent' } | { kind: 'saved'; signIn?: boolean } | { kind: 'failed'; reason: string } {
   if (!row || row.status === 'sent') return { kind: 'sent' };
-  if (row.status === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
+  if (effectiveStatus(row) === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
   return row.needsSignIn ? { kind: 'saved', signIn: true } : { kind: 'saved' };
 }
 
