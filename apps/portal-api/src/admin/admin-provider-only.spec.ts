@@ -123,15 +123,28 @@ describe('AdminSecurityController provider-only switch', () => {
     }
   });
 
-  it('turns on for an admin who came through the provider', async () => {
-    await ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' });
+  it('turns on for an admin who came through the provider, with an emergency admin', async () => {
+    await ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(false);
     expect(kc.setAccountLinking).toHaveBeenCalledWith('entra');
     expect(prisma.organization.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: 'entra', breakGlassUserId: null }) }),
+      expect.objectContaining({ data: expect.objectContaining({ signInProviderOnly: 'entra' }) }),
     );
     expect(providerOnly.invalidate).toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'admin.security', targetType: 'provider_only' }));
+  });
+
+  it('refuses to turn on without an emergency admin, unless the operator named one', async () => {
+    await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(
+      /Choose an emergency admin/,
+    );
+    expect(kc.setAccountLinking).not.toHaveBeenCalled();
+    process.env.GRATIS_BREAK_GLASS_USER = 'ops-rescue';
+    try {
+      await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).resolves.toBeDefined();
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
   });
 
   it('still needs the provider sign-in when a break-glass admin is named', async () => {

@@ -61,7 +61,8 @@ function accountRole(attrs: Record<string, string[]> | undefined): OrgRole {
  */
 export async function mappingImpact(
   prisma: PrismaService,
-  keycloak: Pick<KeycloakAdminService, 'getUser' | 'findUsersByAttribute'>,
+  keycloak: Pick<KeycloakAdminService, 'getUser' | 'findUsersByAttribute'> &
+    Partial<Pick<KeycloakAdminService, 'isLinkedToProvider'>>,
   orgId: string,
   mapping: IdpGroupMapping | null,
 ): Promise<MappingImpact> {
@@ -93,9 +94,17 @@ export async function mappingImpact(
     cursor = page[page.length - 1]!.id;
   }
 
+  // A person is proven for the required provider when the portal saw them
+  // sign in through it, or when their Keycloak account is already linked to it.
+  const proven = async (row: { id: string; subject?: string | null; lastProviderAlias: string | null }): Promise<boolean> => {
+    if (required === null || row.lastProviderAlias === required) return true;
+    return (await keycloak.isLinkedToProvider?.(row.subject ?? row.id, required)) === true;
+  };
+
   const admins: AdminStatus[] = [];
   let working = 0;
   let unproven = 0;
+  let unknownGroups = 0;
   for (const row of rows) {
     const base = { id: row.id, username: row.username, fullName: row.fullName };
     const kc = await keycloak.getUser(row.subject ?? row.id).catch(() => null);
@@ -106,11 +115,13 @@ export async function mappingImpact(
     if (keeps) {
       admins.push({ ...base, status: 'keeps', groups });
       if (!isEmergency(row)) {
-        if (required === null || row.lastProviderAlias === required) working += 1;
+        if (await proven(row)) working += 1;
         else unproven += 1;
       }
     } else {
-      admins.push({ ...base, status: kc !== null && groups.length > 0 ? 'loses' : 'unknown', groups });
+      const status = kc !== null && groups.length > 0 ? 'loses' : 'unknown';
+      admins.push({ ...base, status, groups });
+      if (status === 'unknown' && !isEmergency(row)) unknownGroups += 1;
     }
   }
 
@@ -124,7 +135,7 @@ export async function mappingImpact(
     const lowered = names.length
       ? await prisma.user.findMany({
           where: { orgId, username: { in: names }, orgRole: { not: 'admin' }, deletedAt: null, disabledAt: null },
-          select: { id: true, username: true, fullName: true, lastProviderAlias: true },
+          select: { id: true, subject: true, username: true, fullName: true, lastProviderAlias: true },
         })
       : [];
     const byName = new Map(flagged.map((u) => [u.username, u]));
@@ -133,7 +144,7 @@ export async function mappingImpact(
       const kc = byName.get(row.username);
       if (roleAfter(kc?.attributes?.idp_groups ?? [], accountRole(kc?.attributes)) === 'admin') {
         gains.push({ username: row.username, fullName: row.fullName });
-        if (required === null || row.lastProviderAlias === required) working += 1;
+        if (await proven(row)) working += 1;
         else unproven += 1;
       }
     }
@@ -142,6 +153,10 @@ export async function mappingImpact(
     gainsUnknown = true;
   }
 
+  // Nobody is known to work. If some admins are only unproven for the
+  // provider, or their groups are not known yet (they have not signed in),
+  // that is a question to confirm, not a refusal.
   const none = rows.length > 0 && working === 0;
-  return { admins, gains, gainsUnknown, noWorkingAdmin: none && unproven === 0, unprovenOnly: none && unproven > 0 };
+  const doubtful = unproven > 0 || unknownGroups > 0;
+  return { admins, gains, gainsUnknown, noWorkingAdmin: none && !doubtful, unprovenOnly: none && doubtful };
 }

@@ -413,6 +413,14 @@ export class AdminSecurityController {
           '.',
       );
     }
+    // An emergency admin is required: the one account that can sign in with a
+    // password if the provider is down. A server operator can name one with
+    // GRATIS_BREAK_GLASS_USER instead.
+    if (breakGlassId === null && !process.env.GRATIS_BREAK_GLASS_USER?.trim()) {
+      throw new BadRequestException(
+        'Choose an emergency admin before requiring the provider. It is the one account that can sign in with a password if the provider is down.',
+      );
+    }
     await this.keycloak.setAccountLinking(alias);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({
@@ -512,7 +520,7 @@ export class AdminSecurityController {
     if (impact.noWorkingAdmin) {
       throw new ConflictException({
         message:
-          'This would leave the organization without an admin who can run it. Give someone admin by hand in Admin > Users first, or add yourself to the group mapped to admin.',
+          'This would leave the organization without an admin who can run it. Sign in once through this provider with an account that stays an admin first, give someone admin by hand in Admin > Users, or add yourself to the group mapped to admin.',
         code: 'no_working_admin',
         ...impactBody(impact, actorId),
       });

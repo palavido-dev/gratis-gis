@@ -11,9 +11,11 @@ describe('group mapping: who gains and who loses admin', () => {
   let rows: Array<{ id: string; subject: string; username: string; fullName: string; isProtected: boolean; orgRole: string; lastProviderAlias: string | null }>;
   let accts: Record<string, Acct>;
   let required: string | null = null;
+  let linked: Set<string> = new Set();
   const kc = {
     listIdentityProviders: jest.fn(async () => [{ alias: 'entra' }]),
     ensureGroupClaim: jest.fn(async () => undefined),
+    isLinkedToProvider: jest.fn(async (id: string) => linked.has(id)),
     getUser: jest.fn(async (id: string) => ({
       id,
       attributes: { idp_groups: accts[id]!.groups, org_role: [accts[id]!.role] },
@@ -50,6 +52,7 @@ describe('group mapping: who gains and who loses admin', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     required = null;
+    linked = new Set();
     rows = [row('me'), row('ann'), row('bg')];
     accts = {
       'kc-me': { groups: [], role: 'admin' },
@@ -144,6 +147,25 @@ describe('group mapping: who gains and who loses admin', () => {
     expect(ok.noWorkingAdmin).toBe(false);
     expect(ok.unprovenOnly).toBe(false);
     // Only the unproven admin is left: confirm, do not refuse.
+    rows = [row('me'), row('bg')];
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.noWorkingAdmin).toBe(false);
+    expect(out.unprovenOnly).toBe(true);
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
+  });
+
+  it('an admin already linked to the provider in Keycloak counts as working', async () => {
+    required = 'entra';
+    rows = [row('me'), row('bg')];
+    accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
+    linked = new Set(['kc-me']);
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.noWorkingAdmin).toBe(false);
+    expect(out.unprovenOnly).toBe(false);
+  });
+
+  it('only unknown groups ask for a confirmation, they do not refuse', async () => {
+    // Nobody has signed in through the provider yet, so no admin has groups on record.
     rows = [row('me'), row('bg')];
     const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
     expect(out.noWorkingAdmin).toBe(false);
