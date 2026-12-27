@@ -6,12 +6,14 @@ protocol TokenProviding {
     func accessToken() async -> String?
     func refreshAccessToken() async -> String?
     /// Told about the portal's answers (status, and the body's `code` if any), so the session can notice the portal
-    /// saying the account was removed. Cheap, never throws. The default ignores it.
-    func noteResponse(status: Int, code: String?) async
+    /// saying the account was removed. `token` is the access token the request carried, so an answer to an old request is not
+    /// taken for the current session. Cheap, never throws. The default ignores it.
+    func noteResponse(status: Int, code: String?, token: String?) async
 }
 
 extension TokenProviding {
-    func noteResponse(status: Int, code: String?) async {}
+    func noteResponse(status: Int, code: String?, token: String?) async {}
+    func noteResponse(status: Int, code: String?) async { await noteResponse(status: status, code: code, token: nil) }
 }
 
 extension AuthSession: TokenProviding {}
@@ -257,7 +259,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         if http.statusCode == 304 { return .notModified }
         guard http.statusCode < 400 else {
             let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
-            throw await failed(data, http)
+            throw await failed(data, http, token: token)
         }
         var last = ""
         var tooLargeLimit: Int?
@@ -352,7 +354,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         guard result.response.statusCode < 400 else {
             let body = (try? Data(contentsOf: result.file)) ?? Data()
             try? FileManager.default.removeItem(at: result.file)
-            throw await failed(body, result.response)
+            throw await failed(body, result.response, token: token)
         }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: result.file, to: destination)
@@ -529,7 +531,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             token = fresh
             (data, response) = try await get()
         }
-        guard response.statusCode < 400 else { throw await failed(data, response) }
+        guard response.statusCode < 400 else { throw await failed(data, response, token: token) }
         await tokens.noteResponse(status: response.statusCode, code: nil)
         return data
     }
@@ -668,7 +670,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             if ignoreCache { again.cachePolicy = .reloadIgnoringLocalCacheData }
             (data, response) = try await perform(again)
         }
-        guard response.statusCode < 400 else { throw await failed(data, response) }
+        guard response.statusCode < 400 else { throw await failed(data, response, token: token) }
         await tokens.noteResponse(status: response.statusCode, code: nil)
         return (data, response)
     }
@@ -683,11 +685,11 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     }
 
     /// The error for a refused answer, after telling the session about it (see `TokenProviding.noteResponse`).
-    private func failed(_ data: Data, _ response: HTTPURLResponse) async -> PortalError {
+    private func failed(_ data: Data, _ response: HTTPURLResponse, token: String? = nil) async -> PortalError {
         let err = Self.error(from: data, response: response)
         var code: String?
         if case .auth(_, _, let c) = err { code = c }
-        await tokens.noteResponse(status: response.statusCode, code: code)
+        await tokens.noteResponse(status: response.statusCode, code: code, token: token)
         return err
     }
 

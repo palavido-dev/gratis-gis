@@ -265,13 +265,17 @@ actor AuthSession {
 
     /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
     /// as disabled or deleted is a sighting. Does nothing without a revocation watch.
-    func noteResponse(status: Int, code: String?) async {
+    func noteResponse(status: Int, code: String?, token: String? = nil) async {
         // The person's sign-in with their organization's provider ended. The account itself is fine, so this is not a removal:
         // a plain sign-out that keeps every unsent record, draft, photo and track, then the person signs in again as themselves.
         // The portal already ended the session, so there is nothing to end at the sign-in server.
-        if status == 401, code == Self.providerSignInRequired, tokens != nil {
-            signOut(endAtServer: false)
-            await onProviderSignInEnded?()
+        // Only when the request that was refused carried the access token held now: on a weak connection answers arrive late,
+        // and one meant for the earlier session must not sign out someone who has just signed in again.
+        if status == 401, code == Self.providerSignInRequired {
+            if let token, tokens?.accessToken == token {
+                signOut(endAtServer: false)
+                await onProviderSignInEnded?()
+            }
             return
         }
         guard let revocation else { return }

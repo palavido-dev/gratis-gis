@@ -827,12 +827,18 @@ final class AuthTests: XCTestCase {
         let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
         let auth = AuthSession(store: store, session: session)
         await auth.setProviderSignInEndedHandler { told.up = true }
-        await auth.noteResponse(status: 401, code: "some_other_code")
-        await auth.noteResponse(status: 403, code: AuthSession.providerSignInRequired)
+        let current = await auth.currentTokens?.accessToken
+        await auth.noteResponse(status: 401, code: "some_other_code", token: current)
+        await auth.noteResponse(status: 403, code: AuthSession.providerSignInRequired, token: current)
         let stillIn = await auth.isSignedIn
         XCTAssertTrue(stillIn, "another code or status changes nothing")
         XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: "an-older-access-token")
         await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired)
+        let stillInAfterOld = await auth.isSignedIn
+        XCTAssertTrue(stillInAfterOld, "an answer to a request sent with another token is not about this session")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: current)
         let signedIn = await auth.isSignedIn
         XCTAssertFalse(signedIn)
         XCTAssertNil(store.load())
