@@ -8369,7 +8369,7 @@ export const ptBR: Partial<CatalogShape> = {
     pageBanner: "Há novas camadas do mapa aguardando sua aprovação, ou a coleta está desativada até você revisar as configurações.",
     pageBannerLink: "Revisar",
     narrowedUnknownName: "Outra pessoa",
-    narrowedClosedBanner: "A coleta está desativada aqui. {name} escolheu estas configurações e trabalha em uma área diferente da das equipes com quem elas são compartilhadas, então nada pode ser gravado até que as configurações sejam confirmadas.",
+    narrowedClosedBanner: "A coleta está desativada aqui. {name} escolheu estas configurações e a área em que essa pessoa pode trabalhar difere de outra área que se aplica, como a do proprietário ou a das equipes, então nada pode ser gravado até que as configurações sejam confirmadas.",
     narrowedBanner: "{name} escolheu estas configurações e só pode editar {what} nas camadas que as equipes usam, então as equipes agora só podem editar isso.",
     narrowedOwn: "os próprios registros",
     narrowedArea: "os registros dentro da sua área",

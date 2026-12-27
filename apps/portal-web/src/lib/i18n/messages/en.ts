@@ -3966,7 +3966,7 @@ export const en = {
     pageBanner: "New map layers are waiting for your approval, or collecting is off until you review the settings.",
     pageBannerLink: "Review them",
     narrowedUnknownName: "Someone else",
-    narrowedClosedBanner: "Collecting is off here. {name} chose these settings and works in a different area from the crews they are shared with, so nothing can be written until the settings are confirmed.",
+    narrowedClosedBanner: "Collecting is off here. {name} chose these settings, and the area they can work in differs from another area that applies, such as the owner's or the crews', so nothing can be written until the settings are confirmed.",
     narrowedBanner: "{name} chose these settings and can edit only {what} on the layers crews use, so crews can now edit only that much.",
     narrowedOwn: "their own records",
     narrowedArea: "records inside their area",

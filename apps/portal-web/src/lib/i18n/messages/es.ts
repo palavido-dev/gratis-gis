@@ -8450,7 +8450,7 @@ export const es: Partial<CatalogShape> = {
     pageBanner: "Hay capas nuevas del mapa esperando su aprobación, o la recolección está desactivada hasta que revise la configuración.",
     pageBannerLink: "Revisar",
     narrowedUnknownName: "Otra persona",
-    narrowedClosedBanner: "La recopilación está desactivada aquí. {name} eligió esta configuración y trabaja en un área distinta a la de los equipos con los que se comparte, así que no se puede escribir nada hasta que se confirme la configuración.",
+    narrowedClosedBanner: "La recopilación está desactivada aquí. {name} eligió esta configuración y el área en la que puede trabajar difiere de otra área que se aplica, como la del propietario o la de los equipos, así que no se puede escribir nada hasta que se confirme la configuración.",
     narrowedBanner: "{name} eligió esta configuración y solo puede editar {what} en las capas que usan los equipos, así que los equipos ahora solo pueden editar eso.",
     narrowedOwn: "sus propios registros",
     narrowedArea: "los registros dentro de su área",

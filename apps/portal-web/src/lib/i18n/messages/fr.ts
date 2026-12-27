@@ -8381,7 +8381,7 @@ export const fr: Partial<CatalogShape> = {
     pageBanner: "De nouvelles couches de la carte attendent votre approbation, ou la collecte est désactivée tant que vous n'avez pas vérifié les paramètres.",
     pageBannerLink: "Vérifier",
     narrowedUnknownName: "Une autre personne",
-    narrowedClosedBanner: "La collecte est désactivée ici. {name} a choisi ces réglages et travaille dans une zone différente de celle des équipes auxquelles ils sont partagés, donc rien ne peut être écrit tant que les réglages ne sont pas confirmés.",
+    narrowedClosedBanner: "La collecte est désactivée ici. {name} a choisi ces réglages et la zone où cette personne peut travailler diffère d'une autre zone qui s'applique, comme celle du propriétaire ou des équipes, donc rien ne peut être écrit tant que les réglages ne sont pas confirmés.",
     narrowedBanner: "{name} a choisi ces réglages et ne peut modifier que {what} sur les couches utilisées par les équipes, donc les équipes ne peuvent plus modifier que cela.",
     narrowedOwn: "ses propres enregistrements",
     narrowedArea: "les enregistrements dans sa zone",

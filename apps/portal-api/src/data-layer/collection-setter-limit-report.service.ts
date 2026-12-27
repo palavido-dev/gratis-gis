@@ -17,8 +17,6 @@ export interface SetterLimitRow {
   layers: Array<{ ref: string; limit: 'own-records' | 'area' | 'both' }>;
   /** Crews cannot write at all: the setter's area differs from another area that applies. The owner should hear first. */
   closes: boolean;
-  /** A share of the collection takes its area from a boundary, so whether it differs from the setter's was not checked. */
-  mayClose: boolean;
 }
 
 /**
@@ -61,11 +59,11 @@ export class CollectionSetterLimitReportService {
     const out: SetterLimitRow[] = [];
     for (const c of collections) {
       const limits = await setterLimitsOf(
-        { items: this.items, sharing: this.sharing, principalFor },
+        { items: this.items, sharing: this.sharing, prisma: this.prisma, principalFor },
         { data: c.data, ownerId: c.ownerId, orgId, shares: c.shares },
       );
       if (limits) {
-        out.push({ collectionId: c.id, title: c.title, ownerId: c.ownerId, setterId: limits.setterId, layers: limits.layers, closes: limits.closes, mayClose: limits.mayClose });
+        out.push({ collectionId: c.id, title: c.title, ownerId: c.ownerId, setterId: limits.setterId, layers: limits.layers, closes: limits.closes });
       }
     }
     return out;

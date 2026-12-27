@@ -34,6 +34,13 @@ describe('collections that lend less because of who set them', () => {
       shares: [{ geoLimit: null, geoBoundaryId: 'b1' }],
     },
     {
+      id: 'c10',
+      title: 'Crew by a missing boundary',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: null, geoBoundaryId: 'gone' }],
+    },
+    {
       id: 'c9',
       title: 'Form first',
       ownerId: 'owner',
@@ -47,7 +54,13 @@ describe('collections that lend less because of who set them', () => {
     county: { id: 'county', orgId: ORG },
   };
   const service = new CollectionSetterLimitReportService(
-    { item: { findMany: jest.fn(async () => collections) } } as never,
+    {
+      item: {
+        findMany: jest.fn(async (args: { where: { type?: string } }) =>
+          args.where.type === 'geo_boundary' ? [{ id: 'b1', data: { geometry: { type: 'Polygon' } } }] : collections,
+        ),
+      },
+    } as never,
     { get: jest.fn(async () => ({ id: L, shares: [] })) } as never,
     {
       featureScopeFor: jest.fn(async (who: { id: string }) => ({
@@ -60,19 +73,22 @@ describe('collections that lend less because of who set them', () => {
 
   it('lists only lending collections whose setter is not the owner and holds a limited edit right', async () => {
     const rows = await service.report(ORG);
-    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5', 'c6', 'c7', 'c8', 'c9']);
+    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5', 'c6', 'c7', 'c8', 'c10', 'c9']);
     expect(rows[0]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
     expect(rows[1]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'area' }]);
   });
 
   it('says which collections would close completely, and includes form-first ones', async () => {
     const rows = Object.fromEntries((await service.report(ORG)).map((r) => [r.collectionId, r]));
-    expect(rows.c1).toMatchObject({ closes: false, mayClose: false });
+    expect(rows.c1).toMatchObject({ closes: false });
     // The owner holds no area, so only a differing share area closes the lend.
     expect(rows.c5).toMatchObject({ closes: false });
     expect(rows.c6).toMatchObject({ closes: true });
     expect(rows.c7).toMatchObject({ closes: false });
-    expect(rows.c8).toMatchObject({ closes: false, mayClose: true });
+    // A boundary share is read as the shape it gives, as the write check does: the same shape does not close,
+    // a boundary that is gone does.
+    expect(rows.c8).toMatchObject({ closes: false });
+    expect(rows.c10).toMatchObject({ closes: true });
     expect(rows.c9!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
   });
 });

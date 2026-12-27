@@ -778,7 +778,7 @@ export class ItemsController {
       select: { geoLimit: true, geoBoundaryId: true },
     });
     const limits = await setterLimitsOf(
-      { items: this.items, sharing: this.sharing, principalFor: (id) => authSync.principalForUserId(id) },
+      { items: this.items, sharing: this.sharing, prisma: this.prisma, principalFor: (id) => authSync.principalForUserId(id) },
       { ...item, shares },
     );
     if (!limits) return null;

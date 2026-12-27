@@ -8392,7 +8392,7 @@ export const de: Partial<CatalogShape> = {
     pageBanner: "Neue Kartenebenen warten auf Ihre Freigabe, oder die Erfassung ist aus, bis Sie die Einstellungen prüfen.",
     pageBannerLink: "Prüfen",
     narrowedUnknownName: "Eine andere Person",
-    narrowedClosedBanner: "Das Erfassen ist hier ausgeschaltet. {name} hat diese Einstellungen gewählt und arbeitet in einem anderen Gebiet als die Teams, für die sie freigegeben sind. Bis die Einstellungen bestätigt werden, kann nichts geschrieben werden.",
+    narrowedClosedBanner: "Das Erfassen ist hier ausgeschaltet. {name} hat diese Einstellungen gewählt, und das Gebiet, in dem die Person arbeiten darf, weicht von einem anderen geltenden Gebiet ab, etwa dem der Eigentümerin, des Eigentümers oder der Teams. Bis die Einstellungen bestätigt werden, kann nichts geschrieben werden.",
     narrowedBanner: "{name} hat diese Einstellungen gewählt und darf auf den Ebenen der Teams nur {what} bearbeiten. Die Teams können deshalb jetzt nur so viel bearbeiten.",
     narrowedOwn: "die eigenen Datensätze",
     narrowedArea: "Datensätze in ihrem Gebiet",

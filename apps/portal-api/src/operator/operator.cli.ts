@@ -288,8 +288,7 @@ async function main(): Promise<number> {
       const rows = await runAsOrg(target, () => reporter.report(target));
       console.log(JSON.stringify(rows, null, 2));
       console.error(
-        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely` +
-          ` and ${rows.filter((r) => r.mayClose).length} more may. Nothing was changed.`,
+        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely. Nothing was changed.`,
       );
       return 0;
     }
