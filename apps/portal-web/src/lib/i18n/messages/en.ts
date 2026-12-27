@@ -3956,6 +3956,7 @@ export const en = {
     layersWaiting: 'New map layers are waiting ({count}). Collectors cannot use them until the owner saves these settings.',
     layersWaitingOwner: 'New map layers are waiting ({count}). Collectors cannot use them until you save these settings.',
     approveAsIs: 'Save these settings as they are',
+    willOpen: 'These layers will open to collectors: {names}.',
     switchedOff:
       'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:

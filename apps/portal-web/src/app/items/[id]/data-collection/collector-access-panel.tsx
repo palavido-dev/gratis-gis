@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Users } from 'lucide-react';
 import type {
   CollectorActions,
@@ -62,6 +63,7 @@ export function CollectorAccessPanel({
   switchedOff = false,
   inherited = false,
   layersWaiting = 0,
+  waitingLayers = [],
   viewerIsOwner = false,
 }: {
   itemId: string;
@@ -73,9 +75,14 @@ export function CollectorAccessPanel({
   inherited?: boolean;
   /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
   layersWaiting?: number;
+  /** The waiting layers by name, with the references a confirm sends back. */
+  waitingLayers?: { ref: string; title: string }[];
   viewerIsOwner?: boolean;
 }) {
   const t = useT();
+  const router = useRouter();
+  const shownRefs = waitingLayers.map((l) => l.ref);
+  const shownKey = shownRefs.join(',');
   const resolved = resolveCollectorAccess(data);
   const [actions, setActions] = useState<CollectorActions>(
     !resolved.canAdd ? 'none' : resolved.canDelete ? 'add-edit-delete' : resolved.canEdit ? 'add-edit' : 'add',
@@ -89,6 +96,10 @@ export function CollectorAccessPanel({
   const [checked, setChecked] = useState(false);
   const [approved, setApproved] = useState(false);
   const needsCheck = inherited && !checked;
+  // A new set of waiting layers (one added since the page was opened) asks for a fresh approval.
+  useEffect(() => {
+    setApproved(false);
+  }, [shownKey, inherited]);
   const isPreset = PRESETS.some((p) => p.value === windowValue);
   // The two lower settings only matter when collectors can edit.
   const editOff = actions === 'add' || actions === 'none';
@@ -96,13 +107,14 @@ export function CollectorAccessPanel({
   async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
     setSaving(true);
     try {
-      const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked });
+      const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked, layers: shownRefs });
       if (!res.ok) {
         revert();
         toast.error(t('collectorAccess.saveFailed'));
         return;
       }
       toast.success(t('collectorAccess.saved'));
+      if (inherited && checked) router.refresh();
     } finally {
       setSaving(false);
     }
@@ -112,13 +124,15 @@ export function CollectorAccessPanel({
   async function approveAsIs() {
     setSaving(true);
     try {
-      const res = await patchCollectionData(itemId, {}, { confirmed: true });
+      const res = await patchCollectionData(itemId, {}, { confirmed: true, layers: shownRefs });
       if (!res.ok) {
         toast.error(t('collectorAccess.saveFailed'));
         return;
       }
       setApproved(true);
       toast.success(t('collectorAccess.saved'));
+      // Read the item again so a layer added since the page was opened shows as waiting at once.
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -179,6 +193,11 @@ export function CollectorAccessPanel({
             </button>
           )}
         </div>
+      )}
+      {viewerIsOwner && canEdit && !approved && waitingLayers.length > 0 && (
+        <p className="mb-2 text-xs">
+          {t('collectorAccess.willOpen', { names: waitingLayers.map((l) => l.title).join(', ') })}
+        </p>
       )}
       {viewerIsOwner && canEdit && !needsCheck && !approved && (inherited || layersWaiting > 0) && (
         <button

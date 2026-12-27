@@ -8376,6 +8376,7 @@ export const de: Partial<CatalogShape> = {
     layersWaiting: 'Neue Kartenebenen warten ({count}). Erfasser können sie erst nutzen, wenn der Eigentümer diese Einstellungen speichert.',
     layersWaitingOwner: 'Neue Kartenebenen warten ({count}). Erfasser können sie erst nutzen, wenn Sie diese Einstellungen speichern.',
     approveAsIs: 'Diese Einstellungen unverändert speichern',
+    willOpen: 'Diese Ebenen werden für Erfasser geöffnet: {names}.',
     switchedOff: 'Das Erfassen über diese Sammlung ist ausgeschaltet. Speichern Sie die Einstellungen erneut, um es wieder einzuschalten. Bleibt es ausgeschaltet, kann die Person, die es zuletzt eingerichtet hat, die Ebenen möglicherweise nicht mehr bearbeiten.',
     intro: 'Dies gilt für alle, für die diese Sammlung freigegeben ist und die nicht schon Bearbeitungsrechte für die Ebene selbst haben. Wer Bearbeitungsrechte hat, behält sie. Es funktioniert nur bei Ebenen, die der Eigentümer der Sammlung bearbeiten kann, und nur bei denen, die diese Sammlung verwendet. Wenn jemand anderes als der Eigentümer diese Einstellungen ändert, muss auch diese Person die Ebenen bearbeiten können. Andernfalls wird das Erfassen angehalten, bis der Eigentümer die Einstellungen erneut speichert.',
     actionsNone: 'Nichts Zusätzliches (nur Personen mit Bearbeitungsrechten für die Ebenen können erfassen)',

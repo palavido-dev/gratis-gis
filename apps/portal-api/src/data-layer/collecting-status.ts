@@ -38,11 +38,39 @@ export async function collectorLayersWaiting(
   prisma: Pick<PrismaService, 'item'>,
   item: { data: unknown; orgId: string },
 ): Promise<number> {
+  return (await waitingLayerRefs(prisma, item)).length;
+}
+
+/** The waiting layers as `itemId|layerKey` references, sorted. */
+async function waitingLayerRefs(
+  prisma: Pick<PrismaService, 'item'>,
+  item: { data: unknown; orgId: string },
+): Promise<string[]> {
   const data = (item.data ?? null) as { mapId?: unknown } | null;
   const recorded = collectorMapLayers(data);
-  if (typeof data?.mapId !== 'string' || data.mapId.length === 0 || !recorded) return 0;
+  if (typeof data?.mapId !== 'string' || data.mapId.length === 0 || !recorded) return [];
   const map = await prisma.item.findFirst({ where: { id: data.mapId, orgId: item.orgId }, select: { data: true } });
-  if (!map) return 0;
+  if (!map) return [];
   const known = new Set(recorded);
-  return mapDataLayerRefs(map.data).filter((ref) => !known.has(ref)).length;
+  return mapDataLayerRefs(map.data).filter((ref) => !known.has(ref));
+}
+
+/**
+ * The waiting layers with a name to show the owner: the data layer item's title, and the layer key when the
+ * item has more than one layer. The references are what a confirm sends back.
+ */
+export async function collectorLayersWaitingList(
+  prisma: Pick<PrismaService, 'item'>,
+  item: { data: unknown; orgId: string },
+): Promise<{ ref: string; title: string }[]> {
+  const refs = await waitingLayerRefs(prisma, item);
+  if (refs.length === 0) return [];
+  const ids = [...new Set(refs.map((r) => r.split('|')[0]!))];
+  const rows = await prisma.item.findMany({ where: { id: { in: ids }, orgId: item.orgId }, select: { id: true, title: true } });
+  const titles = new Map(rows.map((r) => [r.id, r.title]));
+  return refs.map((ref) => {
+    const [id, key] = ref.split('|') as [string, string | undefined];
+    const base = titles.get(id) ?? id;
+    return { ref, title: key ? `${base} (${key})` : base };
+  });
 }

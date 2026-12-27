@@ -48,6 +48,19 @@ export function collectorAccessSetBy(data: unknown): string | null {
 /** Name of the field a save carries to confirm a change of collector settings someone else chose. Never stored. */
 export const CONFIRM_COLLECTOR_ACCESS = 'confirmCollectorAccess';
 
+/**
+ * What a confirm carries: `confirmCollectorAccess: { layers: [...] }`, the map layers (`itemId|layerKey`)
+ * the owner was shown when confirming. Returns undefined when the save carries no confirm, and an empty
+ * list for a bare `true`. Layers newer than the ones named here stay waiting.
+ */
+export function confirmedCollectorLayers(data: unknown): string[] | undefined {
+  const v = asData(data)[CONFIRM_COLLECTOR_ACCESS];
+  if (v === true) return [];
+  const layers = asData(v).layers;
+  if (Array.isArray(layers)) return layers.filter((x): x is string => typeof x === 'string');
+  return undefined;
+}
+
 /** Thrown when the owner changes collector settings that someone else chose, without confirming. */
 export class CollectorSettingsConfirmRequired extends Error {
   constructor() {
@@ -71,6 +84,8 @@ export class CollectorSettingsConfirmRequired extends Error {
  *   refused. With `confirmCollectorAccess: true` the owner becomes the setter, whether or
  *   not anything changed (the owner looked the settings over and approves them as they are).
  * - The owner otherwise is the setter.
+ *
+ * `confirmCollectorAccess` is `true` or `{ layers }` (see confirmedCollectorLayers). It is removed here.
  */
 export function stampCollectorAccessProvenance(input: {
   ownerId: string;
@@ -81,7 +96,7 @@ export function stampCollectorAccessProvenance(input: {
   const prev = asData(input.prevData);
   const next: Data = { ...asData(input.nextData) };
   delete next[COLLECTOR_ACCESS_SET_BY];
-  const confirmed = next[CONFIRM_COLLECTOR_ACCESS] === true;
+  const confirmed = confirmedCollectorLayers(next) !== undefined;
   delete next[CONFIRM_COLLECTOR_ACCESS];
   if (input.prevData === null) {
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
@@ -183,8 +198,18 @@ export function stampCollectorMapLayersOnSave(input: {
   prevData: unknown;
   nextData: unknown;
   mapData: unknown | null;
+  /** The layers the owner was shown when confirming (see confirmedCollectorLayers), when the save confirms. */
+  confirmedLayers?: string[] | undefined;
 }): Data {
   const whole = stampCollectorMapLayers(input.nextData, input.mapData);
+  // The owner confirmed: the layers already approved stay, and so do the layers the owner was shown. A
+  // layer that came to the map after that is not named, so it keeps waiting.
+  if (input.editorId === input.ownerId && input.confirmedLayers) {
+    const rebuiltNow = collectorMapLayers(whole);
+    if (!rebuiltNow) return whole;
+    const allowed = new Set([...(collectorMapLayers(asData(input.prevData)) ?? []), ...input.confirmedLayers]);
+    return { ...whole, [COLLECTOR_MAP_LAYERS]: rebuiltNow.filter((ref) => allowed.has(ref)).sort() };
+  }
   // An owner's save that kept someone else as the setter has not confirmed the settings.
   const setBy = collectorAccessSetBy(input.nextData);
   const ownerKeepsOthers = input.editorId === input.ownerId && setBy !== null && setBy !== input.ownerId;
@@ -192,8 +217,14 @@ export function stampCollectorMapLayersOnSave(input: {
   const prev = asData(input.prevData);
   const recorded = collectorMapLayers(prev);
   const rebuilt = collectorMapLayers(whole);
-  // No record yet: recording the whole map turns collecting on, on the saver's own rights.
-  if (!recorded && rebuilt) return ownerKeepsOthers ? whole : { ...whole, [COLLECTOR_ACCESS_SET_BY]: input.editorId };
+  // No record yet: recording the whole map turns collecting on, on the saver's own rights. An owner
+  // who has not confirmed settings someone else chose does not turn it on: it stays off until they do.
+  if (!recorded && rebuilt) {
+    if (!ownerKeepsOthers) return { ...whole, [COLLECTOR_ACCESS_SET_BY]: input.editorId };
+    const off = { ...whole };
+    delete off[COLLECTOR_MAP_LAYERS];
+    return off;
+  }
   if (!recorded || !rebuilt || !sameGrantSettings(prev, whole)) return whole;
   const onMap = new Set(rebuilt);
   return { ...whole, [COLLECTOR_MAP_LAYERS]: recorded.filter((ref) => onMap.has(ref)).sort() };

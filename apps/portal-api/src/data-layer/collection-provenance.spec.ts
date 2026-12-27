@@ -5,6 +5,7 @@ import {
   collectorMapLayers,
   stampCollectorMapLayers,
   stampCollectorMapLayersOnSave,
+  confirmedCollectorLayers,
   CollectorSettingsConfirmRequired,
   stampCollectorAccessProvenance,
 } from './collection-provenance.js';
@@ -186,18 +187,20 @@ describe('owner saving after the collection was handed over', () => {
     collectorAccessSetBy: 'carol',
     collectorMapLayers: ['a|'],
   };
-  const save = (data: Record<string, unknown>, confirm = false) =>
+  /** `shown` is the list of layers the confirm carries; undefined means no confirm. `map` is the map at save time. */
+  const save = (data: Record<string, unknown>, shown?: string[], map: string[] = ['a', 'new'], prevData = handedOver) =>
     stampCollectorMapLayersOnSave({
       ownerId: 'alice',
       editorId: 'alice',
-      prevData: handedOver,
+      prevData,
       nextData: stampCollectorAccessProvenance({
         ownerId: 'alice',
         editorId: 'alice',
-        prevData: handedOver,
-        nextData: confirm ? { ...data, confirmCollectorAccess: true } : data,
+        prevData,
+        nextData: shown ? { ...data, confirmCollectorAccess: { layers: shown } } : data,
       }),
-      mapData: mapWith('a', 'new'),
+      mapData: mapWith(...map),
+      confirmedLayers: confirmedCollectorLayers(shown ? { confirmCollectorAccess: { layers: shown } } : {}),
     });
   const same = { mapId: 'm', collectorAccess: access2, targets: { a: 1 } };
 
@@ -207,17 +210,47 @@ describe('owner saving after the collection was handed over', () => {
     expect(collectorMapLayers(out)).toEqual(['a|']);
   });
 
-  it('records the whole map when the owner confirms the settings as they are', () => {
-    const out = save({ ...same }, true);
+  it('records the layers the owner was shown when they confirm the settings as they are', () => {
+    const out = save({ ...same }, ['new|']);
     expect(collectorAccessSetBy(out)).toBe('alice');
     expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
     expect('confirmCollectorAccess' in out).toBe(false);
   });
 
-  it('records the whole map once the owner confirms and changes the settings', () => {
-    const out = save({ ...same, targets: { a: 2 } }, true);
+  it('records the layers shown when the owner confirms and changes the settings', () => {
+    const out = save({ ...same, targets: { a: 2 } }, ['new|']);
     expect(collectorAccessSetBy(out)).toBe('alice');
     expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
+  });
+
+  it('keeps a layer added after the page was opened waiting, on a confirm of the settings as they are', () => {
+    const out = save({ ...same }, ['new|'], ['a', 'new', 'late']);
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
+  });
+
+  it('keeps a layer added after the page was opened waiting, on a confirmed change of the settings', () => {
+    const out = save({ ...same, targets: { a: 2 } }, ['new|'], ['a', 'new', 'late']);
+    expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
+  });
+
+  it('drops a confirmed layer that has left the map', () => {
+    const out = save({ ...same }, ['new|'], ['a']);
+    expect(collectorMapLayers(out)).toEqual(['a|']);
+  });
+
+  it('keeps a collection with no record switched off when the owner saves without confirming', () => {
+    const { collectorMapLayers: _gone, ...legacy } = handedOver;
+    const out = save({ ...same, title: 'x' }, undefined, ['a', 'new'], legacy as typeof handedOver);
+    expect(collectorAccessSetBy(out)).toBe('carol');
+    expect(collectorMapLayers(out)).toBeNull();
+  });
+
+  it('records only the layers shown for a collection with no record, once the owner confirms', () => {
+    const { collectorMapLayers: _gone, ...legacy } = handedOver;
+    const out = save({ ...same }, ['a|'], ['a', 'new'], legacy as typeof handedOver);
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|']);
   });
 });
 

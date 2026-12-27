@@ -42,6 +42,7 @@ export function DataCollectionDetail({
   switchedOff = false,
   inherited = false,
   layersWaiting = 0,
+  waitingLayers = [],
   viewerIsOwner = false,
 }: {
   itemId: string;
@@ -53,6 +54,7 @@ export function DataCollectionDetail({
   inherited?: boolean;
   /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
   layersWaiting?: number;
+  waitingLayers?: { ref: string; title: string }[];
   viewerIsOwner?: boolean;
 }) {
   const t = useT();
@@ -220,7 +222,7 @@ export function DataCollectionDetail({
 
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
 
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} viewerIsOwner={viewerIsOwner} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} viewerIsOwner={viewerIsOwner} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />
