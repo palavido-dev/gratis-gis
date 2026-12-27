@@ -7,9 +7,10 @@ package org.gratisgis.field.feature.forms.voice
  *
  * - A phrase is only ever handled once: when phrases came in as segments, the whole-session result a recognizer may
  *   send at the end is ignored ([deliverFinal]).
- * - A phone that refuses the segmented request is noticed ([refusedSegmenting]) and the loop falls back to one start
- *   per phrase for the rest of the session.
+ * - A phone that refuses the segmented request is noticed ([refusedSegmenting]): after two early failures in a row the
+ *   loop falls back to one start per phrase. A busy recognizer or a taken microphone is not a refusal.
  * - New hints wait for the phrase being spoken to end ([requestRefresh]), so the first value after "point" is not cut.
+ *   If no result follows the phrase, the restart is due [REFRESH_AFTER_PHRASE_MS] after it ended ([takePendingRefresh]).
  */
 class ListenSession {
   /** Segmented sessions are turned off for good once a phone has refused one. */
@@ -30,6 +31,7 @@ class ListenSession {
 
   private var startedAt = 0L
   private var refreshPending = false
+  private var earlyFailures = 0
 
   /** True once a phrase really came through as a segment: what the gap log means by "segmented". */
   val segmented: Boolean get() = segments > 0
@@ -44,11 +46,23 @@ class ListenSession {
 
   fun speechBegan() { inSpeech = true }
 
-  fun speechEnded() { inSpeech = false }
+  /** The phrase ended. True when new hints are waiting for that, so the loop sets a timer in case no result follows. */
+  fun speechEnded(): Boolean {
+    inSpeech = false
+    return refreshPending
+  }
+
+  /** The timer after a phrase has run out: true (once) when the restart is still due because no result came. */
+  fun takePendingRefresh(): Boolean {
+    val due = refreshPending
+    refreshPending = false
+    return due
+  }
 
   /** A phrase arrived as a segment. True when a hints change was waiting for it, so the loop restarts now. */
   fun segment(): Boolean {
     segments++
+    earlyFailures = 0
     inSpeech = false
     val apply = refreshPending
     refreshPending = false
@@ -74,12 +88,16 @@ class ListenSession {
   }
 
   /**
-   * An error came. When it came soon after a segmented start, before any phrase, and is not the ordinary "heard
-   * nothing", the phone refused the request: true, and later starts leave segmenting out.
+   * An error came. It counts as the phone refusing a segmented start when it came soon after the start, before any
+   * phrase, and is a service or network kind of error: not the ordinary "heard nothing", not a busy recognizer, not a
+   * taken microphone or a missing permission (those pass). True on the second such failure in a row, and later starts
+   * then leave segmenting out. A phrase arriving as a segment clears the count.
    */
   fun refusedSegmenting(error: Int, now: Long): Boolean {
-    if (!asked || segments > 0 || error == NO_MATCH || error == SPEECH_TIMEOUT) return false
+    if (!asked || segments > 0 || error in NOT_A_REFUSAL) return false
     if (now - startedAt > REFUSAL_WINDOW_MS) return false
+    earlyFailures++
+    if (earlyFailures < 2) return false
     segmentingRefused = true
     return true
   }
@@ -89,5 +107,14 @@ class ListenSession {
     const val NO_MATCH = 7
     const val SPEECH_TIMEOUT = 6
     const val REFUSAL_WINDOW_MS = 2_000L
+
+    /** How long after a phrase ends a waiting hints change restarts the recognizer if no result has come. */
+    const val REFRESH_AFTER_PHRASE_MS = 1_500L
+
+    /**
+     * Errors that say nothing about segmenting: timeout (6), no match (7), audio taken (3), client (5), busy (8),
+     * permission (9) and the missing language pack (12, 13), which has its own message.
+     */
+    val NOT_A_REFUSAL = setOf(3, 5, 6, 7, 8, 9, 12, 13)
   }
 }

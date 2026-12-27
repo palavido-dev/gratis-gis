@@ -181,7 +181,11 @@ class SpeechLoop(
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() {
       // In a segmented session the recognizer is still open: this is the end of a phrase, not of listening.
-      session.speechEnded()
+      if (session.speechEnded()) {
+        // New hints are waiting for this phrase. Its result restarts the recognizer; if none comes (nothing understood),
+        // this does, a moment later, so the next thing said has the new words.
+        main.postDelayed({ if (running && !suspended && session.takePendingRefresh()) restartNow() }, ListenSession.REFRESH_AFTER_PHRASE_MS)
+      }
       if (!session.segmented) closed("phrase end")
       onStatus(SpeechStatus.Working)
     }

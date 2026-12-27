@@ -79,22 +79,70 @@ class ListenSessionTest {
   }
 
   @Test
-  fun aPhoneThatRefusesSegmentingFallsBackToOneStartPerPhrase() {
+  fun hintsWaitingForAPhraseThatGetsNoResultRestartAfterItEnds() {
     val s = ListenSession().apply { begin(true, 0) }
-    assertTrue(s.refusedSegmenting(error = 5, now = 300))
-    s.begin(canSegment = true, now = 400)
-    assertFalse("the request is left out from now on", s.asked)
+    s.speechBegan()
+    assertFalse(s.requestRefresh())
+    // The phrase ends but nothing is understood, so no segment follows: the timer finds the restart still due, once.
+    assertTrue(s.speechEnded())
+    assertTrue(s.takePendingRefresh())
+    assertFalse(s.takePendingRefresh())
   }
 
   @Test
-  fun aQuietStretchOrALateErrorIsNotARefusal() {
-    val quiet = ListenSession().apply { begin(true, 0) }
-    assertFalse(quiet.refusedSegmenting(error = 7, now = 300))
-    assertFalse(quiet.refusedSegmenting(error = 6, now = 300))
-    val late = ListenSession().apply { begin(true, 0) }
-    assertFalse(late.refusedSegmenting(error = 5, now = 60_000))
-    val afterPhrases = ListenSession().apply { begin(true, 0) }
-    afterPhrases.segment()
-    assertFalse(afterPhrases.refusedSegmenting(error = 5, now = 300))
+  fun theTimerDoesNothingWhenTheResultAlreadyRestarted() {
+    val s = ListenSession().apply { begin(true, 0) }
+    s.speechBegan()
+    s.requestRefresh()
+    assertTrue(s.speechEnded())
+    assertTrue(s.segment())
+    assertFalse("the segment restarted it already", s.takePendingRefresh())
+  }
+
+  @Test
+  fun noTimerWhenNoHintsAreWaiting() {
+    val s = ListenSession().apply { begin(true, 0) }
+    s.speechBegan()
+    assertFalse(s.speechEnded())
+  }
+
+  @Test
+  fun segmentingIsOnlyLeftOutAfterTwoEarlyFailuresInARow() {
+    val s = ListenSession().apply { begin(true, 0) }
+    assertFalse(s.refusedSegmenting(error = 4, now = 300))
+    s.begin(true, 400)
+    assertTrue("still asked after one failure", s.asked)
+    assertTrue(s.refusedSegmenting(error = 4, now = 700))
+    s.begin(true, 800)
+    assertFalse("left out from now on", s.asked)
+  }
+
+  @Test
+  fun aPhraseBetweenTwoFailuresClearsTheCount() {
+    val s = ListenSession().apply { begin(true, 0) }
+    assertFalse(s.refusedSegmenting(error = 4, now = 300))
+    s.begin(true, 400)
+    s.segment()
+    s.begin(true, 5_000)
+    assertFalse(s.refusedSegmenting(error = 4, now = 5_300))
+    assertTrue(s.asked)
+  }
+
+  @Test
+  fun aBusyRecognizerOrATakenMicrophoneIsNotARefusal() {
+    val s = ListenSession().apply { begin(true, 0) }
+    for (error in listOf(8, 3, 5, 9, 12, 13, 6, 7)) {
+      assertFalse("error $error", s.refusedSegmenting(error, now = 200))
+      assertFalse("error $error", s.refusedSegmenting(error, now = 250))
+    }
+    s.begin(true, 300)
+    assertTrue(s.asked)
+  }
+
+  @Test
+  fun aLateErrorIsNotARefusal() {
+    val s = ListenSession().apply { begin(true, 0) }
+    assertFalse(s.refusedSegmenting(error = 4, now = 60_000))
+    assertFalse(s.refusedSegmenting(error = 4, now = 61_000))
   }
 }
