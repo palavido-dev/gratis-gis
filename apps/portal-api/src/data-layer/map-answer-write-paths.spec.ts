@@ -32,7 +32,7 @@ function method(text: string, name: string): string {
   const at = text.search(new RegExp(`\\n  (async )?${name}\\(`));
   expect(at).toBeGreaterThan(-1);
   const rest = text.slice(at + 1);
-  const next = rest.slice(10).search(/\n  (private |public |protected )?(async )?[a-zA-Z]+\(/);
+  const next = rest.slice(10).search(/\n {2}(private |public |protected )?(async )?[a-zA-Z]+\(/);
   return next < 0 ? rest : rest.slice(0, next + 10);
 }
 
