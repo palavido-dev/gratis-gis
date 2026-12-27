@@ -23,7 +23,7 @@ import {
   dropLockLogins,
   type LockLogins,
 } from '../testing/isolation/harness.js';
-import { lowerAdminUnlessLast } from './last-admin.js';
+import { lowerAdminUnlessLast, withAdminFloor } from './last-admin.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -100,5 +100,19 @@ d('last-admin guard on Postgres with the lock on', () => {
     await reset([[ids(1), ORG, 'admin'], [ids(3), OTHER_ORG, 'admin']]);
     await expect(lower(ids(1))).resolves.toBe('kept');
     expect(await roleOf(ids(1))).toBe('admin');
+  });
+
+  it('Admin > Users removals at once also leave one admin', async () => {
+    await reset([[ids(1), ORG, 'admin'], [ids(2), ORG, 'admin']]);
+    const demote = (id: string) =>
+      runAsSystem('auth-sync', () =>
+        withAdminFloor(prisma, { orgId: ORG, guard: true }, (tx) =>
+          tx.user.update({ where: { id }, data: { orgRole: 'viewer' } }),
+        ),
+      );
+    const out = await Promise.allSettled([demote(ids(1)), demote(ids(2))]);
+    expect(out.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const roles = [await roleOf(ids(1)), await roleOf(ids(2))];
+    expect(roles.filter((r) => r === 'admin')).toHaveLength(1);
   });
 });
