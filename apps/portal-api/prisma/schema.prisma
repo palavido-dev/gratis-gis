@@ -365,6 +365,7 @@ model Organization {
   provisioningSteps     OrgProvisioning[]
   orgInvites            OrgInvite[]
   itemSourceFingerprints ItemSourceFingerprint[]
+  providerGroupsSeen ProviderGroupSeen[]
 
   @@map("organization")
 }
@@ -3464,4 +3465,21 @@ model ItemSourceFingerprint {
 
   @@index([orgId, fingerprint])
   @@map("item_source_fingerprint")
+}
+
+/// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in
+/// claims so Admin > Sign-in can offer a pick list; `label` is the friendly name an admin gave
+/// the group id. Provider group ids are the key because names change and Microsoft sends ids.
+model ProviderGroupSeen {
+  orgId     String   @map("org_id") @db.Uuid
+  alias     String
+  groupId   String   @map("group_id")
+  label     String?
+  firstSeen DateTime @default(now()) @map("first_seen") @db.Timestamptz(6)
+  lastSeen  DateTime @default(now()) @map("last_seen") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, alias, groupId])
+  @@map("provider_group_seen")
 }

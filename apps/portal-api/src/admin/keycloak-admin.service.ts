@@ -1364,6 +1364,117 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * One sign-in method with its settings, for the edit page. The client
+   * secret is never returned: Keycloak answers with a mask, and `secretSet`
+   * only says there is one.
+   */
+  async getOidcProvider(alias: string): Promise<{
+    alias: string;
+    displayName: string;
+    enabled: boolean;
+    domain: string | null;
+    clientId: string;
+    authorizationUrl: string;
+    tokenUrl: string;
+    defaultRole: 'viewer' | 'contributor';
+    secretSet: boolean;
+  }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const res = await keycloakFetch(this.adminUrl(base), { headers });
+    if (res.status === 404) throw new NotFoundException('That sign-in method does not exist.');
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
+    const row = (await res.json()) as {
+      alias?: string;
+      displayName?: string;
+      enabled?: boolean;
+      config?: Record<string, string>;
+    };
+    const config = row.config ?? {};
+    const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
+    let defaultRole: 'viewer' | 'contributor' = 'viewer';
+    if (mappers.ok) {
+      const list = (await mappers.json()) as Array<{ name?: string; config?: Record<string, string> }>;
+      const role = list.find((m) => m.name === 'org_role')?.config?.['attribute.value'];
+      if (role === 'contributor') defaultRole = 'contributor';
+    }
+    return {
+      alias,
+      displayName: row.displayName || alias,
+      enabled: row.enabled !== false,
+      domain: config.gratisDomain?.trim() || null,
+      clientId: config.clientId ?? '',
+      authorizationUrl: config.authorizationUrl ?? '',
+      tokenUrl: config.tokenUrl ?? '',
+      defaultRole,
+      secretSet: (config.clientSecret ?? '') !== '',
+    };
+  }
+
+  /**
+   * Change a sign-in method. Only the fields given change. A new client
+   * secret replaces the old one; leaving it out keeps the stored one
+   * (Keycloak keeps its secret when it is sent back masked). The alias
+   * never changes: it is part of the redirect address and of every link.
+   */
+  async updateOidcProvider(
+    alias: string,
+    patch: {
+      displayName?: string;
+      clientId?: string;
+      clientSecret?: string;
+      authorizationUrl?: string;
+      tokenUrl?: string;
+      domain?: string | null;
+      defaultRole?: 'viewer' | 'contributor';
+    },
+  ): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const got = await keycloakFetch(this.adminUrl(base), { headers });
+    if (got.status === 404) throw new NotFoundException('That sign-in method does not exist.');
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const row = (await got.json()) as { displayName?: string; config?: Record<string, string> } & Record<string, unknown>;
+    const config = { ...(row.config ?? {}) };
+    if (patch.clientId !== undefined) config.clientId = patch.clientId;
+    if (patch.clientSecret !== undefined && patch.clientSecret !== '') config.clientSecret = patch.clientSecret;
+    if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;
+    if (patch.tokenUrl !== undefined) config.tokenUrl = patch.tokenUrl;
+    if (patch.domain !== undefined) {
+      if (patch.domain) config.gratisDomain = patch.domain;
+      else delete config.gratisDomain;
+    }
+    const put = await keycloakFetch(this.adminUrl(base), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...row, displayName: patch.displayName ?? row.displayName, config }),
+    });
+    if (!put.ok) {
+      const text = await put.text();
+      throw new BadGatewayException(`Could not save the sign-in method (${put.status}). ${text.slice(0, 180)}`);
+    }
+    if (patch.defaultRole !== undefined) {
+      const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
+      if (!mappers.ok) throw new BadGatewayException(`Could not read the sign-in method (${mappers.status}).`);
+      const list = (await mappers.json()) as Array<{ id?: string; name?: string } & Record<string, unknown>>;
+      const existing = list.find((m) => m.name === 'org_role');
+      if (existing?.id) {
+        const cfg = { ...((existing.config as Record<string, string> | undefined) ?? {}), 'attribute.value': patch.defaultRole };
+        const r = await keycloakFetch(this.adminUrl(`${base}/mappers/${existing.id}`), {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ ...existing, config: cfg }),
+        });
+        if (!r.ok) throw new BadGatewayException(`The role for new people could not be saved (${r.status}).`);
+      } else {
+        await this.addHardcodedMapper(alias, headers, 'org_role', patch.defaultRole);
+      }
+    }
+  }
+
+  /**
    * Make a sign-in method report the person's provider groups (#1032).
    * Safe to repeat: a mapper that copies the provider's groups claim onto
    * the Keycloak account on every sign-in, and two token claims on the

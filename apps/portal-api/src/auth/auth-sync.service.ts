@@ -8,6 +8,7 @@ import {
   THEME_STARTERS,
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
   readIdpGroupMappings,
@@ -528,6 +529,9 @@ export class AuthSyncService {
       typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
         ? mappings[claims.idp_alias]
         : undefined;
+    if (typeof claims.idp_alias === 'string') {
+      void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
+    }
     if (mapping !== undefined) {
       normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
     }

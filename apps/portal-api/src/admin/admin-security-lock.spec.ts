@@ -41,6 +41,9 @@ describe('AdminSecurityController in public-testing mode', () => {
       } as never),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(ctrl.remove(user, 'idp')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ctrl.update(user, 'idp', { displayName: 'New' } as never)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     await expect(
       ctrl.putGroupMapping(user, 'idp', { claim: 'groups', defaultRole: 'viewer', mappings: [] }),
     ).rejects.toBeInstanceOf(ForbiddenException);
