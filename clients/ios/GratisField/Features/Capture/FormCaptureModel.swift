@@ -848,7 +848,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
         // An engine error must not block the save: the portal decides when the device could not.
         guard let result = try? await ParentLinker(db: db, engine: engine)
-            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry, account: setup.scope)
         else { return properties }
         var next = result.properties
         for choice in result.choices {

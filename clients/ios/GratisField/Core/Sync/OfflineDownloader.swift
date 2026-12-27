@@ -160,7 +160,7 @@ final class OfflineDownloader {
         var alongside: [FormRecord] = []
         let layers: [LayerRecord] = try await resolveLayers(collection: collection, map: map, prior: priorLayers,
                                                             shortfalls: &shortfalls, featureCounts: &featureCounts,
-                                                            alongside: &alongside).map { layer in
+                                                            alongside: &alongside, scope: scope).map { layer in
             guard let p = priorByKey["\(layer.dataLayerId):\(layer.layerKey)"], p.syncVersion != nil else { return layer }
             var kept = layer
             kept.syncVersion = p.syncVersion
@@ -571,7 +571,7 @@ final class OfflineDownloader {
     /// way never leaves new links beside old layers.
     private func resolveLayers(collection: ItemSummary, map: ItemSummary?, prior: [LayerRecord],
                                shortfalls: inout [String], featureCounts: inout [String: Int64],
-                               alongside: inout [FormRecord]) async throws -> [LayerRecord] {
+                               alongside: inout [FormRecord], scope: AccountScope) async throws -> [LayerRecord] {
         // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
         let mapData: JSONValue? = map?.data
         if map != nil && mapData == nil { return [] }
@@ -690,7 +690,7 @@ final class OfflineDownloader {
                 if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
                 return layer
             }
-            alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
+            alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id, scope: scope), schemaJson: access.encoded,
                                         requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
         alongside.append(await LayerRules.record(db: db, collectionId: collection.id, read: layerRules))
