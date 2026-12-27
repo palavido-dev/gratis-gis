@@ -119,4 +119,5 @@
     <string name="form_image_choice_removed">Ya no es una opción</string>
     <string name="form_image_choice_remove">Quitar</string>
     <string name="form_rank_moved">%1$s, %2$d de %3$d</string>
+    <string name="form_file_limit">Algunos archivos no se agregaron: esta pregunta alcanzó su límite.</string>
 </resources>

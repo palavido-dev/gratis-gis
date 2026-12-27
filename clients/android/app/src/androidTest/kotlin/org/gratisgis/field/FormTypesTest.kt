@@ -3,6 +3,8 @@ package org.gratisgis.field
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
@@ -546,6 +548,21 @@ class FormTypesTest {
     assertFalse("a file is an attachment, not a column", "clip" in props || "doc" in props)
     assertTrue(blobs().none { it.state == BlobStates.HELD })
     assertEquals(2, blobs().size)
+  }
+
+  @Test
+  fun anAudioQuestionWithAMaxCountOfOneIsFullOnceItHoldsAClipAndEmptyAgainWhenItIsRemoved() {
+    openForm(schema(name, """{"id":"clip","type":"audio","label":"Clip","maxCount":1}"""))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    node("form.blob.add.clip").performScrollTo().assertIsEnabled()
+    val clipId = addBlob("clip", "m4a", "audio/mp4", "clip.m4a")
+    flow.waitForTag("form.blob.clip.$clipId")
+    // The author asked for one: a second recording would be refused when the record is sent.
+    node("form.blob.add.clip").assertIsNotEnabled()
+    flow.tap("form.blob.remove.clip.$clipId")
+    flow.tap("form.blob.discard.confirm.clip")
+    flow.waitFor(what = "the add button to come back") { runCatching { node("form.blob.add.clip").assertIsEnabled() }.isSuccess }
   }
 
   /** A stored file for [question] of the feature being filled in, as the recorder or picker leaves one. */
