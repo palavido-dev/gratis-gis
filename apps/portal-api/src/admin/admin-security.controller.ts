@@ -207,9 +207,25 @@ export class AdminSecurityController {
     const bg = bgId
       ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
       : null;
+    // Active admins of this org that have a portal password, for the
+    // emergency-admin drop-down. An admin who only signs in through a provider
+    // cannot be the emergency account: it has to work when the provider is down.
+    const admins = await this.prisma.user.findMany({
+      where: { orgId, orgRole: 'admin', deletedAt: null, disabledAt: null },
+      select: { id: true, subject: true, username: true },
+      orderBy: { username: 'asc' },
+      take: 200,
+    });
+    const withPassword = await this.keycloak.usersWithPassword((admins ?? []).map((a) => a.subject ?? a.id));
+    const candidates = (admins ?? []).filter((a) => withPassword.has(a.subject ?? a.id)).map((a) => a.username);
+    // A saved emergency admin that no longer qualifies must not just vanish
+    // from the screen: the page names it and asks for another.
+    const staleEmergency = bg && !candidates.includes(bg.username) ? bg.username : null;
     return {
       available: true as const,
       enabled: policy !== null,
+      emergencyCandidates: candidates,
+      emergencyNoLongerValid: staleEmergency,
       alias: policy?.alias ?? null,
       lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
       forcedOff: envProviderForcedOff(),
@@ -323,11 +339,18 @@ export class AdminSecurityController {
     if (bgName) {
       const row = await this.prisma.user.findFirst({
         where: { orgId: user.orgId, username: bgName },
-        select: { id: true, orgRole: true, deletedAt: true, disabledAt: true },
+        select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
       });
       if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
         throw new BadRequestException(
           'The emergency account must be an active admin of this organization.',
+        );
+      }
+      const hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
+      if (!hasPassword.has(row.subject ?? row.id)) {
+        throw new BadRequestException(
+          'This admin has no portal password, so they could not sign in if the provider is down. ' +
+            'Pick an admin who signs in with a password, or set one for them first.',
         );
       }
       breakGlassId = row.id;

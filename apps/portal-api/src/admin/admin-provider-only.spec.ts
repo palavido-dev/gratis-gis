@@ -10,6 +10,7 @@ describe('AdminSecurityController provider-only switch', () => {
   const saved: Record<string, string | undefined> = {};
   let users: Array<Record<string, unknown>>;
   let policy: unknown;
+  const noPassword = new Set<string>();
   const kc = {
     listIdentityProviders: jest.fn(),
     ensureAliasClaim: jest.fn(),
@@ -18,6 +19,7 @@ describe('AdminSecurityController provider-only switch', () => {
     setAccountLinking: jest.fn(),
     releaseAccountLinking: jest.fn(),
     accountRoleHolders: jest.fn(async (): Promise<{ users: string[]; groups: string[] }> => ({ users: [], groups: [] })),
+    usersWithPassword: jest.fn(async (ids: string[]) => new Set(ids.filter((i) => !noPassword.has(i)))),
     getMfaRequired: jest.fn(async () => false),
     getOfflineSessionLimits: jest.fn(async () => ({ idleDays: 30, maxDays: 0 })),
   };
@@ -26,6 +28,9 @@ describe('AdminSecurityController provider-only switch', () => {
     apiKey: { count: jest.fn(async () => 3), updateMany: jest.fn(async () => ({ count: 3 })) },
     oauthGrant: { count: jest.fn(async () => 2), updateMany: jest.fn(async () => ({ count: 2 })) },
     user: {
+      findMany: jest.fn(async () =>
+        users.filter((u) => u.orgRole === 'admin' && !u.deletedAt && !u.disabledAt).map((u) => ({ id: u.id, subject: null, username: u.username })),
+      ),
       findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
         users.find((u) => u.username === where.username || u.id === where.id) ?? null,
       ),
@@ -44,6 +49,7 @@ describe('AdminSecurityController provider-only switch', () => {
     resetTenancyModeForTests();
     jest.clearAllMocks();
     policy = null;
+    noPassword.clear();
     users = [{ id: 'bg', username: 'rescue', orgRole: 'admin', deletedAt: null, disabledAt: null }];
     kc.listIdentityProviders.mockResolvedValue([{ alias: 'entra', displayName: 'Entra', enabled: true, domain: null }]);
   });
@@ -62,6 +68,33 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(kc.setResetPasswordAllowed).not.toHaveBeenCalled();
     // The sign-in check is prepared even when it is refused, so the next sign-in carries it.
     expect(kc.ensureAliasClaim).toHaveBeenCalled();
+  });
+
+  it('refuses an emergency admin with no portal password', async () => {
+    noPassword.add('bg');
+    await expect(
+      ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' }),
+    ).rejects.toThrow(/no portal password/);
+    expect(prisma.organization.update).not.toHaveBeenCalled();
+  });
+
+  it('lists only admins with a password, and names a saved emergency admin that no longer qualifies', async () => {
+    users = [
+      { id: 'bg', username: 'rescue', orgRole: 'admin', deletedAt: null, disabledAt: null },
+      { id: 'sso', username: 'entra-only', orgRole: 'admin', deletedAt: null, disabledAt: null },
+    ];
+    noPassword.add('sso');
+    let state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyCandidates: string[]; emergencyNoLongerValid: string | null };
+    expect(state.emergencyCandidates).toEqual(['rescue']);
+    expect(state.emergencyNoLongerValid).toBeNull();
+    // The saved one lost its password: it is named, not silently dropped.
+    policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'org' };
+    prisma.organization.findFirst.mockResolvedValue({ breakGlassUserId: 'bg' } as never);
+    noPassword.add('bg');
+    state = (await ctrl.get(admin('entra'))).providerOnly as typeof state;
+    expect(state.emergencyCandidates).toEqual([]);
+    expect(state.emergencyNoLongerValid).toBe('rescue');
+    prisma.organization.findFirst.mockImplementation(async () => ({ breakGlassUserId: null }) as never);
   });
 
   it('turns on for an admin who came through the provider', async () => {
