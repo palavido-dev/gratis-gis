@@ -76,13 +76,15 @@ Also supported:
 - **Repeating groups.** **Add an entry** adds a block of questions, and
   **Remove entry** deletes one (it asks first, since it deletes the
   photos inside).
+- **Image hotspots.** Tap the picture to place a point. A single-point question moves the point with each tap; one that allows more adds points in order and drops the oldest past the limit. Drag a point to fine-tune it, **Undo last point** takes the last one off, and **Clear** removes them all. With TalkBack, each point has actions to move or remove it, and the picture has **Add a point at the centre**.
+- **Sketches.** **Draw** opens a screen of its own: draw with a finger or a stylus, **Undo last stroke** takes off the last stroke, **Clear** wipes the strokes, and **Done** saves the picture. Back asks before dropping strokes you have not saved. **Edit drawing** goes back to a saved drawing and adds to it. Opening it and tapping **Done** without drawing leaves the saved picture exactly as it was. A drawing that came from the web is saved again at up to 1024 pixels wide once you edit it. If the author set a size limit for the drawing, the phone keeps to it while the drawing is still open.
 - **Location questions.** **Use my location** fills the latitude and
   longitude from your GPS position, or type them.
 
 ![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
 
 A few question types cannot be answered on the phone yet: grids
-(matrix questions), video, sketch, image hotspot, and the path, area, area (buffer), route and feature-pick
+(matrix questions), video, and the path, area, area (buffer), route and feature-pick
 questions (the last five cannot be answered on the web either). They say **Fill this
 question on the web**. If one of them is required, the form cannot be
 sent from the phone yet, and a note at the top of the form names the

@@ -8,17 +8,8 @@ import type { AuthUser } from '../../auth/auth-sync.service.js';
 import { CurrentUser } from '../../auth/current-user.decorator.js';
 import { Public } from '../../auth/public.decorator.js';
 import { absoluteBase } from '../../public/ogc/url.js';
-import { OgcBasicChallengeFilter } from '../ogc-http.js';
+import { itemScope, OgcBasicChallengeFilter } from '../ogc-http.js';
 import { WmsHandler } from './wms-handler.js';
-
-const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NO_SUCH_ITEM = '00000000-0000-0000-0000-000000000000';
-
-/** The item the URL names, or undefined for the whole service. A malformed id matches nothing. */
-function itemScope(itemId: string | undefined): string | undefined {
-  if (itemId === undefined) return undefined;
-  return ITEM_ID.test(itemId) ? itemId : NO_SUCH_ITEM;
-}
 
 /** WMS for signed-in callers: every data layer they can read. The key goes as the Basic password or a Bearer. */
 @ApiTags('ogc', 'wms')

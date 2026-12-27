@@ -70,6 +70,12 @@ enum class QuestionKind {
   /** A picture with an optional caption. No answer. */
   IMAGE_DISPLAY,
 
+  /** Points placed on a picture; the answer is a list of {x, y} fractions of the picture's width and height. */
+  IMAGE_HOTSPOT,
+
+  /** A drawing, optionally over a picture; the answer is one picture as a data URL (see [SketchBudget]). */
+  SKETCH,
+
   /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
   PAGE,
 
@@ -129,6 +135,11 @@ data class FormQuestion(
   /** An image display's picture address as the author wrote it, and its alternate text (its caption is [caption]). */
   val imageUrl: String? = null,
   val alt: String? = null,
+  /** An image hotspot's cap on how many points may be placed; null reads as 1. */
+  val maxPoints: Int? = null,
+  /** A sketch's width over height (null reads as 16 to 9) and the picture behind it, as the author wrote them. */
+  val aspectRatio: Double? = null,
+  val backgroundImageUrl: String? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
@@ -286,6 +297,9 @@ object FormModelParser {
       maxSelected = (q["maxSelected"] as? JsonPrimitive)?.intOrNull,
       imageUrl = q.str("imageUrl"),
       alt = q.str("alt"),
+      maxPoints = (q["maxPoints"] as? JsonPrimitive)?.intOrNull,
+      aspectRatio = (q["aspectRatio"] as? JsonPrimitive)?.doubleOrNull,
+      backgroundImageUrl = q.str("backgroundImageUrl"),
       calculated = calculated,
       step = (q["step"] as? JsonPrimitive)?.doubleOrNull,
       points = (q["points"] as? JsonPrimitive)?.intOrNull,
@@ -345,6 +359,8 @@ object FormModelParser {
       "page" -> if (insideRepeat) QuestionKind.SKIPPED else QuestionKind.PAGE
       "image-choice" -> QuestionKind.IMAGE_CHOICE
       "image-display" -> QuestionKind.IMAGE_DISPLAY
+      "image-hotspot" -> QuestionKind.IMAGE_HOTSPOT
+      "sketch" -> QuestionKind.SKETCH
       "hidden" -> QuestionKind.SKIPPED
       // A calculated value on an otherwise unsupported type is still
       // just a value to show.

@@ -31,6 +31,7 @@
  * forms that use nothing new.
  */
 
+import { UNCAPTURABLE_QUESTION_TYPES } from './index';
 import type {
   BuiltinName,
   Expression,
@@ -99,6 +100,21 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   /** A repeating group with `repeat.min` above zero. */
   'repeat-minimum': 4,
 } as const;
+
+/**
+ * The version that enforces a required map question (path, area, area buffer, pick a feature, route). It is NOT in the
+ * table above yet: it joins `BEHAVIOUR_ENGINE_VERSION` as `'required-map-capture'`, and `ENGINE_VERSION` goes to it, in
+ * the PR that first lets the web capture one of these types (the type then leaves `UNCAPTURABLE_QUESTION_TYPES`). Until a
+ * type has left the set the engine never asks for it, so the walker rule below stamps nothing.
+ *
+ * The rule, once live: a form with a required map question at any depth (groups and repeats too) needs this version, so
+ * only those forms are refused by an older app ("update the app"). A form whose map questions are optional is untouched:
+ * an old app leaves them empty and the server accepts the record. The stricter shape checks (`map-answers.ts`) need no
+ * registration, since an older engine never produces these answers.
+ */
+export const REQUIRED_MAP_CAPTURE_ENGINE_VERSION = 10;
+
+const MAP_QUESTION_TYPES: ReadonlySet<string> = new Set(['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature']);
 
 export type ExpressionOp = Expression['op'];
 
@@ -348,6 +364,14 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
     );
     if (type === 'signature' && q.required !== undefined && q.required !== false) {
       need(BEHAVIOUR_ENGINE_VERSION['required-signature'], 'behaviour:required-signature');
+    }
+    if (
+      MAP_QUESTION_TYPES.has(type) &&
+      !UNCAPTURABLE_QUESTION_TYPES.has(type as QuestionType) &&
+      q.required !== undefined &&
+      q.required !== false
+    ) {
+      need(REQUIRED_MAP_CAPTURE_ENGINE_VERSION, 'behaviour:required-map-capture');
     }
     const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
     if (typeof repeatMin === 'number' && repeatMin > 0) {
