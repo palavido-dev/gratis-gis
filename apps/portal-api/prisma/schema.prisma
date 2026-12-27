@@ -752,6 +752,8 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// The sign-in method (alias) this person last signed in through; null for a password sign-in.
+  lastProviderAlias String? @map("last_provider_alias")
   /// Set for a person an organization import created, who has no
   /// Keycloak account yet. The Keycloak sync leaves such a row alone
   /// (no account is not "removed from the realm"), and the invite

@@ -5419,6 +5419,7 @@ export const en = {
     gmAdminsOutside: 'These admins are not in a group mapped to Admin: {names}. They lose admin the next time they sign in through this provider, unless they are the last working admin.',
     gmLoseSelf: 'You are one of them, so saving takes admin from you at your next sign-in through this provider. Add yourself to the admin group first, or save anyway.',
     gmLoseOthers: 'Saving needs your confirmation because admin roles would change for the people listed above. Save anyway to apply it.',
+    gmGainsUnknown: 'Could not check who would get admin back, so the list above may be incomplete.',
     gmAdminsGain: 'These people would become admin: {names}. They were made admin by hand earlier, and the groups had lowered them.',
     gmSaveAnyway: 'Save anyway',
     gmOff: 'Turn off',

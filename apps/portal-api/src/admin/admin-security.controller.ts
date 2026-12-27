@@ -461,7 +461,7 @@ export class AdminSecurityController {
       });
     }
     const losing = impact.admins.some((a) => a.status !== 'keeps');
-    if ((losing || impact.gains.length > 0) && !confirmed) {
+    if ((losing || impact.gains.length > 0 || impact.gainsUnknown || impact.unprovenOnly) && !confirmed) {
       throw new ConflictException({
         message:
           'This changes who is an admin the next time people sign in through this provider. Review the lists and confirm to save.',
@@ -682,6 +682,8 @@ function impactBody(impact: MappingImpact, actorId?: string) {
     admins: impact.admins.map(({ id: _id, ...rest }) => rest),
     adminImpact: impact.admins.filter((a) => a.status !== 'keeps').map(({ username, fullName }) => ({ username, fullName })),
     gains: impact.gains,
+    gainsUnknown: impact.gainsUnknown,
+    unprovenOnly: impact.unprovenOnly,
     noWorkingAdmin: impact.noWorkingAdmin,
     ...(actorId !== undefined ? { includesYou: impact.admins.some((a) => a.id === actorId && a.status !== 'keeps') } : {}),
   };

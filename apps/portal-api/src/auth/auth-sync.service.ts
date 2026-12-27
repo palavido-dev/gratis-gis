@@ -14,6 +14,7 @@ import {
   resolveSignInRole,
 } from './idp-group-roles.js';
 import { lowerAdminUnlessLast } from './last-admin.js';
+import { envProviderAlias } from './provider-only.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
@@ -636,6 +637,7 @@ export class AuthSyncService {
         newRole: normalisedRole,
         emergencyUserId: org.breakGlassUserId ?? null,
         emergencyUsername: process.env.GRATIS_BREAK_GLASS_USER?.trim() || undefined,
+        requiredProvider: envProviderAlias() ?? org.signInProviderOnly ?? null,
       });
       if (outcome === 'kept') {
         normalisedRole = 'admin';
@@ -674,6 +676,8 @@ export class AuthSyncService {
     // existed, and on a fresh install the user table is empty at that
     // point, so without this no install made later ever had a
     // protected account.
+    // Which method this sign-in came through; empty for a password.
+    const providerAlias = typeof claims.idp_alias === 'string' ? claims.idp_alias : null;
     const protectNow =
       isMasterAdminAccount(claims.preferred_username, normalisedRole) &&
       (existing === null || !existing.isProtected);
@@ -683,6 +687,7 @@ export class AuthSyncService {
       existing.email !== email ||
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
+      (existing.lastProviderAlias ?? null) !== providerAlias ||
       existing.orgId !== org.id ||
       existing.username !== claims.preferred_username ||
       existing.subject !== claims.sub;
@@ -706,6 +711,7 @@ export class AuthSyncService {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
+                    lastProviderAlias: providerAlias,
                     subject: claims.sub,
                     username: claims.preferred_username,
                     // Multi mode never writes orgId on an update: the
@@ -727,6 +733,7 @@ export class AuthSyncService {
               email,
               fullName: claims.name,
               orgRole: normalisedRole,
+              lastProviderAlias: providerAlias,
               isProtected: protectNow,
               lastSeenAt: new Date(),
             },

@@ -435,7 +435,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * a few pages at most. Used to find hand-given admins whose portal role was
    * lowered by a group mapping.
    */
-  async findUsersByAttribute(name: string, value: string, limit = 1000): Promise<KeycloakUserRep[]> {
+  async findUsersByAttribute(
+    name: string,
+    value: string,
+    limit = 1000,
+  ): Promise<{ users: KeycloakUserRep[]; capped: boolean }> {
     const token = await this.getAccessToken();
     const out: KeycloakUserRep[] = [];
     const PAGE = 200;
@@ -454,9 +458,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }
       const rows = (await res.json()) as KeycloakUserRep[];
       out.push(...rows);
-      if (rows.length < PAGE) break;
+      if (rows.length < PAGE) return { users: out, capped: false };
     }
-    return out;
+    // The limit was reached with more pages possibly left.
+    return { users: out, capped: true };
   }
 
   /** GET /users or /users?search=... */

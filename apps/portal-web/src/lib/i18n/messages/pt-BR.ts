@@ -5085,6 +5085,7 @@ export const ptBR: Partial<CatalogShape> = {
     gmAdminsOutside: 'Estes administradores não estão em um grupo mapeado para Administrador: {names}. Eles perdem o papel de administrador no próximo login por este provedor, a menos que sejam o último administrador em atividade.',
     gmLoseSelf: 'Você é um deles: ao salvar, perde o papel de administrador no próximo login por este provedor. Adicione-se primeiro ao grupo de administradores ou salve mesmo assim.',
     gmLoseOthers: 'Salvar precisa da sua confirmação porque os papéis de administrador das pessoas listadas acima mudariam. Salve mesmo assim para aplicar.',
+    gmGainsUnknown: 'Não foi possível verificar quem voltaria a ser administrador, então a lista acima pode estar incompleta.',
     gmAdminsGain: 'Estas pessoas passariam a ser administradoras: {names}. Elas foram feitas administradoras manualmente antes e os grupos as haviam rebaixado.',
     gmSaveAnyway: 'Salvar mesmo assim',
     gmOff: 'Desativar',

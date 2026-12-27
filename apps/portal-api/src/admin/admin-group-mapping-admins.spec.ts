@@ -8,8 +8,9 @@ type Acct = { groups: string[]; role: string };
 
 describe('group mapping: who gains and who loses admin', () => {
   // Portal rows (what the portal stores now) and Keycloak accounts (the role the account carries, and the groups on record).
-  let rows: Array<{ id: string; subject: string; username: string; fullName: string; isProtected: boolean; orgRole: string }>;
+  let rows: Array<{ id: string; subject: string; username: string; fullName: string; isProtected: boolean; orgRole: string; lastProviderAlias: string | null }>;
   let accts: Record<string, Acct>;
+  let required: string | null = null;
   const kc = {
     listIdentityProviders: jest.fn(async () => [{ alias: 'entra' }]),
     ensureGroupClaim: jest.fn(async () => undefined),
@@ -17,13 +18,14 @@ describe('group mapping: who gains and who loses admin', () => {
       id,
       attributes: { idp_groups: accts[id]!.groups, org_role: [accts[id]!.role] },
     })),
-    findUsersByAttribute: jest.fn(async (_n: string, v: string) =>
-      rows.filter((r) => accts[r.subject]!.role === v).map((r) => ({ id: r.subject, username: r.username, attributes: { idp_groups: accts[r.subject]!.groups, org_role: [accts[r.subject]!.role] } })),
-    ),
+    findUsersByAttribute: jest.fn(async (_n: string, v: string) => ({
+      capped: false,
+      users: rows.filter((r) => accts[r.subject]!.role === v).map((r) => ({ id: r.subject, username: r.username, attributes: { idp_groups: accts[r.subject]!.groups, org_role: [accts[r.subject]!.role] } })),
+    })),
   };
   const prisma = {
     organization: {
-      findFirst: jest.fn(async () => ({ breakGlassUserId: 'bg', idpGroupMappings: null })),
+      findFirst: jest.fn(async () => ({ breakGlassUserId: 'bg', idpGroupMappings: null, signInProviderOnly: required })),
       update: jest.fn(),
     },
     user: {
@@ -43,10 +45,11 @@ describe('group mapping: who gains and who loses admin', () => {
     confirmAdmin: true,
   };
   const noAdminMap = { ...adminMap, mappings: [{ group: 'editors', role: 'contributor' }], confirmAdmin: false };
-  const row = (id: string, orgRole = 'admin', isProtected = false) => ({ id, subject: `kc-${id}`, username: id, fullName: id.toUpperCase(), isProtected, orgRole });
+  const row = (id: string, orgRole = 'admin', isProtected = false) => ({ id, subject: `kc-${id}`, username: id, fullName: id.toUpperCase(), isProtected, orgRole, lastProviderAlias: null });
 
   beforeEach(() => {
     jest.clearAllMocks();
+    required = null;
     rows = [row('me'), row('ann'), row('bg')];
     accts = {
       'kc-me': { groups: [], role: 'admin' },
@@ -117,5 +120,34 @@ describe('group mapping: who gains and who loses admin', () => {
     rows = [row('ann'), row('bg'), row('matt', 'viewer')];
     accts['kc-matt'] = { groups: [], role: 'admin' };
     await expect(ctrl.removeGroupMapping(me, 'entra', 'true')).resolves.toEqual({ ok: true });
+  });
+
+  it('a failed or capped gains search requires the confirmation instead of reading as nobody', async () => {
+    rows = [row('ann'), row('me')];
+    accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
+    kc.findUsersByAttribute.mockRejectedValueOnce(new Error('down'));
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.gainsUnknown).toBe(true);
+    kc.findUsersByAttribute.mockRejectedValueOnce(new Error('down'));
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
+    kc.findUsersByAttribute.mockResolvedValueOnce({ users: [], capped: true });
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
+  });
+
+  it('with the provider required, an admin never seen signing in through it is not a working admin', async () => {
+    required = 'entra';
+    // me is in the admin group but has not signed in through entra on record; ann has.
+    rows = [row('me'), { ...row('ann'), lastProviderAlias: 'entra' }];
+    accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
+    accts['kc-ann'] = { groups: ['gis-admins'], role: 'viewer' };
+    const ok = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(ok.noWorkingAdmin).toBe(false);
+    expect(ok.unprovenOnly).toBe(false);
+    // Only the unproven admin is left: confirm, do not refuse.
+    rows = [row('me'), row('bg')];
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.noWorkingAdmin).toBe(false);
+    expect(out.unprovenOnly).toBe(true);
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
   });
 });

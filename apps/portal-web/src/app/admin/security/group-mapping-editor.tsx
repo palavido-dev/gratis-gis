@@ -54,6 +54,7 @@ export function GroupMappingEditor({
   const [loseSelf, setLoseSelf] = useState(false);
   const [includesYou, setIncludesYou] = useState(false);
   const [gaining, setGaining] = useState<string[]>([]);
+  const [gainsUnknown, setGainsUnknown] = useState(false);
   const [offConfirm, setOffConfirm] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
@@ -84,8 +85,10 @@ export function GroupMappingEditor({
         includesYou?: boolean;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
+        gainsUnknown?: boolean;
       };
       if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
+        setGainsUnknown(body.gainsUnknown === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setLoseSelf(true);
@@ -121,8 +124,10 @@ export function GroupMappingEditor({
         code?: string;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
+        gainsUnknown?: boolean;
       };
       if (body.code === 'admin_change_needs_confirm') {
+        setGainsUnknown(body.gainsUnknown === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setOffConfirm(true);
@@ -251,6 +256,7 @@ export function GroupMappingEditor({
           {gaining.length > 0 ? (
             <p className="text-ink-0">{t('adminSecurity.gmAdminsGain', { names: gaining.join(', ') })}</p>
           ) : null}
+          {gainsUnknown ? <p className="text-ink-0">{t('adminSecurity.gmGainsUnknown')}</p> : null}
           {offConfirm ? (
             <div className="space-y-2">
               <p className="text-ink-0">{t('adminSecurity.gmLoseOthers')}</p>

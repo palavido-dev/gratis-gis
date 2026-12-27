@@ -54,6 +54,12 @@ describe('lowerAdminUnlessLast', () => {
     expect(Object.values(db.roles).filter((r) => r === 'admin')).toHaveLength(1);
   });
 
+  it('with the provider required, counts only admins who signed in through it', async () => {
+    const db = fakeDb({ a: 'admin', b: 'admin' });
+    await lowerAdminUnlessLast(db as never, { ...args('a'), requiredProvider: 'entra' });
+    expect(db.user.count.mock.calls[0]![0]).toMatchObject({ where: { lastProviderAlias: 'entra' } });
+  });
+
   it('does not count the emergency admin as the one who remains', async () => {
     const db = fakeDb({ a: 'admin', e: 'admin' });
     await lowerAdminUnlessLast(db as never, { ...args('a'), emergencyUserId: 'e' });

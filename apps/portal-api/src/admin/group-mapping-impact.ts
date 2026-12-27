@@ -2,6 +2,7 @@
 import type { OrgRole } from '@prisma/client';
 
 import { resolveSignInRole, type IdpGroupMapping } from '../auth/idp-group-roles.js';
+import { envProviderAlias } from '../auth/provider-only.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { KeycloakAdminService } from './keycloak-admin.service.js';
 
@@ -33,8 +34,16 @@ export interface MappingImpact {
    * longer maps an admin group.
    */
   gains: AdminGain[];
-  /** Nobody who can run the organization would be admin afterwards. */
+  /** The search for people who would gain admin failed or hit its limit, so the list may be short. */
+  gainsUnknown: boolean;
+  /** Nobody who can run the organization would be admin afterwards, and nobody could be. */
   noWorkingAdmin: boolean;
+  /**
+   * Admins who stay admin, but are not known to have signed in through the
+   * required provider, so they may not be able to sign in at all. If they are
+   * the only ones left, the save asks for a confirmation instead of refusing.
+   */
+  unprovenOnly: boolean;
 }
 
 const ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
@@ -56,7 +65,13 @@ export async function mappingImpact(
   orgId: string,
   mapping: IdpGroupMapping | null,
 ): Promise<MappingImpact> {
-  const org = await prisma.organization.findFirst({ where: { id: orgId }, select: { breakGlassUserId: true } });
+  const org = await prisma.organization.findFirst({
+    where: { id: orgId },
+    select: { breakGlassUserId: true, signInProviderOnly: true },
+  });
+  // With the provider required, only people known to have signed in through
+  // it can run the organization.
+  const required = envProviderAlias() ?? org?.signInProviderOnly ?? null;
   const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
   const isEmergency = (r: { id: string; username: string }) =>
     r.id === org?.breakGlassUserId || (envName !== undefined && envName !== '' && r.username === envName);
@@ -64,11 +79,11 @@ export async function mappingImpact(
     mapping === null ? account : resolveSignInRole(mapping, groups, account).role;
 
   // Every active admin, in pages.
-  const rows: Array<{ id: string; subject: string | null; username: string; fullName: string; isProtected: boolean }> = [];
+  const rows: Array<{ id: string; subject: string | null; username: string; fullName: string; isProtected: boolean; lastProviderAlias: string | null }> = [];
   for (let cursor: string | undefined; ; ) {
     const page = await prisma.user.findMany({
       where: { orgId, orgRole: 'admin', deletedAt: null, disabledAt: null },
-      select: { id: true, subject: true, username: true, fullName: true, isProtected: true },
+      select: { id: true, subject: true, username: true, fullName: true, isProtected: true, lastProviderAlias: true },
       orderBy: { id: 'asc' },
       take: 200,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -80,6 +95,7 @@ export async function mappingImpact(
 
   const admins: AdminStatus[] = [];
   let working = 0;
+  let unproven = 0;
   for (const row of rows) {
     const base = { id: row.id, username: row.username, fullName: row.fullName };
     const kc = await keycloak.getUser(row.subject ?? row.id).catch(() => null);
@@ -89,7 +105,10 @@ export async function mappingImpact(
     const keeps = untouched || (kc !== null && roleAfter(groups, accountRole(kc.attributes)) === 'admin');
     if (keeps) {
       admins.push({ ...base, status: 'keeps', groups });
-      if (!isEmergency(row)) working += 1;
+      if (!isEmergency(row)) {
+        if (required === null || row.lastProviderAlias === required) working += 1;
+        else unproven += 1;
+      }
     } else {
       admins.push({ ...base, status: kc !== null && groups.length > 0 ? 'loses' : 'unknown', groups });
     }
@@ -97,13 +116,15 @@ export async function mappingImpact(
 
   // Hand-given admins the portal had lowered, who would come back.
   const gains: AdminGain[] = [];
+  let gainsUnknown = false;
   try {
-    const flagged = await keycloak.findUsersByAttribute('org_role', 'admin');
+    const { users: flagged, capped } = await keycloak.findUsersByAttribute('org_role', 'admin');
+    gainsUnknown = capped;
     const names = flagged.map((u) => u.username).filter((n): n is string => typeof n === 'string');
     const lowered = names.length
       ? await prisma.user.findMany({
           where: { orgId, username: { in: names }, orgRole: { not: 'admin' }, deletedAt: null, disabledAt: null },
-          select: { id: true, username: true, fullName: true },
+          select: { id: true, username: true, fullName: true, lastProviderAlias: true },
         })
       : [];
     const byName = new Map(flagged.map((u) => [u.username, u]));
@@ -112,12 +133,15 @@ export async function mappingImpact(
       const kc = byName.get(row.username);
       if (roleAfter(kc?.attributes?.idp_groups ?? [], accountRole(kc?.attributes)) === 'admin') {
         gains.push({ username: row.username, fullName: row.fullName });
-        working += 1;
+        if (required === null || row.lastProviderAlias === required) working += 1;
+        else unproven += 1;
       }
     }
   } catch {
-    // The search is a preview aid. A failure must not hide the losses.
+    // Say the check could not be finished, never that nobody would gain admin.
+    gainsUnknown = true;
   }
 
-  return { admins, gains, noWorkingAdmin: rows.length > 0 && working === 0 };
+  const none = rows.length > 0 && working === 0;
+  return { admins, gains, gainsUnknown, noWorkingAdmin: none && unproven === 0, unprovenOnly: none && unproven > 0 };
 }

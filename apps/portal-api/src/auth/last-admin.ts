@@ -21,6 +21,13 @@ export async function lowerAdminUnlessLast(
     newRole: OrgRole;
     emergencyUserId: string | null;
     emergencyUsername: string | undefined;
+    /**
+     * The sign-in method everyone must use, when the organization requires
+     * its identity provider. Then only admins known to have signed in
+     * through it count as another working admin: a password-only admin
+     * cannot sign in at all.
+     */
+    requiredProvider?: string | null;
   },
 ): Promise<'lowered' | 'kept'> {
   return prisma.$transaction(async (tx) => {
@@ -34,6 +41,7 @@ export async function lowerAdminUnlessLast(
         id: { not: args.userId },
         ...(args.emergencyUserId ? { NOT: { id: args.emergencyUserId } } : {}),
         ...(args.emergencyUsername ? { username: { not: args.emergencyUsername } } : {}),
+        ...(args.requiredProvider ? { lastProviderAlias: args.requiredProvider } : {}),
       },
     });
     if (others === 0) return 'kept' as const;
