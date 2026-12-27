@@ -6,6 +6,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.6.3] - 2026-12-27
+
+Patch release. A security and permissions fix for data collections. Upgrade recommended. Nothing else in 2.6.2 changes.
+
+- Fixed: collection settings saved by a co-manager keep the owner's approved map layers. Layers added to a collection's map since the owner last saved stay closed to collectors until the owner saves the collection, and layers removed from the map are dropped from the approved list. A save that changes the collector access, the targets or the map choice is still credited to the person who made it. The check for a change of settings no longer counts the order of keys.
+
 ## [2.6.2] - 2026-12-24
 
 Patch release. Fixes photos, signatures, audio and files that the portal refused for some forms. Nothing else in 2.6.1 changes.

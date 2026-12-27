@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.6.3] - 2026-12-27
+
+## 2026-12-27 - Collection map layers wait for the owner
+When someone who manages a data collection saves its settings, the map layers the owner approved stay as they were. A layer added to the collection's map since then stays closed to collectors until the owner saves the collection. Upgrade recommended.
+
 ## [2.6.2] - 2026-12-24
 
 ## 2026-12-24 - Photos from every form are accepted
