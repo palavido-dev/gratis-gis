@@ -90,6 +90,20 @@ class ListenSessionTest {
   }
 
   @Test
+  fun theTimerNeverCutsAPhraseThatStartedMeanwhile() {
+    val s = ListenSession().apply { begin(true, 0) }
+    s.speechBegan()
+    s.requestRefresh()
+    assertTrue(s.speechEnded())
+    // The person says the next thing before the timer fires.
+    s.speechBegan()
+    assertFalse("not while someone is speaking", s.takePendingRefresh())
+    // That phrase ends with no result: the restart is still waiting and is due after it.
+    assertTrue(s.speechEnded())
+    assertTrue(s.takePendingRefresh())
+  }
+
+  @Test
   fun theTimerDoesNothingWhenTheResultAlreadyRestarted() {
     val s = ListenSession().apply { begin(true, 0) }
     s.speechBegan()

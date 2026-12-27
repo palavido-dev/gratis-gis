@@ -52,8 +52,10 @@ class ListenSession {
     return refreshPending
   }
 
-  /** The timer after a phrase has run out: true (once) when the restart is still due because no result came. */
+  /** The timer after a phrase has run out: true (once) when the restart is still due because no result came and nobody is speaking. */
   fun takePendingRefresh(): Boolean {
+    // Someone has started a new phrase since: it is not cut. The restart waits for that phrase to end in its turn.
+    if (inSpeech) return false
     val due = refreshPending
     refreshPending = false
     return due
