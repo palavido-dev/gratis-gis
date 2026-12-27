@@ -1495,6 +1495,8 @@ export const fr: Partial<CatalogShape> = {
       'Ajoutez une couche et choisissez un champ pour l’index, ou désactivez l’index.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoom sur {title}',
+    zoomedToFirstLayerUndo: 'Annuler',
     legendButton: 'Légende',
     tableButton: 'Table attributaire',
     markupButton: 'Annotations',

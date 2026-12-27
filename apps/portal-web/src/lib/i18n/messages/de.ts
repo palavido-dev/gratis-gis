@@ -1498,6 +1498,8 @@ export const de: Partial<CatalogShape> = {
       'Fügen Sie eine Ebene hinzu und wählen Sie ein Feld für das Verzeichnis, oder schalten Sie das Verzeichnis aus.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Auf {title} gezoomt',
+    zoomedToFirstLayerUndo: 'Rückgängig',
     legendButton: 'Legende',
     tableButton: 'Attributtabelle',
     markupButton: 'Markierungen',

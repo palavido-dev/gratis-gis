@@ -48,6 +48,7 @@ import {
   DEFAULT_LAYER_STYLE,
   DEFAULT_MAP,
 } from '@gratis-gis/shared-types';
+import { shouldZoomToFirstLayer } from './auto-zoom';
 import { makeEmptyGroupLayer, uniqueGroupTitle } from './group-factory';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { MapCanvas, type MapCanvasHandle } from './map-canvas';
@@ -1728,7 +1729,50 @@ export function MapEditor({
     markDirty();
   }
 
+  /**
+   * A brand-new map has nowhere to look at: the camera sits on the
+   * default view, so the first layer added draws off screen. Zoom to
+   * that first layer, once, only while the map is untouched (no
+   * layers yet, no default-extent boundary, the camera still on the
+   * default view, nobody has panned). A map that already has layers,
+   * a saved view or a boundary keeps its camera, and so does every
+   * later layer. The toast offers Undo.
+   */
+  const autoZoomDone = useRef(false);
+  const userMovedCamera = useRef(false);
+  function zoomToFirstLayerOnce(added: MapLayer[]) {
+    if (
+      !canEdit ||
+      !shouldZoomToFirstLayer({
+        alreadyDone: autoZoomDone.current,
+        userMoved: userMovedCamera.current,
+        map: mapRefForProfile.current,
+      })
+    ) {
+      return;
+    }
+    const target = added.find((l) => layerExtentUrl(l.source, l.filter));
+    if (!target) return;
+    const url = layerExtentUrl(target.source, target.filter);
+    if (!url) return;
+    autoZoomDone.current = true;
+    const previous = canvasRef.current?.getCamera() ?? null;
+    void fetchLayerExtent(url).then((bbox) => {
+      if (!bbox || userMovedCamera.current) return;
+      canvasRef.current?.zoomTo(bbox);
+      toast(t('mapEditor.zoomedToFirstLayer', { title: target.title }), {
+        action: previous
+          ? {
+              label: t('mapEditor.zoomedToFirstLayerUndo'),
+              onClick: () => canvasRef.current?.jumpToCamera(previous),
+            }
+          : undefined,
+      });
+    });
+  }
+
   function addLayer(layer: MapLayer) {
+    zoomToFirstLayerOnce([layer]);
     setMap((m) => ({ ...m, layers: [layer, ...m.layers] }));
     markDirty();
     void maybeAutoTerrain([layer]);
@@ -1760,12 +1804,14 @@ export function MapEditor({
           return;
         }
         if (layers && layers.length > 0) {
+          zoomToFirstLayerOnce(layers);
           setMap((m) => ({ ...m, layers: [...layers, ...m.layers] }));
           markDirty();
           void maybeAutoTerrain(layers);
           // Zoom to the added content when it stamped a coverage box
-          // (imagery, point clouds); feature layers keep the map's
-          // camera and load by viewport.
+          // (imagery, point clouds). Feature layers keep the map's
+          // camera, except the first layer on an untouched map
+          // (zoomToFirstLayerOnce above).
           const first = layers.find(
             (l) =>
               (l.source.kind === 'tile' || l.source.kind === 'point-cloud') &&
@@ -1814,6 +1860,7 @@ export function MapEditor({
   // state so Save view captures whatever the user is currently looking at.
   const onCameraChange = useCallback(
     (next: Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>) => {
+      userMovedCamera.current = true;
       setMap((m) => ({ ...m, ...next }));
       if (canEdit) markDirty();
     },

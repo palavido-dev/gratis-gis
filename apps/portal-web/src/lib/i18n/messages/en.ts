@@ -1650,6 +1650,8 @@ export const en = {
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoomed to {title}',
+    zoomedToFirstLayerUndo: 'Undo',
     legendButton: 'Legend',
     tableButton: 'Attribute table',
     markupButton: 'Markup',

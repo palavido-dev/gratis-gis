@@ -1492,6 +1492,8 @@ export const es: Partial<CatalogShape> = {
     errIndexNeedsField: 'Añada una capa y elija un campo para el índice, o desactive el índice.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Se acercó a {title}',
+    zoomedToFirstLayerUndo: 'Deshacer',
     legendButton: 'Leyenda',
     tableButton: 'Tabla de atributos',
     markupButton: 'Anotaciones',
