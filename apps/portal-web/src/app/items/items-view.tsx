@@ -399,6 +399,33 @@ export function ItemsView({
     window.history.replaceState({}, '', url.toString());
   }, [templateFilter]);
 
+  // The access facet (Public, Org, Private) lives in the URL like the
+  // type facet, so a shared or reloaded link, and Back from an item
+  // page, keep it. Unknown values are dropped.
+  useEffect(() => {
+    const raw = searchParams?.get('access');
+    if (!raw) return;
+    const parsed = raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v): v is ItemAccess => v === 'public' || v === 'org' || v === 'private');
+    if (parsed.length > 0) setAccessFilter(new Set(parsed));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount-only hydrate
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (accessFilter.size === 0) {
+      if (!url.searchParams.has('access')) return;
+      url.searchParams.delete('access');
+    } else {
+      const next = Array.from(accessFilter).sort().join(',');
+      if (url.searchParams.get('access') === next) return;
+      url.searchParams.set('access', next);
+    }
+    window.history.replaceState({}, '', url.toString());
+  }, [accessFilter]);
+
   // Remember where this list is (scope, search, type filters) so the
   // item pages' "Back to items" returns here and not to the default
   // list. Runs after the effects above that write the filters to the URL.
@@ -413,7 +440,7 @@ export function ItemsView({
     } catch {
       /* storage unavailable: Back falls back to /items */
     }
-  }, [typeFilter, templateFilter, searchParams]);
+  }, [typeFilter, templateFilter, accessFilter, searchParams]);
 
   function persistView(next: ViewMode) {
     setViewMode(next);
