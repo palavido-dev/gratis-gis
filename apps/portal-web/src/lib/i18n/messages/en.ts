@@ -2406,7 +2406,8 @@ export const en = {
       'Opens the print layout designer with this map already wired up to the Map, Legend, Scalebar, and North arrow elements.',
     pickSection: 'Use an existing layout',
     pickEmpty:
-      'No print layouts to choose from yet. Use "Create a new print layout" above to make one.',
+      'No print layouts to choose from yet. Use "Create a new print layout" below to make one.',
+    pickEmptyNoCreate: "No print layouts are available to you yet. Ask the map's owner or an admin to share one.",
     layoutPreview: 'Layout',
     layoutPreviewHint: 'Hover a layout to preview its page structure.',
     previewTitle: 'Preview: {title}',

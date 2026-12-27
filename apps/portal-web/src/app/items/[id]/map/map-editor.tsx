@@ -2722,6 +2722,7 @@ export function MapEditor({
                 open={printOpen}
                 onClose={() => setPrintOpen(false)}
                 mapId={itemId}
+                canCreate={canCreate}
               />
               {mapBooksEnabled && mapBookOpen ? (
                 <MapBookDialog

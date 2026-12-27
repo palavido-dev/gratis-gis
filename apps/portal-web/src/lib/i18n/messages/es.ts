@@ -2238,7 +2238,8 @@ export const es: Partial<CatalogShape> = {
       'Abre el diseñador de impresión con este mapa ya conectado a los elementos de Mapa, Leyenda, Escala y Flecha de norte.',
     pickSection: 'Usar un diseño existente',
     pickEmpty:
-      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" arriba para crear uno.',
+      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" abajo para crear uno.',
+    pickEmptyNoCreate: 'Aún no tienes diseños de impresión disponibles. Pide al propietario del mapa o a un administrador que comparta uno.',
     layoutPreview: 'Diseño',
     layoutPreviewHint:
       'Pasa el cursor sobre un diseño para ver la estructura de la página.',
