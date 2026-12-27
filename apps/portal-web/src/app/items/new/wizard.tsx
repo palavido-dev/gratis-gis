@@ -545,6 +545,8 @@ export function NewItemWizard({
   >(new Set());
   const arcgisAbortRef = useRef<AbortController | null>(null);
   const userEditedTitleRef = useRef(false);
+  // The title last filled in from a chosen form, so a second pick can replace it.
+  const suggestedFormTitleRef = useRef<string | null>(null);
   const userEditedDescRef = useRef(false);
 
   // Credential bootstrap (#74). When the anonymous probe gets a
@@ -2292,7 +2294,14 @@ export function NewItemWizard({
               value={dataCollectionForm}
               onChange={(f) => {
                 setDataCollectionForm(f);
-                if (f && !userEditedTitleRef.current && !title.trim()) setTitle(f.title);
+                if (
+                  f &&
+                  !userEditedTitleRef.current &&
+                  (!title.trim() || title === suggestedFormTitleRef.current)
+                ) {
+                  setTitle(f.title);
+                  suggestedFormTitleRef.current = f.title;
+                }
               }}
               onUseLayers={() => setDataCollectionUseLayers(true)}
             />
