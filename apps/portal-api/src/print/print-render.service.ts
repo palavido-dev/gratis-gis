@@ -217,6 +217,9 @@ export class PrintRenderService {
       timeZone?: string;
       locale?: string;
     },
+    /** Filled in while rendering: layers the sheet could not draw, so
+     *  the caller can warn before anyone downloads the PDF. */
+    notes?: { incompleteLayers?: string[] },
   ): Promise<Buffer> {
     // 1. Load + permission-check both items via the items service.
     const template = await this.items.get(user, args.templateId);
@@ -267,9 +270,23 @@ export class PrintRenderService {
     // 4. Build the preview URL with the token + parameter values
     //    encoded as a single ?p=<base64-json> blob so the URL
     //    stays short even for templates with many parameters.
-    const paramsBlob = Buffer.from(
-      JSON.stringify(args.parameterValues ?? {}),
-    ).toString('base64url');
+    // A layout still carrying the seeded "Map Title" placeholder would
+    // print that literal text, so it takes the map's own name unless
+    // the caller supplied a title.
+    const paramValues: Record<string, string> = { ...(args.parameterValues ?? {}) };
+    const titleDecl = (
+      template.data as { parameters?: { id: string; defaultValue?: string }[] } | null
+    )?.parameters?.find((p) => p.id === 'title');
+    if (
+      paramValues['title'] === undefined &&
+      titleDecl?.defaultValue === 'Map Title' &&
+      map.title
+    ) {
+      paramValues['title'] = map.title;
+    }
+    const paramsBlob = Buffer.from(JSON.stringify(paramValues)).toString(
+      'base64url',
+    );
     const previewUrl =
       `${previewBase}/print-preview/${encodeURIComponent(args.templateId)}` +
       `?map=${encodeURIComponent(args.mapId)}` +
@@ -365,6 +382,24 @@ export class PrintRenderService {
           this.log.warn(
             `Map-ready signal timed out for template ${args.templateId}; capturing anyway`,
           );
+        }
+        // The sheet lists layers it could not draw on the body, so the
+        // caller can say so next to the download button.
+        if (notes) {
+          try {
+            const raw = await page.evaluate(
+              "document.body.dataset.incompleteLayers || ''",
+            );
+            const parsed: unknown =
+              typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) {
+              notes.incompleteLayers = parsed
+                .filter((x): x is string => typeof x === 'string')
+                .slice(0, 50);
+            }
+          } catch {
+            /* the sheet still carries its own notice */
+          }
         }
         // Margins stay at 0: starter (and designer) layouts already
         // inset elements by paper.marginIn inside the full-page

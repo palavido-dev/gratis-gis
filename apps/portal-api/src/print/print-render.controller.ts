@@ -62,14 +62,21 @@ export class PrintRenderController {
     @Body() dto: RenderDto,
     @Res() res: Response,
   ): Promise<void> {
+    const notes: { incompleteLayers?: string[] } = {};
     const pdf = await this.svc.render(user, {
       templateId: dto.templateId,
       mapId: dto.mapId,
       ...(dto.parameterValues ? { parameterValues: dto.parameterValues } : {}),
       ...(dto.timeZone ? { timeZone: dto.timeZone } : {}),
       ...(dto.locale ? { locale: dto.locale } : {}),
-    });
+    }, notes);
     res.setHeader('content-type', 'application/pdf');
+    if (notes.incompleteLayers && notes.incompleteLayers.length > 0) {
+      res.setHeader(
+        'x-print-incomplete-layers',
+        encodeURIComponent(JSON.stringify(notes.incompleteLayers)).slice(0, 4000),
+      );
+    }
     res.setHeader('content-length', String(pdf.byteLength));
     res.setHeader(
       'content-disposition',

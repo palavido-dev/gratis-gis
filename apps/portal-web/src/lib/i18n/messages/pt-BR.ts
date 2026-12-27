@@ -2245,6 +2245,9 @@ export const ptBR: Partial<CatalogShape> = {
     renderingPreview: 'Gerando prévia…',
     backToLayouts: 'Voltar aos layouts',
     downloadPdf: 'Baixar PDF',
+    incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
+    retry: 'Tentar novamente',
+    downloadIncompletePdf: 'Baixar PDF incompleto',
   },
   errors: {
     generic: 'Algo deu errado',
@@ -3278,6 +3281,7 @@ export const ptBR: Partial<CatalogShape> = {
     sortAndCalculate: 'Clique para ordenar, clique com o botão direito para Calcular campo',
     export: 'Exportar',
     exportAllRows: 'Todas as linhas ({count})',
+    exportExtentRows: 'Linhas na área atual do mapa ({count})',
     exportSelectedRows: 'Linhas selecionadas ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',

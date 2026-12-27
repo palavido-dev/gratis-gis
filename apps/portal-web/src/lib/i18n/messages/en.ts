@@ -2412,6 +2412,9 @@ export const en = {
     renderingPreview: 'Rendering preview…',
     backToLayouts: 'Back to layouts',
     downloadPdf: 'Download PDF',
+    incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
+    retry: 'Retry',
+    downloadIncompletePdf: 'Download incomplete PDF',
   },
   errors: {
     generic: 'Something went wrong',
@@ -3575,6 +3578,7 @@ export const en = {
     sortAndCalculate: 'Click to sort, right-click to Calculate Field',
     export: 'Export',
     exportAllRows: 'All rows ({count})',
+    exportExtentRows: 'Rows in the current map area ({count})',
     exportSelectedRows: 'Selected rows ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',

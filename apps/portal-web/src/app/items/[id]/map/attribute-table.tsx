@@ -1396,7 +1396,7 @@ export function AttributeTable({
             ))}
           </select>
         ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-md:basis-full">
           <label className="relative block min-w-0 max-w-xs flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
@@ -1407,7 +1407,7 @@ export function AttributeTable({
               className="h-7 w-full rounded border border-border bg-surface-1 pl-7 pr-2 text-xs text-ink-1 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
             />
           </label>
-          <span className="text-2xs text-muted">
+          <span className="whitespace-nowrap text-2xs text-muted">
             {serverLoading
               ? t('mapAttributeTable.loading')
               : t('mapAttributeTable.rows', {
@@ -1441,7 +1441,7 @@ export function AttributeTable({
                     ? t('mapAttributeTable.extentShowAll')
                     : t('mapAttributeTable.extentShowOnly')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 extentOnly
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1468,7 +1468,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.showAllRows')
                   : t('mapAttributeTable.showOnlySelected')
             }
-            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               showOnlySelected
                 ? 'border-accent bg-accent/10 text-accent'
                 : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1497,7 +1497,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.hideEditHistory')
                   : t('mapAttributeTable.showEditHistory')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors ${
                 showEditorTracking
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1532,7 +1532,7 @@ export function AttributeTable({
             }
           }}
           aria-pressed={autoZoomOnSelect}
-          className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium transition-colors ${
+          className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs font-medium transition-colors ${
             autoZoomOnSelect
               ? 'border-accent bg-accent/10 text-accent'
               : 'border-border bg-surface-1 text-ink-1 hover:bg-surface-2'
@@ -1550,7 +1550,7 @@ export function AttributeTable({
           type="button"
           onClick={selectionToFilter}
           disabled={activeSelection.size === 0 || !activeLayer}
-          className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
           title={t('mapAttributeTable.useAsFilterTitle')}
         >
           <FilterIcon className="h-3.5 w-3.5" />
@@ -1565,7 +1565,7 @@ export function AttributeTable({
           <button
             type="button"
             onClick={() => setCalcFieldFor('')}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
             title={t('mapAttributeTable.calculateTitle')}
           >
             <Calculator className="h-3.5 w-3.5" />
@@ -1590,6 +1590,7 @@ export function AttributeTable({
           dataLayerLayerKey={serverLayerKey}
           activeSelection={activeSelection}
           featureKeyAt={featureKeyAt}
+          extentOnly={extentOnly}
           disabled={activeFeatures.length === 0 || !activeLayer}
         />
         {/* The own close button is hidden when embedded: the parent
@@ -2054,11 +2055,15 @@ function AttrTableExportMenu({
   dataLayerLayerKey,
   activeSelection,
   featureKeyAt,
+  extentOnly,
   disabled,
 }: {
   features: GeoJSON.Feature[];
   fields: FeatureField[] | null;
   layerTitle: string;
+  /** True when the table is limited to the current map area, so the
+   *  export covers only those rows and the menu has to say so. */
+  extentOnly: boolean;
   /** When the active layer is sourced from a v3 data_layer item,
    *  these are populated and the Bundle option becomes available.
    *  External / inline / ArcGIS-REST sources don't support bundles
@@ -2281,7 +2286,9 @@ function AttrTableExportMenu({
           />
           <div className="absolute right-0 top-8 z-40 w-56 rounded-md border border-border bg-surface-0 py-1 text-xs shadow-lg">
             <div className="px-3 py-1 text-2xs uppercase tracking-wide text-muted">
-              {t('mapAttributeTable.exportAllRows', { count: features.length })}
+              {extentOnly
+                ? t('mapAttributeTable.exportExtentRows', { count: features.length })
+                : t('mapAttributeTable.exportAllRows', { count: features.length })}
             </div>
             <button
               type="button"

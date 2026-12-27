@@ -2245,6 +2245,9 @@ export const es: Partial<CatalogShape> = {
     renderingPreview: 'Generando vista previa…',
     backToLayouts: 'Volver a diseños',
     downloadPdf: 'Descargar PDF',
+    incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
+    retry: 'Reintentar',
+    downloadIncompletePdf: 'Descargar PDF incompleto',
   },
   errors: {
     generic: 'Algo salió mal',
@@ -3281,6 +3284,7 @@ export const es: Partial<CatalogShape> = {
     sortAndCalculate: 'Clic para ordenar, clic derecho para Calcular campo',
     export: 'Exportar',
     exportAllRows: 'Todas las filas ({count})',
+    exportExtentRows: 'Filas en el área actual del mapa ({count})',
     exportSelectedRows: 'Filas seleccionadas ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',

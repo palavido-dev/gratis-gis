@@ -75,6 +75,16 @@ export function MapSnapshot({
   // instead of silently omitting data.
   const [failedLayers, setFailedLayers] = useState<string[]>([]);
 
+  // Mirror the failed layers on the body so the print service can
+  // report them next to the download button, not only inside the PDF.
+  useEffect(() => {
+    if (failedLayers.length > 0) {
+      document.body.dataset['incompleteLayers'] = JSON.stringify(failedLayers);
+    } else {
+      delete document.body.dataset['incompleteLayers'];
+    }
+  }, [failedLayers]);
+
   useEffect(() => {
     if (!containerRef.current) return;
     // Guards the async load handler against a torn-down map

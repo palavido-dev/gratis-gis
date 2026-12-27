@@ -2253,6 +2253,9 @@ export const de: Partial<CatalogShape> = {
     renderingPreview: 'Vorschau wird erstellt…',
     backToLayouts: 'Zurück zu Layouts',
     downloadPdf: 'PDF herunterladen',
+    incompleteNotice: 'Unvollständige Karte. {layers} konnte nicht geladen werden, daher fehlen im PDF Daten.',
+    retry: 'Erneut versuchen',
+    downloadIncompletePdf: 'Unvollständiges PDF herunterladen',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen',
@@ -3293,6 +3296,7 @@ export const de: Partial<CatalogShape> = {
     sortAndCalculate: 'Klicken zum Sortieren, Rechtsklick für Feld berechnen',
     export: 'Exportieren',
     exportAllRows: 'Alle Zeilen ({count})',
+    exportExtentRows: 'Zeilen im aktuellen Kartenausschnitt ({count})',
     exportSelectedRows: 'Ausgewählte Zeilen ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',

@@ -2250,6 +2250,9 @@ export const fr: Partial<CatalogShape> = {
     renderingPreview: "Génération de l'aperçu…",
     backToLayouts: 'Retour aux mises en page',
     downloadPdf: 'Télécharger le PDF',
+    incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
+    retry: 'Réessayer',
+    downloadIncompletePdf: 'Télécharger le PDF incomplet',
   },
   errors: {
     generic: 'Une erreur est survenue',
@@ -3292,6 +3295,7 @@ export const fr: Partial<CatalogShape> = {
     sortAndCalculate: 'Cliquez pour trier, clic droit pour Calculer le champ',
     export: 'Exporter',
     exportAllRows: 'Toutes les lignes ({count})',
+    exportExtentRows: 'Lignes dans la zone actuelle de la carte ({count})',
     exportSelectedRows: 'Lignes sélectionnées ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
