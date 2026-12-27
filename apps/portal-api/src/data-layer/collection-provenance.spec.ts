@@ -173,3 +173,44 @@ describe('owner saving a collection whose settings someone else chose', () => {
     expect('confirmCollectorAccess' in out).toBe(false);
   });
 });
+
+describe('owner saving after the collection was handed over', () => {
+  const mapWith = (...ids: string[]) => ({
+    layers: ids.map((itemId) => ({ source: { kind: 'data-layer', itemId } })),
+  });
+  const access2 = { actions: 'add-edit', rows: 'all' };
+  const handedOver = {
+    mapId: 'm',
+    collectorAccess: access2,
+    targets: { a: 1 },
+    collectorAccessSetBy: 'carol',
+    collectorMapLayers: ['a|'],
+  };
+  const save = (data: Record<string, unknown>, confirm = false) =>
+    stampCollectorMapLayersOnSave({
+      ownerId: 'alice',
+      editorId: 'alice',
+      prevData: handedOver,
+      nextData: stampCollectorAccessProvenance({
+        ownerId: 'alice',
+        editorId: 'alice',
+        prevData: handedOver,
+        nextData: confirm ? { ...data, confirmCollectorAccess: true } : data,
+      }),
+      mapData: mapWith('a', 'new'),
+    });
+  const same = { mapId: 'm', collectorAccess: access2, targets: { a: 1 } };
+
+  it('keeps a new map layer waiting when the owner saves something else (the GPS panel, a title)', () => {
+    const out = save({ ...same, title: 'x' });
+    expect(collectorAccessSetBy(out)).toBe('carol');
+    expect(collectorMapLayers(out)).toEqual(['a|']);
+  });
+
+  it('records the whole map once the owner confirms and changes the settings', () => {
+    const out = save({ ...same, targets: { a: 2 } }, true);
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
+  });
+});
+
