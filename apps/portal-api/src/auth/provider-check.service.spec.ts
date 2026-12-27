@@ -28,8 +28,8 @@ class MemStore implements ProviderCheckStore {
   async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
     this.token = { ...r, lastOkAt: null, lastTryAt: null, lastState: 'new' };
   }
-  async rotateToken(_u: string, ciphertext: string, iv: string): Promise<void> {
-    if (this.token) this.token = { ...this.token, ciphertext, iv };
+  async rotateToken(_u: string, expected: string, ciphertext: string, iv: string): Promise<void> {
+    if (this.token && this.token.ciphertext === expected) this.token = { ...this.token, ciphertext, iv };
   }
   async recordResult(_u: string, state: string, at: Date, ok: boolean): Promise<void> {
     if (this.token) this.token = { ...this.token, lastState: state, lastTryAt: at, lastOkAt: ok ? at : this.token.lastOkAt };
@@ -45,7 +45,7 @@ class MemStore implements ProviderCheckStore {
 function makeGateway(refresh: () => Promise<RefreshResult>) {
   const gw = {
     fetchStoredToken: jest.fn(async (): Promise<{ refreshToken: string } | null> => ({ refreshToken: 'RT-1' })),
-    endpoint: jest.fn(async () => ({ clientId: 'app', tokenUrl: 'https://login.example.test/token' })),
+    endpoint: jest.fn(async () => ({ clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid email profile offline_access' })),
     refresh: jest.fn(refresh),
   };
   return gw satisfies ProviderCheckGateway;
@@ -67,14 +67,14 @@ describe('ProviderCheckService', () => {
 
   it('does nothing while the feature is off', async () => {
     delete process.env.GRATIS_PROVIDER_CHECK;
-    const { svc, gw } = await setup(async () => ({ status: 200, body: {} }));
+    const { svc, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(false);
     expect(await svc.check({ userId: USER, orgId: ORG })).toEqual({ kind: 'disabled' });
     expect(gw.fetchStoredToken).not.toHaveBeenCalled();
   });
 
   it('stores the captured token and the client secret encrypted, bound to their owners', async () => {
-    const { svc, store } = await setup(async () => ({ status: 200, body: {} }));
+    const { svc, store } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(true);
     expect(store.token!.ciphertext).not.toContain('RT-1');
     expect(store.secret!.ciphertext).not.toContain('client-secret-value');
@@ -84,8 +84,16 @@ describe('ProviderCheckService', () => {
     expect(() => decryptCredential(store.token!.ciphertext, store.token!.iv, tokenAad('other', ALIAS))).toThrow();
   });
 
+  it('does not count a 200 web page as a good answer', async () => {
+    const { svc, store } = await setup(async () => ({ status: 200, body: null }));
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    const r = await svc.check({ userId: USER, orgId: ORG });
+    expect(r).toMatchObject({ kind: 'verdict', verdict: { kind: 'misconfigured' }, lastOkAt: null });
+    expect(store.token!.lastOkAt).toBeNull();
+  });
+
   it('reports no capture when Keycloak holds no token', async () => {
-    const { svc, gw, store } = await setup(async () => ({ status: 200, body: {} }));
+    const { svc, gw, store } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     gw.fetchStoredToken.mockResolvedValueOnce(null);
     expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(false);
     expect(store.token).toBeNull();
@@ -99,7 +107,7 @@ describe('ProviderCheckService', () => {
     expect(r).toEqual({ kind: 'verdict', verdict: { kind: 'ok' }, lastOkAt: T0, groups: { state: 'none' } });
     expect(decryptCredential(store.token!.ciphertext, store.token!.iv, tokenAad(USER, ALIAS))).toBe('RT-2');
     expect(gw.refresh).toHaveBeenCalledWith(
-      { clientId: 'app', tokenUrl: 'https://login.example.test/token' },
+      { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid email profile offline_access' },
       'client-secret-value',
       'RT-1',
     );
@@ -107,7 +115,7 @@ describe('ProviderCheckService', () => {
 
   it('returns the groups of the refreshed ID token only after a good answer', async () => {
     const idToken = `h.${Buffer.from(JSON.stringify({ groups: ['g1', 'g2'] })).toString('base64url')}.s`;
-    const { svc } = await setup(async () => ({ status: 200, body: { refresh_token: 'RT-2', id_token: idToken } }));
+    const { svc } = await setup(async () => ({ status: 200, body: { access_token: 'a', refresh_token: 'RT-2', id_token: idToken } }));
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
     const r = await svc.check({ userId: USER, orgId: ORG });
     expect(r).toMatchObject({ kind: 'verdict', groups: { state: 'list', groups: ['g1', 'g2'] } });
@@ -139,7 +147,7 @@ describe('ProviderCheckService', () => {
   });
 
   it('is misconfigured, not off, when the client secret is missing', async () => {
-    const { svc, store, gw } = await setup(async () => ({ status: 200, body: {} }));
+    const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
     store.secret = null;
     const r = await svc.check({ userId: USER, orgId: ORG });
@@ -152,7 +160,7 @@ describe('ProviderCheckService', () => {
     const gate = new Promise<void>((res) => (release = res));
     const { svc, gw } = await setup(async () => {
       await gate;
-      return { status: 200, body: { refresh_token: 'RT-2' } };
+      return { status: 200, body: { access_token: 'a', refresh_token: 'RT-2' } };
     });
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
     const a = svc.check({ userId: USER, orgId: ORG });

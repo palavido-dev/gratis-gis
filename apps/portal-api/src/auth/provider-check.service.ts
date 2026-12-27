@@ -38,8 +38,8 @@ export interface StoredToken {
 export interface ProviderCheckStore {
   getToken(userId: string): Promise<StoredToken | null>;
   putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void>;
-  /** Replace the stored token after the provider rotated it. */
-  rotateToken(userId: string, ciphertext: string, iv: string): Promise<void>;
+  /** Replace the stored token after the provider rotated it, only if it is still the one that was redeemed. */
+  rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void>;
   recordResult(userId: string, state: string, at: Date, ok: boolean): Promise<void>;
   getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null>;
   putSecret(orgId: string, alias: string, ciphertext: string, iv: string): Promise<void>;
@@ -48,6 +48,8 @@ export interface ProviderCheckStore {
 export interface ProviderEndpoint {
   clientId: string;
   tokenUrl: string;
+  /** The scope the sign-in method asks for, plus offline_access. A refresh must not ask for more than the sign-in did. */
+  scope: string;
 }
 
 export interface RefreshResult {
@@ -179,7 +181,7 @@ export class ProviderCheckService {
       const next = (res.body as { refresh_token?: unknown } | null)?.refresh_token;
       if (typeof next === 'string' && next !== '' && next !== refreshToken) {
         const enc = encryptCredential(next, tokenAad(rec.userId, rec.alias));
-        await this.store.rotateToken(rec.userId, enc.ciphertext, enc.iv);
+        await this.store.rotateToken(rec.userId, rec.ciphertext, enc.ciphertext, enc.iv);
       }
     }
     await this.store.recordResult(rec.userId, verdict.kind, at, ok);
@@ -206,12 +208,14 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     });
   }
 
-  async rotateToken(userId: string, ciphertext: string, iv: string): Promise<void> {
-    await this.prisma.providerToken.update({ where: { userId }, data: { ciphertext, iv } });
+  async rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void> {
+    // Compare and swap: a slow check cannot overwrite a token a newer sign-in just captured. updateMany, so a
+    // person removed mid-check is not an error.
+    await this.prisma.providerToken.updateMany({ where: { userId, ciphertext: expectedCiphertext }, data: { ciphertext, iv } });
   }
 
   async recordResult(userId: string, state: string, at: Date, ok: boolean): Promise<void> {
-    await this.prisma.providerToken.update({
+    await this.prisma.providerToken.updateMany({
       where: { userId },
       data: { lastState: state, lastTryAt: at, ...(ok ? { lastOkAt: at } : {}) },
     });

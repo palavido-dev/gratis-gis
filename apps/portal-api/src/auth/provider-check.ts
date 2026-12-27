@@ -11,8 +11,13 @@
 export type ProviderVerdict =
   /** The provider accepted the token: the account is on. */
   | { kind: 'ok' }
-  /** The account is disabled, deleted, or its sessions were ended. */
+  /** The account is disabled or deleted. */
   | { kind: 'off'; code: string | null }
+  /**
+   * The provider ended the person's sessions (Revoke sessions). The account is not turned off: it also happens
+   * to someone who only lost a phone. The person's portal sessions end and they sign in again with the provider.
+   */
+  | { kind: 'revoked'; code: string | null }
   /** The account is on, but the person must sign in again (MFA, a sign-in frequency rule, a policy block). */
   | { kind: 'reauth'; code: string | null }
   /** The token is too old or was never valid. Same handling as a person with no token. */
@@ -22,10 +27,12 @@ export type ProviderVerdict =
   /** The sign-in app's own credentials were refused, or the answer was not understood. Keeps the last state. */
   | { kind: 'misconfigured'; code: string | null };
 
-/** Microsoft codes: the account is disabled (50057), not found (50034), or its sessions were ended (50173). */
-const OFF_CODES = new Set(['50057', '50034', '50173']);
-/** Microsoft codes: a sign-in is needed again. 50076 and 50079 MFA, 50158 external challenge, 53003 blocked by policy, 50074 strong auth, 50072 MFA enrollment. */
-const REAUTH_CODES = new Set(['50076', '50079', '50158', '53003', '50074', '50072', '50097', '50129']);
+/** Microsoft codes: the account is disabled (50057) or not found (50034). */
+const OFF_CODES = new Set(['50057', '50034']);
+/** Microsoft code: the grant was revoked, which is what Revoke sessions does (50173). */
+const REVOKED_CODES = new Set(['50173']);
+/** Microsoft codes: a sign-in is needed again. 50076 and 50079 MFA, 50158 external challenge, 53003 blocked by policy, 70043 refresh token expired by a sign-in frequency rule, 70044 session expired, 50074 strong auth, 50072 MFA enrollment. */
+const REAUTH_CODES = new Set(['50076', '50079', '50158', '53003', '70043', '70044', '50074', '50072', '50097', '50129']);
 /** Microsoft codes: the refresh token expired by age or inactivity (700081, 700082). */
 const EXPIRED_CODES = new Set(['700081', '700082']);
 /** Microsoft codes: the sign-in app itself was refused (bad secret 7000215, secret expired 7000222, unknown app 700016). */
@@ -54,7 +61,14 @@ function asErrorBody(body: unknown): ErrorBody {
 export function classifyRefresh(status: number, body: unknown): ProviderVerdict {
   if (status === 0 || status === 429 || status >= 500) return { kind: 'unreachable' };
   const b = asErrorBody(body);
-  if (status >= 200 && status < 300 && b.error === undefined) return { kind: 'ok' };
+  if (status >= 200 && status < 300) {
+    // Only a real token answer counts as "account on". A 200 with a web page, an empty object or anything else
+    // (a proxy, a captive portal, a wrong address) must never move the last good time.
+    const access = (body as { access_token?: unknown } | null)?.access_token;
+    return b.error === undefined && typeof access === 'string' && access !== ''
+      ? { kind: 'ok' }
+      : { kind: 'misconfigured', code: null };
+  }
 
   const error = typeof b.error === 'string' ? b.error : '';
   const description = typeof b.error_description === 'string' ? b.error_description : '';
@@ -62,6 +76,7 @@ export function classifyRefresh(status: number, body: unknown): ProviderVerdict 
 
   if (code !== null) {
     if (OFF_CODES.has(code)) return { kind: 'off', code };
+    if (REVOKED_CODES.has(code)) return { kind: 'revoked', code };
     if (REAUTH_CODES.has(code)) return { kind: 'reauth', code };
     if (EXPIRED_CODES.has(code)) return { kind: 'expired', code };
     if (APP_CODES.has(code)) return { kind: 'misconfigured', code };

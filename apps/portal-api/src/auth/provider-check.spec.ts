@@ -18,15 +18,29 @@ describe('classifyRefresh', () => {
     expect(classifyRefresh(200, { access_token: 'a', refresh_token: 'r' })).toEqual({ kind: 'ok' });
   });
 
+  it('does not count a 200 that is not a token answer as the account being on', () => {
+    expect(classifyRefresh(200, null).kind).toBe('misconfigured');
+    expect(classifyRefresh(200, '<html>Sign in to the network</html>').kind).toBe('misconfigured');
+    expect(classifyRefresh(200, {}).kind).toBe('misconfigured');
+    expect(classifyRefresh(200, { refresh_token: 'r' }).kind).toBe('misconfigured');
+    expect(classifyRefresh(200, { access_token: '' }).kind).toBe('misconfigured');
+  });
+
+  it('ended sessions are revoked, not off', () => {
+    expect(classifyRefresh(400, err('AADSTS50173: The provided grant has expired due to it being revoked.'))).toEqual({
+      kind: 'revoked',
+      code: '50173',
+    });
+  });
+
   it.each([
     ['AADSTS50057: The user account is disabled.', '50057'],
-    ['AADSTS50173: The provided grant has expired due to it being revoked.', '50173'],
     ['AADSTS50034: The user account does not exist in the directory.', '50034'],
   ])('ends access for %s', (text, code) => {
     expect(classifyRefresh(400, err(text))).toEqual({ kind: 'off', code });
   });
 
-  it.each(['50076', '50079', '53003', '50158'])('asks for a new sign-in for AADSTS%s, never ends access', (code) => {
+  it.each(['50076', '50079', '53003', '50158', '70043', '70044'])('asks for a new sign-in for AADSTS%s, never ends access', (code) => {
     expect(classifyRefresh(400, err(`AADSTS${code}: Due to a configuration change, you must sign in again.`))).toEqual({
       kind: 'reauth',
       code,

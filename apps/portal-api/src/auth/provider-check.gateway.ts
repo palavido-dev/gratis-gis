@@ -64,10 +64,12 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
         { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) },
       );
       if (!res.ok) return null;
-      const rep = (await res.json()) as { config?: { clientId?: string; tokenUrl?: string } };
+      const rep = (await res.json()) as { config?: { clientId?: string; tokenUrl?: string; defaultScope?: string } };
       const clientId = rep.config?.clientId;
       const tokenUrl = rep.config?.tokenUrl;
-      return clientId && tokenUrl ? { clientId, tokenUrl } : null;
+      const scopes = (rep.config?.defaultScope ?? 'openid email profile').split(/\s+/).filter(Boolean);
+      if (!scopes.includes('offline_access')) scopes.push('offline_access');
+      return clientId && tokenUrl ? { clientId, tokenUrl, scope: scopes.join(' ') } : null;
     } catch (err) {
       this.log.warn(`Could not read the sign-in method: ${String(err)}`);
       return null;
@@ -84,7 +86,7 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
           client_id: endpoint.clientId,
           client_secret: clientSecret,
           refresh_token: refreshToken,
-          scope: 'openid profile email offline_access',
+          scope: endpoint.scope,
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
