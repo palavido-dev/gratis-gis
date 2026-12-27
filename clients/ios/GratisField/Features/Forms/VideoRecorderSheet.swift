@@ -92,7 +92,7 @@ final class VideoCapture: NSObject, ObservableObject, AVCaptureFileOutputRecordi
     @Published var hasSound = true
     @Published var failed = false
     /// Called once a recording has finished: the file (a QuickTime movie in the pending folder) and when it began, when it is worth keeping.
-    var finished: ((URL, Date)? -> Void)?
+    var finished: (((URL, Date)?) -> Void)?
     private var startedAt = Date()
     private var rotation: AnyObject?
     private var observers: [NSObjectProtocol] = []
