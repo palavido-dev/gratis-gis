@@ -1740,12 +1740,14 @@ export function MapEditor({
    */
   const autoZoomDone = useRef(false);
   const userMovedCamera = useRef(false);
+  const openedWithLayers = useRef(map.layers.length > 0);
   function zoomToFirstLayerOnce(added: MapLayer[]) {
     if (
       !canEdit ||
       !shouldZoomToFirstLayer({
         alreadyDone: autoZoomDone.current,
         userMoved: userMovedCamera.current,
+        openedWithLayers: openedWithLayers.current,
         map: mapRefForProfile.current,
       })
     ) {
@@ -1755,10 +1757,12 @@ export function MapEditor({
     if (!target) return;
     const url = layerExtentUrl(target.source, target.filter);
     if (!url) return;
-    autoZoomDone.current = true;
     const previous = canvasRef.current?.getCamera() ?? null;
     void fetchLayerExtent(url).then((bbox) => {
-      if (!bbox || userMovedCamera.current) return;
+      // Only a zoom that really happened uses up the one chance: an
+      // empty layer or a failed lookup leaves it for the next layer.
+      if (!bbox || userMovedCamera.current || autoZoomDone.current) return;
+      autoZoomDone.current = true;
       canvasRef.current?.zoomTo(bbox);
       toast(t('mapEditor.zoomedToFirstLayer', { title: target.title }), {
         action: previous
@@ -1768,6 +1772,8 @@ export function MapEditor({
             }
           : undefined,
       });
+    }).catch(() => {
+      /* a failed lookup leaves the camera and the chance as they were */
     });
   }
 

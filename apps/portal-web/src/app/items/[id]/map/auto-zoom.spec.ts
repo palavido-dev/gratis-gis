@@ -2,18 +2,22 @@ import { DEFAULT_MAP } from '@gratis-gis/shared-types';
 import { shouldZoomToFirstLayer } from './auto-zoom';
 
 const fresh = {
-  layers: [] as unknown[],
   center: DEFAULT_MAP.center as [number, number],
   zoom: DEFAULT_MAP.zoom,
 };
-const base = { alreadyDone: false, userMoved: false, map: fresh };
+const base = { alreadyDone: false, userMoved: false, openedWithLayers: false, map: fresh };
 
 describe('shouldZoomToFirstLayer', () => {
   it('zooms for the first layer on an untouched map', () => {
     expect(shouldZoomToFirstLayer(base)).toBe(true);
   });
-  it('never for a later layer', () => {
-    expect(shouldZoomToFirstLayer({ ...base, map: { ...fresh, layers: [{}] } })).toBe(false);
+  it('never on a map that was opened with layers', () => {
+    expect(shouldZoomToFirstLayer({ ...base, openedWithLayers: true })).toBe(false);
+  });
+  it('still offers the zoom after an earlier layer could not be zoomed to', () => {
+    // alreadyDone is only set by a zoom that happened, so a second
+    // layer on the same untouched map qualifies.
+    expect(shouldZoomToFirstLayer(base)).toBe(true);
   });
   it('never when it already happened or the person panned', () => {
     expect(shouldZoomToFirstLayer({ ...base, alreadyDone: true })).toBe(false);
