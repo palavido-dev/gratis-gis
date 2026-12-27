@@ -964,6 +964,22 @@ if rows:
       fi
     fi
   fi
+
+  # --- sign-in claims and Keycloak's account page ---
+  # Group roles and "Require your identity provider" need the idp_alias and
+  # idp_groups claims on the sign-in clients, and the second needs the account
+  # page switched off. portal-api-admin has no manage-clients role on purpose,
+  # so neither can be done from Admin > Sign-in; the master admin does both here.
+  # Safe to repeat. See infra/keycloak/reconcile-sign-in.py.
+  echo "Reconciling sign-in claims and the account page..."
+  if python3 infra/keycloak/reconcile-sign-in.py \
+      --kcadm "docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh"; then
+    echo "  sign-in claims and account page are in order."
+  else
+    echo "WARN: could not reconcile the sign-in claims. Admin > Sign-in group roles and" >&2
+    echo "      'Require your identity provider' will not work until this runs:" >&2
+    echo "      python3 infra/keycloak/reconcile-sign-in.py --kcadm \"docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh\"" >&2
+  fi
 fi
 
 echo

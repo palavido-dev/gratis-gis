@@ -166,6 +166,24 @@ Most releases need nothing beyond `deploy.sh`. The exceptions:
 backup, the Postgres restart, new settings and how to
 turn on travel time.
 
+**Keycloak's own account page is switched off for users.** `deploy.sh`
+(and a NAS on its next start) now takes the `manage-account` role off
+the realm's default role and `manage-account-links` off that role, once,
+using the Keycloak master admin. This lets the portal's Keycloak account
+stay narrow (it is not given `manage-clients`) and closes the one way a
+password session could link a provider identity to its own account.
+People no longer open Keycloak's account console. They change their
+password and set up an authenticator app from the portal's sign-in
+and profile pages, which still work, and "Forgot password" still works.
+The same step adds the `idp_alias` and `idp_groups` claims to the portal,
+field-app, Esri and QGIS clients, so Admin > Sign-in can save a group to
+role mapping and turn on "Require your identity provider" without a 403.
+Nothing to do by hand. If `deploy.sh` could not run it, `infra/doctor.sh`
+says which part is missing and prints the command, and the Admin page
+names `./infra/deploy.sh` instead of showing a bare 403. A person who
+holds either role directly (not through the default role) is listed by
+the step so an admin can remove it.
+
 **Form photos on the map path get attachment rows (#1135).** Photos
 taken in a form on the map used to live only inside the feature's
 attributes. From this release they are also listed as attachments, so
