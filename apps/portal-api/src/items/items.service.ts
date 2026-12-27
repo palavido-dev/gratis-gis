@@ -2223,13 +2223,13 @@ export class ItemsService {
       // Record who set the collector access, so a later change of owner
       // cannot lend it out against the setter's own rights.
       if (input.type === 'data_collection') {
+        resolvedData = (await this.withCollectorMapLayers(user.orgId, resolvedData)) as Prisma.InputJsonValue;
         resolvedData = stampCollectorAccessProvenance({
           ownerId: user.id,
           editorId: user.id,
           prevData: null,
           nextData: resolvedData,
         }) as Prisma.InputJsonValue;
-        resolvedData = (await this.withCollectorMapLayers(user.orgId, resolvedData)) as Prisma.InputJsonValue;
       }
       // Rules are checked and credited on create as on update, so a layer
       // never starts life with rules nobody has run through the save check.
@@ -3963,13 +3963,15 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
+      // The map's layers are recorded first: a save by someone other than
+      // the owner that changes them counts as changing the settings.
+      nextData = (await this.withCollectorMapLayers(item.orgId, input.data)) as Prisma.InputJsonValue;
       nextData = stampCollectorAccessProvenance({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
-        nextData: input.data,
+        nextData,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({

@@ -83,3 +83,48 @@ describe('collector map layers', () => {
     expect(collectorMapLayers({})).toBeNull();
   });
 });
+
+describe('collector access provenance with the map record', () => {
+  const mapWith = (...ids: string[]) => ({
+    layers: ids.map((itemId) => ({ source: { kind: 'data-layer', itemId } })),
+  });
+  const saved = { mapId: 'm', collectorAccess: access, collectorAccessSetBy: 'alice', collectorMapLayers: ['a|'] };
+  const save = (editorId: string, data: Record<string, unknown>, map: unknown) =>
+    stampCollectorAccessProvenance({
+      ownerId: 'alice',
+      editorId,
+      prevData: saved,
+      nextData: stampCollectorMapLayers(data, map),
+    });
+
+  it('keeps the setter when a non-owner saves and the map layers are the same', () => {
+    const out = save('bob', { mapId: 'm', collectorAccess: access, title: 'New' }, mapWith('a'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+  });
+
+  it('credits a non-owner when the map now draws another layer', () => {
+    const out = save('bob', { mapId: 'm', collectorAccess: access }, mapWith('a', 'l'));
+    expect(collectorAccessSetBy(out)).toBe('bob');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'l|']);
+  });
+
+  it('credits a non-owner when the map now draws fewer layers', () => {
+    const out = save('bob', { mapId: 'm', collectorAccess: access }, mapWith());
+    expect(collectorAccessSetBy(out)).toBe('bob');
+  });
+
+  it('credits a non-owner who saves a collection that had no record', () => {
+    const out = stampCollectorAccessProvenance({
+      ownerId: 'alice',
+      editorId: 'bob',
+      prevData: { mapId: 'm', collectorAccess: access, collectorAccessSetBy: 'alice' },
+      nextData: stampCollectorMapLayers({ mapId: 'm', collectorAccess: access }, mapWith('a')),
+    });
+    expect(collectorAccessSetBy(out)).toBe('bob');
+  });
+
+  it('lets the owner save a changed map as their own', () => {
+    const out = save('alice', { mapId: 'm', collectorAccess: access }, mapWith('a', 'l'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+  });
+});

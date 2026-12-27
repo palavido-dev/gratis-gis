@@ -19,7 +19,7 @@ function asData(v: unknown): Data {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Data) : {};
 }
 
-const GRANT_KEYS = ['collectorAccess', 'targets', 'mapId'] as const;
+const GRANT_KEYS = ['collectorAccess', 'targets', 'mapId', 'collectorMapLayers'] as const;
 
 function sameGrantSettings(a: Data, b: Data): boolean {
   return GRANT_KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
@@ -36,6 +36,8 @@ export function collectorAccessSetBy(data: unknown): string | null {
  * `prevData` (`prevData` null on create). The owner saving marks the
  * settings as theirs; anyone else who changes them becomes their author;
  * anyone else who saves without changing them keeps the previous author.
+ * The map's recorded layers count as settings, so `nextData` must already
+ * carry the record for the map as it is now (see `stampCollectorMapLayers`).
  */
 export function stampCollectorAccessProvenance(input: {
   ownerId: string;
