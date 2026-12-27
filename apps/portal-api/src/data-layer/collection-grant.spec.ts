@@ -4,7 +4,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { stampCollectorAccessProvenance, stampCollectorMapLayersOnSave } from './collection-provenance.js';
-import { collectionLayerViewOnly, collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
+import { collectionLayerViewOnly, collectionWriteGrant, combineAreas, sublayersUsedByCollection } from './collection-grant.js';
 
 const LAYER = '50000000-0000-4000-8000-000000000001';
 const OTHER = '50000000-0000-4000-8000-0000000000ff';
@@ -190,8 +190,12 @@ describe('collection write grant', () => {
     });
     it('closes the grant when the owner\'s area and the collection sharing\'s area differ', async () => {
       const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
-      const g = await run(deps({ reach: { rowScope: 'all', geoLimit: poly }, ownerScope: { rowScope: 'all', geoLimit: poly } }), 'create');
+      const elsewhere = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+      const g = await run(deps({ reach: { rowScope: 'all', geoLimit: poly }, ownerScope: { rowScope: 'all', geoLimit: elsewhere } }), 'create');
       expect(g?.geoLimit).toEqual({ closed: true });
+      // The same area on both sides is not a conflict.
+      const same = await run(deps({ reach: { rowScope: 'all', geoLimit: poly }, ownerScope: { rowScope: 'all', geoLimit: poly } }), 'create');
+      expect(same?.geoLimit).toEqual(poly);
     });
   });
 
@@ -433,5 +437,37 @@ describe('a layer the collection\'s map shows as view only', () => {
 
   it('applies only to a collection that follows the marks', async () => {
     await expect(viewOnly(deps({ mapLayers: [entry('sites', false)] }))).resolves.toBe(false);
+  });
+});
+
+describe('area limits that meet', () => {
+  const county = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+  const sameCounty = { coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]], type: 'Polygon' };
+  const other = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+
+  it('lets the same area through, however its keys are ordered, and closes for different ones', () => {
+    expect(combineAreas(county, sameCounty)).toBe(county);
+    expect(combineAreas(county, other)).toEqual(CLOSED_GEO_LIMIT);
+    expect(combineAreas(county, null)).toBe(county);
+    expect(combineAreas(null, null)).toBeNull();
+    expect(combineAreas(CLOSED_GEO_LIMIT, CLOSED_GEO_LIMIT)).toEqual(CLOSED_GEO_LIMIT);
+  });
+
+  it('keeps a county crew set up by a county co-manager working', async () => {
+    const d = deps({
+      data: { collectorAccessSetBy: 'setter' },
+      reach: { rowScope: 'all', geoLimit: county },
+      scopeBy: { setter: { rowScope: 'all', geoLimit: sameCounty } },
+    });
+    expect((await run(d, 'update'))?.geoLimit).toEqual(county);
+  });
+
+  it('closes the lend when the crew\'s area and the setter\'s differ', async () => {
+    const d = deps({
+      data: { collectorAccessSetBy: 'setter' },
+      reach: { rowScope: 'all', geoLimit: county },
+      scopeBy: { setter: { rowScope: 'all', geoLimit: other } },
+    });
+    expect((await run(d, 'update'))?.geoLimit).toEqual(CLOSED_GEO_LIMIT);
   });
 });

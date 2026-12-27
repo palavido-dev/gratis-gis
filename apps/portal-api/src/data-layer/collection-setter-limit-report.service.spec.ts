@@ -12,6 +12,33 @@ describe('collections that lend less because of who set them', () => {
     { id: 'c3', title: 'Set by a full editor', ownerId: 'owner', data: { ...lend, collectorAccessSetBy: 'full' } },
     { id: 'c4', title: 'Lends nothing', ownerId: 'owner', data: { ...lend, collectorAccess: { actions: 'none' }, collectorAccessSetBy: 'limited' } },
     { id: 'c5', title: 'Area limited', ownerId: 'owner', data: { ...lend, collectorAccessSetBy: 'county' } },
+    {
+      id: 'c6',
+      title: 'Crew in another county',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: { type: 'Polygon', coordinates: [[[9, 9]]] }, geoBoundaryId: null }],
+    },
+    {
+      id: 'c7',
+      title: 'Crew in the same county',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: { type: 'Polygon' }, geoBoundaryId: null }],
+    },
+    {
+      id: 'c8',
+      title: 'Crew by boundary',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: null, geoBoundaryId: 'b1' }],
+    },
+    {
+      id: 'c9',
+      title: 'Form first',
+      ownerId: 'owner',
+      data: { collectorAccess: { actions: 'add' }, targets: [{ dataLayerId: L, layerKey: 'sites' }], collectorAccessSetBy: 'limited' },
+    },
   ];
   const people: Record<string, unknown> = {
     owner: { id: 'owner', orgId: ORG },
@@ -33,8 +60,19 @@ describe('collections that lend less because of who set them', () => {
 
   it('lists only lending collections whose setter is not the owner and holds a limited edit right', async () => {
     const rows = await service.report(ORG);
-    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5']);
+    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5', 'c6', 'c7', 'c8', 'c9']);
     expect(rows[0]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
     expect(rows[1]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'area' }]);
+  });
+
+  it('says which collections would close completely, and includes form-first ones', async () => {
+    const rows = Object.fromEntries((await service.report(ORG)).map((r) => [r.collectionId, r]));
+    expect(rows.c1).toMatchObject({ closes: false, mayClose: false });
+    // The owner holds no area, so only a differing share area closes the lend.
+    expect(rows.c5).toMatchObject({ closes: false });
+    expect(rows.c6).toMatchObject({ closes: true });
+    expect(rows.c7).toMatchObject({ closes: false });
+    expect(rows.c8).toMatchObject({ closes: false, mayClose: true });
+    expect(rows.c9!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
   });
 });
