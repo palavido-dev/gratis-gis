@@ -5233,6 +5233,18 @@ export const en = {
     mismatchGo:
       'Go to your organization',
     mismatchVisitor: 'View as a visitor',
+    refusedProviderFallback: "your organization's identity provider",
+    refusedProviderTitle: "Sign in through your organization's provider",
+    refusedProviderBody: 'Your organization now requires signing in through {provider}. This session used a portal password, so it can no longer be used.',
+    refusedProviderGo: 'Sign out and continue with {provider}',
+    refusedDisabledTitle: 'Your account has been turned off',
+    refusedDisabledBody: 'Your account has been turned off. Contact your administrator.',
+    refusedDeletedTitle: 'Your account has been deleted',
+    refusedDeletedBody: 'Your account has been deleted. Contact your administrator.',
+    refusedUnavailableTitle: 'This organization is not available right now',
+    refusedUnavailableBody: 'Try again later, or contact your administrator.',
+    refusedNotAttachedTitle: 'Your account is not attached to an organization',
+    refusedNotAttachedBody: 'Contact your administrator to be added.',
     mismatchSignOut:
       'Sign out',
     notFoundTitle:

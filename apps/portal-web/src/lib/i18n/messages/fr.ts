@@ -4914,6 +4914,18 @@ export const fr: Partial<CatalogShape> = {
     mismatchGo:
       'Aller à votre organisation',
     mismatchVisitor: 'Voir en tant que visiteur',
+    refusedProviderFallback: "le fournisseur d'identité de votre organisation",
+    refusedProviderTitle: 'Connectez-vous via le fournisseur de votre organisation',
+    refusedProviderBody: 'Votre organisation exige désormais une connexion via {provider}. Cette session utilisait un mot de passe du portail et ne peut plus être utilisée.',
+    refusedProviderGo: 'Se déconnecter et continuer avec {provider}',
+    refusedDisabledTitle: 'Votre compte a été désactivé',
+    refusedDisabledBody: 'Votre compte a été désactivé. Contactez votre administrateur.',
+    refusedDeletedTitle: 'Votre compte a été supprimé',
+    refusedDeletedBody: 'Votre compte a été supprimé. Contactez votre administrateur.',
+    refusedUnavailableTitle: "Cette organisation n'est pas disponible pour le moment",
+    refusedUnavailableBody: 'Réessayez plus tard ou contactez votre administrateur.',
+    refusedNotAttachedTitle: "Votre compte n'est rattaché à aucune organisation",
+    refusedNotAttachedBody: 'Contactez votre administrateur pour être ajouté.',
     mismatchSignOut:
       'Se déconnecter',
     notFoundTitle:

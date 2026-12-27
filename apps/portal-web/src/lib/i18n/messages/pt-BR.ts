@@ -4902,6 +4902,18 @@ export const ptBR: Partial<CatalogShape> = {
     mismatchGo:
       'Ir para a sua organização',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'o provedor de identidade da sua organização',
+    refusedProviderTitle: 'Entre pelo provedor da sua organização',
+    refusedProviderBody: 'Sua organização agora exige login por {provider}. Esta sessão usou uma senha do portal e não pode mais ser usada.',
+    refusedProviderGo: 'Sair e continuar com {provider}',
+    refusedDisabledTitle: 'Sua conta foi desativada',
+    refusedDisabledBody: 'Sua conta foi desativada. Fale com o administrador.',
+    refusedDeletedTitle: 'Sua conta foi excluída',
+    refusedDeletedBody: 'Sua conta foi excluída. Fale com o administrador.',
+    refusedUnavailableTitle: 'Esta organização não está disponível no momento',
+    refusedUnavailableBody: 'Tente novamente mais tarde ou fale com o administrador.',
+    refusedNotAttachedTitle: 'Sua conta não está associada a uma organização',
+    refusedNotAttachedBody: 'Fale com o administrador para ser adicionado.',
     mismatchSignOut:
       'Sair',
     notFoundTitle:

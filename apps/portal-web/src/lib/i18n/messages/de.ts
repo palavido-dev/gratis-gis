@@ -4925,6 +4925,18 @@ export const de: Partial<CatalogShape> = {
     mismatchGo:
       'Zu Ihrer Organisation',
     mismatchVisitor: 'Als Besucher ansehen',
+    refusedProviderFallback: 'dem Identitätsanbieter Ihrer Organisation',
+    refusedProviderTitle: 'Melden Sie sich über den Anbieter Ihrer Organisation an',
+    refusedProviderBody: 'Ihre Organisation verlangt jetzt die Anmeldung über {provider}. Diese Sitzung verwendete ein Portal-Passwort und kann nicht mehr genutzt werden.',
+    refusedProviderGo: 'Abmelden und mit {provider} fortfahren',
+    refusedDisabledTitle: 'Ihr Konto wurde deaktiviert',
+    refusedDisabledBody: 'Ihr Konto wurde deaktiviert. Wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedDeletedTitle: 'Ihr Konto wurde gelöscht',
+    refusedDeletedBody: 'Ihr Konto wurde gelöscht. Wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedUnavailableTitle: 'Diese Organisation ist gerade nicht verfügbar',
+    refusedUnavailableBody: 'Versuchen Sie es später erneut oder wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedNotAttachedTitle: 'Ihr Konto gehört zu keiner Organisation',
+    refusedNotAttachedBody: 'Wenden Sie sich an Ihre Administratorin oder Ihren Administrator, um hinzugefügt zu werden.',
     mismatchSignOut:
       'Abmelden',
     notFoundTitle:
