@@ -9,7 +9,7 @@ enum SketchRender {
     private static let ink = UIColor(red: 0x11 / 255.0, green: 0x18 / 255.0, blue: 0x27 / 255.0, alpha: 1)
 
     /// A string past any limit, returned when a picture could not be encoded, so the caller refuses it and never saves nothing.
-    static let failed = String(repeating: "x", count: SketchBudget.oneMax + 1)
+    static let failed = SketchBudget.encodingFailed
 
     static func render(width: Int, aspect: Double, background: UIImage?, fitBackground: Bool, strokes: [[CGPoint]], jpeg: Bool) -> String {
         let w = CGFloat(width)
@@ -117,6 +117,8 @@ struct SketchQuestionView: View {
             .frame(maxWidth: .infinity)
             .aspectRatio(CGFloat(aspect), contentMode: .fit)
             .overlay(Rectangle().stroke(Contour.border, lineWidth: 1))
+            // A container keeps its own id and lets the ids inside it (the picture) through; a bare id would replace them.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("form.sketch.preview.\(path)")
             if unreadable {
                 Text("form_sketch_cannot_edit").font(FieldFont.caption).foregroundStyle(Contour.muted)
@@ -178,7 +180,7 @@ private struct SketchDrawingView: View {
     let onSave: (String) -> Void
     let onClose: () -> Void
 
-    private enum Prompt { case discard, tooDetailed, recordFull }
+    private enum Prompt { case discard, tooDetailed, recordFull, failed }
     private static let ink = Color(red: 0x11 / 255.0, green: 0x18 / 255.0, blue: 0x27 / 255.0)
     /// A move closer than this many points to the last point is dropped: it adds nothing to the line.
     private static let minStep: CGFloat = 1.5
@@ -195,21 +197,27 @@ private struct SketchDrawingView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s12) {
+            // Two rows, so that Done always has room whatever the language or text size; the words around it are what shrink.
             HStack(spacing: Spacing.s8) {
                 Button("form_sketch_discard") { requestClose() }
                     .accessibilityIdentifier("form.sketch.back.\(path)")
                 Spacer()
-                Button("form_sketch_undo") { _ = strokes.popLast() }
-                    .disabled(strokes.isEmpty || busy)
-                    .accessibilityIdentifier("form.sketch.undo.\(path)")
-                Button("form_sketch_clear") { strokes = [] }
-                    .disabled(strokes.isEmpty || busy)
-                    .accessibilityIdentifier("form.sketch.clear_strokes.\(path)")
                 Button { done() } label: {
                     if busy { ProgressView() } else { Text("form_sketch_done") }
                 }
                 .buttonStyle(.borderedProminent).disabled(!ready || busy)
+                .layoutPriority(1)
                 .accessibilityIdentifier("form.sketch.done.\(path)")
+            }
+            HStack(spacing: Spacing.s8) {
+                Button("form_sketch_undo") { _ = strokes.popLast() }
+                    .disabled(strokes.isEmpty || busy)
+                    .accessibilityIdentifier("form.sketch.undo.\(path)")
+                Spacer()
+                Button("form_sketch_clear") { strokes = [] }
+                    .disabled(strokes.isEmpty || busy)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("form.sketch.clear_strokes.\(path)")
             }
             if unreadable {
                 Text("form_sketch_cannot_edit").font(FieldFont.body).foregroundStyle(Contour.ink)
@@ -299,6 +307,7 @@ private struct SketchDrawingView: View {
         case .discard, nil: return "form_sketch_discard_body"
         case .tooDetailed: return "form_sketch_too_detailed"
         case .recordFull: return "form_sketch_record_full"
+        case .failed: return "form_sketch_failed"
         }
     }
 
@@ -324,6 +333,7 @@ private struct SketchDrawingView: View {
             // The strokes stay as they were; the message only closes.
             case .tooDetailed: prompt = .tooDetailed
             case .recordFull: prompt = .recordFull
+            case .failed: prompt = .failed
             }
         }
     }

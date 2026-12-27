@@ -131,6 +131,7 @@
     <string name="form_hotspot_move_up">Nach oben</string>
     <string name="form_hotspot_move_down">Nach unten</string>
     <string name="form_hotspot_remove">Punkt entfernen</string>
+    <string name="form_file_limit">Einige Dateien wurden nicht hinzugefügt: Diese Frage hat ihr Limit erreicht.</string>
     <string name="form_sketch_draw">Zeichnen</string>
     <string name="form_sketch_edit">Zeichnung bearbeiten</string>
     <string name="form_sketch_clear">Löschen</string>
@@ -142,6 +143,7 @@
     <string name="form_sketch_keep">Weiterzeichnen</string>
     <string name="form_sketch_empty">Noch keine Zeichnung</string>
     <string name="form_sketch_too_detailed">Diese Zeichnung ist zu detailliert, um auf dem Telefon gespeichert zu werden. Löschen Sie sie und zeichnen Sie einfacher, oder entfernen Sie das Bild dahinter.</string>
+    <string name="form_sketch_failed">Die Zeichnung konnte nicht gespeichert werden. Ihre Striche sind noch da, tippen Sie erneut auf Fertig.</string>
     <string name="form_sketch_record_full">Dieses Formular enthält bereits so viele Zeichnungen, wie auf das Telefon passen. Löschen Sie zuerst eine andere Zeichnung.</string>
     <string name="form_sketch_desc">Zeichnung</string>
     <string name="form_sketch_canvas">Zeichenfläche. Zeichnen Sie mit dem Finger oder einem Stift.</string>

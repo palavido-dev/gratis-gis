@@ -213,6 +213,16 @@ data class FormModel(
     return if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.VIDEO) (q.maxCount ?: 1).coerceAtLeast(1) else null
   }
 
+  /**
+   * How many recordings or files the audio or file question at [path] may hold: its author's `maxCount`, or null for no
+   * cap. The portal refuses a record over an explicit `maxCount` and imposes none when it is unset, so no default is
+   * invented here (a photo question is different: it defaults to one, as the web form does).
+   */
+  fun fileCap(path: String): Int? {
+    val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
+    return if (q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) q.maxCount?.coerceAtLeast(1) else null
+  }
+
   private fun search(list: List<FormQuestion>, id: String): FormQuestion? {
     for (q in list) {
       if (q.id == id) return q

@@ -82,6 +82,8 @@ fun AudioRecorderScreen(
   val rows by remember(ids) { store.observe(ids) }.collectAsStateWithLifecycle(initialValue = emptyList())
   val clips = remember(rows, ids) { ids.mapNotNull { id -> rows.firstOrNull { it.id == id } } }
 
+  // The question's count (and what the record already holds) is full: no more recordings until one is deleted.
+  val full = target.maxPhotos?.let { clips.size >= it } == true
   var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
   var recording by remember { mutableStateOf<Recording?>(null) }
   var seconds by remember { mutableIntStateOf(0) }
@@ -188,9 +190,11 @@ fun AudioRecorderScreen(
       )
       Button(
         onClick = { if (recording != null) stop() else start() },
+        enabled = recording != null || !full,
         modifier = Modifier.fillMaxWidth().testTag("audio.toggle"),
       ) { Text(stringResource(if (recording != null) R.string.audio_stop else R.string.audio_record)) }
     }
+    if (full && recording == null) Text(stringResource(R.string.audio_limit_reached), modifier = Modifier.testTag("audio.full"))
     problem?.let { Text(stringResource(it), modifier = Modifier.testTag("audio.problem")) }
     for ((i, clip) in clips.withIndex()) {
       Row(

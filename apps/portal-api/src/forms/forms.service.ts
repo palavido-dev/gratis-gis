@@ -12,6 +12,12 @@ import {
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
 import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import {
+  collectRetainedAnswers,
+  readRetiredIds,
+  RETAINED_KEY,
+} from './submission-orphans.js';
+import { isKeyOfKind, keyMayBelongToOrg } from '../storage/object-keys.js';
 import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
@@ -33,6 +39,7 @@ import {
 import { cleanSubmission } from './submission-clean.js';
 import { isPlainEmailAddress } from '../notifications/email-address.js';
 import { formExtraRecipients } from './form-notify-limits.js';
+import { mapAnswerPhrase, responseValueToGeoJson } from './map-answer-geo.js';
 import { RunAsSystem } from '../common/tenant-context.js';
 
 /**
@@ -227,13 +234,23 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       Math.abs(dto.utcOffsetMinutes) <= 14 * 60
         ? dto.utcOffsetMinutes
         : 0;
-    const { response, validation } = withEvaluationClock(
+    const { response: cleanedResponse, validation } = withEvaluationClock(
       { now: captured, utcOffsetMinutes: offset },
       () => {
         const cleaned = cleanSubmission(schema, dto.response as FormResponse);
         return { response: cleaned, validation: validate(schema, cleaned) };
       },
     );
+    // Answers to questions the form no longer has are kept with the
+    // response instead of being dropped (see submission-orphans.ts).
+    const retained = collectRetainedAnswers(
+      schema,
+      dto.response as Record<string, unknown>,
+      readRetiredIds(form.data),
+    );
+    const response: Record<string, unknown> = retained
+      ? { ...cleanedResponse, [RETAINED_KEY]: retained }
+      : cleanedResponse;
     if (!validation.ok) {
       const details = validation.errors
         .map((e) => `${e.questionId}: ${e.message}`)
@@ -253,6 +270,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // are pruned and re-registers only these; a key the client named
     // but was not issued is still stored in the answers, but never
     // registered on a layer by repair.
+    // Includes files kept from removed questions: this list is what
+    // lets the owner open them later (keptFile).
     const verifiedAttachmentKeys = await this.grantedAttachmentKeys(user.id, response);
 
     // Plain insert, so only the request that actually wrote the row
@@ -537,7 +556,13 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // attribute table, #352) keeps working. Storage cost is small
     // (~300 bytes per descriptor) and the duplication keeps both
     // surfaces honest.
-    const attachments = extractAttachments(args.response);
+    // Photos and files kept from removed questions are not registered
+    // on the layer: the layer's readers would see them while the text
+    // of the same answer is for the owner and admins only. The files
+    // stay in storage, referenced by the stored response.
+    const { [RETAINED_KEY]: _kept, ...answersOnly } = args.response;
+    void _kept;
+    const attachments = extractAttachments(answersOnly);
 
     const properties: Record<string, unknown> = {
       ...args.response,
@@ -573,6 +598,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       submitted_by: args.submittedBy,
       schema_version: args.schemaVersion,
     };
+    // Answers kept from removed questions live in the stored response
+    // only; they are not columns of the layer.
+    delete properties[RETAINED_KEY];
 
     // #323: extract the geometry value from the response when the
     // form has a geo-question binding. The paired-layer-upgrade
@@ -1189,6 +1217,58 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
+  /**
+   * A file kept from a removed question, for the form owner or an org
+   * admin. It is served only when the stored response lists it among
+   * the kept answers AND the server recorded it, when the response was
+   * stored, as a file the submitter was issued an upload for
+   * (verifiedAttachmentKeys); the key a client sent is never enough.
+   * The caller streams it from the form's own organization, so a key
+   * that belongs to another organization is refused there.
+   */
+  async keptFile(
+    formId: string,
+    submissionId: string,
+    key: string,
+    user: AuthUser,
+  ): Promise<{ storageKey: string; fileName: string; mime: string; orgId: string }> {
+    const form = await this.getVisibleForm(formId, user);
+    if (form.ownerId !== user.id && user.orgRole !== 'admin') {
+      throw new ForbiddenException(
+        'Only the form owner or an org admin can open kept files.',
+      );
+    }
+    const sub = await this.prisma.formSubmission.findFirst({
+      where: { id: submissionId, formId: form.id, orgId: form.orgId },
+      select: { response: true, verifiedAttachmentKeys: true },
+    });
+    const kept =
+      sub?.response && typeof sub.response === 'object' && !Array.isArray(sub.response)
+        ? (sub.response as Record<string, unknown>)[RETAINED_KEY]
+        : undefined;
+    const removed =
+      kept && typeof kept === 'object' ? (kept as { removed?: unknown }).removed : undefined;
+    const descriptor =
+      removed && typeof removed === 'object'
+        ? extractAttachments(removed as Record<string, unknown>).find((a) => a.key === key)
+        : undefined;
+    if (
+      !sub ||
+      !descriptor ||
+      !(sub.verifiedAttachmentKeys ?? []).includes(key) ||
+      !isKeyOfKind(key, 'feature-attachment') ||
+      !keyMayBelongToOrg(key, form.orgId)
+    ) {
+      throw new NotFoundException('File not found');
+    }
+    return {
+      storageKey: key,
+      fileName: descriptor.name,
+      mime: descriptor.mimeType,
+      orgId: form.orgId,
+    };
+  }
+
   async count(formId: string, user: AuthUser): Promise<number> {
     const form = await this.getVisibleForm(formId, user);
     if (form.ownerId !== user.id && user.orgRole !== 'admin') {
@@ -1455,39 +1535,6 @@ function pickFormGeometryBinding(
 }
 
 /**
- * Convert a form-runtime geo answer into a GeoJSON geometry suitable
- * for the v3 insert path. The form runtime's geopoint question stores
- * `{ lat, lng, accuracy? }`; geotrace / geoshape land as arrays of
- * those pairs. Anything we don't recognize returns undefined so the
- * insert path falls back to the existing "no geometry on this row"
- * behavior rather than throwing -- a malformed answer should never
- * fail the whole submission.
- */
-function responseValueToGeoJson(
-  value: unknown,
-  geometryType: 'point' | 'line' | 'polygon',
-): unknown | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (geometryType === 'point') {
-    // null was already excluded above; typeof === 'object' narrows
-    // value to a non-null object, no second null guard needed.
-    if (
-      typeof value === 'object' &&
-      typeof (value as { lat?: unknown }).lat === 'number' &&
-      typeof (value as { lng?: unknown }).lng === 'number'
-    ) {
-      const v = value as { lat: number; lng: number };
-      return { type: 'Point', coordinates: [v.lng, v.lat] };
-    }
-    return undefined;
-  }
-  // Line / polygon: form runtime hasn't shipped a tracer / shape
-  // capture UI yet (designer-only previews). Once it does, expand
-  // here with the same shape contract.
-  return undefined;
-}
-
-/**
  * Build the rendered-receipt list for a submission email (#190).
  *
  * Walks the form schema in presentation order and emits one
@@ -1628,6 +1675,12 @@ function formatAnswerValue(
     } catch {
       return null;
     }
+  }
+
+  // Map answers read as a short phrase, never as raw coordinates.
+  if (value && typeof value === 'object') {
+    const phrase = mapAnswerPhrase(type, value);
+    if (phrase) return phrase;
   }
 
   // Object value (matrix, signature object, etc.) -- compact JSON.

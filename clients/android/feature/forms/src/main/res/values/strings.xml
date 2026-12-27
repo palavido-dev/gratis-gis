@@ -131,6 +131,7 @@
     <string name="form_hotspot_move_up">Move up</string>
     <string name="form_hotspot_move_down">Move down</string>
     <string name="form_hotspot_remove">Remove point</string>
+    <string name="form_file_limit">Some files were not added: this question reached its limit.</string>
     <string name="form_sketch_draw">Draw</string>
     <string name="form_sketch_edit">Edit drawing</string>
     <string name="form_sketch_clear">Clear</string>
@@ -142,6 +143,7 @@
     <string name="form_sketch_keep">Keep drawing</string>
     <string name="form_sketch_empty">No drawing yet</string>
     <string name="form_sketch_too_detailed">This drawing is too detailed to keep on the phone. Clear it and draw it simpler, or remove the picture behind it.</string>
+    <string name="form_sketch_failed">The drawing could not be saved. Your strokes are still here, so try Done again.</string>
     <string name="form_sketch_record_full">This form already holds as many drawings as fit on the phone. Clear another drawing first.</string>
     <string name="form_sketch_desc">Drawing</string>
     <string name="form_sketch_canvas">Drawing area. Draw with a finger or a stylus.</string>

@@ -32,6 +32,7 @@
     <string name="camera_saved">Salva</string>
     <string name="camera_stamp_no_fix">Ainda sem localização</string>
     <string name="camera_limit_reached">Esta pergunta está cheia. Exclua uma foto para tirar outra.</string>
+    <string name="audio_limit_reached">Esta pergunta está cheia. Exclua uma gravação para fazer outra.</string>
     <string name="video_permission_body">Permita que a câmera grave vídeo para este formulário.</string>
     <string name="video_permission_allow">Permitir a câmera</string>
     <string name="video_no_sound">O microfone não está permitido, então o vídeo ficará sem som.</string>

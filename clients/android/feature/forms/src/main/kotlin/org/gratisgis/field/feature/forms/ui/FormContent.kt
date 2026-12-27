@@ -62,6 +62,8 @@ class FormCallbacks(
   /** A barcode question's Scan button: the host opens the scanner and answers through [onAnswer]. */
   val onScanBarcode: (questionKey: String) -> Unit = {},
   val onRecordAudio: (questionKey: String) -> Unit = {},
+  /** How many more recordings or files an audio or file question takes (its count less what the record holds), or null for any. */
+  val fileRoom: (questionKey: String) -> Int? = { null },
   /** A video question's Record: the host opens the video recorder for the question. */
   val onRecordVideo: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
@@ -319,6 +321,7 @@ private fun QuestionBody(
         onAdd = { cb.onRecordAudio(path) },
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
+        full = cb.fileRoom(path)?.let { ids.size >= it } == true,
       )
     }
     QuestionKind.VIDEO -> {
@@ -343,6 +346,7 @@ private fun QuestionBody(
         onAdd = { cb.onPickFile(path, q.accept) },
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
+        full = cb.fileRoom(path)?.let { ids.size >= it } == true,
       )
     }
     else -> Unit

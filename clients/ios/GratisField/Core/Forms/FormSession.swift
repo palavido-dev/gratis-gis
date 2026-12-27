@@ -37,7 +37,7 @@ struct BlobFacts: Equatable {
 /// One open form: the cached schema, the engine, and the operations the screen needs. Immutable snapshots in,
 /// snapshots out, so the view model owns the only mutable state. Mirrors Android's `FormSession`.
 final class FormSession {
-    private static let blobKinds: Set<QuestionKind> = [.photo, .signature, .audio, .file]
+    private static let blobKinds: Set<QuestionKind> = [.photo, .signature, .audio, .video, .file]
 
     /// The schema the engine evaluates: the map supplies the geometry, so the form's own location question is
     /// removed, as the web field app does (`withoutMapGeometryQuestion`).
@@ -75,7 +75,7 @@ final class FormSession {
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
         entryBlobQuestionIds = Set(Self.collectInRepeats(model.questions, inside: false) { Self.blobKinds.contains($0.kind) })
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
-        standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
+        standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .video || $0.kind == .file })
     }
 
     /// The pick lists the form still refers to that have no choices in it yet (the phone did not hold them).
@@ -266,7 +266,7 @@ final class FormSession {
         var out = response
         for slot in blobSlots(out) {
             let kind = slot.question.kind
-            guard kind == .signature || kind == .audio || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }
+            guard kind == .signature || kind == .audio || kind == .video || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }
             var items: [JSONValue] = []
             if case .array(let ids) = current {
                 for el in ids {

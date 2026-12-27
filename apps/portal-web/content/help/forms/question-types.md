@@ -169,7 +169,6 @@ apps. Today a few do not:
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
 | Matrix (all four kinds) | yes | not yet |
-| Video | yes | not yet |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 

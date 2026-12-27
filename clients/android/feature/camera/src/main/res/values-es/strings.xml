@@ -32,6 +32,7 @@
     <string name="camera_saved">Guardada</string>
     <string name="camera_stamp_no_fix">Aún sin ubicación</string>
     <string name="camera_limit_reached">Esta pregunta está llena. Elimina una foto para tomar otra.</string>
+    <string name="audio_limit_reached">Esta pregunta está llena. Elimine una grabación para hacer otra.</string>
     <string name="video_permission_body">Permita que la cámara grabe vídeo para este formulario.</string>
     <string name="video_permission_allow">Permitir la cámara</string>
     <string name="video_no_sound">El micrófono no está permitido, así que el vídeo no tendrá sonido.</string>

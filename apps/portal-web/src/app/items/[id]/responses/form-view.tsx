@@ -569,40 +569,31 @@ function renderValue(
   switch (q.type) {
     case 'boolean':
       return <span>{value ? 'Yes' : 'No'}</span>;
-    case 'geopoint':
-    case 'geotrace':
-    case 'geoshape': {
-      const v = value as
-        | { lat?: unknown; lng?: unknown; accuracy?: unknown }
-        | unknown[];
-      if (Array.isArray(v)) {
-        return (
-          <span className="font-mono text-xs">
-            {v.length} vertices
-          </span>
-        );
-      }
-      if (
-        v &&
-        typeof v === 'object' &&
-        typeof (v as { lat?: unknown }).lat === 'number' &&
-        typeof (v as { lng?: unknown }).lng === 'number'
-      ) {
-        const { lat, lng, accuracy } = v as {
-          lat: number;
-          lng: number;
-          accuracy?: number;
-        };
-        const acc =
-          typeof accuracy === 'number'
-            ? ` (+/-${Math.round(accuracy)}m)`
-            : '';
+    case 'geopoint': {
+      const v = value as { lat?: unknown; lng?: unknown; accuracy?: unknown };
+      if (v && typeof v === 'object' && typeof v.lat === 'number' && typeof v.lng === 'number') {
+        const { lat, lng, accuracy } = v as { lat: number; lng: number; accuracy?: number };
+        const acc = typeof accuracy === 'number' ? ` (+/-${Math.round(accuracy)}m)` : '';
         return (
           <span className="font-mono text-xs">
             {lat.toFixed(5)}, {lng.toFixed(5)}
             {acc}
           </span>
         );
+      }
+      return <span className="italic text-muted">{noAnswerLabel}</span>;
+    }
+    // A path and an area are stored as the GeoJSON geometry itself (packages/form-schema map-answers.ts).
+    case 'geotrace':
+    case 'geoshape': {
+      const g = value as { type?: unknown; coordinates?: unknown };
+      if (g && typeof g === 'object' && Array.isArray(g.coordinates)) {
+        if (g.type === 'LineString') {
+          return <span className="font-mono text-xs">Path, {g.coordinates.length} points</span>;
+        }
+        if (g.type === 'Polygon' && Array.isArray(g.coordinates[0])) {
+          return <span className="font-mono text-xs">Area, {Math.max(0, g.coordinates[0].length - 1)} corners</span>;
+        }
       }
       return <span className="italic text-muted">{noAnswerLabel}</span>;
     }

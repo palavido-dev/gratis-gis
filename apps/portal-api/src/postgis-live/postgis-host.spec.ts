@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { BadRequestException } from '@nestjs/common';
 
 import {
+  assertNotPortalDatabase,
   assertPostgisHost,
   assertPostgisHostOnSave,
   currentHostDenials,
@@ -118,6 +119,36 @@ describe('own interface addresses and the operator deny list (17-9)', () => {
     expect(postgisHostBlockReason('10.9.9.9', denials)).toBe('denied');
     expect(postgisHostBlockReason('172.20.4.1', denials)).toBe('denied');
     expect(postgisHostBlockReason('172.21.0.1', denials)).toBeNull();
+  });
+
+  it('refuses only the portal database on the portal database server', async () => {
+    const env = {
+      DATABASE_URL: 'postgresql://app:pw@Gisdb.example.net:5432/portal?sslmode=require',
+      SYSTEM_DATABASE_URL: 'postgresql://sys:pw@10.7.7.7/portal_system',
+      OWNER_DATABASE_URL: 'not a url',
+    };
+    const addresses: Record<string, string> = { 'gisdb.example.net': '10.7.7.1', 'alias.example.net': '10.7.7.7', 'other.example.net': '203.0.113.9' };
+    const lookup = async (h: string) => [{ address: addresses[h] ?? '203.0.113.50' }];
+    // The portal's own server answers at 10.7.7.1 and the system login names 10.7.7.7.
+    // The same server by name, by address or by another name, the same port and database.
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'portal' }, lookup, env)).rejects.toThrow(/portal's own database/);
+    await expect(assertNotPortalDatabase({ host: '10.7.7.7', port: 5432, database: 'portal_system' }, lookup, env)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(assertNotPortalDatabase({ host: 'alias.example.net', database: 'portal_system' }, lookup, env)).rejects.toBeInstanceOf(BadRequestException);
+    // Another database on that server, another port, or another server stay allowed.
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'gis_data' }, lookup, env)).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', port: 6432, database: 'portal' }, lookup, env)).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'other.example.net', database: 'portal' }, lookup, env)).resolves.toBeUndefined();
+  });
+
+  it('asks to try again when a name cannot be looked up, and leaves saved connections alone', async () => {
+    const env = { DATABASE_URL: 'postgresql://portal@db.internal:5432/portal' };
+    const failing = async () => {
+      throw new Error('ESERVFAIL');
+    };
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'portal' }, failing, env)).rejects.toThrow(/Try again/);
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'gis_data' }, failing, env)).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'portal' }, failing, env, 'allow')).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'db.internal', database: 'portal' }, failing, env, 'allow')).rejects.toThrow(/own database/);
   });
 
   it('refuses a name that resolves to an own address', async () => {
