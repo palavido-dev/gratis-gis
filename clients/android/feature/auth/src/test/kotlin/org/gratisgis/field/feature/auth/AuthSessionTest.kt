@@ -541,16 +541,21 @@ class AuthSessionTest {
     store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
     var told = 0
     val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing }, onProviderSignInEnded = { told++ })
-    session.noteResponse(401, "some_other_code")
-    session.noteResponse(403, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    val current = store.load()!!.accessToken
+    session.noteResponse(401, "some_other_code", current)
+    session.noteResponse(403, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
     assertTrue("another code or status changes nothing", session.isSignedIn)
     assertEquals(0, told)
-    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, "an-older-access-token")
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, null)
+    assertTrue("an answer to a request sent with another token is not about this session", session.isSignedIn)
+    assertEquals(0, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
     assertFalse(session.isSignedIn)
     assertNull(store.load())
     assertNull("the portal ended the session already: nothing to end at the sign-in server", store.loadUnfinishedEnd())
     assertEquals(1, told)
-    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
     assertEquals("nobody signed in: nothing more to say", 1, told)
   }
 
