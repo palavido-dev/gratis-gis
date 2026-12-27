@@ -2243,9 +2243,9 @@ export function NewItemWizard({
       {/* Selected-type header with back link. Keeps the user oriented
           without forcing a full page nav. */}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span
-            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${typeIconTileClass}`}
           >
             <TypeIcon className="h-5 w-5" />
           </span>
@@ -2259,9 +2259,9 @@ export function NewItemWizard({
         <button
           type="button"
           onClick={backToPicker}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
           {t('newItem.changeType')}
         </button>
       </div>

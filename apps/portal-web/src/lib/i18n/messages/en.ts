@@ -743,7 +743,7 @@ export const en = {
     custom: {
       label: 'Web app',
       desc:
-        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item. Pick a starting template below, or start blank.',
+        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item.',
     },
     theme: {
       label: 'Theme',

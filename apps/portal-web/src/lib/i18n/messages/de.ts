@@ -583,7 +583,7 @@ export const de: Partial<CatalogShape> = {
   },
   custom: {
     label: 'Web app',
-    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element. Wählen Sie unten eine Vorlage oder beginnen Sie leer.',
+    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element.',
   },
   theme: {
     label: 'Theme',
