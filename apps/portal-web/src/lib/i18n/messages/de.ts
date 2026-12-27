@@ -5082,6 +5082,7 @@ export const de: Partial<CatalogShape> = {
     poBreakGlassStale: 'Der zuvor gewählte Notfall-Admin ({name}) kann nicht mehr verwendet werden: Das Konto ist kein Admin mehr oder hat kein Portal-Passwort. Wählen Sie einen anderen.',
     poBreakGlassNobody: 'Kein Admin hat ein Portal-Passwort, daher kann keiner der Notfall-Admin sein.',
     poBreakGlassNoneWarn: 'Ohne Notfall-Admin kann sich niemand anmelden, wenn der Anbieter ausfällt, bis der Server-Betreiber dies ausschaltet.',
+    poBreakGlassCheckFailed: 'Es konnte nicht geprüft werden, welche Admins ein Passwort haben. Versuchen Sie es gleich noch einmal. Ihre gespeicherte Auswahl bleibt erhalten.',
     offlineTitle: "Anmeldungen von Handy und Plug-ins",
     offlineIntro: "Die Feld-Apps und die Plug-ins für QGIS und ArcGIS Pro bleiben angemeldet, ohne nach dem Passwort zu fragen. Hier legen Sie fest, wie lange. Ein kürzeres Limit bedeutet häufigere Anmeldungen und begrenzt auch, wie lange jemand nach dem Ausscheiden angemeldet bleibt. Wer unter Admin > Benutzer deaktiviert wird, verliert die Anmeldungen sofort.",
     offlineIdle: "Abmelden nach so vielen Tagen ohne Nutzung",

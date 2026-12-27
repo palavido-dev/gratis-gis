@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadGatewayException,
   BadRequestException,
   Body,
   Controller,
@@ -216,15 +217,24 @@ export class AdminSecurityController {
       orderBy: { username: 'asc' },
       take: 200,
     });
-    const withPassword = await this.keycloak.usersWithPassword((admins ?? []).map((a) => a.subject ?? a.id));
-    const candidates = (admins ?? []).filter((a) => withPassword.has(a.subject ?? a.id)).map((a) => a.username);
+    // When Keycloak cannot be asked, the page still loads: it keeps the saved
+    // choice and says the check failed, so "Turn off" is always there.
+    let candidates: string[] = [];
+    let checkFailed = false;
+    try {
+      const withPassword = await this.keycloak.usersWithPassword((admins ?? []).map((a) => a.subject ?? a.id));
+      candidates = (admins ?? []).filter((a) => withPassword.has(a.subject ?? a.id)).map((a) => a.username);
+    } catch {
+      checkFailed = true;
+    }
     // A saved emergency admin that no longer qualifies must not just vanish
     // from the screen: the page names it and asks for another.
-    const staleEmergency = bg && !candidates.includes(bg.username) ? bg.username : null;
+    const staleEmergency = !checkFailed && bg && !candidates.includes(bg.username) ? bg.username : null;
     return {
       available: true as const,
       enabled: policy !== null,
       emergencyCandidates: candidates,
+      emergencyCheckFailed: checkFailed,
       emergencyNoLongerValid: staleEmergency,
       alias: policy?.alias ?? null,
       lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
@@ -346,7 +356,15 @@ export class AdminSecurityController {
           'The emergency account must be an active admin of this organization.',
         );
       }
-      const hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
+      let hasPassword: Set<string>;
+      try {
+        hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
+      } catch {
+        // Turning on may fail with a clear message; turning off never reaches this check.
+        throw new BadGatewayException(
+          'Could not check whether this admin has a portal password. Try again in a moment.',
+        );
+      }
       if (!hasPassword.has(row.subject ?? row.id)) {
         throw new BadRequestException(
           'This admin has no portal password, so they could not sign in if the provider is down. ' +

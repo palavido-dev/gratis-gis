@@ -15,6 +15,7 @@ export type ProviderOnlyState =
       breakGlassUsername: string | null;
       emergencyCandidates?: string[];
       emergencyNoLongerValid?: string | null;
+      emergencyCheckFailed?: boolean;
       allowedIps: string[];
       forcedOff?: boolean;
       credentials?: { apiKeys: number; connections: number } | null;
@@ -153,7 +154,10 @@ export function ProviderOnlyPanel({
                   onChange={(e) => setBreakGlass(e.target.value)}
                 >
                   <option value="">{t('adminSecurity.poBreakGlassNone')}</option>
-                  {(state.emergencyCandidates ?? []).map((u) => (
+                  {(state.emergencyCheckFailed && state.breakGlassUsername && !(state.emergencyCandidates ?? []).includes(state.breakGlassUsername)
+                    ? [state.breakGlassUsername, ...(state.emergencyCandidates ?? [])]
+                    : (state.emergencyCandidates ?? [])
+                  ).map((u) => (
                     <option key={u} value={u}>
                       {u}
                     </option>
@@ -165,10 +169,15 @@ export function ProviderOnlyPanel({
                     {t('adminSecurity.poBreakGlassStale', { name: state.emergencyNoLongerValid })}
                   </span>
                 ) : null}
-                {(state.emergencyCandidates ?? []).length === 0 ? (
+                {state.emergencyCheckFailed ? (
+                  <span role="alert" className="mt-1 block text-xs text-ink-0">
+                    {t('adminSecurity.poBreakGlassCheckFailed')}
+                  </span>
+                ) : null}
+                {!state.emergencyCheckFailed && (state.emergencyCandidates ?? []).length === 0 ? (
                   <span className="mt-1 block text-xs text-ink-0">{t('adminSecurity.poBreakGlassNobody')}</span>
                 ) : null}
-                {breakGlass === '' ? (
+                {breakGlass === '' && !state.emergencyCheckFailed ? (
                   <span className="mt-1 block text-xs text-ink-0">{t('adminSecurity.poBreakGlassNoneWarn')}</span>
                 ) : null}
               </label>

@@ -1745,12 +1745,17 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
     const have = new Set<string>();
-    for (const id of ids) {
+    const check = async (id: string): Promise<void> => {
       const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}/credentials`), { headers });
-      if (res.status === 404) continue;
+      if (res.status === 404) return;
       if (!res.ok) throw new BadGatewayException(`Could not read sign-in credentials (${res.status}).`);
       const rows = (await res.json()) as Array<{ type?: string }>;
       if (rows.some((c) => c.type === 'password')) have.add(id);
+    };
+    // A few at a time, not one after another.
+    const GROUP = 5;
+    for (let i = 0; i < ids.length; i += GROUP) {
+      await Promise.all(ids.slice(i, i + GROUP).map(check));
     }
     return have;
   }

@@ -5395,6 +5395,7 @@ export const en = {
     poBreakGlassStale: 'The emergency admin you chose earlier ({name}) can no longer be used: the account is no longer an admin, or has no portal password. Pick another.',
     poBreakGlassNobody: 'No admin has a portal password, so none can be the emergency admin.',
     poBreakGlassNoneWarn: 'With no emergency admin, nobody can sign in if the provider is down until the server operator turns this off.',
+    poBreakGlassCheckFailed: 'Could not check which admins have a password. Try again in a moment. Your saved choice is kept.',
     offlineTitle: "Phone and plugin sign-ins",
     offlineIntro: "The field apps and the QGIS and ArcGIS Pro plugins stay signed in without asking for a password. This sets how long. A shorter limit means people sign in again more often, and also limits how long someone stays signed in after they leave. Turning a person off in Admin > Users ends their sign-ins right away.",
     offlineIdle: "Sign out after this many days unused",

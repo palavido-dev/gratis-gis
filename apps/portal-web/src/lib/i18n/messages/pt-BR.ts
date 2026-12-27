@@ -5059,6 +5059,7 @@ export const ptBR: Partial<CatalogShape> = {
     poBreakGlassStale: 'O administrador de emergência escolhido antes ({name}) não pode mais ser usado: a conta não é mais de administrador ou não tem senha do portal. Escolha outro.',
     poBreakGlassNobody: 'Nenhum administrador tem senha do portal, então nenhum pode ser o administrador de emergência.',
     poBreakGlassNoneWarn: 'Sem administrador de emergência, ninguém consegue entrar se o provedor ficar fora do ar, até o operador do servidor desativar isso.',
+    poBreakGlassCheckFailed: 'Não foi possível verificar quais administradores têm senha. Tente de novo em instantes. Sua escolha salva foi mantida.',
     offlineTitle: "Logins do telefone e dos plug-ins",
     offlineIntro: "Os aplicativos de campo e os plug-ins do QGIS e do ArcGIS Pro continuam conectados sem pedir a senha. Aqui você define por quanto tempo. Um limite menor faz as pessoas entrarem com mais frequência e também limita por quanto tempo quem saiu continua conectado. Desativar uma pessoa em Administração > Usuários encerra os logins dela na hora.",
     offlineIdle: "Desconectar após este número de dias sem uso",

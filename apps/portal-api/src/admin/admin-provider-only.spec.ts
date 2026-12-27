@@ -97,6 +97,32 @@ describe('AdminSecurityController provider-only switch', () => {
     prisma.organization.findFirst.mockImplementation(async () => ({ breakGlassUserId: null }) as never);
   });
 
+  it('still loads, keeping the saved choice, when Keycloak cannot be asked about passwords', async () => {
+    kc.usersWithPassword.mockRejectedValueOnce(new Error('keycloak down'));
+    policy = { alias: 'entra', breakGlassUserId: 'bg', allowedIps: [], source: 'org' };
+    const state = (await ctrl.get(admin('entra'))).providerOnly as {
+      enabled: boolean;
+      breakGlassUsername: string | null;
+      emergencyCheckFailed: boolean;
+      emergencyNoLongerValid: string | null;
+    };
+    expect(state).toMatchObject({ enabled: true, breakGlassUsername: 'rescue', emergencyCheckFailed: true, emergencyNoLongerValid: null });
+  });
+
+  it('turns off without the password check, and turning on says plainly when it cannot run', async () => {
+    kc.usersWithPassword.mockRejectedValue(new Error('keycloak down'));
+    try {
+      policy = { alias: 'entra', breakGlassUserId: 'bg', allowedIps: [], source: 'org' };
+      await expect(ctrl.putProviderOnly(admin('entra'), { enabled: false })).resolves.toMatchObject({ enabled: true });
+      expect(prisma.organization.update).toHaveBeenCalled();
+      await expect(
+        ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' }),
+      ).rejects.toThrow(/Could not check whether this admin has a portal password/);
+    } finally {
+      kc.usersWithPassword.mockImplementation(async (ids: string[]) => new Set(ids.filter((i) => !noPassword.has(i))));
+    }
+  });
+
   it('turns on for an admin who came through the provider', async () => {
     await ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' });
     expect(kc.setResetPasswordAllowed).toHaveBeenCalledWith(false);

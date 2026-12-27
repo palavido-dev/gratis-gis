@@ -5071,6 +5071,7 @@ export const fr: Partial<CatalogShape> = {
     poBreakGlassStale: 'L\'administrateur de secours choisi précédemment ({name}) ne peut plus être utilisé : le compte n\'est plus administrateur ou n\'a pas de mot de passe du portail. Choisissez-en un autre.',
     poBreakGlassNobody: 'Aucun administrateur n\'a de mot de passe du portail, donc aucun ne peut être l\'administrateur de secours.',
     poBreakGlassNoneWarn: 'Sans administrateur de secours, personne ne peut se connecter si le fournisseur est indisponible, jusqu\'à ce que l\'opérateur du serveur désactive cette option.',
+    poBreakGlassCheckFailed: 'Impossible de vérifier quels administrateurs ont un mot de passe. Réessayez dans un instant. Votre choix enregistré est conservé.',
     offlineTitle: "Connexions du téléphone et des extensions",
     offlineIntro: "Les applications de terrain et les extensions QGIS et ArcGIS Pro restent connectées sans redemander de mot de passe. Ce réglage fixe la durée. Une limite plus courte oblige à se reconnecter plus souvent et limite aussi le temps pendant lequel une personne qui part reste connectée. Désactiver une personne dans Administration > Utilisateurs met fin à ses connexions immédiatement.",
     offlineIdle: "Déconnecter après ce nombre de jours sans utilisation",
