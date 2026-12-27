@@ -469,7 +469,7 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
 
     def test_puts_open_permissions_right(self):
-        # An install set up by an older release may let a person see or edit these.
+        # Organization and role are shown to administrators only.
         result = self.run_filter(
             {
                 "attributes": [

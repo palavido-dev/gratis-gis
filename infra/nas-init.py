@@ -1678,9 +1678,8 @@ def ensure_org_attributes(schema: dict) -> bool:
     attributes = schema.setdefault("attributes", [])
     names = {item.get("name") for item in attributes if isinstance(item, dict)}
     changed = False
-    # Admin only to see and to change, put right on every start: an install
-    # set up by an older release may declare these more openly, and nobody
-    # but an admin needs them on their own profile page.
+    # Shown to administrators only: nobody else needs them on their own
+    # profile page.
     for item in attributes:
         if isinstance(item, dict) and item.get("name") in ("org", "org_role", "idp_groups"):
             if item.get("permissions") != {"view": ["admin"], "edit": ["admin"]}:
@@ -1827,7 +1826,7 @@ def grant_service_account_roles(internal: str, auth: dict[str, str]) -> None:
 
 
 def reconcile_sign_in(internal: str, auth: dict[str, str]) -> None:
-    """Claims and the account page, for an install set up by an older release.
+    """Claims and the account page.
 
     The same steps as infra/keycloak/reconcile-sign-in.py, which deploy.sh
     runs. The portal's own Keycloak account cannot do either (no

@@ -59,9 +59,7 @@ def ensure_org_attributes(schema: dict) -> bool:
         raise SystemExit("Keycloak user-profile schema has no attributes list")
     names = {item.get("name") for item in attributes if isinstance(item, dict)}
     changed = False
-    # An install set up by an older release may declare these with other
-    # permissions. They are put right on every run, so nobody but an admin
-    # can see or change them.
+    # Organization and role are shown to administrators only.
     for item in attributes:
         if not isinstance(item, dict):
             continue
