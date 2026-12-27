@@ -1559,7 +1559,7 @@ final class AppModel: ObservableObject {
             CameraMemory.clearAll()
             clearSessionCaches()
             // Saved utility network copies are downloaded data of the account too.
-            networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
+            await networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
             var list = HeldWork.removing(heldWorks, scope: marker.scope)
             if let found { list = HeldWork.replacing(list, with: found) }
             saveHeld(list)
@@ -1606,6 +1606,9 @@ final class AppModel: ObservableObject {
 
     /// Read the stored session at launch.
     func restore() async {
+        await auth.setBeforeSignIn { [weak self] subject in
+            await MainActor.run { self?.trackLog.stopIfNotFor(subject) }
+        }
         let tokens = await auth.currentTokens
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }

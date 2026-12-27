@@ -23279,6 +23279,41 @@
         }
       }
     },
+    "loc_track_need_signin": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to record a track."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous pour enregistrer une trace."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie sesión para grabar una ruta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melden Sie sich an, um eine Strecke aufzuzeichnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre para gravar uma trilha."
+          }
+        }
+      }
+    },
     "loc_track_off_by_org": {
       "extractionState": "manual",
       "localizations": {

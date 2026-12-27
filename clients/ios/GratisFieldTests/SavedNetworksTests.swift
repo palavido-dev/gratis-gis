@@ -59,7 +59,7 @@ final class SavedNetworksTests: XCTestCase {
             try Data(count: 10).write(to: dir.appendingPathComponent("network-a.ndjson"))
         }
         let host = NetworkHost(client: { nil }, scope: { one }, directory: root)
-        host.removeAll(userId: one.userId, portal: one.portal)
+        await host.removeAll(userId: one.userId, portal: one.portal)
         let mine = await host.savedCopies()
         XCTAssertTrue(mine.isEmpty)
         let other = NetworkHost(client: { nil }, scope: { two }, directory: root)
