@@ -101,9 +101,12 @@ class ParentLinker(private val db: FieldDatabase, private val engine: FieldEngin
     layer: LayerEntity,
     properties: JsonObject,
     geometry: JsonElement?,
+    /** Whose phone copy the parents are read from. Another person's copy is never used: the portal decides then. */
+    account: org.gratisgis.field.core.database.AccountScope?,
   ): ParentLinkResult {
     val none = ParentLinkResult(properties, emptyList(), emptyMap())
     if (geometry == null || geometry is JsonNull) return none
+    if (account == null || !account.hasDownloadedCopy(db.collections().get(collectionId))) return none
     val rules = LayerRules.linkRules(LayerRules.load(db, collectionId)[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
     if (rules.isEmpty()) return none
     val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == layer.dataLayerId }

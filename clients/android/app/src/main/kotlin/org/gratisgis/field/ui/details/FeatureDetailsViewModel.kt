@@ -157,7 +157,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
         ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       // What the portal said this account may do through the collection (null: it did not say, so the layer's setting rules).
-      val access = CollectionFieldAccess.load(app.db, ref.collectionId)?.entry(ref.dataLayerId, ref.layerKey)
+      val access = CollectionFieldAccess.load(app.db, ref.collectionId, app.accountScope())?.entry(ref.dataLayerId, ref.layerKey)
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),
