@@ -34988,6 +34988,41 @@
         }
       }
     },
+    "signin_signed_out_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The browser's earlier sign-in was ended. Close that page, then tap Sign in again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion précédente du navigateur a été fermée. Fermez cette page, puis touchez de nouveau Se connecter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se cerró el inicio de sesión anterior del navegador. Cierre esa página y toque Iniciar sesión de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die frühere Anmeldung im Browser wurde beendet. Schließen Sie diese Seite und tippen Sie erneut auf Anmelden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O login anterior do navegador foi encerrado. Feche essa página e toque em Entrar novamente."
+          }
+        }
+      }
+    },
     "signin_tls_failed": {
       "extractionState": "manual",
       "localizations": {

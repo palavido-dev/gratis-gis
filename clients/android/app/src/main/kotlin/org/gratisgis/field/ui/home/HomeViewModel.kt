@@ -494,16 +494,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       AuthLauncher.privateTabSupported(app) -> signIn(true)
       else -> {
         // Any browser: end the browser's own sign-in on the server's sign-out page first, then open the sign-in page.
-        val signOutPage = app.auth.browserSignOutUrl(config)
-        if (signOutPage == null) {
+        val coming = afterBrowserSignOut
+        afterBrowserSignOut = null
+        if (browserSignedOut) {
+          // The plain sign-out page was shown last time: the browser's earlier sign-in is gone.
+          browserSignedOut = false
           signIn(false)
+        } else if (coming != null) {
+          // The last try never came back (the page was closed, or the server did not accept its return address). Ask for the
+          // plain page, which any server accepts, and say what to do next.
+          val plain = app.auth.browserSignOutUrl(config, withReturn = false)
+          if (plain == null) {
+            signIn(false)
+          } else {
+            browserSignedOut = true
+            _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_signed_out_close)) }
+            AuthLauncher.open(app, plain)
+          }
         } else {
-          afterBrowserSignOut = { signIn(false) }
-          AuthLauncher.open(app, signOutPage)
+          val signOutPage = app.auth.browserSignOutUrl(config)
+          if (signOutPage == null) {
+            signIn(false)
+          } else {
+            afterBrowserSignOut = { signIn(false) }
+            AuthLauncher.open(app, signOutPage)
+          }
         }
       }
     }
   }
+
+  /** Set once the plain sign-out page has been opened, so the next try goes straight to the sign-in page. */
+  private var browserSignedOut = false
 
   /** Opens the sign-in page once the browser's earlier sign-in has been ended on the server's sign-out page. */
   private var afterBrowserSignOut: (() -> Unit)? = null
