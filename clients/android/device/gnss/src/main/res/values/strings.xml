@@ -25,6 +25,7 @@
     <string name="loc_track_subtitle">Records your route with the screen off</string>
     <string name="loc_track_recording">Recording: %1$d points, %2$s</string>
     <string name="loc_track_need_location">Allow location to record a track.</string>
+    <string name="loc_track_need_signin">Sign in to record a track.</string>
     <string name="loc_tracks_recent">Recent tracks</string>
     <string name="loc_tracks_none">No tracks yet.</string>
     <string name="loc_track_summary">%1$d points · %2$s</string>
