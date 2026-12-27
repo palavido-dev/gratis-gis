@@ -41,6 +41,14 @@ actor AuthSession {
 
     func setRevocationHandler(_ handler: @escaping @Sendable () async -> Void) { onRevoked = handler }
 
+    /// Called after the portal said the person's provider sign-in has ended and the phone was signed out because of it.
+    private var onProviderSignInEnded: (@Sendable () async -> Void)?
+
+    func setProviderSignInEndedHandler(_ handler: @escaping @Sendable () async -> Void) { onProviderSignInEnded = handler }
+
+    /// The code on a 401 when the person's sign-in with their organization's provider has ended.
+    static let providerSignInRequired = "provider_signin_required"
+
     init(store: TokenStore, clientId: String = AuthSession.clientId, redirectUri: String = AuthSession.redirectUri,
          session: URLSession = .shared, clock: @escaping () -> Date = Date.init, revocation: RevocationWatch? = nil) {
         self.revocation = revocation
@@ -258,6 +266,14 @@ actor AuthSession {
     /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
     /// as disabled or deleted is a sighting. Does nothing without a revocation watch.
     func noteResponse(status: Int, code: String?) async {
+        // The person's sign-in with their organization's provider ended. The account itself is fine, so this is not a removal:
+        // a plain sign-out that keeps every unsent record, draft, photo and track, then the person signs in again as themselves.
+        // The portal already ended the session, so there is nothing to end at the sign-in server.
+        if status == 401, code == Self.providerSignInRequired, tokens != nil {
+            signOut(endAtServer: false)
+            await onProviderSignInEnded?()
+            return
+        }
         guard let revocation else { return }
         if (200..<300).contains(status) {
             revocation.clear()

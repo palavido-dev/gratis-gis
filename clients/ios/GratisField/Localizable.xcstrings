@@ -36808,6 +36808,41 @@
         }
       }
     },
+    "signin_provider_ended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in with your organization ended. Sign in again as yourself; your unsent work is kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre connexion avec votre organisation a pris fin. Reconnectez-vous ; votre travail non envoyé est conservé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminó su inicio de sesión con su organización. Inicie sesión de nuevo; su trabajo sin enviar se conserva."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Anmeldung bei Ihrer Organisation wurde beendet. Melden Sie sich erneut an; Ihre nicht gesendete Arbeit bleibt erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login com sua organização terminou. Entre novamente; seu trabalho não enviado foi mantido."
+          }
+        }
+      }
+    },
     "signin_saved_title": {
       "extractionState": "manual",
       "localizations": {
@@ -36909,6 +36944,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entre para ver as coleções deste dispositivo"
+          }
+        }
+      }
+    },
+    "signin_signed_out_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The browser's earlier sign-in was ended. Close that page, then tap Sign in again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion précédente du navigateur a été fermée. Fermez cette page, puis touchez de nouveau Se connecter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se cerró el inicio de sesión anterior del navegador. Cierre esa página y toque Iniciar sesión de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die frühere Anmeldung im Browser wurde beendet. Schließen Sie diese Seite und tippen Sie erneut auf Anmelden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O login anterior do navegador foi encerrado. Feche essa página e toque em Entrar novamente."
           }
         }
       }

@@ -819,4 +819,24 @@ final class AuthTests: XCTestCase {
         let ready = await auth.prepareSignIn()
         XCTAssertFalse(ready, "the browser may still hold the sign-in")
     }
+
+    func testAProviderSignInThatEndedSignsOutAndKeepsEverythingElse() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let told = Flag()
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.setProviderSignInEndedHandler { told.up = true }
+        await auth.noteResponse(status: 401, code: "some_other_code")
+        await auth.noteResponse(status: 403, code: AuthSession.providerSignInRequired)
+        let stillIn = await auth.isSignedIn
+        XCTAssertTrue(stillIn, "another code or status changes nothing")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired)
+        let signedIn = await auth.isSignedIn
+        XCTAssertFalse(signedIn)
+        XCTAssertNil(store.load())
+        XCTAssertNil(store.loadUnfinishedEnd(), "the portal ended the session already: nothing to end at the sign-in server")
+        XCTAssertTrue(told.up)
+    }
 }

@@ -170,6 +170,9 @@ final class AppModel: ObservableObject {
         savedPortals = SavedPortals.load(defaults)
         heldWorks = HeldWork.loadAll(defaults)
         Task { [weak self] in await auth.setRevocationHandler { await self?.accountRevoked() } }
+        Task { [weak self] in
+            await auth.setProviderSignInEndedHandler { await MainActor.run { self?.error = String(localized: "signin_provider_ended") } }
+        }
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
         applyManagedConfig()
