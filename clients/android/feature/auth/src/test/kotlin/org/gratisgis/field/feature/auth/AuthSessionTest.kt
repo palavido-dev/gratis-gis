@@ -516,6 +516,15 @@ class AuthSessionTest {
   }
 
   @Test
+  fun aSignOutWithNothingToEndItWithStillSendsTheBrowserThroughTheSignOutPage() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), null, null, expiresAtMs = 0, scope = null))
+    val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing })
+    session.signOut()
+    assertFalse("the browser may still hold the sign-in", session.prepareSignIn())
+  }
+
+  @Test
   fun aKeptEndWhoseTokenHasExpiredIsForgotten() = runTest {
     val store = InMemoryTokenStore()
     store.saveUnfinishedEnd(UnfinishedEnd(issuer, jwt(expSec = 1_000)))
