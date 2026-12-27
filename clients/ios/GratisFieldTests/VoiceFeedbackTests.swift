@@ -24,13 +24,38 @@ final class VoiceFeedbackTests: XCTestCase {
         XCTAssertEqual(VoiceFeedback.retiredNow, 0)
     }
 
+    /// The shape of the CI crash: sessions that speak and play a tone and are simply dropped, never released.
+    func testDroppingSpeakingFeedbackWithoutReleaseManyTimesInARowIsSteady() async {
+        VoiceFeedback.retireSeconds = 0.5
+        for _ in 0..<40 {
+            autoreleasepool {
+                let feedback = VoiceFeedback { _ in }
+                feedback.tone(VoiceTones.saved)
+                feedback.tone(VoiceTones.saved)
+                feedback.speak("no fix yet")
+            }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertGreaterThan(VoiceFeedback.retiredNow, 0)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(VoiceFeedback.retiredNow, 0)
+    }
+
+    func testReleasingMidSentenceTellsTheMicrophoneSpeechIsOver() {
+        var calls: [Bool] = []
+        let feedback = VoiceFeedback { calls.append($0) }
+        feedback.speak("point saved")
+        feedback.release()
+        XCTAssertEqual(calls, [true, false])
+    }
+
     func testNothingIsToldAfterReleaseAndANewSessionWorksAtOnce() async {
         VoiceFeedback.retireSeconds = 0.3
         var oldCalls = 0
         let old = VoiceFeedback { _ in oldCalls += 1 }
         old.speak("point saved")
-        let before = oldCalls
         old.release()
+        let before = oldCalls
         // A new session started straight away speaks and is told, and the old one is silent.
         var newCalls = 0
         let fresh = VoiceFeedback { _ in newCalls += 1 }

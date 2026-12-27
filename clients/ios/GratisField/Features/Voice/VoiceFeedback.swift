@@ -67,6 +67,8 @@ final class VoiceFeedback: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func tone(_ notes: [(Double, Double)]) {
+        // A tone that just ended can still have its finish callback on the way: keep it alive a few seconds.
+        Self.retire(players.filter { !$0.isPlaying })
         players.removeAll { !$0.isPlaying }
         guard let p = try? AVAudioPlayer(data: VoiceTones.wav(notes)) else { return }
         p.volume = 0.8
@@ -97,17 +99,46 @@ final class VoiceFeedback: NSObject, AVSpeechSynthesizerDelegate {
         return u
     }
 
-    /// Objects of finished sessions that are kept alive for a few seconds. Apple's audio code can still call back into a
-    /// synthesizer or a player after it was stopped; if it is already freed, that call lands on memory used for something
-    /// else (the crash "-[AVAudioPCMBuffer finishedPlaying:]: unrecognized selector"). Nothing here is heard or called back:
-    /// speech and tones are stopped and the delegates cleared before they are put in here.
-    private static var retired: [(id: Int, objects: [AnyObject])] = []
-    private static var retiredCount = 0
-    static var retiredNow: Int { retired.count }
-    static var retireSeconds: Double = 5
+    /// Objects of finished sessions and tones that are kept alive for a few seconds. Apple's audio code can still call back
+    /// into a synthesizer or a player after it was stopped (or after `isPlaying` turned false); if it is already freed,
+    /// that call lands on memory used for something else (the crash "-[AVAudioPCMBuffer finishedPlaying:]: unrecognized
+    /// selector"). Nothing in here is heard or called back: speech and tones are stopped and the delegates cleared first.
+    /// Used by `release()`, by `deinit` (a session dropped without release is the common case) and by `tone()`.
+    private final class Shelf: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [(id: Int, objects: [AnyObject])] = []
+        private var count = 0
+        var seconds: Double = 5
+        func add(_ objects: [AnyObject]) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            count += 1
+            items.append((count, objects))
+            return count
+        }
+        func remove(_ id: Int) {
+            lock.lock(); defer { lock.unlock() }
+            items.removeAll { $0.id == id }
+        }
+        var size: Int { lock.lock(); defer { lock.unlock() }; return items.count }
+    }
 
-    /// Stops everything, clears every callback, and only then keeps the objects alive for [retireSeconds]. The audio
-    /// session is not held by this: VoiceMic gives it back on its own schedule.
+    private static let shelf = Shelf()
+    static var retiredNow: Int { shelf.size }
+    static var retireSeconds: Double {
+        get { shelf.seconds }
+        set { shelf.seconds = newValue }
+    }
+
+    /// Keeps `objects` alive for [retireSeconds], from any thread, and never captures a session.
+    nonisolated static func retire(_ objects: [AnyObject]) {
+        if objects.isEmpty { return }
+        let id = shelf.add(objects)
+        DispatchQueue.main.asyncAfter(deadline: .now() + shelf.seconds) { shelf.remove(id) }
+    }
+
+    /// Stops everything, clears every callback, and only then keeps the objects alive for [retireSeconds]. If speech was
+    /// still pending, the microphone is told it is over (the cleared delegate would never say so), so the audio goes back
+    /// to other apps. The audio session itself is given back by VoiceMic on its own schedule.
     func release() {
         failsafe?.invalidate()
         failsafe = nil
@@ -116,12 +147,23 @@ final class VoiceFeedback: NSObject, AVSpeechSynthesizerDelegate {
         players.forEach { $0.delegate = nil; $0.stop() }
         let keep: [AnyObject] = [synth] + players
         players = []
-        Self.retiredCount += 1
-        let id = Self.retiredCount
-        Self.retired.append((id, keep))
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(Self.retireSeconds * 1_000_000_000))
-            Self.retired.removeAll { $0.id == id }
+        Self.retire(keep)
+        if pending > 0 {
+            pending = 0
+            onSpeaking(false)
+        }
+    }
+
+    /// A feedback that is dropped without `release()` (a session replaced, a test that ends) is retired the same way:
+    /// the delegate is cleared now and the objects outlive this one by a few seconds.
+    deinit {
+        failsafe?.invalidate()
+        let s = synth, ps = players
+        s.delegate = nil
+        DispatchQueue.main.async {
+            s.stopSpeaking(at: .immediate)
+            ps.forEach { $0.stop() }
+            VoiceFeedback.retire([s] + ps)
         }
     }
 
