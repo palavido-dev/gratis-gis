@@ -62,7 +62,8 @@ final class AddressMoveTests: XCTestCase {
         XCTAssertEqual(filed, [FiledElsewhere(collectionId: "c1", portal: old), FiledElsewhere(collectionId: "c2", portal: old),
                                FiledElsewhere(collectionId: "c1", portal: "https://elsewhere.example.org/api")])
 
-        try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1")
+        let moved1 = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
+        XCTAssertTrue(moved1)
 
         let after = try await db.queuedRows(collectionId: "c1") + (try await db.queuedRows(collectionId: "c2"))
         func row(_ id: String) -> QueueRecord? { after.first { $0.id == id } }
@@ -77,10 +78,70 @@ final class AddressMoveTests: XCTestCase {
         XCTAssertNotNil(moved)
     }
 
-    func testAWriteBeingSentIsCountedSoItsCollectionWaits() async throws {
+    private let now: Double = 1_800_000_000_000
+
+    private func stamp(msAgo: Double) -> String { SubmissionRecord.stamp(Date(timeIntervalSince1970: (now - msAgo) / 1000)) }
+
+    func testAWriteBeingSentNowKeepsItsCollectionButAnAbandonedClaimCanMove() async throws {
         let db = try FieldDatabase()
-        try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old, status: "syncing"))
-        let sending = try await db.sendingCount(userId: "u1", from: old, collectionId: "c1")
-        XCTAssertEqual(sending, 1)
+        var row = queued("q1", "c1", user: "u1", portal: old, status: "syncing")
+        row.lastAttemptAt = stamp(msAgo: 10_000)
+        try await db.saveQueueRow(row)
+        let sending = try await db.isSending(userId: "u1", from: old, collectionId: "c1", nowMs: now)
+        XCTAssertTrue(sending)
+        let refused = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
+        XCTAssertFalse(refused, "a write that started sending is not moved")
+
+        // The same row after a kill: its claim is old, so it moves and the drain at the new address decides whether it landed.
+        row.lastAttemptAt = stamp(msAgo: 600_000)
+        row.mayHaveReachedServer = true
+        try await db.saveQueueRow(row)
+        let stillSending = try await db.isSending(userId: "u1", from: old, collectionId: "c1", nowMs: now)
+        XCTAssertFalse(stillSending)
+        let moved = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
+        XCTAssertTrue(moved)
+        let after = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(after.first?.portal, new)
+        XCTAssertEqual(after.first?.mayHaveReachedServer, true, "still marked as possibly sent, so it is checked before it is sent again")
+        XCTAssertEqual(after.first?.syncStatus, "syncing")
+    }
+
+    func testAKeptEditAlreadyUnderTheNewNameWinsAndTheOldCopyIsDropped() async throws {
+        let db = try FieldDatabase()
+        let oldKey = EditDraft.prefix(scope: AccountScope(userId: "u1", portal: old), collectionId: "c1") + "dl/pts/g1"
+        let newKey = EditDraft.prefix(scope: AccountScope(userId: "u1", portal: new), collectionId: "c1") + "dl/pts/g1"
+        try await db.upsert(FormRecord(id: oldKey, schemaJson: "old", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.upsert(FormRecord(id: newKey, schemaJson: "new", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old))
+        let moved = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
+        XCTAssertTrue(moved)
+        let kept = try await db.form(id: newKey)
+        XCTAssertEqual(kept?.schemaJson, "new")
+        let dropped = try await db.form(id: oldKey)
+        XCTAssertNil(dropped, "not offered again at every sign-in")
+    }
+
+    func testAnOfferIsOnlyForThePersonAndAddressItWasMadeFor() {
+        let offer = AddressMove.Offer(userId: "u1", from: old, to: new, collectionIds: ["c1"], items: 1, access: [:])
+        XCTAssertTrue(AddressMove.isFor(offer, AccountScope(userId: "u1", portal: new)))
+        XCTAssertFalse(AddressMove.isFor(offer, AccountScope(userId: "u2", portal: new)), "another person on the same address")
+        XCTAssertFalse(AddressMove.isFor(offer, AccountScope(userId: "u1", portal: "https://other/api")), "the same person on another address")
+        XCTAssertFalse(AddressMove.isFor(offer, nil), "nobody signed in")
+    }
+
+    func testAnAnswerForSomeoneElseWritesNothingIntoThisPersonsCache() async throws {
+        let db = try FieldDatabase()
+        let offer = AddressMove.Offer(userId: "u1", from: old, to: new, collectionIds: ["c1"], items: 1,
+                                      access: ["c1": CollectionFieldAccess(layers: [])])
+        await AddressMove.apply(db: db, scope: AccountScope(userId: "u2", portal: new), offer: offer)
+        let theirs = try await db.form(id: CollectionFieldAccess.key("c1", scope: AccountScope(userId: "u2", portal: new)))
+        XCTAssertNil(theirs)
+    }
+
+    func testAClaimOlderThanTwoMinutesOrWithNoReadableTimeIsAbandoned() {
+        XCTAssertTrue(QueueClaim.isFresh(lastAttemptAt: stamp(msAgo: 119_000), nowMs: now))
+        XCTAssertFalse(QueueClaim.isFresh(lastAttemptAt: stamp(msAgo: 121_000), nowMs: now))
+        XCTAssertFalse(QueueClaim.isFresh(lastAttemptAt: nil, nowMs: now))
+        XCTAssertFalse(QueueClaim.isFresh(lastAttemptAt: "not a time", nowMs: now))
     }
 }

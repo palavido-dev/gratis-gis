@@ -15,6 +15,18 @@ struct QueuedNeed: Equatable {
     let op: String
 }
 
+/// When a row marked as being sent counts as abandoned. The same rule as `isQueueRowClaimable` in shared-types: a claim older
+/// than two minutes (or with no readable time) can be taken again, so a send cut short by the app being killed does not hold
+/// its row for ever.
+enum QueueClaim {
+    static let staleMs: Double = 120_000
+
+    static func isFresh(lastAttemptAt: String?, nowMs: Double) -> Bool {
+        guard let lastAttemptAt, let at = SubmissionRecord.stampDate(lastAttemptAt) else { return false }
+        return nowMs - at.timeIntervalSince1970 * 1000 < staleMs
+    }
+}
+
 /// Work (unsent edits, drafts, photos, photo deletes, kept edits) is filed under the portal address it was made on. When the
 /// same portal answers at a new address, that work would stay hidden. These queries find it and, once the person has agreed
 /// and the new address has been checked, re-file it. Every id stays as it was, so a record sent twice is still one record.
@@ -54,13 +66,18 @@ extension FieldDatabase {
         }
     }
 
-    /// A write being sent right now may already have reached the old address: that collection waits for the next look.
-    func sendingCount(userId: String, from: String, collectionId: String) async throws -> Int {
-        try await queue.read { db in
-            try Int.fetchOne(db, sql: """
-                SELECT COUNT(*) FROM queue WHERE ownerUserId = ? AND portal = ? AND collectionId = ? AND syncStatus = 'syncing'
-                """, arguments: [userId, from, collectionId]) ?? 0
-        }
+    /// Whether a write is being sent right now (tried within the claim time). It may already have reached the old address, so
+    /// that collection waits for the next look. A claim left by a kill is not "now": that row can move, and the drain at the new
+    /// address finds out whether it already landed before it sends it again.
+    func isSending(userId: String, from: String, collectionId: String, nowMs: Double) async throws -> Bool {
+        try await queue.read { db in try Self.isSending(db, userId: userId, from: from, collectionId: collectionId, nowMs: nowMs) }
+    }
+
+    private static func isSending(_ db: Database, userId: String, from: String, collectionId: String, nowMs: Double) throws -> Bool {
+        let attempts = try String?.fetchAll(db, sql: """
+            SELECT lastAttemptAt FROM queue WHERE ownerUserId = ? AND portal = ? AND collectionId = ? AND syncStatus = 'syncing'
+            """, arguments: [userId, from, collectionId])
+        return attempts.contains { QueueClaim.isFresh(lastAttemptAt: $0, nowMs: nowMs) }
     }
 
     /// Kept edits, as their keys; the portal in a key can hold slashes, so the caller reads it with the user id.
@@ -80,9 +97,11 @@ extension FieldDatabase {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
     }
 
-    /// Re-file one collection's work for `userId` from `from` to `to`, all or nothing. The ids of rows are not touched.
-    func moveWork(userId: String, from: String, to: String, collectionId: String) async throws {
+    /// Re-file one collection's work for `userId` from `from` to `to`, all or nothing. The ids of rows are not touched. False,
+    /// changing nothing, when a write started sending after the question was asked.
+    func moveWork(userId: String, from: String, to: String, collectionId: String, nowMs: Double) async throws -> Bool {
         try await queue.write { db in
+            if try Self.isSending(db, userId: userId, from: from, collectionId: collectionId, nowMs: nowMs) { return false }
             let args: StatementArguments = [to, userId, from, collectionId]
             for table in ["queue", "draft", "blob", "attachment_delete", "submission"] {
                 try db.execute(sql: "UPDATE \(table) SET portal = ?1 WHERE ownerUserId = ?2 AND portal = ?3 AND collectionId = ?4", arguments: args)
@@ -94,6 +113,9 @@ extension FieldDatabase {
             try db.execute(sql: """
                 UPDATE OR IGNORE form SET id = ?1 || substr(id, length(?2) + 1) WHERE substr(id, 1, length(?2)) = ?2
                 """, arguments: [newPrefix, oldPrefix])
+            // A kept edit that already existed under the new name wins; the old copy would be offered again at every sign-in.
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldPrefix])
+            return true
         }
     }
 }
