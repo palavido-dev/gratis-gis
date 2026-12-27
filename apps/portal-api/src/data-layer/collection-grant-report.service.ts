@@ -8,23 +8,30 @@ import { ItemsService } from '../items/items.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { collectorMapLayers } from './collection-provenance.js';
 
-/** One data collection worth a look. */
+/** One data collection whose approved map layers the owner should check. */
 export interface CollectionGrantReportRow {
   collectionId: string;
   title: string;
   ownerId: string;
-  /** People with a Manage share, directly or through a group, other than the owner. */
-  managerIds: string[];
-  /** Recorded map layers (`itemId|layerKey`) the owner can edit and none of the managers can. */
+  /**
+   * Other people who can edit the collection today: Manage shares on it, and the map's owner and
+   * people with an edit or Manage share on the map, directly or through a group.
+   */
+  editorIds: string[];
+  /** Recorded map layers (`itemId|layerKey`) the owner can edit and none of those people can. */
   layers: string[];
+  /**
+   * `no_current_editor`: the layers above are not editable by anyone else who can edit the collection now.
+   * `cannot_tell`: nobody else can edit the collection now; the saved data does not show whether
+   * someone who has since lost access chose the layers, so the owner should check them.
+   */
+  status: 'no_current_editor' | 'cannot_tell';
   updatedAt: string;
 }
 
 /**
- * Read-only report: map collections with a Manage share where a recorded map layer can be edited by the
- * owner but by none of the people who hold the Manage share. Collections that were saved by a co-manager
- * before the change that records who chose each layer can look like this, so the owner can open each one,
- * check the layers and save. It changes nothing.
+ * Lists map collections whose approved map layers the owner should check. It only reads. Open each one,
+ * check its layers and save it as the owner. Organization admins are not checked.
  */
 @Injectable()
 export class CollectionGrantReportService {
@@ -38,7 +45,7 @@ export class CollectionGrantReportService {
   async report(orgId: string): Promise<CollectionGrantReportRow[]> {
     const collections = await this.prisma.item.findMany({
       where: { orgId, type: 'data_collection', deletedAt: null },
-      select: { id: true, title: true, ownerId: true, data: true, updatedAt: true },
+      select: { id: true, title: true, ownerId: true, orgId: true, data: true, updatedAt: true },
       orderBy: { updatedAt: 'desc' },
     });
     const principals = new Map<string, Promise<AuthUser | null>>();
@@ -67,8 +74,7 @@ export class CollectionGrantReportService {
       if (typeof data?.mapId !== 'string' || !refs || refs.length === 0) continue;
       const access = resolveCollectorAccess(data as { collectorAccess?: unknown });
       if (!access.canAdd) continue;
-      const managers = await this.managersOf(c.id, c.ownerId);
-      if (managers.length === 0) continue;
+      const managers = await this.editorsOf(c.id, data.mapId, c.ownerId, c.orgId);
       const flagged: string[] = [];
       for (const ref of refs) {
         const layerId = ref.split('|')[0] ?? '';
@@ -87,8 +93,9 @@ export class CollectionGrantReportService {
           collectionId: c.id,
           title: c.title,
           ownerId: c.ownerId,
-          managerIds: managers,
+          editorIds: managers,
           layers: flagged,
+          status: managers.length === 0 ? 'cannot_tell' : 'no_current_editor',
           updatedAt: c.updatedAt.toISOString(),
         });
       }
@@ -96,12 +103,21 @@ export class CollectionGrantReportService {
     return out;
   }
 
-  private async managersOf(itemId: string, ownerId: string): Promise<string[]> {
+  private async editorsOf(collectionId: string, mapId: string, ownerId: string, orgId: string): Promise<string[]> {
+    const ids = new Set<string>();
+    await this.addShared(ids, collectionId, ['admin']);
+    await this.addShared(ids, mapId, ['edit', 'admin']);
+    const map = await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { ownerId: true } });
+    if (map) ids.add(map.ownerId);
+    ids.delete(ownerId);
+    return [...ids];
+  }
+
+  private async addShared(ids: Set<string>, itemId: string, permissions: Array<'edit' | 'admin'>): Promise<void> {
     const shares = await this.prisma.itemShare.findMany({
-      where: { itemId, permission: 'admin' },
+      where: { itemId, permission: { in: permissions } },
       select: { principalType: true, principalId: true },
     });
-    const ids = new Set<string>();
     const groups: string[] = [];
     for (const s of shares) {
       if (s.principalType === 'user') ids.add(s.principalId);
@@ -114,7 +130,5 @@ export class CollectionGrantReportService {
       });
       for (const m of members) ids.add(m.userId);
     }
-    ids.delete(ownerId);
-    return [...ids];
   }
 }

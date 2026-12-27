@@ -64,9 +64,8 @@ day, UTC. Without --out it writes to standard output. On a single-org install
 it uses the only organization; a hosted install needs --org. Works on any
 install.
 
-collections:grant-report lists data collections with a map and a Manage share where a recorded map layer
-can be edited by the owner but by none of the people who hold the Manage share. It only reads. Open each
-one in the portal, check its layers and save it as the owner. A single-org install uses its only
+collections:grant-report lists map collections whose approved map layers the owner should check. It only
+reads. Open each one, check its layers and save it as the owner. A single-org install uses its only
 organization; a hosted install needs --org. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
