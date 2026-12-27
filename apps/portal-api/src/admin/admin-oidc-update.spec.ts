@@ -6,7 +6,7 @@ import { AdminSecurityController } from './admin-security.controller.js';
 
 jest.mock('./oidc-url.js', () => ({
   ...jest.requireActual('./oidc-url.js'),
-  assertPublicHttps: jest.fn(async (u: string) => u),
+  assertPublicHttps: jest.fn(async (u: string) => new URL(u.trim()).toString()),
 }));
 
 describe('AdminSecurityController provider edit', () => {
@@ -57,6 +57,18 @@ describe('AdminSecurityController provider edit', () => {
     const { kc, ctrl } = build('microsoft');
     await ctrl.update(user, 'microsoft', { clientId: 'client-1', tokenUrl: current.tokenUrl } as never);
     expect(kc.updateOidcProvider).toHaveBeenCalled();
+  });
+
+  it('compares addresses the way they are stored, so a different spelling of a changed address stays locked', async () => {
+    const { kc, ctrl } = build('microsoft');
+    // Same address, written without the path's trailing slash it is stored with: not a change.
+    await ctrl.update(user, 'microsoft', { authorizationUrl: 'https://login.example.com/authorize' } as never);
+    expect(kc.updateOidcProvider).toHaveBeenCalledTimes(1);
+    // A different address, even one that normalizes close to the stored one, is refused.
+    await expect(
+      ctrl.update(user, 'microsoft', { authorizationUrl: 'https://login.example.com/authorize/' } as never),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(kc.updateOidcProvider).toHaveBeenCalledTimes(1);
   });
 
   it('changes the client ID when another method is the required one', async () => {

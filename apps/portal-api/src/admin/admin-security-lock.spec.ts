@@ -40,6 +40,7 @@ describe('AdminSecurityController in public-testing mode', () => {
         tokenUrl: 'https://login.example.com/t',
       } as never),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ctrl.nameGroup(user, 'idp', 'g', { label: 'x' })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(ctrl.remove(user, 'idp')).rejects.toBeInstanceOf(ForbiddenException);
     await expect(ctrl.update(user, 'idp', { displayName: 'New' } as never)).rejects.toBeInstanceOf(
       ForbiddenException,

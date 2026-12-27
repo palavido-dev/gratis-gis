@@ -542,10 +542,13 @@ export class AdminSecurityController {
       dto.clientId !== undefined || dto.authorizationUrl !== undefined || dto.tokenUrl !== undefined;
     if (policy !== null && policy.alias === target && changesIdentity) {
       const current = await this.keycloak.getOidcProvider(target);
+      // Compare the way they are stored: trimmed and normalized by the same check that saves them,
+      // so a spelling that normalizes to a different stored value cannot slip past the lock.
       const same =
         (dto.clientId === undefined || dto.clientId.trim() === current.clientId) &&
-        (dto.authorizationUrl === undefined || dto.authorizationUrl.trim() === current.authorizationUrl) &&
-        (dto.tokenUrl === undefined || dto.tokenUrl.trim() === current.tokenUrl);
+        (dto.authorizationUrl === undefined ||
+          (await assertPublicHttps(dto.authorizationUrl)) === current.authorizationUrl) &&
+        (dto.tokenUrl === undefined || (await assertPublicHttps(dto.tokenUrl)) === current.tokenUrl);
       if (!same) {
         throw new ConflictException(
           'Everyone is required to sign in through this method, so its client ID and addresses are locked. ' +
@@ -611,6 +614,7 @@ export class AdminSecurityController {
     @Param('groupId') groupId: string,
     @Body() dto: GroupLabelDto,
   ) {
+    assertNotLocked();
     const target = assertAlias(alias);
     const label = dto.label.trim();
     const res = await this.prisma.providerGroupSeen.updateMany({
