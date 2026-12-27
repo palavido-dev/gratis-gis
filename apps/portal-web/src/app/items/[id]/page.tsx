@@ -1303,6 +1303,8 @@ export default async function ItemDetailPage(props: Props) {
             switchedOff={(item as { collectingSwitchedOff?: boolean }).collectingSwitchedOff === true}
             inherited={(item as { collectorAccessInherited?: boolean }).collectorAccessInherited === true}
             layersWaiting={(item as { collectorLayersWaiting?: number }).collectorLayersWaiting ?? 0}
+            waitingLayers={(item as { collectorLayersWaitingList?: { ref: string; title: string }[] }).collectorLayersWaitingList ?? []}
+            hiddenLayers={(item as { collectorLayersWaitingHidden?: number }).collectorLayersWaitingHidden ?? 0}
             viewerIsOwner={item.ownerId === me.id}
             initial={
               // The wizard always writes a complete DataCollectionData,

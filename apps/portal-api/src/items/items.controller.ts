@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { collectingSwitchedOff, collectorLayersWaiting } from '../data-layer/collecting-status.js';
+import { collectingSwitchedOff, collectorLayersWaitingList } from '../data-layer/collecting-status.js';
 import { collectorAccessSetBy } from '../data-layer/collection-provenance.js';
 import { isUuidShape, UuidPathPipe } from '../common/uuid-shape.js';
 import {
@@ -717,12 +717,34 @@ export class ItemsController {
       item.ownerId === user.id &&
       collectorSettingsChosenByAnother(item.data, item.ownerId);
     // Map layers added since the settings were last saved are closed to collectors until the owner saves.
-    const waiting =
-      item.type === 'data_collection' && canFix && !switchedOff ? await collectorLayersWaiting(this.prisma, item) : 0;
+    const waitingResult =
+      item.type === 'data_collection' && canFix
+        ? await collectorLayersWaitingList(
+            this.prisma,
+            item,
+            async (layerId) => {
+              try {
+                const layer = await this.items.get(user, layerId);
+                return this.sharing.canRead(user, layer, layer.shares ?? []);
+              } catch {
+                return false;
+              }
+            },
+            switchedOff,
+          )
+        : { layers: [], hidden: 0 };
+    const waitingList = waitingResult.layers;
+    const waiting = waitingList.length + waitingResult.hidden;
     const flags = {
       ...(switchedOff ? { collectingSwitchedOff: true } : {}),
       ...(inherited ? { collectorAccessInherited: true } : {}),
-      ...(waiting > 0 ? { collectorLayersWaiting: waiting } : {}),
+      ...(waiting > 0
+        ? {
+            collectorLayersWaiting: waiting,
+            collectorLayersWaitingList: waitingList,
+            ...(waitingResult.hidden > 0 ? { collectorLayersWaitingHidden: waitingResult.hidden } : {}),
+          }
+        : {}),
     };
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
