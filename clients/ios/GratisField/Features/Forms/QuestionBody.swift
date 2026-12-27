@@ -78,6 +78,10 @@ struct QuestionBody: View {
             }
         case .imageDisplay:
             ImageDisplayView(question: q, path: path)
+        case .imageHotspot:
+            ImageHotspotView(question: q, path: path, label: label, stored: value, enabled: enabled) {
+                controller.answer(path, $0)
+            }
         case .date, .time, .dateTime:
             DateTimeView(kind: q.kind, path: path, label: label, stored: AnswerCodec.toText(value), enabled: enabled) {
                 controller.answer(path, $0)
