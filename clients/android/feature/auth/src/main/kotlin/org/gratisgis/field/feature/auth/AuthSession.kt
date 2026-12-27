@@ -50,6 +50,8 @@ class AuthSession(
   /** Where the best-effort end of the sign-in server's session runs after a sign-out. Tests pass their own. */
   private val endSessionScope: kotlinx.coroutines.CoroutineScope =
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+  /** Told why ending the server session did not happen: a short reason with no token and no address in it. */
+  private val onEndSessionProblem: (String) -> Unit = {},
 ) : TokenProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -176,6 +178,7 @@ class AuthSession(
    * the session or the account was removed.
    */
   fun signOut(endAtServer: Boolean = true) {
+    endSessionJob = null
     val held = _tokens.value
     // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
     revocation?.clear()
@@ -185,19 +188,24 @@ class AuthSession(
       _tokens.value = null
     }
     if (endAtServer && held != null) {
-      endSessionScope.launch { endServerSession(held) }
+      endSessionJob = endSessionScope.launch { endServerSession(held) }
     }
   }
 
+  /** The background ask started by the latest sign-out, kept so a test can wait for it. */
+  @Volatile
+  internal var endSessionJob: kotlinx.coroutines.Job? = null
+
   /** Revoke the refresh token at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. Never throws. */
   internal suspend fun endServerSession(held: TokenSet) {
-    val refresh = held.refreshToken ?: return
-    val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return
+    val refresh = held.refreshToken ?: return onEndSessionProblem("no refresh token")
+    val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
+      ?: return onEndSessionProblem("no issuer in the access token")
     try {
       kotlinx.coroutines.withTimeout(END_SESSION_LIMIT_MS) {
         val config = discover(issuer)
         val endpoint = config.revocationEndpoint ?: config.endSessionEndpoint
-        if (endpoint != null) http.submitForm(
+        if (endpoint == null) onEndSessionProblem("no end-of-session address") else http.submitForm(
           url = endpoint,
           formParameters = parameters {
             append("client_id", clientId)
@@ -211,10 +219,11 @@ class AuthSession(
         )
       }
     } catch (e: kotlinx.coroutines.CancellationException) {
-      if (e is kotlinx.coroutines.TimeoutCancellationException) return
+      if (e is kotlinx.coroutines.TimeoutCancellationException) return onEndSessionProblem("timed out")
       throw e
-    } catch (_: Exception) {
-      // Offline, refused or slow: the phone is signed out either way.
+    } catch (e: Exception) {
+      // Offline, refused or slow: the phone is signed out either way. Only the kind of failure is reported.
+      onEndSessionProblem(e::class.java.simpleName)
     }
   }
 
