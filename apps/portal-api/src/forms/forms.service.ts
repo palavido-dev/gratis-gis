@@ -361,13 +361,39 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     return [...new Set(rows.map((r) => r.key))];
   }
 
+  /**
+   * Record that the parent row and every repeat entry row are in the
+   * layer. Best effort: if this write is lost, the repair pass checks
+   * the submission again, which only writes what is missing.
+   */
+  private async markMirrored(submissionId: string): Promise<void> {
+    try {
+      await this.prisma.formSubmission.updateMany({
+        where: { id: submissionId, mirroredAt: null },
+        data: { mirroredAt: new Date() },
+      });
+    } catch (err) {
+      this.log.warn(
+        `could not record the mirror of submission ${submissionId}: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+    }
+  }
+
   private async mirrorWithRetry(
-    args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+    args: Parameters<FormsService['mirrorToPairedLayer']>[0] & {
+      /** The parent row is already in the layer; write only the
+       *  repeat entry rows that are missing. */
+      childrenOnly?: boolean;
+    },
   ): Promise<boolean> {
     let last: unknown;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        await this.mirrorToPairedLayer(args);
+        if (args.childrenOnly) await this.mirrorChildrenOnly(args);
+        else await this.mirrorToPairedLayer(args);
+        await this.markMirrored(args.submissionId);
         return true;
       } catch (err) {
         last = err;
@@ -382,8 +408,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Leader-only repair. Finds submissions whose paired layer has no
-   * live observation for that submission id and mirrors them again.
+   * Leader-only repair. Finds submissions whose mirror has not been
+   * recorded as finished (mirrored_at is null) and mirrors them again:
+   * in full when the layer has no live row for the submission, and only
+   * the missing repeat entry rows when it has.
    * Followers return without writing. Missing leader (unit tests)
    * also returns, so a test process does not scan the database.
    * Called once a minute by the timer started in onApplicationBootstrap.
@@ -402,9 +430,17 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       .filter(([, b]) => b.nextAt > now)
       .map(([id]) => id);
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string }>
+      Array<{ id: string; has_parent?: boolean }>
     >`
-      SELECT s.id
+      SELECT s.id,
+        EXISTS (
+          SELECT 1
+          FROM observation o
+          WHERE o.entity = s.id
+            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
+              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
+            AND o.kind <> 'delete'
+        ) AS has_parent
       FROM form_submission s
       JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL
       JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
@@ -413,14 +449,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       WHERE jsonb_typeof(f.data_json->'linkedLayerId') = 'string'
         AND s.created_at > now() - make_interval(days => ${MIRROR_REPAIR_WINDOW_DAYS})
         AND NOT (s.id = ANY(${waiting}::uuid[]))
-        AND NOT EXISTS (
-          SELECT 1
-          FROM observation o
-          WHERE o.entity = s.id
-            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
-              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
-            AND o.kind <> 'delete'
-        )
+        AND s.mirrored_at IS NULL
       ORDER BY s.created_at
       LIMIT ${MIRROR_REPAIR_SCAN}
     `;
@@ -459,6 +488,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         capabilities: new Set<string>(),
       } as AuthUser;
       const ok = await this.mirrorWithRetry({
+        // The parent row is already there (a submission the mirror
+        // finished only in part, or one from before mirrored_at):
+        // write only the repeat entry rows that are missing.
+        childrenOnly: row.has_parent === true,
         form,
         clientId: submission.clientId,
         submissionId: submission.id,
@@ -629,6 +662,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // Errors are non-fatal per the same rationale as attachments:
     // the parent row + JSONB are authoritative; a child-row write
     // failure shouldn't 500 the submission.
+    let childFailure: unknown;
     try {
       await this.mirrorRepeatGroupsToChildSublayers({
         formData: args.form.data,
@@ -652,6 +686,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           err instanceof Error ? err.message : err
         }`,
       );
+      // Attachments below still get registered. The failure is raised
+      // after them so the retry wrapper and the repair pass see it.
+      childFailure = err;
     }
 
     // Register each attachment in the v3 feature_attachment table
@@ -684,6 +721,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       this.log.warn(
         `submission ${args.submissionId}: attachments are off on layer ${layerId}/${layerKey}; ${attachments.length} attachment(s) kept on the submission only`,
       );
+      if (childFailure !== undefined) throw childFailure;
       return;
     }
     let attachmentsOk = 0;
@@ -728,6 +766,40 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         `submission ${args.submissionId}: ${attachmentsOk}/${attachments.length} attachment(s) registered`,
       );
     }
+    if (childFailure !== undefined) throw childFailure;
+  }
+
+  /**
+   * Write only the repeat entry rows of a submission whose parent row
+   * is already in the layer. Entry row ids come from the submission id,
+   * group and position, so rows that already exist are skipped.
+   */
+  private async mirrorChildrenOnly(
+    args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+  ): Promise<void> {
+    const data = args.form.data as
+      | { linkedLayerId?: unknown; linkedLayerKey?: unknown }
+      | null;
+    const layerId =
+      data && typeof data.linkedLayerId === 'string' ? data.linkedLayerId : null;
+    const layerKey =
+      data && typeof data.linkedLayerKey === 'string'
+        ? data.linkedLayerKey
+        : 'submissions';
+    if (!layerId) return;
+    await this.assertMirrorTarget(args.form, layerId);
+    await this.mirrorRepeatGroupsToChildSublayers({
+      formData: args.form.data,
+      layerId,
+      parentLayerKey: layerKey,
+      response: args.response,
+      parentGlobalId: args.submissionId,
+      clientId: args.clientId,
+      schemaVersion: args.schemaVersion,
+      capturedAt: args.capturedAt,
+      submittedBy: args.submittedBy,
+      user: args.user,
+    });
   }
 
   /**
@@ -882,6 +954,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
     };
 
+    let failure: unknown;
     for (const qRaw of questions) {
       if (!qRaw || typeof qRaw !== 'object') continue;
       const q = qRaw as {
@@ -982,8 +1055,13 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
             err instanceof Error ? err.message : err
           }`,
         );
+        // The other groups still get their turn; the failure is
+        // raised at the end so the caller does not record the mirror
+        // as finished and the repair pass writes the missing rows.
+        failure ??= err;
       }
     }
+    if (failure !== undefined) throw failure;
   }
 
   /**

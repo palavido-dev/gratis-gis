@@ -66,7 +66,8 @@ d('form mirror repair query against Postgres', () => {
       CREATE TABLE ${schema}.form_submission (
         id uuid PRIMARY KEY,
         form_id uuid NOT NULL,
-        created_at timestamptz NOT NULL DEFAULT now()
+        created_at timestamptz NOT NULL DEFAULT now(),
+        mirrored_at timestamptz
       );
       CREATE TABLE ${schema}.observation (
         scope text NOT NULL,
@@ -107,6 +108,7 @@ d('form mirror repair query against Postgres', () => {
       `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
       [`data_layer:${layer}:submissions`, mirrored],
     );
+    await admin.query(`UPDATE ${schema}.form_submission SET mirrored_at = now() WHERE id = $1`, [mirrored]);
     const url = new URL(TEST_URL!);
     url.searchParams.set('options', `-c search_path=${schema}`);
     client = new PrismaClient({
