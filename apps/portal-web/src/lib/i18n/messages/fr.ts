@@ -2544,6 +2544,7 @@ export const fr: Partial<CatalogShape> = {
     sessionExpiredBody: 'Reconnectez-vous pour charger les déploiements. Ce n’est pas un catalogue vide. Ce qui est déjà enregistré sur cet appareil reste ici et se synchronise après la connexion.',
     emptyTitle: 'Aucun déploiement de terrain',
     emptyBody: 'Un déploiement pointe vers une carte et le formulaire rempli lors de l’ajout d’entités.',
+    emptyBodyReader: 'Demandez à une personne qui publie de partager un déploiement avec vous. Il apparaîtra ici.',
     createDeployment: 'Créer un déploiement',
     loadFailedTitle: 'Les déploiements n’ont pas pu être chargés',
     loadFailedBody: 'Le catalogue n’a pas répondu. Ce n’est pas une liste vide. Réessayez dans un instant.',

@@ -2714,6 +2714,7 @@ export const en = {
     sessionExpiredBody: 'Sign in again to load your field deployments. This is not an empty catalog. Features already saved on this device stay here and sync after you sign in.',
     emptyTitle: 'No field deployments yet',
     emptyBody: 'A field deployment points at a map and the form workers fill out when they add features.',
+    emptyBodyReader: 'Ask someone who publishes to share a deployment with you. It will show up here.',
     createDeployment: 'Create a deployment',
     loadFailedTitle: 'Field deployments could not be loaded',
     loadFailedBody: 'The catalog did not answer. This is not an empty list. Try again in a moment.',

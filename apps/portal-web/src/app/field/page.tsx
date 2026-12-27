@@ -186,15 +186,21 @@ export default async function FieldCatalogPage() {
         <EmptyState
           icon={<ClipboardList className="h-5 w-5" />}
           title={t('field.emptyTitle', undefined, locale)}
-          description={t('field.emptyBody', undefined, locale)}
+          description={
+            canPublish
+              ? t('field.emptyBody', undefined, locale)
+              : t('field.emptyBodyReader', undefined, locale)
+          }
           action={
-            <Link
-              href="/items/new?type=data_collection"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-            >
-              <ClipboardList className="h-4 w-4" />
-              {t('field.createDeployment', undefined, locale)}
-            </Link>
+            canPublish ? (
+              <Link
+                href="/items/new?type=data_collection"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+              >
+                <ClipboardList className="h-4 w-4" />
+                {t('field.createDeployment', undefined, locale)}
+              </Link>
+            ) : undefined
           }
         />
       ) : (

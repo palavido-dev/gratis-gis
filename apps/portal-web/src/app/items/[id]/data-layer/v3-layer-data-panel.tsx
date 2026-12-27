@@ -492,6 +492,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
   // count and only falls back to the stored one while it loads or if
   // the request fails.
   const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [liveFailed, setLiveFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -500,21 +501,32 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
           `/api/portal/items/${itemId}/layers/${encodeURIComponent(layer.id)}/aggregate?agg=count`,
           { headers: { accept: 'application/json' } },
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setLiveFailed(true);
+          return;
+        }
         const body = (await res.json()) as {
           groups?: Array<{ values?: Record<string, number> }>;
         };
         const value = body.groups?.[0]?.values?.count;
         if (!cancelled && typeof value === 'number') setLiveCount(value);
       } catch {
-        /* keep the stored count */
+        if (!cancelled) setLiveFailed(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [itemId, layer.id]);
-  const shownCount = liveCount ?? layer.featureCount;
+  // Nothing is shown until the live count answers: the stored number
+  // is the whole layer's, which is wrong for someone limited to their
+  // own rows or an area. It is only a fallback if the request fails.
+  const shownCount = liveCount ?? (liveFailed ? layer.featureCount : undefined);
+  // The import choice (Append or Replace) is about whether the layer
+  // holds rows at all, not about how many this person may see. A
+  // scoped editor with none of their own must still be offered Append,
+  // so Replace is never the only way to add to other people's rows.
+  const layerHasRows = Math.max(layer.featureCount ?? 0, liveCount ?? 0) > 0;
 
   return (
     <li className="px-3 py-2.5">
@@ -597,7 +609,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
               }}
             />
             <ImportButtonCluster
-              hasFeatures={(shownCount ?? 0) > 0}
+              hasFeatures={layerHasRows}
               busy={busy !== null}
               onPickFile={(mode) => {
                 pendingModeRef.current = mode;
