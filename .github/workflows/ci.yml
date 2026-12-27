@@ -527,7 +527,7 @@ jobs:
       - name: Portal account and install step against a real Keycloak
         run: |
           pnpm install --frozen-lockfile --filter @gratis-gis/portal-api...
-          pnpm --filter "./packages/*" build
+          pnpm --filter "@gratis-gis/portal-api^..." build
           pnpm --filter @gratis-gis/portal-api exec prisma generate
           bash infra/portal-account.kc.test.sh
 
