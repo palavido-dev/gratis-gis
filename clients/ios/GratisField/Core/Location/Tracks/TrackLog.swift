@@ -2,6 +2,14 @@
 import Combine
 import Foundation
 
+/// When a recording ends because of who is signed in. Mirrors Android's `TrackOwnership`.
+enum TrackOwnership {
+    /// A recording of `owner` ends when a different person signs in; the same person signing in again keeps it.
+    static func endsFor(owner: String?, signedIn: String?) -> Bool { owner != nil && owner != signedIn }
+    /// The clear of a removed account ends a recording of that account only.
+    static func endsForClear(owner: String?, clearedUser: String) -> Bool { owner != nil && owner == clearedUser }
+}
+
 /// The track log: records the position into a track while it is switched on, with the screen locked too (the system's
 /// blue status pill shows while it does). Started by a person on the Location screen and stopped there; it does not
 /// restart itself, so if the system ends the app the recording stops where it was and the track is closed at its last
@@ -10,7 +18,7 @@ import Foundation
 final class TrackLog: ObservableObject {
     /// Nil when no track is being recorded.
     @Published private(set) var recording: TrackProgress?
-    /// Every track on the device, newest first.
+    /// The signed-in person's tracks, newest first.
     @Published private(set) var tracks: [TrackRecord] = []
     /// The person asked for a recording but precise location is not allowed.
     @Published private(set) var needsLocation = false
@@ -24,6 +32,9 @@ final class TrackLog: ObservableObject {
     private let database: FieldDatabase
     private let scope: () async -> AccountScope?
     private var session: TrackSession?
+    /// The user id the recording in progress belongs to; nil when none is running.
+    private(set) var recordingOwner: String?
+    private var ending: Task<Void, Never>?
     private var holds: [LocationHold] = []
     private var fixSub: AnyCancellable?
     private var permissionSub: AnyCancellable?
@@ -71,10 +82,13 @@ final class TrackLog: ObservableObject {
         let owner = await scope()
         // Switched off while the scope was being read.
         guard recording != nil, session == nil else { return }
+        // A track needs a person to belong to, so nothing is recorded with nobody signed in.
+        guard owner != nil else { recording = nil; return }
         let track = TrackSession(id: UUID().uuidString.lowercased(),
                                  store: DatabaseTrackStore(database: database, ownerUserId: owner?.userId, portal: owner?.portal),
                                  namePrefix: String(localized: "track_default_name"))
         session = track
+        recordingOwner = owner?.userId
         holds = [source.hold()]
         _ = location.startKeepAlive(owner: "track")
         do {
@@ -118,15 +132,28 @@ final class TrackLog: ObservableObject {
         end(track, finishing: true)
     }
 
+    /// Ends the recording when it belongs to somebody other than `userId`, and saves it under the person who made it. A
+    /// session that merely ended by itself does not call this: the recording goes on for the same person.
+    func stopIfNotFor(_ userId: String?) {
+        if session != nil, TrackOwnership.endsFor(owner: recordingOwner, signedIn: userId) { stop() }
+    }
+
+    /// Stop the recording and wait until its track is saved, e.g. before that person's tracks are deleted.
+    func stopAndWait() async {
+        stop()
+        await ending?.value
+    }
+
     private func end(_ track: TrackSession, finishing: Bool) {
         let pending = chain
         chain = nil
         session = nil
+        recordingOwner = nil
         fixSub = nil
         recording = nil
         let held = holds
         holds = []
-        Task { [self] in
+        ending = Task { [self] in
             await pending?.value
             if finishing { try? await track.finish(endedAtMs: Self.nowMs()) }
             held.forEach { $0.release() }
@@ -152,7 +179,8 @@ final class TrackLog: ObservableObject {
     }
 
     func refresh() async {
-        tracks = (try? await database.tracks()) ?? []
+        guard let owner = await scope() else { tracks = []; return }
+        tracks = (try? await database.tracks(userId: owner.userId, portal: owner.portal)) ?? []
     }
 
     /// The GPX file of a track, ready for the share sheet.
