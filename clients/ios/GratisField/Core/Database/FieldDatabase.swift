@@ -55,7 +55,9 @@ final class FieldDatabase {
         return target
     }
 
-    /// Move `old` to `target`, or into it when it already exists (a file already at the target wins; the old one stays where it was).
+    /// Move `old` to `target`, or into it when it already exists. A file already at the target wins and the old one is
+    /// dropped when it is the same; when it differs it moves in beside it under another name, so nothing is lost and
+    /// nothing is left in the folder that is backed up.
     static func moveContents(of old: URL, into target: URL) {
         let fm = FileManager.default
         if !fm.fileExists(atPath: target.path) {
@@ -64,7 +66,16 @@ final class FieldDatabase {
         try? fm.createDirectory(at: target, withIntermediateDirectories: true)
         for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] {
             let from = old.appendingPathComponent(name), to = target.appendingPathComponent(name)
-            if !fm.fileExists(atPath: to.path) { try? fm.moveItem(at: from, to: to) }
+            if !fm.fileExists(atPath: to.path) {
+                try? fm.moveItem(at: from, to: to)
+            } else if fm.contentsEqual(atPath: from.path, andPath: to.path) {
+                try? fm.removeItem(at: from)
+            } else {
+                var n = 1
+                var alt = target.appendingPathComponent("\(name).moved-\(n)")
+                while fm.fileExists(atPath: alt.path) { n += 1; alt = target.appendingPathComponent("\(name).moved-\(n)") }
+                try? fm.moveItem(at: from, to: alt)
+            }
         }
         // Only an empty folder is removed here; anything that could not be moved stays where it was.
         if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty { try? fm.removeItem(at: old) }

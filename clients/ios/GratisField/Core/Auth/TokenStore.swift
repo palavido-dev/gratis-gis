@@ -9,6 +9,9 @@ protocol TokenStore: AnyObject {
     func clear()
     func loadPending() -> PendingSignIn?
     func savePending(_ pending: PendingSignIn?)
+    /// True from a sign-out until the next sign-in finishes: the browser may still hold the last person's sign-in cookie.
+    func loadFreshLogin() -> Bool
+    func saveFreshLogin(_ needed: Bool)
 }
 
 final class InMemoryTokenStore: TokenStore {
@@ -19,6 +22,9 @@ final class InMemoryTokenStore: TokenStore {
     func clear() { tokens = nil }
     func loadPending() -> PendingSignIn? { pending }
     func savePending(_ pending: PendingSignIn?) { self.pending = pending }
+    private var freshLogin = false
+    func loadFreshLogin() -> Bool { freshLogin }
+    func saveFreshLogin(_ needed: Bool) { freshLogin = needed }
 }
 
 /// Tokens in the Keychain, readable after the first unlock so a background sync
@@ -37,6 +43,7 @@ final class KeychainTokenStore: TokenStore {
     private enum Account {
         static let tokens = "tokens"
         static let pending = "pending"
+        static let freshLogin = "freshLogin"
     }
 
     func load() -> TokenSet? { read(Account.tokens).flatMap { try? decoder.decode(TokenSet.self, from: $0) } }
@@ -47,6 +54,9 @@ final class KeychainTokenStore: TokenStore {
     func savePending(_ pending: PendingSignIn?) {
         if let pending, let data = try? encoder.encode(pending) { write(Account.pending, data) } else { delete(Account.pending) }
     }
+
+    func loadFreshLogin() -> Bool { read(Account.freshLogin) != nil }
+    func saveFreshLogin(_ needed: Bool) { if needed { write(Account.freshLogin, Data("1".utf8)) } else { delete(Account.freshLogin) } }
 
     /// Call once at launch with the app's defaults.
     func wipeOnFreshInstall(defaults: UserDefaults = .standard) {

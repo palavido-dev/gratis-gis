@@ -35,7 +35,13 @@ final class BackupExclusionTests: XCTestCase {
         FieldDatabase.moveContents(of: old, into: target)
         XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("a")), "old-only")
         XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("b")), "new-shared")
-        XCTAssertTrue(fm.fileExists(atPath: old.appendingPathComponent("b").path), "a file that could not be moved stays put")
+        XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("b.moved-1")), "old-shared", "a different old file is kept beside it")
+        try Data("same".utf8).write(to: old.appendingPathComponent("c"))
+        try Data("same".utf8).write(to: target.appendingPathComponent("c"))
+        try Data("again".utf8).write(to: old.appendingPathComponent("c2"))
+        FieldDatabase.moveContents(of: old, into: target)
+        XCTAssertFalse(fm.fileExists(atPath: old.path), "nothing is left in the old folder")
+        XCTAssertFalse(fm.fileExists(atPath: target.appendingPathComponent("c.moved-1").path), "an identical file is not kept twice")
     }
 
     func testTheSupportFolderIsKeptOutOfBackups() throws {
