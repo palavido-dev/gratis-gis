@@ -16,7 +16,7 @@ builds on it.
 
 ## Totals
 
-**459 sites** in 90 files. The guard counts the same 459.
+**459 sites** in 91 files. The guard counts the same 459.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
@@ -480,9 +480,9 @@ the statement they set up.
 | 153 | `featureserver/featureserver-query.service.ts:332` | raw | `distinct` | none (column alias) | none | **system** | ORDER BY of the fixed `d<n>` aliases. |
 | 154 | `featureserver/featureserver-query.service.ts:333` | prisma | `distinct` | feature_oid, observation | as row 137 | **item-scoped** | As row 137. |
 | 155 | `feedback/feedback.service.ts:122` | prisma | `submit` | none (advisory lock) | hash of the client IP | **system** | Anonymous feedback rate limit lock. Reads no table. |
-| 156 | `forms/forms.service.ts:432` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
-| 156a | `forms/forms.service.ts:601` | prisma | `repairRepeatRows` | form_submission, item, observation | `org_id` of the organization named with --org (bound as a uuid) on both submission and form; optional form id, checked to belong to it; joins require `l.org_id = f.org_id` | **system** | Operator command `forms:repair-rows`, run by whoever has shell access to the server. Dry run by default. Writes go through assertMirrorTarget and write only rows with no history in the layer. |
-| 156b | `forms/forms.service.ts:988` | prisma | `idsWithHistory` | observation | scope from the linked layer id and sublayer key of a live form; entity ids derived from a submission id | **system** | Repair pass only (leader cron). Reads which repeat entry rows the layer has ever recorded, a delete included, so the repair writes only rows that never existed. No data returned beyond the ids. |
+| 156 | `forms/forms.service.ts:433` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
+| 156a | `forms/forms.service.ts:602` | prisma | `repairRepeatRows` | form_submission, item, observation | `org_id` of the organization named with --org (bound as a uuid) on both submission and form; optional form id, checked to belong to it; joins require `l.org_id = f.org_id` | **system** | Operator command `forms:repair-rows`, run by whoever has shell access to the server. Dry run by default. Writes go through assertMirrorTarget and write only rows with no history in the layer. |
+| 156b | `forms/forms.service.ts:989` | prisma | `idsWithHistory` | observation | scope from the linked layer id and sublayer key of a live form; entity ids derived from a submission id | **system** | Repair pass only (leader cron). Reads which repeat entry rows the layer has ever recorded, a delete included, so the repair writes only rows that never existed. No data returned beyond the ids. |
 | 157 | `geocoding/geocoder-indexes.ts:46` | prisma | `dropGeocoderIndexes` | pg_indexes (catalog); the drops go through gg_drop_observation_index (row 298) | `itemId` prefix | **item-scoped** | ItemsService.tearDownItemBackingStorage: user purge (items.get + canAdmin) or TrashPurgeService (system). |
 | 159 | `geocoding/geocoding.service.ts:343` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |
 | 160 | `geocoding/geocoding.service.ts:344` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |
@@ -704,6 +704,7 @@ the statement they set up.
 | 371a | `data-layer/move-start-check.ts:24` | prisma | `isOpenToOthers` (one hop) | item, item_share | the layer's own id and org from the locked item row, in the transaction that starts a move the caller may change in full | **item-scoped** | Read only, inside the item row lock: finds items of the same org whose data mentions the layer, and whether each is shared, so a copy never starts on a layer others can reach. All values bound. |
 | 371b | `data-layer/move-start-check.ts:39` | prisma | `isOpenToOthers` (two hops) | item, item_share | ids found by the one hop query, same org | **item-scoped** | Read only: is any shared item mentioning one of those items (a shared collection pointing at a private map that holds the layer). All values bound. |
 | 371c | `data-layer/move-exposure-warning.service.ts:34` | prisma | `findExposed` | item | none (system sweep, runs as system, read only, log only) | **system** | Finds data layers with an open move whose access is not private and warns in the log with their ids. Returns ids only; no value is user supplied. |
+| 371d | `forms/form-engine-restamp-sql.ts:14` | prisma | `setFormStampSql` | item | form id read by the boot pass itself, written only if the stored form is still the one it read | **system** | Boot and daily pass that brings every form's engine stamp up to date. Runs as system on the elected leader. Writes one key, `requiredEngineVersion`, and leaves the edit time alone. |
 
 ## Keeping this up to date
 

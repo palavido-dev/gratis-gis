@@ -119,5 +119,17 @@
     <string name="form_image_choice_removed">Não é mais uma opção</string>
     <string name="form_image_choice_remove">Remover</string>
     <string name="form_rank_moved">%1$s, %2$d de %3$d</string>
+    <string name="form_hotspot_count_one">%1$d de %2$d ponto colocado</string>
+    <string name="form_hotspot_count_other">%1$d de %2$d pontos colocados</string>
+    <string name="form_hotspot_clear">Limpar</string>
+    <string name="form_hotspot_undo">Desfazer o último ponto</string>
+    <string name="form_hotspot_needs_picture">Esta pergunta precisa da imagem. Conecte-se uma vez ou baixe a coleção e tente novamente.</string>
+    <string name="form_hotspot_point">Ponto %1$d de %2$d, a %3$d por cento da esquerda, a %4$d por cento do topo</string>
+    <string name="form_hotspot_add_center">Adicionar um ponto no centro</string>
+    <string name="form_hotspot_move_left">Mover para a esquerda</string>
+    <string name="form_hotspot_move_right">Mover para a direita</string>
+    <string name="form_hotspot_move_up">Mover para cima</string>
+    <string name="form_hotspot_move_down">Mover para baixo</string>
+    <string name="form_hotspot_remove">Remover o ponto</string>
     <string name="form_file_limit">Alguns arquivos não foram adicionados: esta pergunta atingiu o limite.</string>
 </resources>

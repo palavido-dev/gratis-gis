@@ -33,6 +33,7 @@ import {
 import { cleanSubmission } from './submission-clean.js';
 import { isPlainEmailAddress } from '../notifications/email-address.js';
 import { formExtraRecipients } from './form-notify-limits.js';
+import { mapAnswerPhrase, responseValueToGeoJson } from './map-answer-geo.js';
 import { RunAsSystem } from '../common/tenant-context.js';
 
 /**
@@ -1748,39 +1749,6 @@ function pickFormGeometryBinding(
 }
 
 /**
- * Convert a form-runtime geo answer into a GeoJSON geometry suitable
- * for the v3 insert path. The form runtime's geopoint question stores
- * `{ lat, lng, accuracy? }`; geotrace / geoshape land as arrays of
- * those pairs. Anything we don't recognize returns undefined so the
- * insert path falls back to the existing "no geometry on this row"
- * behavior rather than throwing -- a malformed answer should never
- * fail the whole submission.
- */
-function responseValueToGeoJson(
-  value: unknown,
-  geometryType: 'point' | 'line' | 'polygon',
-): unknown | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (geometryType === 'point') {
-    // null was already excluded above; typeof === 'object' narrows
-    // value to a non-null object, no second null guard needed.
-    if (
-      typeof value === 'object' &&
-      typeof (value as { lat?: unknown }).lat === 'number' &&
-      typeof (value as { lng?: unknown }).lng === 'number'
-    ) {
-      const v = value as { lat: number; lng: number };
-      return { type: 'Point', coordinates: [v.lng, v.lat] };
-    }
-    return undefined;
-  }
-  // Line / polygon: form runtime hasn't shipped a tracer / shape
-  // capture UI yet (designer-only previews). Once it does, expand
-  // here with the same shape contract.
-  return undefined;
-}
-
-/**
  * Build the rendered-receipt list for a submission email (#190).
  *
  * Walks the form schema in presentation order and emits one
@@ -1921,6 +1889,12 @@ function formatAnswerValue(
     } catch {
       return null;
     }
+  }
+
+  // Map answers read as a short phrase, never as raw coordinates.
+  if (value && typeof value === 'object') {
+    const phrase = mapAnswerPhrase(type, value);
+    if (phrase) return phrase;
   }
 
   // Object value (matrix, signature object, etc.) -- compact JSON.
