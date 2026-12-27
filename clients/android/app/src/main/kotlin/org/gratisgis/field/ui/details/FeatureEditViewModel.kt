@@ -96,6 +96,9 @@ class FeatureEditViewModel(
   /** Where the edit in progress is kept on the phone, once the record is known; null before that. */
   private var draftKey: String? = null
 
+  /** The key this screen told [EditDrafts] it has open, so it is told again when the screen goes. */
+  private var openedKey: String? = null
+
   /** The record as the edit began, kept with the edit so a resumed one is judged against that version. */
   private var draftBase: Pair<String?, JsonObject>? = null
 
@@ -195,7 +198,12 @@ class FeatureEditViewModel(
         unreadableKey = key
       }
       // A kept edit that cannot be read is never overwritten or removed.
-      if (!draftUnreadable) draftKey = key
+      if (!draftUnreadable) {
+        draftKey = key
+        // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
+        EditDrafts.markOpen(key)
+        openedKey = key
+      }
       val kept = (found as? EditDrafts.Found.Readable)?.draft
       draftHash = kept?.schemaHash ?: current.layer.schemaHash
       val feature = if (kept != null) current.copy(properties = kept.properties, observationId = kept.base) else current
@@ -890,6 +898,8 @@ class FeatureEditViewModel(
   }
 
   override fun onCleared() {
+    openedKey?.let { EditDrafts.markClosed(it) }
+    openedKey = null
     clearHolder()
     super.onCleared()
   }

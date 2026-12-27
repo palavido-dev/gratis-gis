@@ -42,6 +42,16 @@ object EditDrafts {
   @OptIn(ExperimentalCoroutinesApi::class)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
+  private val openEditors = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+  /** An edit screen has the kept edit under [key] open and will write it. Until [markClosed], the Outbox does not swap its versions. */
+  fun markOpen(key: String) { openEditors.merge(key, 1, Int::plus) }
+
+  fun markClosed(key: String) { openEditors.computeIfPresent(key) { _, n -> if (n <= 1) null else n - 1 } }
+
+  /** The keys of kept edits that an edit screen has open right now. */
+  fun openKeys(): Set<String> = openEditors.keys.toSet()
+
   fun key(account: AccountScope, ref: FeatureRef): String =
     EditDraftKeys.record(account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
 

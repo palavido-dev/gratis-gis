@@ -126,9 +126,20 @@ object AddressMove {
     return null
   }
 
-  /** Trade the versions, so the person can open the other one. Trading again undoes it; nothing is deleted. */
-  suspend fun switchVersions(db: FieldDatabase, scope: AccountScope, from: String, nowIso: String = Instant.now().toString()): Int =
-    db.addressMoves().swapOtherVersions(scope.userId, from, scope.portal, nowIso)
+  /** What a switch did: records traded, and records left alone because an edit screen has them open. */
+  data class Switched(val swapped: Int, val open: Int)
+
+  /**
+   * Trade the versions, so the person can open the other one. Trading again undoes it; nothing is deleted. A record whose edit is
+   * open on a screen ([open]) is skipped, since that screen would save over whichever version it finds.
+   */
+  suspend fun switchVersions(
+    db: FieldDatabase, scope: AccountScope, from: String, open: Set<String> = emptySet(), nowIso: String = Instant.now().toString(),
+  ): Switched {
+    val all = db.addressMoves().otherVersions(scope.userId, from, scope.portal).size
+    val swapped = db.addressMoves().swapOtherVersions(scope.userId, from, scope.portal, nowIso, open)
+    return Switched(swapped, all - swapped)
+  }
 
   /**
    * Looks for work of this account filed under another address and asks the new address ([check]) about each collection.

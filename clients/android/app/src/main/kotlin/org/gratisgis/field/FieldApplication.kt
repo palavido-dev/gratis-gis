@@ -483,10 +483,10 @@ class FieldApplication : Application() {
       val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return null
       return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(other.from.substringAfter("://").substringBefore('/'), other.records)
     }
-    override suspend fun switchToOtherVersion() {
-      val scope = this@FieldApplication.accountScope() ?: return
-      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return
-      org.gratisgis.field.feature.sync.AddressMove.switchVersions(db, scope, other.from)
+    override suspend fun switchToOtherVersion(): Int {
+      val scope = this@FieldApplication.accountScope() ?: return 0
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return 0
+      return org.gratisgis.field.feature.sync.AddressMove.switchVersions(db, scope, other.from, org.gratisgis.field.ui.details.EditDrafts.openKeys()).open
     }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
