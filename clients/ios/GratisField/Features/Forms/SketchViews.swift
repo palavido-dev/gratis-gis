@@ -197,21 +197,27 @@ private struct SketchDrawingView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s12) {
+            // Two rows, so that Done always has room whatever the language or text size; the words around it are what shrink.
             HStack(spacing: Spacing.s8) {
                 Button("form_sketch_discard") { requestClose() }
                     .accessibilityIdentifier("form.sketch.back.\(path)")
                 Spacer()
-                Button("form_sketch_undo") { _ = strokes.popLast() }
-                    .disabled(strokes.isEmpty || busy)
-                    .accessibilityIdentifier("form.sketch.undo.\(path)")
-                Button("form_sketch_clear") { strokes = [] }
-                    .disabled(strokes.isEmpty || busy)
-                    .accessibilityIdentifier("form.sketch.clear_strokes.\(path)")
                 Button { done() } label: {
                     if busy { ProgressView() } else { Text("form_sketch_done") }
                 }
                 .buttonStyle(.borderedProminent).disabled(!ready || busy)
+                .layoutPriority(1)
                 .accessibilityIdentifier("form.sketch.done.\(path)")
+            }
+            HStack(spacing: Spacing.s8) {
+                Button("form_sketch_undo") { _ = strokes.popLast() }
+                    .disabled(strokes.isEmpty || busy)
+                    .accessibilityIdentifier("form.sketch.undo.\(path)")
+                Spacer()
+                Button("form_sketch_clear") { strokes = [] }
+                    .disabled(strokes.isEmpty || busy)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("form.sketch.clear_strokes.\(path)")
             }
             if unreadable {
                 Text("form_sketch_cannot_edit").font(FieldFont.body).foregroundStyle(Contour.ink)
