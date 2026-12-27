@@ -208,29 +208,40 @@ class AuthSession(
   @Volatile
   internal var endSessionJob: kotlinx.coroutines.Job? = null
 
-  /** Set after a retry before a sign-in page failed once, so the next try goes on to the page instead of stopping again. */
-  @Volatile
-  private var retryFailedOnce = false
-
   /**
    * Before the sign-in page opens after a sign-out: finish ending the earlier session if that did not get through. True when
-   * the page may open. False once, with the earlier session still not ended, so the app can say what to do; the next try
-   * goes on to the page anyway, so nobody is left at a dead end.
+   * nothing of the earlier person is left at the sign-in server. False when it still could not be ended: the browser may then
+   * still hold that person's sign-in, so the page must not be opened in the shared browser session (see [browserSignOutUrl]).
    */
   suspend fun prepareSignIn(): Boolean {
-    if (store.loadUnfinishedEnd() == null) { retryFailedOnce = false; return true }
-    if (finishUnfinishedEnd()) { retryFailedOnce = false; return true }
-    if (retryFailedOnce) { retryFailedOnce = false; return true }
-    retryFailedOnce = true
-    return false
+    if (store.loadUnfinishedEnd() == null) return true
+    return finishUnfinishedEnd()
+  }
+
+  /**
+   * The sign-in server's own sign-out page, for a browser that cannot open the sign-in page privately. Opened in the tab first,
+   * it ends whatever the browser still holds of the earlier person, then comes back to the app's sign-in address with no code. Null when the server
+   * does not publish one.
+   */
+  fun browserSignOutUrl(config: OidcConfig): Url? {
+    val endpoint = config.endSessionEndpoint ?: return null
+    return URLBuilder(endpoint).apply {
+      parameters.append("client_id", clientId)
+      parameters.append("post_logout_redirect_uri", redirectUri)
+    }.build()
   }
 
   /**
    * Revoke the refresh token kept by the last sign-out at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. The
-   * token is forgotten once the server has taken it, or says the session is already gone. Never throws; false when it did not finish.
+   * token is forgotten only when the server answered with success (which includes a session that is already gone), or when
+   * the token itself has expired. Any refusal may leave the session alive. Never throws; false when it did not finish.
    */
   internal suspend fun finishUnfinishedEnd(): Boolean {
     val end = store.loadUnfinishedEnd() ?: return true
+    if (hasExpired(end.refreshToken)) {
+      store.saveUnfinishedEnd(null)
+      return true
+    }
     try {
       kotlinx.coroutines.withTimeout(END_SESSION_LIMIT_MS) {
         val config = discover(end.issuer)
@@ -252,8 +263,9 @@ class AuthSession(
           },
         )
         val status = response.status.value
-        // Taken, or the server no longer knows this session: nothing left to end.
-        if (status in 200..299 || status == 400 || status == 401 || status == 403) {
+        // Only a success counts: the server also answers success for a session that is already gone. A refusal (a bad request,
+        // a failed client check, a proxy) may leave the session alive, so it is kept and tried again.
+        if (status in 200..299) {
           store.saveUnfinishedEnd(null)
           true
         } else {
@@ -270,6 +282,12 @@ class AuthSession(
       return false
     }
     return store.loadUnfinishedEnd() == null
+  }
+
+  /** A refresh token that carries its own expiry and is past it cannot be used any more, so there is nothing to end. */
+  private fun hasExpired(token: String): Boolean {
+    val exp = (TokenSet.jwtClaims(token)?.get("exp") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return false
+    return exp * 1000 <= clock()
   }
 
   override fun noteResponse(status: Int, code: String?) {

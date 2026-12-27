@@ -484,13 +484,36 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
-    // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
-    // browser from carrying them into this sign-in or stopping it with an error page. Say so once if it still cannot be ended.
-    if (!app.auth.prepareSignIn()) {
-      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_end_pending)) }
-      return
+    // The last person's sign-in server session may not have ended (no connection at sign-out). If it did not, the browser may
+    // still hold their sign-in, and the next person would meet an error page instead of a password form.
+    val signIn = { privateTab: Boolean ->
+      AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly), privateTab)
     }
-    AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly))
+    when {
+      app.auth.prepareSignIn() -> signIn(false)
+      AuthLauncher.privateTabSupported(app) -> signIn(true)
+      else -> {
+        // Any browser: end the browser's own sign-in on the server's sign-out page first, then open the sign-in page.
+        val signOutPage = app.auth.browserSignOutUrl(config)
+        if (signOutPage == null) {
+          signIn(false)
+        } else {
+          afterBrowserSignOut = { signIn(false) }
+          AuthLauncher.open(app, signOutPage)
+        }
+      }
+    }
+  }
+
+  /** Opens the sign-in page once the browser's earlier sign-in has been ended on the server's sign-out page. */
+  private var afterBrowserSignOut: (() -> Unit)? = null
+
+  /** The sign-out page came back to the app: go on to the sign-in page. False when nothing was waiting for it. */
+  fun continueAfterBrowserSignOut(): Boolean {
+    val next = afterBrowserSignOut ?: return false
+    afterBrowserSignOut = null
+    next()
+    return true
   }
 
   fun completeSignIn(redirect: String) {
