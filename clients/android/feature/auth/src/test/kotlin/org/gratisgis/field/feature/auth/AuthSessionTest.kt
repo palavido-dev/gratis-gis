@@ -483,6 +483,10 @@ class AuthSessionTest {
     assertEquals("$issuer/protocol/openid-connect/logout", page.toString().substringBefore('?'))
     assertEquals(AuthSession.CLIENT_ID, page.parameters["client_id"])
     assertEquals(AuthSession.REDIRECT_URI, page.parameters["post_logout_redirect_uri"])
+    // For a server that does not allow the return address, the plain page: no return address at all.
+    val plain = session.browserSignOutUrl(config, withReturn = false)!!
+    assertEquals(AuthSession.CLIENT_ID, plain.parameters["client_id"])
+    assertNull(plain.parameters["post_logout_redirect_uri"])
   }
 
   @Test

@@ -234,13 +234,14 @@ class AuthSession(
   /**
    * The sign-in server's own sign-out page, for a browser that cannot open the sign-in page privately. Opened in the tab first,
    * it ends whatever the browser still holds of the earlier person, then comes back to the app's sign-in address with no code. Null when the server
-   * does not publish one.
+   * does not publish one. [withReturn] false asks for the plain page, for a server that does not allow the return address.
    */
-  fun browserSignOutUrl(config: OidcConfig): Url? {
+  fun browserSignOutUrl(config: OidcConfig, withReturn: Boolean = true): Url? {
     val endpoint = config.endSessionEndpoint ?: return null
     return URLBuilder(endpoint).apply {
       parameters.append("client_id", clientId)
-      parameters.append("post_logout_redirect_uri", redirectUri)
+      // Without the return address the server accepts the page on any install, ends the browser's session and shows its own page.
+      if (withReturn) parameters.append("post_logout_redirect_uri", redirectUri)
     }.build()
   }
 

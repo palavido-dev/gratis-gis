@@ -528,4 +528,5 @@
     <string name="address_move_send">Envoyer ici</string>
     <string name="address_move_keep">Les laisser là</string>
     <string name="signin_end_pending">La connexion de la personne précédente n\'a pas pu être fermée pour le moment. Vérifiez la connexion et réessayez.</string>
+    <string name="signin_signed_out_close">La connexion précédente du navigateur a été fermée. Fermez cette page, puis touchez de nouveau Se connecter.</string>
 </resources>
