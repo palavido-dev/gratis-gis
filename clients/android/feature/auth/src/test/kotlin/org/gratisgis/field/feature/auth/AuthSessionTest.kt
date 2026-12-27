@@ -421,6 +421,8 @@ class AuthSessionTest {
     session.signOut()
     assertFalse(session.isSignedIn)
     assertNull(store.load())
+    // The request runs on the engine's own threads, so wait for it.
+    session.endSessionJob?.join()
     assertEquals("r1", revoked?.get("token"))
     assertEquals("refresh_token", revoked?.get("token_type_hint"))
     assertEquals(AuthSession.CLIENT_ID, revoked?.get("client_id"))
@@ -432,9 +434,13 @@ class AuthSessionTest {
     store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
     val engine = MockEngine { throw java.io.IOException("offline") }
     val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
-    session.signOut()
-    assertFalse(session.isSignedIn)
+    val problems = mutableListOf<String>()
+    val watched = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), onEndSessionProblem = { problems += it })
+    watched.signOut()
+    watched.endSessionJob?.join()
+    assertFalse(watched.isSignedIn)
     assertNull(store.load())
+    assertEquals("the reason is reported, with nothing secret in it", listOf("IOException"), problems)
   }
 
   @Test

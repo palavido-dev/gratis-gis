@@ -213,6 +213,7 @@ class FieldApplication : Application() {
       KeystoreTokenStore(this),
       revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
       onRevoked = ::onAccountRevoked,
+      onEndSessionProblem = { android.util.Log.w("FieldApplication", "could not end the sign-in server session: $it") },
     )
     db = FieldDatabase.open(this)
     // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
