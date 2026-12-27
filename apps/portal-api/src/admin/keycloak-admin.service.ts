@@ -1736,6 +1736,30 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Which of these Keycloak users have a portal password. An account made
+   * only through a provider has none, and once provider sign-in is required
+   * there is no way to make one, so it cannot be the emergency account.
+   */
+  async usersWithPassword(ids: string[]): Promise<Set<string>> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const have = new Set<string>();
+    const check = async (id: string): Promise<void> => {
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}/credentials`), { headers });
+      if (res.status === 404) return;
+      if (!res.ok) throw new BadGatewayException(`Could not read sign-in credentials (${res.status}).`);
+      const rows = (await res.json()) as Array<{ type?: string }>;
+      if (rows.some((c) => c.type === 'password')) have.add(id);
+    };
+    // A few at a time, not one after another.
+    const GROUP = 5;
+    for (let i = 0; i < ids.length; i += GROUP) {
+      await Promise.all(ids.slice(i, i + GROUP).map(check));
+    }
+    return have;
+  }
+
   async deleteIdentityProvider(alias: string): Promise<void> {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(

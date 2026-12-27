@@ -363,3 +363,30 @@ a.portal-next:hover,
     font-size: 1.25rem;
   }
 }
+
+/* "Sign in with <provider>" buttons. The parent theme can still colour these links
+ * for the wrong page colours, which left near-white text on a white button. Pin readable colours on the button
+ * and on every element inside it, in both its normal and hover states. */
+#kc-social-providers a.pf-v5-c-button,
+#kc-social-providers a.pf-v5-c-button:visited,
+#kc-social-providers .kc-social-item,
+#kc-social-providers .kc-social-provider-name,
+#kc-social-providers a.pf-v5-c-button *,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button * {
+  color: var(--portal-ink-0) !important;
+  opacity: 1 !important;
+}
+#kc-social-providers a.pf-v5-c-button,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button {
+  background: var(--portal-surface-1) !important;
+  border: 1px solid var(--portal-border) !important;
+  font-weight: 500;
+}
+#kc-social-providers a.pf-v5-c-button:hover,
+#kc-social-providers a.pf-v5-c-button:focus-visible,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button:hover,
+.pf-v5-c-login__main-footer-links a.pf-v5-c-button:focus-visible {
+  background: var(--portal-surface-0) !important;
+  border-color: var(--portal-accent) !important;
+}
