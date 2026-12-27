@@ -1396,8 +1396,8 @@ export function AttributeTable({
             ))}
           </select>
         ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-md:basis-full">
-          <label className="relative block min-w-0 max-w-xs flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-md:w-full max-md:flex-none">
+          <label className="relative block min-w-[9rem] max-w-xs flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="text"
