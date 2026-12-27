@@ -36598,41 +36598,6 @@
         }
       }
     },
-    "signin_end_pending": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The last person's sign-in could not be closed yet. Check the connection and try again."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La connexion de la personne précédente n'a pas pu être fermée pour le moment. Vérifiez la connexion et réessayez."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún no se pudo cerrar el inicio de sesión de la persona anterior. Revise la conexión e inténtelo de nuevo."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Anmeldung der letzten Person konnte noch nicht beendet werden. Prüfen Sie die Verbindung und versuchen Sie es erneut."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente."
-          }
-        }
-      }
-    },
     "signin_engine_failed": {
       "extractionState": "manual",
       "localizations": {

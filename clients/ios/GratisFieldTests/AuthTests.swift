@@ -780,17 +780,43 @@ final class AuthTests: XCTestCase {
         XCTAssertNil(store.loadUnfinishedEnd(), "forgotten once the server has taken it")
     }
 
-    func testAServerThatSaysTheSessionIsGoneEndsTheRetry() async throws {
-        let store = InMemoryTokenStore()
-        signedIn(store: store, expiresIn: 300, now: Date())
-        let session = StubURLProtocol.makeSession { req in
-            let url = req.url!.absoluteString
-            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.discoveryWithRevocation()) }
-            return .init(status: 400)
+    func testOnlyASuccessAnswerEndsTheRetry() async throws {
+        for (status, ended) in [(200, true), (204, true), (400, false), (401, false), (403, false), (503, false)] {
+            let store = InMemoryTokenStore()
+            signedIn(store: store, expiresIn: 300, now: Date())
+            let flag = Flag()
+            let session = StubURLProtocol.makeSession { req in
+                let url = req.url!.absoluteString
+                if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.discoveryWithRevocation()) }
+                return flag.up ? .init(status: status) : .init(status: 503)
+            }
+            let auth = AuthSession(store: store, session: session)
+            await auth.signOut()
+            await auth.endSessionTask?.value
+            flag.up = true
+            let result = await auth.prepareSignIn()
+            XCTAssertEqual(result, ended, "status \(status)")
+            XCTAssertEqual(store.loadUnfinishedEnd() == nil, ended, "status \(status)")
         }
+    }
+
+    func testAKeptEndWhoseTokenHasExpiredIsForgotten() async throws {
+        let store = InMemoryTokenStore()
+        store.saveUnfinishedEnd(UnfinishedEnd(issuer: issuer, refreshToken: jwt(["exp": 1_000])))
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session, clock: { Date(timeIntervalSince1970: 5_000_000) })
+        let ready = await auth.prepareSignIn()
+        XCTAssertTrue(ready)
+        XCTAssertNil(store.loadUnfinishedEnd())
+    }
+
+    func testASignOutWithNothingToEndItWithStillOpensThePageInAPrivateSession() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, refresh: nil, now: Date())
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
         let auth = AuthSession(store: store, session: session)
         await auth.signOut()
-        await auth.endSessionTask?.value
-        XCTAssertNil(store.loadUnfinishedEnd())
+        let ready = await auth.prepareSignIn()
+        XCTAssertFalse(ready, "the browser may still hold the sign-in")
     }
 }
