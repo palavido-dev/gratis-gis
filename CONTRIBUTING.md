@@ -8,9 +8,9 @@ Start with [docs/STUDENTS.md](./docs/STUDENTS.md). Docs, testing,
 translations, and feedback are all welcome contributions.
 
 AI tools and agents are welcome here. What I'm hoping to build is a
-community of people who care about GIS and this project. So please don't
-open any pull requests that are paid for through a third-party bounty
-platform, such as Averray. If you found GratisGIS that way and it
+community of people who care about GIS and this project. So please
+don't open any pull requests that are paid for through a third-party
+bounty platform, such as Averray. If you found GratisGIS that way and it
 interests you, come say hi in
 [Discussions](https://github.com/palavido-dev/gratis-gis/discussions).
 I'd love to have you.
