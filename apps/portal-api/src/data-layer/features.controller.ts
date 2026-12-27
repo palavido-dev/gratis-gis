@@ -1178,15 +1178,20 @@ export class DataLayerFeaturesController {
       asOf = new Date(asOfRaw);
       if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
     }
-    // A full call holds a few hundred MiB until its answer has been written out, so only a few run at once on a server and one person runs one at a time.
-    // The place is freed when the response closes (it ended, or the caller left), once; an error before that frees it at once.
-    if (shapesRunning >= ROW_SHAPES_MAX_CONCURRENT || shapesUsers.has(user.id)) {
+    // A full call holds a few hundred MiB until its answer has been written out, so only a few run at once on a server, a few for one organization, and one person runs one at a time.
+    // The place is freed when the answer has been written out or the response closes (the caller left), once; an error before that frees it at once.
+    if (
+      shapesRunning >= ROW_SHAPES_MAX_CONCURRENT ||
+      (shapesOrgs.get(user.orgId) ?? 0) >= ROW_SHAPES_MAX_PER_ORG ||
+      shapesUsers.has(user.id)
+    ) {
       res.setHeader('Retry-After', '5');
       throw new HttpException({ statusCode: 429, message: 'The server is busy reading shapes. Try again in a few seconds.' }, 429);
     }
     // A caller who has already gone never gets a place, because "close" would never fire for them.
     if (res.destroyed || res.writableEnded) throw new HttpException({ statusCode: 499, message: 'The caller has gone.' }, 499);
     shapesRunning++;
+    shapesOrgs.set(user.orgId, (shapesOrgs.get(user.orgId) ?? 0) + 1);
     shapesUsers.add(user.id);
     let freed = false;
     let workDone = false;
@@ -1198,10 +1203,17 @@ export class DataLayerFeaturesController {
       if (holdTimer) clearTimeout(holdTimer);
       shapesUsers.delete(user.id);
       shapesRunning--;
+      const left = (shapesOrgs.get(user.orgId) ?? 1) - 1;
+      if (left > 0) shapesOrgs.set(user.orgId, left);
+      else shapesOrgs.delete(user.orgId);
     };
     // The place is freed only when the work has finished AND the response has closed, so a caller who drops during the query cannot start another while it still runs.
     res.once('close', () => {
       closed = true;
+      if (workDone) free();
+    });
+    // The answer has been handed to the connection: nothing is held any more, so the place does not wait for the caller to hang up.
+    res.once('finish', () => {
       if (workDone) free();
     });
     try {
@@ -3137,12 +3149,14 @@ function exportFilenameStem(
  */
 /** The most rows one call of the shape route names. */
 const ROW_SHAPES_MAX = 100;
-/** Row shape reads that run at once on one server, and (separately) one per person. */
-const ROW_SHAPES_MAX_CONCURRENT = 2;
+/** Row shape reads that run at once on one server, per organization, and (separately) one per person. */
+const ROW_SHAPES_MAX_CONCURRENT = 4;
+const ROW_SHAPES_MAX_PER_ORG = 2;
 /** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
 const ROW_SHAPES_HOLD_MS = 5 * 60_000;
 let shapesRunning = 0;
 const shapesUsers = new Set<string>();
+const shapesOrgs = new Map<string, number>();
 
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',

@@ -45,7 +45,9 @@ const MAX_CONCURRENT_STREAMS = 4;
  */
 export const CACHE_FEATURE_BUDGET = 1_500_000;
 /** Builds running at once, across all networks and orgs. The next caller is told to try again. */
-export const MAX_CONCURRENT_BUILDS = 2;
+export const MAX_CONCURRENT_BUILDS = 4;
+/** Builds running at once for one org, so a busy org cannot use up the places of the others. */
+export const MAX_CONCURRENT_BUILDS_PER_ORG = 1;
 const SAVE_ATTEMPTS = 4;
 
 interface Built {
@@ -113,6 +115,8 @@ export class NetworkService {
   /** Instance fields so a spec can shrink them. */
   protected cacheBudget = CACHE_FEATURE_BUDGET;
   protected maxBuilds = MAX_CONCURRENT_BUILDS;
+  protected maxBuildsPerOrg = MAX_CONCURRENT_BUILDS_PER_ORG;
+  private readonly buildsByOrg = new Map<string, number>();
   /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
   private readonly building = new Map<string, Promise<Built>>();
   private activeBuilds = 0;
@@ -131,7 +135,8 @@ export class NetworkService {
   private async networkItem(user: AuthUser, id: string, mode: 'read' | 'edit') {
     const item = await this.items.get(user, id);
     if (item.type !== 'network') throw new NotFoundException('Network not found.');
-    if (mode === 'edit' && !this.sharing.canEdit(user, item, item.shares)) {
+    // Links are stored in the network item's own data, and saving that needs the right to configure the item.
+    if (mode === 'edit' && !this.sharing.canConfigure(user, item, item.shares)) {
       throw new ForbiddenException('You can view this network but not change it.');
     }
     return item;
@@ -199,14 +204,19 @@ export class NetworkService {
     const flightKey = `${key}|${stamp}`;
     const running = this.building.get(flightKey);
     if (running) return running;
-    if (this.activeBuilds >= this.maxBuilds) {
+    const orgKey = tenantOrgId(currentTenant()) ?? user.orgId;
+    if (this.activeBuilds >= this.maxBuilds || (this.buildsByOrg.get(orgKey) ?? 0) >= this.maxBuildsPerOrg) {
       throw new ServiceUnavailableException(
         'The network is being prepared. Try again in a moment.',
       );
     }
     this.activeBuilds += 1;
+    this.buildsByOrg.set(orgKey, (this.buildsByOrg.get(orgKey) ?? 0) + 1);
     const flight = this.build(key, stamp, data).finally(() => {
       this.activeBuilds -= 1;
+      const left = (this.buildsByOrg.get(orgKey) ?? 1) - 1;
+      if (left > 0) this.buildsByOrg.set(orgKey, left);
+      else this.buildsByOrg.delete(orgKey);
       this.building.delete(flightKey);
     });
     this.building.set(flightKey, flight);

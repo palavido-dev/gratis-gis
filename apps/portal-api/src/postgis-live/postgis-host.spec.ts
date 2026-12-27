@@ -120,6 +120,20 @@ describe('own interface addresses and the operator deny list (17-9)', () => {
     expect(postgisHostBlockReason('172.21.0.1', denials)).toBeNull();
   });
 
+  it('refuses the hosts named in the portal database connection strings', () => {
+    const denials = currentHostDenials(
+      {
+        DATABASE_URL: 'postgresql://app:pw@Gisdb.example.net:5432/portal?sslmode=require',
+        SYSTEM_DATABASE_URL: 'postgresql://sys:pw@10.7.7.7/portal',
+        OWNER_DATABASE_URL: 'not a url',
+      },
+      {} as never,
+    );
+    expect(postgisHostBlockReason('gisdb.example.net', denials)).toBe('denied');
+    expect(postgisHostBlockReason('10.7.7.7', denials)).toBe('denied');
+    expect(postgisHostBlockReason('10.7.7.8', denials)).toBeNull();
+  });
+
   it('refuses a name that resolves to an own address', async () => {
     const denials = currentHostDenials({}, interfaces);
     await expect(

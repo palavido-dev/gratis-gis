@@ -51,7 +51,7 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number; 
       state.updatedAt = new Date(state.updatedAt.getTime() + 1000);
     }),
   };
-  const sharing = { canEdit: jest.fn(() => over.canEdit ?? true) };
+  const sharing = { canConfigure: jest.fn(() => over.canEdit ?? true) };
   const features = {
     readLayerSyncVersion: jest.fn(async () => state.syncVersion),
     iterateFeatures: jest.fn(async function* (itemId: string) {
@@ -176,6 +176,15 @@ describe('NetworkService', () => {
       await first;
       // The slot is free again once the build is done.
       await expect(touch(t, 'n2')).resolves.toBeDefined();
+    });
+
+    it('lets one organization run one build at a time and leaves the others their places', async () => {
+      const t = setup();
+      const other = { ...(user as object), id: 'u-other', orgId: 'org-other' } as never;
+      const first = touch(t, 'n1');
+      await expect(touch(t, 'n2')).rejects.toThrow(ServiceUnavailableException);
+      await expect(t.svc.trace(other, 'n2', { kind: 'connected', at: { pipeId: 'p1' } })).resolves.toBeDefined();
+      await first;
     });
 
     it('keeps the cache within its budget by dropping the least recently used build', async () => {

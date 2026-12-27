@@ -52,6 +52,9 @@ function layersOf(item: ItemRow, hideExtent = false): WmtsLayerInfo[] {
   return out;
 }
 
+/** Most data layer items one capabilities list reads, newest first, so one request cannot read every layer of an install. */
+const MAX_LISTED_ITEMS = 1000;
+
 /**
  * The layers a WMTS service offers and the vector tile behind each tile.
  *
@@ -75,6 +78,7 @@ export class WmtsService {
       where: { AND: [{ type: 'data_layer' }, this.sharing.listWhere(user), ...(itemId ? [{ id: itemId }] : [])] },
       select: { id: true, title: true, description: true, data: true, bbox: true },
       orderBy: { updatedAt: 'desc' },
+      take: MAX_LISTED_ITEMS,
     });
     return rows.flatMap((r) => layersOf(r));
   }
@@ -85,6 +89,7 @@ export class WmtsService {
       where: scopedWhere({ type: 'data_layer', access: 'public', deletedAt: null, ...(itemId ? { id: itemId } : {}) }, scope),
       select: { id: true, title: true, description: true, data: true, bbox: true, ...PUBLIC_TIER_SELECT },
       orderBy: { updatedAt: 'desc' },
+      take: MAX_LISTED_ITEMS,
     });
     return rows.flatMap((r) => layersOf(r, typeof r.publicGeoBoundaryId === 'string' && r.publicGeoBoundaryId !== ''));
   }

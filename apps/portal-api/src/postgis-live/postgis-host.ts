@@ -10,7 +10,9 @@
  * network interfaces (its container address on the Compose network,
  * which reaches the stack's other services by IP). Whole private
  * ranges are not blocked: on a host-network install they are the LAN.
- * An operator can refuse more with POSTGIS_LIVE_DENY_HOSTS, a comma
+ * The hosts named in the portal's own database connection strings
+ * (DATABASE_URL and its system, migrate and owner variants) are refused
+ * too. An operator can refuse more with POSTGIS_LIVE_DENY_HOSTS, a comma
  * list of host names, IP addresses and IPv4 ranges such as
  * 172.18.0.0/16. On a host-network install the API's own addresses
  * include the machine's LAN address, so a database on the same
@@ -65,6 +67,19 @@ export interface HostDenials {
   allowAddresses: ReadonlySet<string>;
 }
 
+const DATABASE_URL_KEYS = ['DATABASE_URL', 'SYSTEM_DATABASE_URL', 'MIGRATE_DATABASE_URL', 'OWNER_DATABASE_URL'] as const;
+
+/** The lower case host of a postgres connection string, or null when it has none. */
+function hostOfConnectionString(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return host.length > 0 ? normalizePostgisHost(host) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Build the denials from this process: its network interfaces and
  * POSTGIS_LIVE_DENY_HOSTS. Read on every check so a test or a changed
@@ -100,6 +115,15 @@ export function currentHostDenials(
     const ip = unwrapIp(item);
     if (ip) addresses.add(ip);
     else names.add(item);
+  }
+  // The portal's own database servers are never a target, wherever they run
+  // (the Compose name, or a managed server named in a connection string).
+  for (const key of DATABASE_URL_KEYS) {
+    const host = hostOfConnectionString(env[key]);
+    if (!host) continue;
+    const ip = unwrapIp(host);
+    if (ip) addresses.add(ip);
+    else names.add(host);
   }
   const allowNames = new Set<string>();
   const allowAddresses = new Set<string>();
