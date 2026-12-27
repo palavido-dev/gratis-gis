@@ -7219,6 +7219,7 @@ export const en = {
       showingOnly: "Showing only",
       truncatedBins: "Showing the first 250 ranges.",
       truncatedGroups: "Showing the 50 largest groups.",
+      truncatedTimeGroups: 'Showing the 50 largest periods, in time order. Some periods are missing.',
     },
     chrome: {
       addWidgetsFrom: "Add a map, a layer list, and other widgets from the",
