@@ -162,7 +162,7 @@ function normalise(text: string): string {
     .replace(/[\t\r\n\u00a0]+/g, ' ')
     // Zero width characters, variation selectors and bidi controls change
     // nothing in a PDF drawn left to right, so they are dropped.
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff\ufe0e\ufe0f]/g, '');
+    .replace(/[\u200b\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff]|\u200d|\ufe0e|\ufe0f/g, '');
 }
 
 export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<Buffer> {
