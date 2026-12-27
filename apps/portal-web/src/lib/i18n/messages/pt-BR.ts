@@ -2268,6 +2268,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadFailed: 'Não foi possível baixar o recibo.',
     downloadPdf: 'Baixar PDF',
     preparing: 'Preparando…',
+    unsupportedText:
+      'Este recibo não consegue mostrar alguns caracteres das respostas ({chars}). As respostas estão salvas sem alterações. Leia-as na página Respostas.',
     keptAnswers:
       '{count, plural, one {# resposta a uma pergunta removida deste formulário foi mantida.} other {# respostas a perguntas removidas deste formulário foram mantidas.}}',
     keptCut: 'Algumas eram numerosas ou longas demais para serem mantidas por inteiro.',
@@ -5054,6 +5056,12 @@ export const ptBR: Partial<CatalogShape> = {
     poUnlinked: '{count} de {checked} pessoas ainda não entraram por este método: {names}. Depois de ativar, elas serão recusadas. Peça a cada uma que entre uma vez por ele antes e confirme a senha se solicitado, o que o vincula à conta existente.',
     poUnlinkedNone: 'Todos já entraram por este método.',
     poUnlinkedMore: 'Apenas as primeiras contas foram verificadas.',
+    poBreakGlassNone: 'Nenhum administrador de emergência',
+    poUnlinkedKept: '{name} é o administrador de emergência e continua entrando com senha, então não é contado aqui.',
+    poBreakGlassStale: 'O administrador de emergência escolhido antes ({name}) não pode mais ser usado: a conta não é mais de administrador ou não tem senha do portal. Escolha outro.',
+    poBreakGlassNobody: 'Nenhum administrador tem senha do portal, então nenhum pode ser o administrador de emergência.',
+    poBreakGlassNoneWarn: 'Sem administrador de emergência, ninguém consegue entrar se o provedor ficar fora do ar, até o operador do servidor desativar isso.',
+    poBreakGlassCheckFailed: 'Não foi possível verificar quais administradores têm senha. Tente de novo em instantes. Sua escolha salva foi mantida.',
     offlineTitle: "Logins do telefone e dos plug-ins",
     offlineIntro: "Os aplicativos de campo e os plug-ins do QGIS e do ArcGIS Pro continuam conectados sem pedir a senha. Aqui você define por quanto tempo. Um limite menor faz as pessoas entrarem com mais frequência e também limita por quanto tempo quem saiu continua conectado. Desativar uma pessoa em Administração > Usuários encerra os logins dela na hora.",
     offlineIdle: "Desconectar após este número de dias sem uso",

@@ -8,6 +8,7 @@ import {
   THEME_STARTERS,
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
   readIdpGroupMappings,
@@ -533,6 +534,9 @@ export class AuthSyncService {
     // Taken before the groups decide, because it is the role that was
     // given by hand or by the installer (groups never write it).
     const tokenRole = normalisedRole;
+    if (typeof claims.idp_alias === 'string') {
+      void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
+    }
     if (mapping !== undefined) {
       const decided = resolveSignInRole(mapping, groupsFromClaim(claims.idp_groups), tokenRole);
       normalisedRole = decided.role;

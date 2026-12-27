@@ -2276,6 +2276,8 @@ export const de: Partial<CatalogShape> = {
     downloadFailed: 'Der Beleg konnte nicht heruntergeladen werden.',
     downloadPdf: 'PDF herunterladen',
     preparing: 'Wird vorbereitet…',
+    unsupportedText:
+      'Dieser Beleg kann einige Zeichen der Antworten nicht darstellen ({chars}). Die Antworten sind unverändert gespeichert. Lies sie auf der Seite „Antworten“.',
     keptAnswers:
       '{count, plural, one {# Antwort auf eine aus diesem Formular entfernte Frage wurde aufbewahrt.} other {# Antworten auf aus diesem Formular entfernte Fragen wurden aufbewahrt.}}',
     keptCut: 'Einige waren zu zahlreich oder zu lang, um vollständig aufbewahrt zu werden.',
@@ -5077,6 +5079,12 @@ export const de: Partial<CatalogShape> = {
     poUnlinked: '{count} von {checked} Personen haben sich noch nicht über diese Methode angemeldet: {names}. Nach dem Einschalten werden sie abgewiesen. Bitten Sie jede Person, sich vorher einmal darüber anzumelden und bei Nachfrage ihr Passwort zu bestätigen. Das verknüpft die Methode mit ihrem bestehenden Konto.',
     poUnlinkedNone: 'Alle haben sich bereits über diese Methode angemeldet.',
     poUnlinkedMore: 'Es wurden nur die ersten Konten geprüft.',
+    poBreakGlassNone: 'Kein Notfall-Admin',
+    poUnlinkedKept: '{name} ist der Notfall-Admin und meldet sich weiterhin mit einem Passwort an, daher wird das Konto hier nicht mitgezählt.',
+    poBreakGlassStale: 'Der zuvor gewählte Notfall-Admin ({name}) kann nicht mehr verwendet werden: Das Konto ist kein Admin mehr oder hat kein Portal-Passwort. Wählen Sie einen anderen.',
+    poBreakGlassNobody: 'Kein Admin hat ein Portal-Passwort, daher kann keiner der Notfall-Admin sein.',
+    poBreakGlassNoneWarn: 'Ohne Notfall-Admin kann sich niemand anmelden, wenn der Anbieter ausfällt, bis der Server-Betreiber dies ausschaltet.',
+    poBreakGlassCheckFailed: 'Es konnte nicht geprüft werden, welche Admins ein Passwort haben. Versuchen Sie es gleich noch einmal. Ihre gespeicherte Auswahl bleibt erhalten.',
     offlineTitle: "Anmeldungen von Handy und Plug-ins",
     offlineIntro: "Die Feld-Apps und die Plug-ins für QGIS und ArcGIS Pro bleiben angemeldet, ohne nach dem Passwort zu fragen. Hier legen Sie fest, wie lange. Ein kürzeres Limit bedeutet häufigere Anmeldungen und begrenzt auch, wie lange jemand nach dem Ausscheiden angemeldet bleibt. Wer unter Admin > Benutzer deaktiviert wird, verliert die Anmeldungen sofort.",
     offlineIdle: "Abmelden nach so vielen Tagen ohne Nutzung",

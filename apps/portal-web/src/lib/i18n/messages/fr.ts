@@ -2273,6 +2273,8 @@ export const fr: Partial<CatalogShape> = {
     downloadFailed: 'Impossible de télécharger le reçu.',
     downloadPdf: 'Télécharger le PDF',
     preparing: 'Préparation…',
+    unsupportedText:
+      'Ce reçu ne peut pas afficher certains caractères des réponses ({chars}). Les réponses sont enregistrées sans changement. Lisez-les sur la page Réponses.',
     keptAnswers:
       '{count, plural, one {# réponse à une question supprimée de ce formulaire a été conservée.} other {# réponses à des questions supprimées de ce formulaire ont été conservées.}}',
     keptCut: 'Certaines étaient trop nombreuses ou trop longues pour être conservées en entier.',
@@ -5066,6 +5068,12 @@ export const fr: Partial<CatalogShape> = {
     poUnlinked: '{count} personnes sur {checked} ne se sont pas encore connectées avec cette méthode : {names}. Une fois l\'option activée, elles seront refusées. Demandez à chacune de se connecter d\'abord une fois avec elle et de confirmer son mot de passe si on le lui demande, ce qui la lie à son compte existant.',
     poUnlinkedNone: 'Tout le monde s\'est déjà connecté avec cette méthode.',
     poUnlinkedMore: 'Seuls les premiers comptes ont été vérifiés.',
+    poBreakGlassNone: 'Aucun administrateur de secours',
+    poUnlinkedKept: '{name} est l\'administrateur de secours et continue de se connecter avec un mot de passe ; il n\'est donc pas compté ici.',
+    poBreakGlassStale: 'L\'administrateur de secours choisi précédemment ({name}) ne peut plus être utilisé : le compte n\'est plus administrateur ou n\'a pas de mot de passe du portail. Choisissez-en un autre.',
+    poBreakGlassNobody: 'Aucun administrateur n\'a de mot de passe du portail, donc aucun ne peut être l\'administrateur de secours.',
+    poBreakGlassNoneWarn: 'Sans administrateur de secours, personne ne peut se connecter si le fournisseur est indisponible, jusqu\'à ce que l\'opérateur du serveur désactive cette option.',
+    poBreakGlassCheckFailed: 'Impossible de vérifier quels administrateurs ont un mot de passe. Réessayez dans un instant. Votre choix enregistré est conservé.',
     offlineTitle: "Connexions du téléphone et des extensions",
     offlineIntro: "Les applications de terrain et les extensions QGIS et ArcGIS Pro restent connectées sans redemander de mot de passe. Ce réglage fixe la durée. Une limite plus courte oblige à se reconnecter plus souvent et limite aussi le temps pendant lequel une personne qui part reste connectée. Désactiver une personne dans Administration > Utilisateurs met fin à ses connexions immédiatement.",
     offlineIdle: "Déconnecter après ce nombre de jours sans utilisation",
