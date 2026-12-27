@@ -180,6 +180,7 @@ class HandsFreeState(val mic: VoiceMic) {
     awaitingPick = false
     mic.paused = false
     mic.carry = null
+    mic.resetSavedPoints()
     on = true
   }
 
@@ -420,7 +421,7 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
  * the last result, and the way out. Hidden while a point's form is up, because the form has the same strip.
  */
 @Composable
-fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, waiting: Int = 0, modifier: Modifier = Modifier) {
+fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modifier = Modifier) {
   if (!state.on || hidden) return
   val status = state.mic.status
   val dot = if (status == SpeechStatus.Hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
@@ -489,7 +490,7 @@ fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, waiting: Int = 
       ) { Text(stringResource(R.string.voice_points_stop)) }
     }
   }
-  // After a save: which point it was, and, only when it really is waiting to be sent, that it is waiting.
+  // After a save: which point of this session it was, whether it was saved by voice or by the button.
   state.mic.savedNotice?.let { n ->
     Surface(
       color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -498,7 +499,7 @@ fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, waiting: Int = 
       modifier = Modifier.fillMaxWidth().testTag("voice.points.saved"),
     ) {
       Text(
-        stringResource(if (waiting > 0) R.string.voice_saved_point_waiting else R.string.voice_saved_point, n),
+        stringResource(R.string.voice_saved_point, n),
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
       )

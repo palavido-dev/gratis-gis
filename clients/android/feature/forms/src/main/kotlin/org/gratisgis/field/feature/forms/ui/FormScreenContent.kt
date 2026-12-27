@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
+import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -94,11 +98,13 @@ fun FormScreenContent(
   val index = currentPosition(pages, pageKey)
   val scroll = rememberScrollState()
   // A highlighted question is scrolled to only when the person is not dragging the list or typing.
-  val typing = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+  val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
   val allowScroll = !scroll.isScrollInProgress && !typing
   // What to say next: the first question with no answer yet, outlined while voice is listening.
-  val nextUp = if (voice != null && voice.active && model != null) {
-    firstUnanswered(if (paged) pages[index].page.questions else model.questions, snapshot)
+  val voiceOn = voice != null && voice.active && model != null
+  val voiceIds = remember(model) { model?.let { m -> VoiceVocabulary.from(m).fields.map { it.id }.toSet() }.orEmpty() }
+  val nextUp = if (voiceOn && model != null) {
+    firstUnanswered(if (paged) pages[index].page.questions else model.questions, snapshot, voiceIds)
   } else {
     null
   }
@@ -160,10 +166,10 @@ fun FormScreenContent(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.testTag("form.page.title"),
           )
-          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp)
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (index == pages.size - 1 && attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         } else {
-          FormContent(model.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp)
+          FormContent(model.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         }
       }

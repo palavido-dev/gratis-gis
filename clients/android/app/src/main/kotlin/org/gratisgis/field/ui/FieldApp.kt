@@ -1017,7 +1017,6 @@ private fun MapTab(
     HandsFreeBar(
       handsFree,
       hidden = pending != null,
-      waiting = unsent,
       modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
     )
 
@@ -1278,7 +1277,11 @@ private fun MapTab(
         FormCaptureScreen(
           formVm,
           onBack = { formVm.leave { close() } },
-          onSubmitted = { close() },
+          onSubmitted = {
+            // Counted here so a point saved by the button counts too, not only one saved by voice.
+            if (handsFree.on) handsFree.mic.markSaved()
+            close()
+          },
           onTakePhoto = { target -> open(CameraDestination.from(target)) },
           onDiscard = askDiscard,
           embedded = true,

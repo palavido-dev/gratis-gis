@@ -59,6 +59,13 @@ class VoiceMic(private val context: Context) {
     private set
   private val clearSaved = Runnable { savedNotice = null }
 
+  /** A new hands-free session: its points are counted from 1 again. */
+  fun resetSavedPoints() {
+    savedPoints = 0
+    savedNotice = null
+  }
+
+  /** A point of this session was saved, by voice or by the Submit button. */
   fun markSaved() {
     savedPoints++
     savedNotice = savedPoints
@@ -140,9 +147,10 @@ class VoiceMic(private val context: Context) {
     showNotCommand(null)
     main.removeCallbacks(clearSpotlight)
     spotlight = null
+    // The count of points saved belongs to the session, not to the microphone: it goes on when listening stops
+    // (the screen goes off, the strip's Stop) and starts again at 1 only with a new session.
     main.removeCallbacks(clearSaved)
     savedNotice = null
-    savedPoints = 0
   }
 
   /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */

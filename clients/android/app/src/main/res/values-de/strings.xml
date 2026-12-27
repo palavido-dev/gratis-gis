@@ -515,5 +515,4 @@
     <string name="draft_layer_gone_body">Dieser Entwurf bleibt mit seinen Antworten erhalten, aber seine Ebene wurde aus der Sammlung entfernt. Er kann hier nicht mehr fortgesetzt werden; verwerfen Sie ihn, wenn Sie ihn nicht mehr brauchen.</string>
     <string name="voice_say_point_again">Sagen Sie „Point“ noch einmal</string>
     <string name="voice_saved_point">Gespeichert. Punkt %1$d</string>
-    <string name="voice_saved_point_waiting">Gespeichert. Punkt %1$d wartet auf das Senden</string>
 </resources>

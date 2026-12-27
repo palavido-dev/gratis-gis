@@ -70,7 +70,6 @@ class VoiceScreenGalleryTest {
     val notCommand: String? = null,
     val saved: Int? = null,
     val line: String? = null,
-    val waiting: Int = 0,
     val form: Boolean = false,
   )
 
@@ -79,7 +78,6 @@ class VoiceScreenGalleryTest {
     "map-hearing" to Shot(SpeechStatus.Hearing, partial = "point cover forty"),
     "map-not-a-command" to Shot(SpeechStatus.Listening, notCommand = "joint"),
     "map-saved" to Shot(SpeechStatus.Listening, saved = 4, line = "Saved"),
-    "map-saved-waiting" to Shot(SpeechStatus.Listening, saved = 4, line = "Saved", waiting = 1),
     "form-just-set" to Shot(SpeechStatus.Hearing, partial = "cover forty", line = "Cover (%) set to 40", form = true),
   )
 
@@ -102,6 +100,7 @@ class VoiceScreenGalleryTest {
                   FormCallbacks(onAnswer = { _, _, _ -> }),
                   spotlight = "cover",
                   nextUp = "flowering",
+                  voiceOn = true,
                 )
               }
             }
@@ -109,8 +108,10 @@ class VoiceScreenGalleryTest {
             val hands = androidx.compose.runtime.remember { HandsFreeState(mic) }
             androidx.compose.runtime.LaunchedEffect(Unit) {
               hands.begin(CaptureTemplate("layer", "plots", "Plots", GeometryKind.Point))
+              // Starting a session clears its counts, so what the picture shows is set after it.
+              mic.showForPreview(shot.status, shot.partial, shot.notCommand, shot.saved, shot.line)
             }
-            HandsFreeBar(hands, waiting = shot.waiting, modifier = Modifier.padding(start = 12.dp, end = 72.dp, top = 120.dp))
+            HandsFreeBar(hands, modifier = Modifier.padding(start = 12.dp, end = 72.dp, top = 120.dp))
           }
         }
       }
@@ -142,6 +143,6 @@ class VoiceScreenGalleryTest {
   fun theFormAndTheBarAtTheLargestText() {
     take("form-just-set", dark = false, fontScale = 2.0f, suffix = "-large-text")
     take("map-not-a-command", dark = true, fontScale = 2.0f, suffix = "-large-text")
-    take("map-saved-waiting", dark = false, fontScale = 2.0f, suffix = "-large-text")
+    take("map-saved", dark = false, fontScale = 2.0f, suffix = "-large-text")
   }
 }

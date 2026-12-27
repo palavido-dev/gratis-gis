@@ -141,7 +141,6 @@ fun rememberVoiceInput(
               feedback.speak("saved")
               // The map's bar shows the outcome, not the "Saving" that was said before the save worked.
               mic.addLine("Saved")
-              mic.markSaved()
             } else {
               VoiceConfirmation.saved(context)
             }
