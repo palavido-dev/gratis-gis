@@ -519,5 +519,4 @@
     <string name="draft_needs_download_action">Télécharger</string>
     <string name="draft_layer_gone_title">Ce brouillon ne peut pas être ouvert</string>
     <string name="draft_layer_gone_body">Ce brouillon est conservé, avec ses réponses, mais sa couche a été retirée de la collection. Il ne peut plus être poursuivi ici ; supprimez-le quand vous n\'en avez plus besoin.</string>
-    <string name="signin_end_pending">La connexion de la personne précédente n\'a pas pu être fermée pour le moment. Vérifiez la connexion et réessayez.</string>
 </resources>

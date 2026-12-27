@@ -519,5 +519,4 @@
     <string name="draft_needs_download_action">Baixar</string>
     <string name="draft_layer_gone_title">Este rascunho não pode ser aberto</string>
     <string name="draft_layer_gone_body">Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele.</string>
-    <string name="signin_end_pending">Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente.</string>
 </resources>

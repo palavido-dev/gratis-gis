@@ -124,6 +124,7 @@ actor AuthSession {
     func completeSignIn(redirect: URL) async throws -> TokenSet {
         guard let pending = store.loadPending() else { throw SignInError.failed("No sign-in in progress") }
         store.savePending(nil)
+        endUnknown = false
         let params = Self.queryParameters(of: redirect)
         // The text comes from whoever fired the redirect, so it is not shown.
         if let err = params["error"] { throw SignInError.failed(String(format: String(localized: "msg_signin_refused"), err)) }
@@ -177,22 +178,34 @@ actor AuthSession {
                 store.saveUnfinishedEnd(UnfinishedEnd(issuer: issuer, refreshToken: refresh))
                 endSessionTask = Task { _ = await self.finishUnfinishedEnd() }
             } else {
+                // Nothing to end it with: the browser may still hold the person's sign-in, so the next page opens privately.
+                endUnknown = true
                 Logger(subsystem: "org.gratisgis.field", category: "sign-out").notice("sign-in server session not ended: no refresh token or issuer")
             }
         }
     }
 
-    /// Before the sign-in page opens: finish ending the earlier session if that did not get through. True when it is ended or
-    /// there was nothing to end. False means the browser may still hold the last person's sign-in, so the page is opened in a
-    /// private session that shares no cookies (a sign-in through the usual session would be carried over or stopped).
+    /// Set when a sign-out had nothing to end the server session with. Cleared by the next completed sign-in.
+    private var endUnknown = false
+
+    /// Before the sign-in page opens: finish ending the earlier session if that did not get through. True only when the server
+    /// has taken the end (or nothing needed ending). False means the browser may still hold the last person's sign-in, so the
+    /// page is opened in a private session that shares no cookies (a sign-in through the usual session would be carried over
+    /// or stopped).
     func prepareSignIn() async -> Bool {
-        await finishUnfinishedEnd()
+        if store.loadUnfinishedEnd() == nil { return !endUnknown }
+        return await finishUnfinishedEnd()
     }
 
     /// Revoke the refresh token kept by the last sign-out at the sign-in server, giving up after `endSessionLimit`. The token is
-    /// forgotten once the server has taken it, or says the session is already gone. Never throws; false when it did not finish.
+    /// forgotten only when the server answered with success (which includes a session that is already gone) or the token itself
+    /// has expired. Any refusal may leave the session alive. Never throws; false when it did not finish.
     func finishUnfinishedEnd() async -> Bool {
         guard let end = store.loadUnfinishedEnd() else { return true }
+        if hasExpired(end.refreshToken) {
+            store.saveUnfinishedEnd(nil)
+            return true
+        }
         let log = Logger(subsystem: "org.gratisgis.field", category: "sign-out")
         // One budget for the whole ask: discovery and the request share the limit, as on Android.
         let started = Date()
@@ -215,8 +228,8 @@ actor AuthSession {
                 return false
             }
             let (_, status) = try await postForm(endpoint, fields, timeout: left)
-            // Taken, or the server no longer knows this session: nothing left to end.
-            if (200..<300).contains(status) || [400, 401, 403].contains(status) {
+            // Only a success counts. A refusal (a bad request, a failed client check, a proxy) may leave the session alive.
+            if (200..<300).contains(status) {
                 store.saveUnfinishedEnd(nil)
                 return true
             }
@@ -227,6 +240,12 @@ actor AuthSession {
             log.notice("sign-in server session not ended: request failed (\((error as NSError).code))")
             return false
         }
+    }
+
+    /// A refresh token that carries its own expiry and is past it cannot be used any more, so there is nothing to end.
+    private func hasExpired(_ token: String) -> Bool {
+        guard let exp = TokenSet.jwtClaims(token)?["exp"] as? NSNumber else { return false }
+        return exp.doubleValue <= clock().timeIntervalSince1970
     }
 
     /// The portal's answers, from the HTTP client. A good answer forgets a first sighting; the portal naming the account
