@@ -268,7 +268,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // are pruned and re-registers only these; a key the client named
     // but was not issued is still stored in the answers, but never
     // registered on a layer by repair.
-    const verifiedAttachmentKeys = await this.grantedAttachmentKeys(user.id, response);
+    const verifiedAttachmentKeys = await this.grantedAttachmentKeys(
+      user.id,
+      cleanedResponse,
+    );
 
     // Plain insert, so only the request that actually wrote the row
     // counts as created. Two copies of one capture racing (two tabs
@@ -552,7 +555,13 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // attribute table, #352) keeps working. Storage cost is small
     // (~300 bytes per descriptor) and the duplication keeps both
     // surfaces honest.
-    const attachments = extractAttachments(args.response);
+    // Photos and files kept from removed questions are not registered
+    // on the layer: the layer's readers would see them while the text
+    // of the same answer is for the owner and admins only. The files
+    // stay in storage, referenced by the stored response.
+    const { [RETAINED_KEY]: _kept, ...answersOnly } = args.response;
+    void _kept;
+    const attachments = extractAttachments(answersOnly);
 
     const properties: Record<string, unknown> = {
       ...args.response,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { BadRequestException } from '@nestjs/common';
 import { walkQuestions } from '@gratis-gis/form-schema';
 import type { FormSchema } from '@gratis-gis/form-schema';
 
@@ -27,6 +28,31 @@ const MAX_RETIRED_IDS = 1000;
 export const MAX_UNRECOGNIZED_KEYS = 20;
 export const MAX_UNRECOGNIZED_BYTES = 16 * 1024;
 const MAX_RETIRED_KEYS = 200;
+/** Bytes of JSON kept for answers to removed questions, with room for real photos and long notes. */
+export const MAX_REMOVED_BYTES = 256 * 1024;
+
+/**
+ * Throws when a form has a question whose id the server reserves. Run
+ * on every form save, so the key the server writes kept answers under
+ * can never also be a question's answer.
+ */
+export function assertNoReservedQuestionIds(data: unknown): void {
+  if (!isPlainObject(data) || !Array.isArray(data.questions)) return;
+  for (const q of walkQuestions(data as unknown as FormSchema)) {
+    if (q.id === RETAINED_KEY) {
+      throw new BadRequestException(
+        `The question id "${RETAINED_KEY}" is reserved. Choose another id.`,
+      );
+    }
+  }
+}
+
+/** A form being created or imported starts with no retired ids: the
+ *  list is server state and a value sent by a client is not trusted. */
+export function withoutRetiredIds<T>(data: T): T {
+  if (!isPlainObject(data)) return data;
+  return { ...data, [RETIRED_IDS_KEY]: [] } as T;
+}
 
 export interface RetainedAnswers {
   /** Answers to questions this form used to have, as sent. */
@@ -121,16 +147,24 @@ export function collectRetainedAnswers(
   const out: RetainedAnswers = {};
   let cut = false;
   let removedCount = 0;
+  let removedBytes = 0;
   let textKeys = 0;
   let bytes = 0;
   for (const [path, id, value] of found) {
     if (retired.has(id) && id !== RETAINED_KEY) {
-      if (removedCount >= MAX_RETIRED_KEYS) {
+      let size = 0;
+      try {
+        size = JSON.stringify(value)?.length ?? 0;
+      } catch {
+        size = MAX_REMOVED_BYTES;
+      }
+      if (removedCount >= MAX_RETIRED_KEYS || removedBytes + size > MAX_REMOVED_BYTES) {
         cut = true;
         continue;
       }
       (out.removed ??= {})[path] = value;
       removedCount += 1;
+      removedBytes += size;
       continue;
     }
     if (textKeys >= MAX_UNRECOGNIZED_KEYS || bytes >= MAX_UNRECOGNIZED_BYTES) {

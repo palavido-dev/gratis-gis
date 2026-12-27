@@ -4,7 +4,10 @@ import type { FormSchema } from '@gratis-gis/form-schema';
 
 import { cleanSubmission } from './submission-clean.js';
 import {
+  assertNoReservedQuestionIds,
   collectRetainedAnswers,
+  MAX_REMOVED_BYTES,
+  withoutRetiredIds,
   MAX_UNRECOGNIZED_BYTES,
   MAX_UNRECOGNIZED_KEYS,
   nextRetiredIds,
@@ -135,5 +138,31 @@ describe('other form edits made while a response waits on a device', () => {
     expect(submitAgainst(edited, { visit: 'v', rows: [{ a: '1' }] }).ok).toBe(true);
     const got = collectRetainedAnswers(edited, { visit: 'v', rows: [{ a: '1' }] }, new Set(['rows', 'a']));
     expect(got!.removed).toEqual({ rows: [{ a: '1' }] });
+  });
+});
+
+describe('limits and reserved ids', () => {
+  it('stops keeping answers of removed questions at a byte limit and says so', () => {
+    const f = form([VISIT]);
+    const big = 'x'.repeat(MAX_REMOVED_BYTES / 2);
+    const got = collectRetainedAnswers(
+      f,
+      { a: big, b: big, c: 'small' },
+      new Set(['a', 'b', 'c']),
+    )!;
+    expect(Object.keys(got.removed!)).toEqual(['a', 'c']);
+    expect(got.cut).toBe(true);
+  });
+
+  it('refuses the reserved question id and accepts others', () => {
+    expect(() => assertNoReservedQuestionIds(form([VISIT, { id: RETAINED_KEY, type: 'text', label: 'X' }]))).toThrow(/reserved/);
+    expect(() => assertNoReservedQuestionIds(form([VISIT]))).not.toThrow();
+  });
+
+  it('starts a new form with no retired ids, whatever was sent', () => {
+    expect(withoutRetiredIds({ questions: [], retiredQuestionIds: ['a'] })).toEqual({
+      questions: [],
+      retiredQuestionIds: [],
+    });
   });
 });
