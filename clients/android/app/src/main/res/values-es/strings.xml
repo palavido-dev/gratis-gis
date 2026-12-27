@@ -4,6 +4,7 @@
     <string name="signin_confirm_title">¿Iniciar sesión en este portal?</string>
     <string name="signin_confirm_body">Vas a iniciar sesión en %1$s. El inicio de sesión lo gestiona %2$s. Continúa solo si conoces ambas direcciones.</string>
     <string name="signin_confirm_api">Tus registros se envían a %1$s.</string>
+    <string name="signin_confirm_new_portal">Esta dirección viene de un enlace o un código QR, y este teléfono no ha iniciado sesión en ella antes. Continúe solo si conoce y confía en %1$s.</string>
     <string name="signin_https_only">El inicio de sesión necesita una dirección segura (https).</string>
     <string name="signin_bad_address">Eso no parece una dirección de portal. Prueba con algo como portal.example.org.</string>
     <string name="signin_host_unknown">No pudimos encontrar ese portal. Revisa que la dirección no tenga errores de escritura.</string>
@@ -479,6 +480,8 @@
     <string name="managed_voice_description">Limita la captura por voz en este teléfono. Solo puede ser más estricta que el ajuste del portal, nunca más laxa.</string>
     <string name="managed_track_logs_title">Permitir registro de recorridos</string>
     <string name="managed_track_logs_description">Si está desactivado, se detiene el nuevo registro de recorridos. Los ya grabados se conservan hasta que se envíen. Solo puede ser más estricto que el ajuste del portal.</string>
+    <string name="managed_gallery_title">Permitir copias en la galería</string>
+    <string name="managed_gallery_description">Si está desactivado, las fotos no se copian a la galería del teléfono y se oculta el interruptor. Las copias que ya están en la galería se conservan.</string>
     <string name="collection_tile_to_send">Por enviar</string>
     <string name="collection_tile_on_phone">En este teléfono</string>
     <string name="collection_tile_not_on_phone">Sin descargar</string>

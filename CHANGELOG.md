@@ -6,6 +6,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+Field apps (Android and iPhone)
+
+- Changed: signing out of a phone app now also ends that phone's session at the sign-in server, as a short background request that never delays signing out and is skipped with no connection.
+- Added: a managed setting `allow_gallery_copy` (default true) that turns off copying photos to the phone's gallery and hides the switch for it, the same on both phones. See docs/mobile-device-management.md.
+- Changed: a link or QR code for a portal this phone has not signed in to before now asks the person to confirm the address once, in plain words, before the sign-in page opens. Typed addresses, portals already used and managed phones are unchanged.
+- Changed: a plain http address now gets the "needs a secure (https) address" message on Android, and on release builds of the iPhone app.
+- Fixed: on iPhone, saved network copies, collection preview pictures and form pictures are now kept out of iCloud and computer backups with the rest of the app's files. Copies already on the phone are moved, not lost.
+
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 
 - Upgrading: one small database change runs on upgrade (three columns on the organization, for the new sign-in switch). New settings are listed in the lines below and are off by default. Defaults that change: `deploy.sh` now verifies the signed release manifest for every release tag and stops the upgrade if the check fails (it needs Docker and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev, and `GG_VERIFY_RELEASE=0` skips it); and request limits now count each signed-in person on their own (set `RATE_LIMIT_PER_PERSON=false` to count by address as before), Keycloak now records its own sign-in and admin events for 90 days (`KEYCLOAK_EVENTS_RETENTION_DAYS`). If you keep your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. The Keycloak, storage, Caddy and script-runner containers no longer hold the NET_RAW capability. `deploy.sh` and `restore-golden.sh` no longer reset the phone and plugin sign-in idle limit to 30 days on every run.

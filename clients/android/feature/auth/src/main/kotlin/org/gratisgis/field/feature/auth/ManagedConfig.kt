@@ -13,6 +13,8 @@ package org.gratisgis.field.feature.auth
  *   had the chance to save it to a file, and at the latest after [RevocationWatch.UNSENT_DAYS] days.
  * - [KEY_VOICE] (string: `off`, `on_device`, `on`) and [KEY_TRACK_LOGS] (string `on` or `off`, or a boolean): limits
  *   for voice capture and track logs. They can only make the portal's own setting stricter, never looser.
+ * - [KEY_ALLOW_GALLERY_COPY] (boolean, default true): when false, photos are never copied to the phone's gallery and
+ *   the "also save photos to the gallery" switch is not shown. A copy already in the gallery is left alone.
  *
  * A value that is not a usable address is ignored, so a typo in the management console never leaves a
  * phone with nowhere to sign in.
@@ -26,6 +28,8 @@ data class ManagedConfig(
   val voice: String? = null,
   /** [KEY_TRACK_LOGS]: `off` or `on`. Null when not set. */
   val trackLogs: String? = null,
+  /** [KEY_ALLOW_GALLERY_COPY]: false turns gallery copies off. True when not set. */
+  val allowGalleryCopy: Boolean = true,
 ) {
 
   /** What the organization's device management limits on this phone. It can only make the portal's setting stricter. */
@@ -50,6 +54,7 @@ data class ManagedConfig(
     const val KEY_LOCK_PORTAL_URL = "lock_portal_url"
     const val KEY_VOICE = "voice"
     const val KEY_TRACK_LOGS = "track_logs"
+    const val KEY_ALLOW_GALLERY_COPY = "allow_gallery_copy"
     const val KEY_CLEAR_ON_REVOKE = "clear_on_revoke"
     const val KEY_CLEAR_UNSENT_ON_REVOKE = "clear_unsent_on_revoke"
     val NONE = ManagedConfig(null, false)
@@ -74,7 +79,13 @@ data class ManagedConfig(
         is String -> v.trim().takeIf { it.isNotEmpty() }
         else -> null
       }
-      return ManagedConfig(url, flag(KEY_LOCK_PORTAL_URL), flag(KEY_CLEAR_ON_REVOKE), flag(KEY_CLEAR_UNSENT_ON_REVOKE), voice, tracks)
+      return ManagedConfig(url, flag(KEY_LOCK_PORTAL_URL), flag(KEY_CLEAR_ON_REVOKE), flag(KEY_CLEAR_UNSENT_ON_REVOKE), voice, tracks,
+        // Only an explicit false turns it off, so a typo in the console never takes a feature away.
+        allowGalleryCopy = when (val v = get(KEY_ALLOW_GALLERY_COPY)) {
+          is Boolean -> v
+          is String -> !v.trim().equals("false", ignoreCase = true)
+          else -> true
+        })
     }
   }
 }
