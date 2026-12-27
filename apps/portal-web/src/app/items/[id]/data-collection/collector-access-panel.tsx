@@ -87,6 +87,7 @@ export function CollectorAccessPanel({
   );
   const [saving, setSaving] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [approved, setApproved] = useState(false);
   const needsCheck = inherited && !checked;
   const isPreset = PRESETS.some((p) => p.value === windowValue);
   // The two lower settings only matter when collectors can edit.
@@ -101,6 +102,22 @@ export function CollectorAccessPanel({
         toast.error(t('collectorAccess.saveFailed'));
         return;
       }
+      toast.success(t('collectorAccess.saved'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // The owner looked the settings over and keeps them: saving them as they are takes the waiting layers in.
+  async function approveAsIs() {
+    setSaving(true);
+    try {
+      const res = await patchCollectionData(itemId, {}, { confirmed: true });
+      if (!res.ok) {
+        toast.error(t('collectorAccess.saveFailed'));
+        return;
+      }
+      setApproved(true);
       toast.success(t('collectorAccess.saved'));
     } finally {
       setSaving(false);
@@ -144,12 +161,12 @@ export function CollectorAccessPanel({
           {t('collectorAccess.switchedOff')}
         </p>
       )}
-      {layersWaiting > 0 && canEdit && (
+      {layersWaiting > 0 && canEdit && !approved && (
         <p role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
           {t(viewerIsOwner ? 'collectorAccess.layersWaitingOwner' : 'collectorAccess.layersWaiting', { count: layersWaiting })}
         </p>
       )}
-      {inherited && canEdit && (
+      {inherited && canEdit && !approved && (
         <div role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
           <p>{t('collectorAccess.inheritedNote')}</p>
           {needsCheck && (
@@ -162,6 +179,16 @@ export function CollectorAccessPanel({
             </button>
           )}
         </div>
+      )}
+      {viewerIsOwner && canEdit && !needsCheck && !approved && (inherited || layersWaiting > 0) && (
+        <button
+          type="button"
+          onClick={() => void approveAsIs()}
+          disabled={saving}
+          className="mb-3 rounded-md border border-border bg-surface-1 px-2 py-1 text-xs font-medium hover:bg-surface-2 disabled:opacity-50"
+        >
+          {t('collectorAccess.approveAsIs')}
+        </button>
       )}
       <p className="mb-3 text-xs text-muted">{t('collectorAccess.intro')}</p>
       <div className="space-y-3">

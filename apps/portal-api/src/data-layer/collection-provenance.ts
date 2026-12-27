@@ -68,7 +68,8 @@ export class CollectorSettingsConfirmRequired extends Error {
  * - The owner, when the settings were chosen by someone else (a previous owner or a
  *   co-manager): a save that changes none of the three keeps the previous setter, and a
  *   save that changes one needs `confirmCollectorAccess: true`, without which it is
- *   refused, and with which the owner becomes the setter.
+ *   refused. With `confirmCollectorAccess: true` the owner becomes the setter, whether or
+ *   not anything changed (the owner looked the settings over and approves them as they are).
  * - The owner otherwise is the setter.
  */
 export function stampCollectorAccessProvenance(input: {
@@ -89,12 +90,12 @@ export function stampCollectorAccessProvenance(input: {
   const was = collectorAccessSetBy(prev);
   const changed = !sameGrantSettings(prev, next);
   if (input.editorId === input.ownerId) {
-    if (was && was !== input.ownerId) {
+    if (was && was !== input.ownerId && !confirmed) {
       if (!changed) {
         next[COLLECTOR_ACCESS_SET_BY] = was;
         return next;
       }
-      if (!confirmed) throw new CollectorSettingsConfirmRequired();
+      throw new CollectorSettingsConfirmRequired();
     }
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
     return next;

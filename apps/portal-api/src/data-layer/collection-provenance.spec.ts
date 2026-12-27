@@ -207,6 +207,13 @@ describe('owner saving after the collection was handed over', () => {
     expect(collectorMapLayers(out)).toEqual(['a|']);
   });
 
+  it('records the whole map when the owner confirms the settings as they are', () => {
+    const out = save({ ...same }, true);
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'new|']);
+    expect('confirmCollectorAccess' in out).toBe(false);
+  });
+
   it('records the whole map once the owner confirms and changes the settings', () => {
     const out = save({ ...same, targets: { a: 2 } }, true);
     expect(collectorAccessSetBy(out)).toBe('alice');
