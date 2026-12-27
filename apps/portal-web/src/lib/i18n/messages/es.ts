@@ -4832,6 +4832,8 @@ export const es: Partial<CatalogShape> = {
     redirecting: 'Redirigiendo al inicio de sesión...',
     redirectFallback: 'Si no ocurre nada,',
     continueToKeycloak: 'continúa a Keycloak',
+    signInCallbackTitle: 'No se pudo completar su inicio de sesión',
+    signInCallbackBody: 'No se pudo completar su inicio de sesión. Cierre las demás pestañas de inicio de sesión e inténtelo de nuevo. Si sigue ocurriendo, avise a su administrador.',
     signInFailedTitle: 'El inicio de sesión no comenzó',
     signInFailedBody:
       'No se pudo contactar con el servicio de inicio de sesión o rechazó la solicitud. Inténtelo de nuevo en un momento. Si sigue ocurriendo, pida a su administrador que revise la configuración de inicio de sesión.',

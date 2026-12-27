@@ -43,6 +43,7 @@ export function SignInClient({
   // instead of looping.
   const [callbackGaveUp, setCallbackGaveUp] = useState(false);
   const decided = useRef(false);
+  const callbackFailure = errorCode === 'OAuthCallback';
   const failed = errorCode !== null && (errorCode !== 'OAuthCallback' || callbackGaveUp);
 
   useEffect(() => {
@@ -66,8 +67,8 @@ export function SignInClient({
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
         <div className="max-w-md rounded-md border border-border bg-surface-1 px-6 py-5 text-center shadow-card">
-          <h1 className="text-base font-semibold text-ink-0">{t('auth.signInFailedTitle')}</h1>
-          <p className="mt-2 text-sm text-ink-1">{t('auth.signInFailedBody')}</p>
+          <h1 className="text-base font-semibold text-ink-0">{t(callbackFailure ? 'auth.signInCallbackTitle' : 'auth.signInFailedTitle')}</h1>
+          <p className="mt-2 text-sm text-ink-1">{t(callbackFailure ? 'auth.signInCallbackBody' : 'auth.signInFailedBody')}</p>
           <a
             href={`/signin?callbackUrl=${encodeURIComponent(callbackUrl)}`}
             className="mt-4 inline-block rounded-md bg-ink-0 px-4 py-2 text-sm text-surface-0"

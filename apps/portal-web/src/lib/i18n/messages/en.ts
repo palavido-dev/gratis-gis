@@ -5166,6 +5166,8 @@ export const en = {
     redirecting: 'Redirecting to sign in...',
     redirectFallback: 'If nothing happens,',
     continueToKeycloak: 'continue to Keycloak',
+    signInCallbackTitle: 'Your sign-in could not be finished',
+    signInCallbackBody: 'Your sign-in could not be finished. Close any other sign-in tabs and try again. If it keeps happening, tell your administrator.',
     signInFailedTitle: 'Sign-in did not start',
     signInFailedBody:
       'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check that the portal server can reach its sign-in service (the server firewall is a common cause) and the sign-in settings.',

@@ -4835,6 +4835,8 @@ export const ptBR: Partial<CatalogShape> = {
     redirecting: 'Redirecionando para o login...',
     redirectFallback: 'Se nada acontecer,',
     continueToKeycloak: 'continue para o Keycloak',
+    signInCallbackTitle: 'Não foi possível concluir o seu login',
+    signInCallbackBody: 'Não foi possível concluir o seu login. Feche as outras abas de login e tente de novo. Se continuar acontecendo, avise o seu administrador.',
     signInFailedTitle: 'O login não foi iniciado',
     signInFailedBody:
       'Não foi possível acessar o serviço de login ou ele recusou a solicitação. Tente novamente em instantes. Se continuar, peça ao administrador que verifique as configurações de login.',
