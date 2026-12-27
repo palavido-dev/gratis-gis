@@ -185,7 +185,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     _state.update { it.copy(preparing = true, error = null) }
     viewModelScope.launch {
       try {
-        val downloader = app.offlineEnvironment.downloader() ?: throw PortalError.Auth(401, "no portal session")
+        val downloader = app.offlineEnvironment.downloader() ?: throw org.gratisgis.field.core.network.PortalError.Auth(401, "no portal session")
         withContext(Dispatchers.IO) { downloader.provision(client.getItem(_state.value.collection.id), scope) }
         // The form list is read from the database: wait for it, or the form would be looked for in an empty list.
         reload()
