@@ -7059,6 +7059,7 @@ export const es: Partial<CatalogShape> = {
       showingOnly: "Mostrando solo",
       truncatedBins: "Mostrando los primeros 250 rangos.",
       truncatedGroups: "Mostrando los 50 grupos más grandes.",
+      truncatedTimeGroups: 'Se muestran los 50 periodos más grandes, en orden cronológico. Faltan algunos periodos.',
     },
     chrome: {
       addWidgetsFrom: "Añade un mapa, una lista de capas y otros widgets desde la",

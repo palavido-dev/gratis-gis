@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { orderChartRows } from './chart-order';
 import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
@@ -5172,13 +5173,17 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // The layer's field display names and number format, so axis captions
   // read "Condition" rather than the stored name.
   const [chartFields, setChartFields] = useState<PopupCodeLabels['fields']>({});
+  const [chartCodedFields, setChartCodedFields] = useState<Set<string>>(new Set());
   const chartItemId = target?.dataLayerId;
   const chartLayerKey = target?.layerKey;
   useEffect(() => {
     if (!chartItemId) return;
     let live = true;
     void loadPopupCodeLabels(chartItemId, chartLayerKey).then((info) => {
-      if (live) setChartFields(info.fields);
+      if (live) {
+        setChartFields(info.fields);
+        setChartCodedFields(new Set(Object.keys(info.codes)));
+      }
     });
     return () => {
       live = false;
@@ -5214,6 +5219,8 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     loading: boolean;
     rows: ChartRow[];
     truncated: boolean;
+    /** The groups run in time order, so a cut-off list has gaps. */
+    timeOrdered?: boolean;
     /** Bin thresholds the server used, for placing a category-axis
      *  reference line. Absent on a categorical chart. */
     binEdges?: number[];
@@ -5360,17 +5367,25 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         // ascending: sorting it by height would destroy the shape that
         // is the entire point. Bars and pies otherwise read best
         // largest-first; a line chart is usually ordinal.
-        if (binField) {
-          /* server order is the axis order */
-        } else if (chartType !== 'line') {
-          rows.sort((a, b) => b.value - a.value);
-        } else {
-          rows.sort((a, b) => a.name.localeCompare(b.name));
+        // Groups that name points on a line (years, decades, months) read in
+        // that order with "no value" last; other categories go by size.
+        let timeOrdered = false;
+        if (!binField) {
+          const f = groupBy ? chartFields[groupBy] : undefined;
+          const ordered = orderChartRows(rows, chartType, noValueLabel, {
+            type: f?.type,
+            label: f?.label,
+            name: groupBy,
+            coded: groupBy ? chartCodedFields.has(groupBy) : false,
+          });
+          timeOrdered = ordered.timeOrdered;
+          rows.splice(0, rows.length, ...ordered.rows);
         }
         setState({
           loading: false,
           rows,
           truncated: res.truncated,
+          timeOrdered,
           ...(res.binEdges ? { binEdges: res.binEdges } : {}),
           error: null,
         });
@@ -5389,7 +5404,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     // every render would re-fetch forever.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, appAt, aggregate, valueField, groupBy, chartType, bboxKey,
-      whereKey, scopeViaKey, binKey, refreshTick]);
+      whereKey, scopeViaKey, binKey, refreshTick, chartFields, chartCodedFields]);
 
   // A generated title beats "Chart": it names the measure and the
   // grouping, which is exactly what the reader needs to interpret the
@@ -5610,7 +5625,9 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
             <p className="px-2 pb-1 text-2xs text-[hsl(var(--app-muted))]">
               {binField
                 ? t('customRuntime.chart.truncatedBins')
-                : t('customRuntime.chart.truncatedGroups')}
+                : state.timeOrdered
+                  ? t('customRuntime.chart.truncatedTimeGroups')
+                  : t('customRuntime.chart.truncatedGroups')}
             </p>
           ) : null}
         </div>
