@@ -93,6 +93,9 @@ class FeatureEditViewModel(
   private val persistState: (String?) -> Unit = {},
 ) : AndroidViewModel(application) {
 
+  /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
+  val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
+
   /** Where the edit in progress is kept on the phone, once the record is known; null before that. */
   private var draftKey: String? = null
 

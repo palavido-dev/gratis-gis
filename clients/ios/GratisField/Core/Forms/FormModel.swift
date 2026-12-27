@@ -25,6 +25,8 @@ enum QuestionKind: Hashable {
     case imageDisplay
     /// Points placed on a picture: the answer is a list of {x, y} fractions of the picture's width and height.
     case imageHotspot
+    /// A drawing, optionally over a picture: the answer is one picture as a data URL (see `SketchBudget`).
+    case sketch
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
@@ -83,6 +85,9 @@ struct FormQuestion: Equatable {
     var alt: String?
     /// An image hotspot's cap on how many points may be placed; nil reads as 1.
     var maxPoints: Int?
+    /// A sketch's width over height (nil reads as 16 to 9) and the picture behind it, as the author wrote them.
+    var aspectRatio: Double?
+    var backgroundImageUrl: String?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
@@ -225,6 +230,8 @@ enum FormModelParser {
         question.imageUrl = str(q["imageUrl"])
         question.alt = str(q["alt"])
         question.maxPoints = int(q["maxPoints"])
+        question.aspectRatio = num(q["aspectRatio"])
+        question.backgroundImageUrl = str(q["backgroundImageUrl"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
@@ -269,6 +276,7 @@ enum FormModelParser {
         case "image-choice": return .imageChoice
         case "image-display": return .imageDisplay
         case "image-hotspot": return .imageHotspot
+        case "sketch": return .sketch
         case "hidden": return .skipped
         // A calculated value on an otherwise unsupported type is still just a value to show.
         default: return hasCalculate ? .calculated : .unsupported

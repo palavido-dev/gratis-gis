@@ -118,6 +118,17 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(h?.maxPoints, 3)
     }
 
+    func testASketchKeepsItsShapeAndBackgroundPicture() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[{"id":"s","type":"sketch","label":"Plan","aspectRatio":1.5,"backgroundImageUrl":"https://x/p.png"},
+                                  {"id":"t","type":"sketch","label":"Plain"}]}
+        """))
+        XCTAssertEqual(model.find("s")?.kind, .sketch)
+        XCTAssertEqual(model.find("s")?.aspectRatio, 1.5)
+        XCTAssertEqual(model.find("s")?.backgroundImageUrl, "https://x/p.png")
+        XCTAssertNil(model.find("t")?.aspectRatio)
+    }
+
     func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
         let model = FormModelParser.parse(obj("""
         {"title":"T","questions":[

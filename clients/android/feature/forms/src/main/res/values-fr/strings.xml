@@ -132,4 +132,24 @@
     <string name="form_hotspot_move_down">Déplacer vers le bas</string>
     <string name="form_hotspot_remove">Retirer le point</string>
     <string name="form_file_limit">Certains fichiers n\'ont pas été ajoutés : cette question a atteint sa limite.</string>
+    <string name="form_sketch_draw">Dessiner</string>
+    <string name="form_sketch_edit">Modifier le dessin</string>
+    <string name="form_sketch_clear">Effacer</string>
+    <string name="form_sketch_done">Terminé</string>
+    <string name="form_sketch_undo">Annuler le dernier trait</string>
+    <string name="form_sketch_discard_title">Abandonner ce dessin ?</string>
+    <string name="form_sketch_discard_body">Un dessin non terminé n\'est pas conservé.</string>
+    <string name="form_sketch_discard">Abandonner</string>
+    <string name="form_sketch_keep">Continuer à dessiner</string>
+    <string name="form_sketch_empty">Aucun dessin pour l\'instant</string>
+    <string name="form_sketch_too_detailed">Ce dessin est trop détaillé pour être conservé sur le téléphone. Effacez-le et dessinez plus simplement, ou retirez l\'image en arrière-plan.</string>
+    <string name="form_sketch_record_full">Ce formulaire contient déjà autant de dessins que le téléphone peut en garder. Effacez d\'abord un autre dessin.</string>
+    <string name="form_sketch_desc">Dessin</string>
+    <string name="form_sketch_canvas">Zone de dessin. Dessinez avec un doigt ou un stylet.</string>
+    <string name="form_sketch_background_missing">L\'image derrière ce dessin n\'est pas disponible : vous dessinez sur une page blanche.</string>
+    <string name="form_sketch_cannot_edit">Le dessin enregistré ne peut pas être modifié sur ce téléphone. Vous pouvez l\'effacer et dessiner à nouveau.</string>
+    <string name="form_sketch_lost">Votre dessin inachevé n\'a pas pu être conservé après la fermeture de l\'application. Veuillez le dessiner à nouveau.</string>
+    <string name="form_sketch_clear_title">Effacer ce dessin ?</string>
+    <string name="form_sketch_clear_body">Le dessin enregistré est retiré de cette réponse.</string>
+    <string name="form_sketch_keep_it">Le garder</string>
 </resources>
