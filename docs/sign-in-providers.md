@@ -127,8 +127,12 @@ Where to set up the groups entry:
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
   setting, so enter the IDs in the mapping. Limit the claim to groups
-  assigned to the application: Entra sends no groups at all for a person in
-  more than about 200, and that person would get the default role.
+  assigned to the application. Entra sends no groups at all for a person in
+  more than about 200 (and points to them instead). GratisGIS notices that:
+  the person keeps the role they already have, someone new gets the default
+  role, and administrators see a note in the audit log. Save the
+  group mapping of that method once more to turn the notice on for an
+  existing setup.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim

@@ -75,6 +75,21 @@ CLAIMS = {
             "userinfo.token.claim": "true",
         },
     },
+    "idp_groups_overage": {
+        "name": "idp_groups_overage",
+        "protocol": "openid-connect",
+        "consentRequired": False,
+        "protocolMapper": "oidc-usermodel-attribute-mapper",
+        "config": {
+            "user.attribute": "idp_groups_overage",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+        },
+    },
 }
 
 

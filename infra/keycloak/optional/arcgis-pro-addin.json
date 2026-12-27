@@ -67,6 +67,21 @@
         "jsonType.label": "String",
         "multivalued": "true"
       }
+    },
+    {
+      "name": "idp_groups_overage",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-attribute-mapper",
+      "consentRequired": false,
+      "config": {
+        "userinfo.token.claim": "true",
+        "user.attribute": "idp_groups_overage",
+        "id.token.claim": "true",
+        "access.token.claim": "true",
+        "claim.name": "idp_groups_overage",
+        "jsonType.label": "String",
+        "multivalued": "false"
+      }
     }
   ]
 }

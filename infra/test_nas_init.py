@@ -42,7 +42,7 @@ class NasInitTests(unittest.TestCase):
         for body in rec.CLAIMS.values():
             self.assertIn(body["protocolMapper"], ts)
             for key, value in body["config"].items():
-                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] == "idp_groups":
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] in ("idp_groups", "idp_groups_overage"):
                     continue  # the TS fills these in from the attribute name
                 self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
 
@@ -492,7 +492,7 @@ class UserProfileFilterTests(unittest.TestCase):
         result = self.run_filter({"attributes": [{"name": "username"}]})
         self.assertEqual(result.returncode, 0, result.stderr)
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
-        self.assertEqual(names, ["username", "org", "org_role", "idp_groups"])
+        self.assertEqual(names, ["username", "org", "org_role", "idp_groups", "idp_groups_overage"])
 
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})
@@ -509,6 +509,7 @@ class UserProfileFilterTests(unittest.TestCase):
                     {"name": "org", "permissions": admin_only},
                     {"name": "org_role", "permissions": admin_only},
                     {"name": "idp_groups", "permissions": admin_only},
+                    {"name": "idp_groups_overage", "permissions": admin_only},
                 ]
             }
         )

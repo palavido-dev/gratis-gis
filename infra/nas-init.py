@@ -362,6 +362,21 @@ def sign_in_claim_mappers() -> list[dict]:
                 "userinfo.token.claim": "true",
             },
         },
+        {
+            "name": "idp_groups_overage",
+            "protocol": "openid-connect",
+            "consentRequired": False,
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "config": {
+                "user.attribute": "idp_groups_overage",
+                "claim.name": "idp_groups_overage",
+                "jsonType.label": "String",
+                "multivalued": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
     ]
 
 
@@ -1731,6 +1746,16 @@ def ensure_org_attributes(schema: dict) -> bool:
                 "displayName": "Provider groups",
                 "permissions": {"view": ["admin"], "edit": ["admin"]},
                 "multivalued": True,
+            }
+        )
+        changed = True
+    if "idp_groups_overage" not in names:
+        attributes.append(
+            {
+                "name": "idp_groups_overage",
+                "displayName": "Provider groups, too many to list",
+                "permissions": {"view": ["admin"], "edit": ["admin"]},
+                "multivalued": False,
             }
         )
         changed = True

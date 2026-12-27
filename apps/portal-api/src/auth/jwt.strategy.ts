@@ -142,4 +142,6 @@ export interface KeycloakClaims {
   idp_alias?: string;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
+  /** Set when the provider left the groups out because there were too many to list. */
+  idp_groups_overage?: string[] | string;
 }

@@ -273,6 +273,16 @@ def main() -> int:
             "config": {"claim": "groups", "user.attribute": "idp_groups", "syncMode": "FORCE"},
         },
     )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances/corp/mappers",
+        {
+            "name": "idp_groups_overage",
+            "identityProviderAlias": "corp",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "_claim_names.groups", "user.attribute": "idp_groups_overage", "syncMode": "FORCE"},
+        },
+    )
     pc = api("GET", "/gratis-gis/clients?clientId=portal-web")[1][0]["id"]
     api(
         "POST",
@@ -304,6 +314,26 @@ def main() -> int:
                 "claim.name": "idp_groups",
                 "jsonType.label": "String",
                 "multivalued": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    )
+
+    api(
+        "POST",
+        f"/gratis-gis/clients/{pc}/protocol-mappers/models",
+        {
+            "name": "idp_groups_overage",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.attribute": "idp_groups_overage",
+                "claim.name": "idp_groups_overage",
+                "jsonType.label": "String",
+                "multivalued": "false",
                 "id.token.claim": "true",
                 "access.token.claim": "true",
                 "userinfo.token.claim": "true",
@@ -357,6 +387,32 @@ def main() -> int:
     api("DELETE", f"/upstream/users/{up_alice}/groups/{groups['gis-admins']}")
     c = claims_of(sign_in_via_corp()["access_token"])
     check("4 removed from all groups: idp_groups empty or absent", not c.get("idp_groups"), str(c.get("idp_groups")))
+
+    check("4 no overage marker without the provider's pointer", not c.get("idp_groups_overage"), str(c.get("idp_groups_overage")))
+
+    # 7. Too many groups: the provider leaves the list out and sends a pointer
+    # (Microsoft Entra: _claim_names.groups). The marker must reach the token.
+    up_client = api("GET", "/upstream/clients?clientId=gg-broker")[1][0]["id"]
+    api(
+        "POST",
+        f"/upstream/clients/{up_client}/protocol-mappers/models",
+        {
+            "name": "claim-names",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-hardcoded-claim-mapper",
+            "config": {
+                "claim.name": "_claim_names.groups",
+                "claim.value": "src1",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    )
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("7 too many groups: idp_groups is empty", not c.get("idp_groups"), str(c.get("idp_groups")))
+    check("7 too many groups: the marker reaches the token", c.get("idp_groups_overage") == "src1", str(c.get("idp_groups_overage")))
 
     # 6. A person cannot edit their own idp_groups.
     ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]

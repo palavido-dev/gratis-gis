@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Declare org, org_role and idp_groups on the Keycloak user-profile schema.
+"""Declare org, org_role, idp_groups and idp_groups_overage on the Keycloak user-profile schema.
 
 It uses only the Python standard library and talks to Keycloak over
 the Docker bridge, because Caddy blocks /admin and the master realm on
@@ -52,8 +52,16 @@ IDP_GROUPS_ATTRIBUTE = {
 }
 
 
+IDP_GROUPS_OVERAGE_ATTRIBUTE = {
+    "name": "idp_groups_overage",
+    "displayName": "Provider groups, too many to list",
+    "permissions": {"view": ["admin"], "edit": ["admin"]},
+    "multivalued": False,
+}
+
+
 def ensure_org_attributes(schema: dict) -> bool:
-    """Add org, org_role and idp_groups when missing. Returns True if schema changed."""
+    """Add org, org_role, idp_groups and idp_groups_overage when missing. Returns True if schema changed."""
     attributes = schema.setdefault("attributes", [])
     if not isinstance(attributes, list):
         raise SystemExit("Keycloak user-profile schema has no attributes list")
@@ -63,7 +71,7 @@ def ensure_org_attributes(schema: dict) -> bool:
     for item in attributes:
         if not isinstance(item, dict):
             continue
-        want = {"org": ORG_ATTRIBUTE, "org_role": ORG_ROLE_ATTRIBUTE, "idp_groups": IDP_GROUPS_ATTRIBUTE}.get(item.get("name"))
+        want = {"org": ORG_ATTRIBUTE, "org_role": ORG_ROLE_ATTRIBUTE, "idp_groups": IDP_GROUPS_ATTRIBUTE, "idp_groups_overage": IDP_GROUPS_OVERAGE_ATTRIBUTE}.get(item.get("name"))
         if want is not None and item.get("permissions") != want["permissions"]:
             item["permissions"] = dict(want["permissions"])
             changed = True
@@ -75,6 +83,9 @@ def ensure_org_attributes(schema: dict) -> bool:
         changed = True
     if "idp_groups" not in names:
         attributes.append(dict(IDP_GROUPS_ATTRIBUTE))
+        changed = True
+    if "idp_groups_overage" not in names:
+        attributes.append(dict(IDP_GROUPS_OVERAGE_ATTRIBUTE))
         changed = True
     return changed
 
@@ -159,14 +170,14 @@ def main() -> None:
     if status != 200:
         raise SystemExit(f"reading the user-profile schema returned HTTP {status}")
     if not ensure_org_attributes(schema):
-        print("user-profile schema already declares org, org_role and idp_groups; nothing to do.")
+        print("user-profile schema already declares org, org_role, idp_groups and idp_groups_overage; nothing to do.")
         return
     put_status, _ = _request(
         f"{base}/admin/realms/{realm}/users/profile", "PUT", schema, token
     )
     if put_status not in (200, 204):
         raise SystemExit(f"updating the user-profile schema returned HTTP {put_status}")
-    print("user-profile schema now declares org, org_role and idp_groups.")
+    print("user-profile schema now declares org, org_role, idp_groups and idp_groups_overage.")
 
 
 def filter_main() -> int:
