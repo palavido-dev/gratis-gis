@@ -38,6 +38,36 @@ interface Props {
   mapId: string;
 }
 
+interface IncompleteReport {
+  names: string[];
+  count: number;
+  unfinished: boolean;
+}
+
+/**
+ * Reads the render's completeness headers. Any one of them means the
+ * print may be incomplete, and a list that cannot be read is still a
+ * warning (never a clean result).
+ */
+function readIncomplete(headers: Headers): IncompleteReport | null {
+  const rawCount = headers.get('x-print-incomplete-count');
+  const unfinished = headers.get('x-print-incomplete-unfinished') === '1';
+  const rawNames = headers.get('x-print-incomplete-layers');
+  if (rawCount === null && !unfinished && rawNames === null) return null;
+  let names: string[] = [];
+  try {
+    const parsed: unknown = rawNames ? JSON.parse(decodeURIComponent(rawNames)) : [];
+    if (Array.isArray(parsed)) {
+      names = parsed.filter((x): x is string => typeof x === 'string');
+    }
+  } catch {
+    names = [];
+  }
+  const n = Number(rawCount);
+  const count = Number.isFinite(n) && n >= 0 ? n : names.length;
+  return { names, count: Math.max(count, names.length), unfinished };
+}
+
 type Step =
   | { kind: 'pick' }
   | {
@@ -46,6 +76,10 @@ type Step =
       title: string;
       blobUrl: string | null;
       rendering: boolean;
+      /** Null when complete. Otherwise what the render reported: the
+       *  names it could fit, how many layers failed in all, and whether
+       *  a map was captured before it finished. */
+      incomplete: IncompleteReport | null;
     };
 
 export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
@@ -141,6 +175,7 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         title,
         blobUrl: null,
         rendering: true,
+        incomplete: null,
       });
       try {
         const res = await fetch('/api/portal/print/render', {
@@ -163,6 +198,7 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         }
         const blob = await res.blob();
         if (ctl.signal.aborted) return;
+        const incomplete = readIncomplete(res.headers);
         const url = URL.createObjectURL(blob);
         setStep({
           kind: 'preview',
@@ -170,6 +206,7 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
           title,
           blobUrl: url,
           rendering: false,
+          incomplete,
         });
       } catch (e) {
         if (ctl.signal.aborted) return;
@@ -181,6 +218,17 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
     },
     [mapId, cancelRender, locale],
   );
+
+  function incompleteText(r: IncompleteReport): string {
+    if (r.names.length === 0) return t('print.incompleteGeneric');
+    if (r.count > r.names.length) {
+      return t('print.incompleteMore', {
+        layers: r.names.join(', '),
+        count: r.count - r.names.length,
+      });
+    }
+    return t('print.incompleteNotice', { layers: r.names.join(', ') });
+  }
 
   function downloadPreview() {
     if (step.kind !== 'preview' || !step.blobUrl) return;
@@ -354,6 +402,23 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                 />
               )}
             </div>
+            {step.incomplete && !step.rendering ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 border-t border-warn/30 bg-warn/10 px-4 py-2 text-xs text-warn"
+              >
+                <span className="min-w-0 flex-1">
+                  {incompleteText(step.incomplete)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void renderPreview(step.templateId, step.title)}
+                  className="inline-flex h-7 items-center rounded-md border border-warn/40 bg-surface-1 px-2 text-xs text-ink-1 hover:bg-surface-2"
+                >
+                  {t('print.retry')}
+                </button>
+              </div>
+            ) : null}
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
               <button
                 type="button"
@@ -369,7 +434,9 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                 className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
               >
                 <Download className="h-4 w-4" />
-                {t('print.downloadPdf')}
+                {step.incomplete
+                  ? t('print.downloadIncompletePdf')
+                  : t('print.downloadPdf')}
               </button>
             </div>
           </div>
