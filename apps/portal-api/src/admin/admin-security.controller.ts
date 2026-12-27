@@ -48,11 +48,11 @@ import {
 } from './embed-origins.js';
 import {
   MAX_MAPPINGS,
-  mapsConfirmedAdmin,
   parseIdpGroupMapping,
   readIdpGroupMappings,
   type IdpGroupMapping,
 } from '../auth/idp-group-roles.js';
+import { adminStatuses } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
@@ -454,39 +454,13 @@ export class AdminSecurityController {
     };
   }
 
-  /**
-   * Active admins who are not in an admin-mapped group, as far as the
-   * provider has told us (their stored groups). They keep admin until
-   * their next sign-in through the provider, then lose it unless they
-   * are the last working admin. Empty when no group maps to admin.
-   * The emergency admin and protected accounts are not listed: neither
-   * is touched by groups.
-   */
+  /** Active admins the mapping would not confirm through its admin group. */
   private async adminsOutsideAdminGroup(
     orgId: string,
     mapping: IdpGroupMapping,
   ): Promise<Array<{ id: string; username: string; fullName: string }>> {
-    if (!mapsConfirmedAdmin(mapping)) return [];
-    const adminGroups = new Set(mapping.mappings.filter((m) => m.role === 'admin').map((m) => m.group));
-    const org = await this.prisma.organization.findFirst({
-      where: { id: orgId },
-      select: { breakGlassUserId: true },
-    });
-    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
-    const rows = await this.prisma.user.findMany({
-      where: { orgId, orgRole: 'admin', deletedAt: null, disabledAt: null, isProtected: false },
-      select: { id: true, subject: true, username: true, fullName: true },
-      take: 100,
-    });
-    const out: Array<{ id: string; username: string; fullName: string }> = [];
-    for (const row of rows) {
-      if (row.id === org?.breakGlassUserId || (envName && row.username === envName)) continue;
-      const kc = await this.keycloak.getUser(row.subject ?? row.id).catch(() => null);
-      const groups = kc?.attributes?.idp_groups ?? [];
-      if (groups.some((g) => adminGroups.has(g))) continue;
-      out.push({ id: row.id, username: row.username, fullName: row.fullName });
-    }
-    return out;
+    const all = await adminStatuses(this.prisma, this.keycloak, orgId, mapping);
+    return all.filter((a) => a.status !== 'keeps').map(({ id, username, fullName }) => ({ id, username, fullName }));
   }
 
   /**
@@ -508,9 +482,11 @@ export class AdminSecurityController {
       throw new BadRequestException(e instanceof Error ? e.message : 'Invalid mapping.');
     }
     const impact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
+    const statuses = await adminStatuses(this.prisma, this.keycloak, user.orgId, mapping);
     return {
       adminImpact: impact.map(({ id: _id, ...rest }) => rest),
       includesYou: impact.some((a) => a.id === user.id),
+      admins: statuses.map(({ id: _id, ...rest }) => rest),
     };
   }
 

@@ -40,6 +40,15 @@ describe('group mapping: admins outside the admin group', () => {
     expect(out.includesYou).toBe(true);
   });
 
+  it('gives every admin a status and the groups known for them', async () => {
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.admins).toEqual([
+      { username: 'matt', fullName: 'Matt P', status: 'unknown', groups: [] },
+      { username: 'ann', fullName: 'Ann Lee', status: 'keeps', groups: ['gis-admins'] },
+      { username: 'rescue', fullName: 'Rescue', status: 'keeps', groups: [] },
+    ]);
+  });
+
   it('lists nobody when no group maps to admin', async () => {
     const out = await ctrl.previewGroupMapping(me, 'entra', { ...adminMap, mappings: [{ group: 'x', role: 'viewer' }] } as never);
     expect(out.adminImpact).toEqual([]);
