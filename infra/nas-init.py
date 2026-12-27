@@ -1678,6 +1678,14 @@ def ensure_org_attributes(schema: dict) -> bool:
     attributes = schema.setdefault("attributes", [])
     names = {item.get("name") for item in attributes if isinstance(item, dict)}
     changed = False
+    # Admin only to see and to change, put right on every start: an install
+    # set up by an older release may declare these more openly, and nobody
+    # but an admin needs them on their own profile page.
+    for item in attributes:
+        if isinstance(item, dict) and item.get("name") in ("org", "org_role", "idp_groups"):
+            if item.get("permissions") != {"view": ["admin"], "edit": ["admin"]}:
+                item["permissions"] = {"view": ["admin"], "edit": ["admin"]}
+                changed = True
     specs = [
         ("org", "Organization"),
         ("org_role", "Org role"),
@@ -1689,7 +1697,7 @@ def ensure_org_attributes(schema: dict) -> bool:
             {
                 "name": name,
                 "displayName": label,
-                "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
+                "permissions": {"view": ["admin"], "edit": ["admin"]},
                 "multivalued": False,
             }
         )

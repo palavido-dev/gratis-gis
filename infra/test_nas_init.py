@@ -456,10 +456,33 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertTrue(groups["multivalued"])
 
     def test_reports_nothing_to_do(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
         result = self.run_filter(
-            {"attributes": [{"name": "org"}, {"name": "org_role"}, {"name": "idp_groups"}]}
+            {
+                "attributes": [
+                    {"name": "org", "permissions": admin_only},
+                    {"name": "org_role", "permissions": admin_only},
+                    {"name": "idp_groups", "permissions": admin_only},
+                ]
+            }
         )
         self.assertEqual(result.returncode, 3)
+
+    def test_puts_open_permissions_right(self):
+        # An install set up by an older release may let a person see or edit these.
+        result = self.run_filter(
+            {
+                "attributes": [
+                    {"name": "org", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}},
+                    {"name": "org_role", "permissions": {"view": ["admin", "user"], "edit": ["admin"]}},
+                    {"name": "idp_groups"},
+                ]
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
+        for name in ("org", "org_role", "idp_groups"):
+            self.assertEqual(attrs[name]["permissions"], {"view": ["admin"], "edit": ["admin"]}, name)
 
     def test_deploy_and_restore_patch_the_schema(self):
         for name in ("deploy.sh", "restore-golden.sh"):
