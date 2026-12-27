@@ -2268,6 +2268,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadFailed: 'Não foi possível baixar o recibo.',
     downloadPdf: 'Baixar PDF',
     preparing: 'Preparando…',
+    unsupportedText:
+      'Este recibo não consegue mostrar alguns caracteres das respostas ({chars}). As respostas estão salvas sem alterações. Leia-as na página Respostas.',
     keptAnswers:
       '{count, plural, one {# resposta a uma pergunta removida deste formulário foi mantida.} other {# respostas a perguntas removidas deste formulário foram mantidas.}}',
     keptCut: 'Algumas eram numerosas ou longas demais para serem mantidas por inteiro.',

@@ -18,7 +18,7 @@ import {
   assertPostgisLayersOnSave,
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
-import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
+import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS, LAYER_MARKS } from '../data-layer/collection-provenance.js';
 import { withoutEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
 import { RULE_PINS_KEY } from '../data-layer/layer-rule-pins.js';
@@ -182,6 +182,8 @@ export function cleanImportedItemData(
   if (item.type === 'data_collection') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[COLLECTOR_ACCESS_SET_BY];
+    // An imported collection keeps the rule it was exported with, so it never arrives marked.
+    delete rec[LAYER_MARKS];
     delete rec[COLLECTOR_MAP_LAYERS];
     data = rec;
   }

@@ -104,7 +104,15 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
     try {
       const res = await fetch(`/api/portal/forms/${formId}/submissions/${id}/pdf`);
       if (!res.ok) {
-        setError(t('submissionReceipts.downloadFailed'));
+        // The server refuses a receipt it cannot draw faithfully, and
+        // names the characters.
+        const body = res.status === 422 ? await res.json().catch(() => null) : null;
+        const chars: unknown = body?.characters;
+        setError(
+          body?.code === 'receipt_text_unsupported' && Array.isArray(chars)
+            ? t('submissionReceipts.unsupportedText', { chars: chars.join(' ') })
+            : t('submissionReceipts.downloadFailed'),
+        );
         return;
       }
       const blob = await res.blob();

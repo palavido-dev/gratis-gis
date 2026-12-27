@@ -13,6 +13,11 @@ describe('cleanImportedItemData', () => {
     expect(data).toEqual({ collectorAccess: { actions: 'add', rows: 'own' } });
   });
 
+  it('drops the marker of a collection that follows the map, so an imported one keeps its old rule', () => {
+    const { data } = cleanImportedItemData({ type: 'data_collection', data: { mapId: 'm', layerMarks: 'map' } }, new Set());
+    expect(data).toEqual({ mapId: 'm' });
+  });
+
   it('drops who ticked a map layer, which names a user of the source install', () => {
     const { data } = cleanImportedItemData(
       {
