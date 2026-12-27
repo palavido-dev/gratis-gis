@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { resolveCollectorAccess, type CollectorActions } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
 
-export type LayerAccessState = 'crews' | 'view-only' | 'retick' | 'waiting' | 'own';
+export type LayerAccessState = 'crews' | 'view-only' | 'retick' | 'waiting' | 'own' | 'paused';
+export type LayerPause = 'owner' | 'settings' | 'marker' | 'area' | 'editing-off' | 'unavailable';
 
 export interface LayerAccessSummaryData {
-  rows: Array<{ ref: string; title: string; state: LayerAccessState; ownEditors: number; shape: boolean }>;
+  rows: Array<{ ref: string; title: string; state: LayerAccessState; pause?: LayerPause; ownEditors?: number; shape: boolean }>;
   hidden: number;
   hasShape: boolean;
 }
@@ -18,6 +19,15 @@ export function collectorActionsOf(data: unknown): CollectorActions {
   const a = resolveCollectorAccess(data as { collectorAccess?: unknown } | null);
   return a.canDelete ? 'add-edit-delete' : a.canEdit ? 'add-edit' : a.canAdd ? 'add' : 'none';
 }
+
+const PAUSE_KEY: Record<LayerPause, string> = {
+  owner: 'collectorAccess.pausedOwner',
+  settings: 'collectorAccess.pausedSettings',
+  marker: 'collectorAccess.pausedMarker',
+  area: 'collectorAccess.pausedArea',
+  'editing-off': 'collectorAccess.pausedEditingOff',
+  unavailable: 'collectorAccess.pausedUnavailable',
+};
 
 const CREWS_KEY: Record<CollectorActions, string> = {
   none: 'collectorAccess.stateOwn',
@@ -41,8 +51,10 @@ export function LayerAccessSummary({
   mapId?: string | undefined;
 }) {
   const t = useT();
-  const stateText = (s: LayerAccessState) =>
-    s === 'crews'
+  const stateText = (s: LayerAccessState, pause?: LayerPause) =>
+    s === 'paused'
+      ? t('collectorAccess.statePaused')
+      : s === 'crews'
       ? t(CREWS_KEY[actions])
       : s === 'view-only'
         ? t('collectorAccess.crewsView')
@@ -58,14 +70,17 @@ export function LayerAccessSummary({
       </h4>
       <ul className="divide-y divide-border text-sm">
         {summary.rows.map((r) => {
-          const attention = r.state === 'retick' || r.state === 'waiting';
+          const attention = r.state === 'retick' || r.state === 'waiting' || r.state === 'paused';
           return (
             <li key={r.ref} className="py-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <span className="font-medium text-ink-0">{r.title}</span>
-                <span className={attention ? 'text-xs text-warn' : 'text-xs text-muted'}>{stateText(r.state)}</span>
+                <span className={attention ? 'text-xs text-warn' : 'text-xs text-muted'}>{stateText(r.state, r.pause)}</span>
               </div>
-              {r.ownEditors > 0 && (
+              {r.state === 'paused' && r.pause ? (
+                <p className="mt-0.5 text-2xs text-warn">{t(PAUSE_KEY[r.pause])}</p>
+              ) : null}
+              {r.ownEditors !== undefined && r.ownEditors > 0 && (
                 <p className="mt-0.5 text-2xs text-muted">
                   {t(r.ownEditors === 1 ? 'collectorAccess.ownEditorsOne' : 'collectorAccess.ownEditorsOther', {
                     count: r.ownEditors,
@@ -92,4 +107,32 @@ export function LayerAccessSummary({
       ) : null}
     </div>
   );
+}
+
+/** The wording of the note under Share: what the people a collection is shared with can do through it. */
+export interface CollectionNote {
+  /** 'none' lends nothing; otherwise the phrase for what people can do. */
+  what: 'none' | 'add' | 'addEdit' | 'addEditDelete' | 'addEditOwn' | 'addEditDeleteOwn';
+  /** Where it applies: layers the map marks editable, or the layers the collection uses. */
+  where: 'marked' | 'used' | 'forms';
+}
+
+export function collectionNoteOf(data: unknown): CollectionNote {
+  const a = resolveCollectorAccess(data as { collectorAccess?: unknown } | null);
+  const d = (data ?? {}) as { mapId?: unknown; layerMarks?: unknown };
+  const hasMap = typeof d.mapId === 'string' && d.mapId.length > 0;
+  const where = !hasMap ? 'forms' : d.layerMarks === 'map' ? 'marked' : 'used';
+  const own = a.rows === 'own';
+  const what = !a.canAdd
+    ? 'none'
+    : a.canDelete
+      ? own
+        ? 'addEditDeleteOwn'
+        : 'addEditDelete'
+      : a.canEdit
+        ? own
+          ? 'addEditOwn'
+          : 'addEdit'
+        : 'add';
+  return { what, where };
 }

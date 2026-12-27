@@ -134,7 +134,8 @@ export function CollectorAccessPanel({
         return;
       }
       flash(field);
-      if (inherited && checked) router.refresh();
+      // Read the item again so the layer list and the note under Share follow the change.
+      router.refresh();
     } finally {
       setSaving(false);
     }

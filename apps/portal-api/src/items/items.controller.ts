@@ -745,8 +745,16 @@ export class ItemsController {
       item.type === 'data_collection' && this.authSync && (canFix || this.sharing.canConfigure(user, item, item.shares ?? []))
         ? await this.lendNarrowedBy(item)
         : null;
+    // What crews can do on each layer, only for the people who manage the collection (the same people who see the
+    // other owner notes). Layers the viewer cannot open are counted, never named; share counts go only with
+    // layers the viewer manages.
+    const layerSummary =
+      item.type === 'data_collection' && this.authSync && (canFix || this.sharing.canConfigure(user, item, item.shares ?? []))
+        ? await this.layerSummaryFor(user, item)
+        : null;
     const flags = {
       ...(narrowed ? { collectorLendNarrowed: narrowed } : {}),
+      ...(layerSummary && (layerSummary.rows.length > 0 || layerSummary.hidden > 0) ? { collectorLayerSummary: layerSummary } : {}),
       ...(switchedOff ? { collectingSwitchedOff: true } : {}),
       ...(inherited ? { collectorAccessInherited: true } : {}),
       ...(waiting > 0
@@ -764,6 +772,30 @@ export class ItemsController {
       }
     }
     return Object.keys(flags).length > 0 ? { ...item, ...flags } : item;
+  }
+
+  /** The per-layer summary of a collection for a person who manages it, read as that person. */
+  private async layerSummaryFor(user: AuthUser, item: { id: string; data: unknown; orgId: string; ownerId: string }) {
+    const authSync = this.authSync!;
+    const readAs = async (layerId: string) => {
+      try {
+        return await this.items.get(user, layerId);
+      } catch {
+        return null;
+      }
+    };
+    return collectionLayerSummary(
+      { items: this.items, sharing: this.sharing, prisma: this.prisma, principalFor: (id) => authSync.principalForUserId(id) },
+      item,
+      async (layerId) => {
+        const layer = await readAs(layerId);
+        return !!layer && this.sharing.canRead(user, layer, layer.shares ?? []);
+      },
+      async (layerId) => {
+        const layer = await readAs(layerId);
+        return !!layer && this.sharing.canConfigure(user, layer, layer.shares ?? []);
+      },
+    );
   }
 
   /** Who set a collection and how their own edit right narrows what it lends, for the collection page. */

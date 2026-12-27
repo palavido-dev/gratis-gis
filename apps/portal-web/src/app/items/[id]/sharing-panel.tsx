@@ -24,7 +24,6 @@ import {
 } from 'lucide-react';
 import { itemTypeTakesEditShare } from '@gratis-gis/shared-types';
 import type {
-  CollectorActions,
   Group,
   ItemAccess,
   ItemShare,
@@ -63,6 +62,20 @@ import { ItemAccessMatrix } from '@/components/item-access-matrix';
 import { PublicCascadeDialog } from '@/components/public-cascade-dialog';
 import { PublicCascadeRevertDialog } from '@/components/public-cascade-revert-dialog';
 import { useT } from '@/lib/i18n/locale-context';
+import type { CollectionNote } from './data-collection/layer-access-summary';
+
+const COLLECTION_WHAT: Record<Exclude<CollectionNote['what'], 'none'>, string> = {
+  add: 'sharing.collectionWhatAdd',
+  addEdit: 'sharing.collectionWhatAddEdit',
+  addEditDelete: 'sharing.collectionWhatAddEditDelete',
+  addEditOwn: 'sharing.collectionWhatAddEditOwn',
+  addEditDeleteOwn: 'sharing.collectionWhatAddEditDeleteOwn',
+};
+const COLLECTION_WHERE: Record<CollectionNote['where'], string> = {
+  marked: 'sharing.collectionWhereMarked',
+  used: 'sharing.collectionWhereUsed',
+  forms: 'sharing.collectionWhereForms',
+};
 import { parseApiError } from '@/lib/api-error';
 
 interface Props {
@@ -108,7 +121,7 @@ interface Props {
    */
   orgLabel?: string;
   /** For a data collection: what its saved collector setting lets crews do. Decides the note under the picker. */
-  collectorActions?: CollectorActions | undefined;
+  collectionNote?: CollectionNote | undefined;
 }
 
 /**
@@ -134,7 +147,7 @@ export function SharingPanel({
   initialOrgGeoBoundaryId = null,
   geoBoundaryItems = [],
   orgLabel = 'Your organization',
-  collectorActions,
+  collectionNote,
 }: Props) {
   const t = useT();
   const router = useRouter();
@@ -1427,15 +1440,14 @@ export function SharingPanel({
         </div>
         {itemType === 'data_collection' ? (
           <p className="mt-2 text-xs text-muted">
-            {t(
-              collectorActions === 'add'
-                ? 'sharing.collectionNoteAdd'
-                : collectorActions === 'add-edit'
-                  ? 'sharing.collectionNoteAddEdit'
-                  : collectorActions === 'add-edit-delete'
-                    ? 'sharing.collectionNoteAddEditDelete'
-                    : 'sharing.collectionNoteNone',
-            )}
+            {collectionNote
+              ? collectionNote.what === 'none'
+                ? t(collectionNote.where === 'forms' ? 'sharing.collectionNoteNoneForms' : 'sharing.collectionNoteNone')
+                : t('sharing.collectionNoteSome', {
+                    what: t(COLLECTION_WHAT[collectionNote.what]),
+                    where: t(COLLECTION_WHERE[collectionNote.where]),
+                  })
+              : null}
           </p>
         ) : null}
         {error ? (

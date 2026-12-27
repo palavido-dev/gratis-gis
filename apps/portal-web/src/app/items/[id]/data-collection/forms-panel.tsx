@@ -70,7 +70,7 @@ export function FormsPanel({
     setChanging(key);
     if (forms !== null) return;
     try {
-      const res = await fetch('/api/portal/items?type=form');
+      const res = await fetch('/api/portal/items?type=form&limit=1000');
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as Item[] | { items?: Item[] };
       const list = Array.isArray(body) ? body : (body.items ?? []);
@@ -83,11 +83,22 @@ export function FormsPanel({
 
   async function choose(key: string, formItemId: string) {
     const before = bindings;
-    const next = { ...bindings };
+    setSaving(true);
+    // Start from the bindings as saved now, so a change someone else made to another layer's form is kept.
+    let latest = bindings;
+    try {
+      const res = await fetch(`/api/portal/items/${itemId}`);
+      if (res.ok) {
+        const fresh = (await res.json()) as Item;
+        latest = ((fresh.data as DataCollectionData | null)?.formBindings ?? {}) as Record<string, DataCollectionFormBinding>;
+      }
+    } catch {
+      // Fall back to what this page loaded.
+    }
+    const next = { ...latest };
     if (formItemId) next[key] = { formItemId };
     else delete next[key];
     setBindings(next);
-    setSaving(true);
     const res = await patchCollectionData(itemId, { formBindings: Object.keys(next).length > 0 ? next : undefined });
     setSaving(false);
     if (!res.ok) {
@@ -100,6 +111,10 @@ export function FormsPanel({
   }
 
   const rows = layers.map((l) => ({ ...l, key: l.ref.split('|')[1] ?? '' }));
+  // A form is saved under the layer's key alone, so two layers with the same key use the same form.
+  const keyCount = new Map<string, number>();
+  for (const r of rows) if (r.key) keyCount.set(r.key, (keyCount.get(r.key) ?? 0) + 1);
+  const sharedKeys = new Set([...keyCount].filter(([, n]) => n > 1).map(([k]) => k));
   if (rows.length === 0) return null;
   return (
     <section className="rounded-md border border-border bg-surface-1 p-4">
@@ -126,6 +141,9 @@ export function FormsPanel({
                       : t('collectorAccess.formsFromFields')}
                   </span>
                   <SavedMark show={savedName === r.key} />
+                  {r.key && sharedKeys.has(r.key) ? (
+                    <span className="mt-0.5 block text-2xs text-muted">{t('collectorAccess.formsSharedKey')}</span>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-3 text-xs">
                   {bound && name !== undefined && name !== 'unavailable' ? (

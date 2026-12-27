@@ -47,6 +47,7 @@ export function DataCollectionDetail({
   waitingLayers = [],
   hiddenLayers = 0,
   viewerIsOwner = false,
+  lendNarrowed = null,
   layerSummary = null,
   title = '',
 }: {
@@ -62,6 +63,8 @@ export function DataCollectionDetail({
   waitingLayers?: { ref: string; title: string }[];
   hiddenLayers?: number;
   viewerIsOwner?: boolean;
+  /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
+  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
   /** What crews can do on each layer, for the people who manage the collection. */
   layerSummary?: LayerAccessSummaryData | null;
   /** The collection's name, shown on the card that opens it. */
@@ -97,13 +100,20 @@ export function DataCollectionDetail({
 
   const bindings = Object.entries(initial.formBindings ?? {});
   // A collection with no layer that draws shapes has nothing to place on a map: no location settings or Tap buttons.
-  const showLocation = !layerSummary || layerSummary.hasShape;
+  // A value that is still set stays visible even then, so it can be cleared.
+  const locationSet =
+    initial.gpsAccuracy != null ||
+    initial.confirmLocation === true ||
+    (initial.tapButtons?.buttons?.length ?? 0) > 0 ||
+    initial.tapButtons?.defaultView === true;
+  const noShapes = !!layerSummary && !layerSummary.hasShape;
+  const showLocation = !noShapes || locationSet;
 
   const mapSection = !hasMap ? (
     <section className="rounded-md border border-border bg-surface-1 p-4">
       <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
         <ClipboardList className="h-3.5 w-3.5" />
-        Collects into
+        {t('collectorAccess.collectsInto')}
       </h3>
       <ul className="space-y-1 text-sm">
         {layerSummary
@@ -132,10 +142,10 @@ export function DataCollectionDetail({
       {mapItem === undefined ? (
         <div className="flex items-center gap-2 text-xs text-muted">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Loading map...
+          {t('collectorAccess.mapLoading')}
         </div>
       ) : mapItem === null ? (
-        <p className="text-xs text-danger">The bound map is missing or you don&apos;t have access to it.</p>
+        <p className="text-xs text-danger">{t('collectorAccess.mapMissing')}</p>
       ) : (
         <Link
           href={`/items/${mapItem.id}`}
@@ -156,6 +166,34 @@ export function DataCollectionDetail({
           <a href="#collector-access" className="font-medium underline">
             {t('collectorAccess.pageBannerLink')}
           </a>
+        </p>
+      )}
+
+      {lendNarrowed && (
+        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
+          {lendNarrowed.closed || lendNarrowed.closedSome
+            ? t(lendNarrowed.closed ? 'collectorAccess.narrowedClosedBanner' : 'collectorAccess.narrowedClosedSomeBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+              })
+            : t('collectorAccess.narrowedBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+                what: t(
+                  lendNarrowed.ownRecords && lendNarrowed.area
+                    ? 'collectorAccess.narrowedBoth'
+                    : lendNarrowed.area
+                      ? 'collectorAccess.narrowedArea'
+                      : 'collectorAccess.narrowedOwn',
+                ),
+              })}
+          {viewerIsOwner && canEdit && (
+            <>
+              {' '}
+              {t('collectorAccess.narrowedOwnerHint')}{' '}
+              <a href="#collector-access" className="font-medium underline">
+                {t('collectorAccess.pageBannerLink')}
+              </a>
+            </>
+          )}
         </p>
       )}
 
@@ -235,7 +273,7 @@ export function DataCollectionDetail({
           layers={
             layerSummary
               ? layerSummary.rows
-                  .filter((r) => r.state !== 'view-only' || r.ownEditors > 0)
+                  .filter((r) => r.state !== 'view-only' || (r.ownEditors ?? 0) > 0)
                   .map((r) => ({ ref: r.ref, title: r.title }))
               : bindings.map(([key]) => ({ ref: `|${key}`, title: key }))
           }
@@ -246,6 +284,10 @@ export function DataCollectionDetail({
 
       {showLocation ? (
         <>
+          {noShapes ? (
+            <p className="rounded-md border border-border bg-surface-1 p-3 text-xs text-muted">{t('collectorAccess.noShapeNote')}</p>
+          ) : null}
+
           <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
           <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />

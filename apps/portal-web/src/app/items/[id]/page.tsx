@@ -155,7 +155,7 @@ import { FormDesigner } from './form/designer';
 import { FormActionsRow } from './form/actions-row';
 import { PairedLayerSharingNotice } from './form/paired-layer-sharing-notice';
 import { DataCollectionDetail } from './data-collection/data-collection-detail';
-import { collectorActionsOf, type LayerAccessSummaryData } from './data-collection/layer-access-summary';
+import { collectionNoteOf, type LayerAccessSummaryData } from './data-collection/layer-access-summary';
 import { FileDetail } from './file/file-detail';
 import { OgcServiceEditor } from './ogc-service/editor';
 import { ServiceEditor } from './service/editor';
@@ -697,7 +697,7 @@ export default async function ItemDetailPage(props: Props) {
             // `dependencyChainKind`) when the deprecation window
             // closes and the literal 'editor' type goes away.
             itemType={isEditorItem(item) ? 'editor' : item.type}
-            collectorActions={item.type === 'data_collection' ? collectorActionsOf(item.data) : undefined}
+            collectionNote={item.type === 'data_collection' ? collectionNoteOf(item.data) : undefined}
             initialAccess={item.access}
             initialShares={item.shares}
             // #80: tier-level geo-boundary refs surface in
