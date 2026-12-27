@@ -51,8 +51,8 @@ d('last-admin guard on Postgres with the lock on', () => {
     await owner.query('DELETE FROM "user"');
     for (const [id, org, role] of rows) {
       await owner.query(
-        `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, $1, $1 || '@x.test', $1, $3)`,
-        [id, org, role],
+        `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1::uuid, $2::uuid, $4::text, $4::text || '@x.test', $4::text, $3)`,
+        [id, org, role, id],
       );
     }
   };
