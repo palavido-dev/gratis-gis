@@ -14,6 +14,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 
+- Upgrading: after an upgrade the server brings the engine stamp of every saved form up to date once, in the background. Some older forms (those saved before the repeat minimum, required signature and similar rules were registered) will now correctly ask an older phone app to update, where before the app opened them and the server later refused the record. Nothing about the forms themselves changes, and their last-edited time does not move. A form that cannot be updated is tried again daily.
+
 - Upgrading: one small database change runs on upgrade (three columns on the organization, for the new sign-in switch). New settings are listed in the lines below and are off by default. Defaults that change: `deploy.sh` now verifies the signed release manifest for every release tag and stops the upgrade if the check fails (it needs Docker and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev, and `GG_VERIFY_RELEASE=0` skips it); and request limits now count each signed-in person on their own (set `RATE_LIMIT_PER_PERSON=false` to count by address as before), Keycloak now records its own sign-in and admin events for 90 days (`KEYCLOAK_EVENTS_RETENTION_DAYS`). If you keep your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. The Keycloak, storage, Caddy and script-runner containers no longer hold the NET_RAW capability. `deploy.sh` and `restore-golden.sh` no longer reset the phone and plugin sign-in idle limit to 30 days on every run.
 
 Help pages

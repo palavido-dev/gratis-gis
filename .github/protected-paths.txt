@@ -13,6 +13,7 @@ packages/network-trace/
 packages/form-schema/src/engine-version.ts
 packages/form-schema/src/from-layer.ts
 packages/form-schema/src/index.ts
+packages/form-schema/src/map-answers.ts
 packages/form-schema/src/pattern.ts
 packages/form-schema/src/runtime-state.ts
 packages/form-schema/src/xlsform-import.ts
