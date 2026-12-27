@@ -8,10 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
 private const val PREFS = "voice_notice"
@@ -28,25 +25,54 @@ internal fun voiceNoticeNeeded(context: Context): Boolean =
     !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ASKED, false)
 
 /**
+ * The ask itself, with the phone's answers behind functions so a test can stand in for them: [needed] says whether
+ * the question is still due, [markAsked] remembers it was put, [launch] shows the system question. What was waiting
+ * runs once the answer comes, whatever it is.
+ */
+internal class VoiceNoticeAsk(
+  private val needed: () -> Boolean,
+  private val markAsked: () -> Unit,
+  private val launch: () -> Unit,
+) {
+  private var waiting: (() -> Unit)? = null
+
+  fun ask(go: () -> Unit) {
+    if (needed()) {
+      markAsked()
+      waiting = go
+      launch()
+    } else {
+      go()
+    }
+  }
+
+  fun answered() {
+    val go = waiting
+    waiting = null
+    go?.invoke()
+  }
+}
+
+/** Starts the microphone only if the session is still on once the answer came (it can take a while). */
+internal fun startWhenStillOn(on: () -> Boolean, start: () -> Unit) {
+  if (on()) start()
+}
+
+/**
  * Returns a function that runs [go] (starting the microphone) after the person has been asked for the notification
  * permission, once. Listening starts whatever the answer.
  */
 @Composable
 fun rememberVoiceNoticeAsk(): (go: () -> Unit) -> Unit {
   val context = LocalContext.current
-  var afterAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
-  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-    val go = afterAsk
-    afterAsk = null
-    go?.invoke()
+  val gate = remember { arrayOfNulls<VoiceNoticeAsk>(1) }
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { gate[0]?.answered() }
+  val ask = remember {
+    VoiceNoticeAsk(
+      needed = { voiceNoticeNeeded(context) },
+      markAsked = { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ASKED, true).apply() },
+      launch = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+    ).also { gate[0] = it }
   }
-  return { go ->
-    if (voiceNoticeNeeded(context)) {
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ASKED, true).apply()
-      afterAsk = go
-      launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-      go()
-    }
-  }
+  return { go -> ask.ask(go) }
 }

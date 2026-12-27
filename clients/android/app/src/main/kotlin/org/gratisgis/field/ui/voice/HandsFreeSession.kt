@@ -207,7 +207,7 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   // here, and listening starts whatever the answer.
   val askNotice = rememberVoiceNoticeAsk()
   fun startListening() {
-    askNotice { state.mic.start() }
+    askNotice { startWhenStillOn({ state.on }) { state.mic.start() } }
   }
   // The service runs while the session is listening: it goes when listening stops by itself (no signal, no
   // speech pack, no permission) and comes back when it restarts.
