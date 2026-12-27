@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect
 import android.util.Base64
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +91,7 @@ internal typealias Strokes = List<List<Float>>
 private val INK = Color(0xFF111827)
 
 /** The most numbers (two per point) kept in saved instance state: about 160 KB. */
+private const val SKETCH_LOG = "Sketch"
 private const val MAX_SAVED_FLOATS = 40_000
 
 /** A move closer than this many pixels to the last point is dropped: it adds nothing to the line and only grows the drawing. */
@@ -403,12 +406,30 @@ private fun SketchDrawing(
       return
     }
     busy = true
+    // Counts and sizes only, never the picture or the strokes themselves.
+    Log.d(SKETCH_LOG, "Done: ${drawn.size} strokes, background=${background != null}, otherChars=$otherChars, oneMax=$oneMax")
     scope.launch {
       val bg = background
       val fit = answer != null
-      val out = withContext(Dispatchers.Default) {
-        SketchBudget.export(photoBehind, otherChars, oneMax = oneMax) { width, jpeg -> SketchRender.render(width, aspect, bg, fit, drawn, jpeg) }
+      val started = System.currentTimeMillis()
+      // A picture that cannot be made is told to the person, and the strokes stay: the error is never swallowed, and
+      // Done is never left spinning.
+      val out = try {
+        withContext(Dispatchers.Default) {
+          SketchBudget.export(photoBehind, otherChars, oneMax = oneMax) { width, jpeg ->
+            val t = System.currentTimeMillis()
+            SketchRender.render(width, aspect, bg, fit, drawn, jpeg).also {
+              Log.d(SKETCH_LOG, "Made a picture: width=$width jpeg=$jpeg chars=${it.length} in ${System.currentTimeMillis() - t} ms")
+            }
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(SKETCH_LOG, "The picture could not be made: ${e.javaClass.simpleName}")
+        SketchBudget.Outcome.Failed
       }
+      Log.d(SKETCH_LOG, "Done finished in ${System.currentTimeMillis() - started} ms: ${out.javaClass.simpleName}")
       busy = false
       if (out is SketchBudget.Outcome.Saved) onSave(out.dataUrl) else refusal = out
     }
@@ -492,7 +513,13 @@ private fun SketchDrawing(
       onDismissRequest = { refusal = null },
       text = {
         Text(
-          stringResource(if (why == SketchBudget.Outcome.RecordFull) R.string.form_sketch_record_full else R.string.form_sketch_too_detailed),
+          stringResource(
+            when (why) {
+              SketchBudget.Outcome.RecordFull -> R.string.form_sketch_record_full
+              SketchBudget.Outcome.Failed -> R.string.form_sketch_failed
+              else -> R.string.form_sketch_too_detailed
+            },
+          ),
           modifier = Modifier.testTag("form.sketch.refused.$path"),
         )
       },

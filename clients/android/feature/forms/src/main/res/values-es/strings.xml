@@ -142,6 +142,7 @@
     <string name="form_sketch_keep">Seguir dibujando</string>
     <string name="form_sketch_empty">Aún no hay dibujo</string>
     <string name="form_sketch_too_detailed">Este dibujo es demasiado detallado para guardarlo en el teléfono. Bórrelo y dibuje algo más simple, o quite la imagen de fondo.</string>
+    <string name="form_sketch_failed">No se pudo guardar el dibujo. Sus trazos siguen aquí, así que vuelva a pulsar Listo.</string>
     <string name="form_sketch_record_full">Este formulario ya tiene todos los dibujos que caben en el teléfono. Borre primero otro dibujo.</string>
     <string name="form_sketch_desc">Dibujo</string>
     <string name="form_sketch_canvas">Área de dibujo. Dibuje con un dedo o un lápiz óptico.</string>

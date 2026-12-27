@@ -142,6 +142,7 @@
     <string name="form_sketch_keep">Continuer à dessiner</string>
     <string name="form_sketch_empty">Aucun dessin pour l\'instant</string>
     <string name="form_sketch_too_detailed">Ce dessin est trop détaillé pour être conservé sur le téléphone. Effacez-le et dessinez plus simplement, ou retirez l\'image en arrière-plan.</string>
+    <string name="form_sketch_failed">Le dessin n\'a pas pu être enregistré. Vos traits sont toujours là, appuyez à nouveau sur Terminé.</string>
     <string name="form_sketch_record_full">Ce formulaire contient déjà autant de dessins que le téléphone peut en garder. Effacez d\'abord un autre dessin.</string>
     <string name="form_sketch_desc">Dessin</string>
     <string name="form_sketch_canvas">Zone de dessin. Dessinez avec un doigt ou un stylet.</string>

@@ -142,6 +142,7 @@
     <string name="form_sketch_keep">Continuar desenhando</string>
     <string name="form_sketch_empty">Ainda não há desenho</string>
     <string name="form_sketch_too_detailed">Este desenho é detalhado demais para ficar no telefone. Limpe-o e desenhe de forma mais simples, ou remova a imagem de fundo.</string>
+    <string name="form_sketch_failed">Não foi possível salvar o desenho. Seus traços continuam aqui, então toque em Concluir de novo.</string>
     <string name="form_sketch_record_full">Este formulário já tem todos os desenhos que cabem no telefone. Limpe outro desenho primeiro.</string>
     <string name="form_sketch_desc">Desenho</string>
     <string name="form_sketch_canvas">Área de desenho. Desenhe com o dedo ou uma caneta.</string>

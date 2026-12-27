@@ -19639,6 +19639,41 @@
         }
       }
     },
+    "form_sketch_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drawing could not be saved. Your strokes are still here, so try Done again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dessin n'a pas pu être enregistré. Vos traits sont toujours là, appuyez à nouveau sur Terminé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el dibujo. Sus trazos siguen aquí, así que vuelva a pulsar Listo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zeichnung konnte nicht gespeichert werden. Ihre Striche sind noch da, tippen Sie erneut auf Fertig."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar o desenho. Seus traços continuam aqui, então toque em Concluir de novo."
+          }
+        }
+      }
+    },
     "form_sketch_keep": {
       "extractionState": "manual",
       "localizations": {
