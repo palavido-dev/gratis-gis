@@ -60,7 +60,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** An ISO date or date-time ("2026-12-27", "2026-12-27T16:53:31.175Z"). */
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 /** Key names that identify a row or its author rather than describe it. */
-const ID_KEY_RE = /(^|[_\s-])(id|uuid|guid|oid|objectid|globalid|gid|fid)$/i;
+const ID_KEY_RE = /^_?(id|uuid|guid|oid|objectid|globalid|gid|fid|rowid|row_id)$/i;
 const SYSTEM_KEY_RE = /^(created|updated|edited|submitted|modified|last_edited)(_|$)|(_by|_at|_on|_date|_time)$/i;
 
 /**

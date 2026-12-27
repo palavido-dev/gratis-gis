@@ -82,11 +82,13 @@ describe('pickRowTitle', () => {
     ).toBe('4');
   });
 
-  it('does not headline a timestamp, an id or who submitted it', () => {
+  it('does not headline a timestamp, an internal id or who submitted it', () => {
     expect(
       pickRowTitle({
         submitted_at: '2026-12-27T16:53:31.175Z',
-        report_id: 'R-1042',
+        id: '4471',
+        _id: '88',
+        objectid: '12',
         submitted_by: 'tester',
         issue_type: 'Other',
         severity: 'Low',
@@ -94,8 +96,18 @@ describe('pickRowTitle', () => {
     ).toBe('Other');
   });
 
-  it('falls back to a date or id when it is all the record has', () => {
-    expect(pickRowTitle({ taken: '2026-12-27', site_id: 'S9' })).toBe('2026-12-27');
+  it('keeps an id a person named themselves', () => {
+    expect(
+      pickRowTitle({
+        submitted_at: '2026-12-27T16:53:31.175Z',
+        hydrant_id: 'H-1042',
+        severity: 'Low',
+      }),
+    ).toBe('H-1042');
+  });
+
+  it('falls back to a date when it is all the record has', () => {
+    expect(pickRowTitle({ taken: '2026-12-27', objectid: '9' })).toBe('2026-12-27');
   });
 
   it('shortens long values and returns null when nothing fits', () => {
