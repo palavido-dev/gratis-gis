@@ -92,9 +92,44 @@ interface AddressMoveDao {
   @Query("UPDATE OR IGNORE form SET id = :newPrefix || substr(id, length(:oldPrefix) + 1) WHERE substr(id, 1, length(:oldPrefix)) = :oldPrefix")
   suspend fun renamePrefix(oldPrefix: String, newPrefix: String)
 
-  /** After a rename, drop what is left under the old name: the same kept edit already existed under the new one. */
-  @Query("DELETE FROM form WHERE substr(id, 1, length(:oldPrefix)) = :oldPrefix")
-  suspend fun dropPrefix(oldPrefix: String)
+  @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix")
+  suspend fun keptRows(prefix: String): List<FormEntity>
+
+  @Query("SELECT * FROM form WHERE id = :id")
+  suspend fun keptRow(id: String): FormEntity?
+
+  @Query("DELETE FROM form WHERE id = :id")
+  suspend fun deleteKept(id: String)
+
+  @Query("UPDATE form SET schemaJson = :json, cachedAt = :at WHERE id = :id")
+  suspend fun setKept(id: String, json: String, at: String)
+
+  /** One record with a different kept edit under each address: [oldKey] under the earlier one, [newKey] under the current one. */
+  data class OtherVersion(val oldKey: String, val newKey: String)
+
+  /** The records of [userId] that have a kept edit under [from] and a different kept edit under [to]. */
+  suspend fun otherVersions(userId: String, from: String, to: String): List<OtherVersion> {
+    val oldRoot = EditDraftKeys.prefix(AccountScope(userId, from))
+    val newRoot = EditDraftKeys.prefix(AccountScope(userId, to))
+    return keptRows(oldRoot).mapNotNull { old ->
+      val key = newRoot + old.id.removePrefix(oldRoot)
+      val current = keptRow(key)
+      if (current != null && current.schemaJson != old.schemaJson) OtherVersion(old.id, key) else null
+    }
+  }
+
+  /** Trade the two versions of each such record, so the one that was kept aside becomes the one the record opens with. */
+  @Transaction
+  suspend fun swapOtherVersions(userId: String, from: String, to: String, at: String): Int {
+    val pairs = otherVersions(userId, from, to)
+    for (pair in pairs) {
+      val old = keptRow(pair.oldKey) ?: continue
+      val current = keptRow(pair.newKey) ?: continue
+      setKept(pair.oldKey, current.schemaJson, at)
+      setKept(pair.newKey, old.schemaJson, at)
+    }
+    return pairs.size
+  }
 
   /**
    * Re-file one collection's work for [userId] from [from] to [to], all or nothing. The ids of rows are not touched. False,
@@ -110,9 +145,14 @@ interface AddressMoveDao {
     moveSubmissions(userId, from, to, collectionId)
     moveCollection(userId, from, to, collectionId)
     val oldPrefix = EditDraftKeys.prefix(AccountScope(userId, from), collectionId)
-    renamePrefix(oldPrefix, EditDraftKeys.prefix(AccountScope(userId, to), collectionId))
-    // A kept edit that already existed under the new name wins; the old copy would be offered again at every sign-in.
-    dropPrefix(oldPrefix)
+    val newPrefix = EditDraftKeys.prefix(AccountScope(userId, to), collectionId)
+    renamePrefix(oldPrefix, newPrefix)
+    // What is left under the old name already has a kept edit under the new one. The same text is a plain copy and goes. A
+    // different text is another version of that record's edit: it stays where it is, never deleted, and the Outbox says so.
+    for (old in keptRows(oldPrefix)) {
+      val current = keptRow(newPrefix + old.id.removePrefix(oldPrefix)) ?: continue
+      if (current.schemaJson == old.schemaJson) deleteKept(old.id)
+    }
     return true
   }
 }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -118,6 +119,31 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, 
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.clickable(role = Role.Button) { scope.launch { environment.reviewFiledUnderAnotherAddress() } }.testTag("outbox.filed_elsewhere_review"),
+        )
+      }
+    }
+    // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which one to open.
+    var versionTick by remember { mutableIntStateOf(0) }
+    val otherVersion by produceState<FiledUnderAnotherAddress?>(null, environment, rows, versionTick) { value = environment.otherVersionKept() }
+    otherVersion?.let { note ->
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(
+          stringResource(R.string.outbox_other_version, note.items, note.host),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f).testTag("outbox.other_version"),
+        )
+        Text(
+          stringResource(R.string.outbox_other_version_switch),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(role = Role.Button) {
+            scope.launch { environment.switchToOtherVersion(); versionTick++ }
+          }.testTag("outbox.other_version_switch"),
         )
       }
     }
