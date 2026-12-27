@@ -4,6 +4,15 @@
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
+interface AdminImpact {
+  username: string;
+  fullName: string;
+}
+
+function namesOf(list: AdminImpact[] | undefined): string[] {
+  return (list ?? []).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
+}
+
 export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 export interface GroupMapping {
@@ -41,15 +50,18 @@ export function GroupMappingEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [outside, setOutside] = useState<string[]>([]);
+  const [loseSelf, setLoseSelf] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
   const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
 
-  async function save() {
+  async function save(confirmLoseAdmin = false) {
     setBusy(true);
     setError(null);
     setSaved(false);
+    setLoseSelf(false);
     try {
       const res = await fetch(base, {
         method: 'PUT',
@@ -59,16 +71,25 @@ export function GroupMappingEditor({
           defaultRole,
           mappings: rows.filter((r) => r.group.trim() !== ''),
           confirmAdmin: mapsAdmin && confirmAdmin,
+          confirmLoseAdmin,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         message?: string;
         groupMapping?: GroupMapping;
+        code?: string;
+        adminImpact?: AdminImpact[];
       };
+      if (res.status === 409 && body.code === 'admin_loss_needs_confirm') {
+        setOutside(namesOf(body.adminImpact));
+        setLoseSelf(true);
+        return;
+      }
       if (!res.ok || !body.groupMapping) {
         setError(body.message || t('adminSecurity.gmErrSave'));
         return;
       }
+      setOutside(namesOf(body.adminImpact));
       onSaved(body.groupMapping);
       setSaved(true);
     } catch {
@@ -181,7 +202,7 @@ export function GroupMappingEditor({
             <button
               type="button"
               disabled={busy || (mapsAdmin && !confirmAdmin)}
-              onClick={() => void save()}
+              onClick={() => void save(false)}
               className="rounded-md bg-accent px-3 py-1.5 text-accent-foreground disabled:opacity-50"
             >
               {busy ? t('adminSecurity.gmSaving') : t('adminSecurity.gmSave')}
@@ -197,6 +218,22 @@ export function GroupMappingEditor({
               </span>
             ) : null}
           </div>
+          {outside.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmAdminsOutside', { names: outside.join(', ') })}</p>
+          ) : null}
+          {loseSelf ? (
+            <div className="space-y-2">
+              <p className="text-ink-0">{t('adminSecurity.gmLoseSelf')}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void save(true)}
+                className="rounded-md border border-border px-3 py-1.5 text-ink-0"
+              >
+                {t('adminSecurity.gmSaveAnyway')}
+              </button>
+            </div>
+          ) : null}
           {error ? <p className="text-ink-0">{error}</p> : null}
         </div>
       ) : null}

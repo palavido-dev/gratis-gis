@@ -114,6 +114,7 @@ The rules:
 - Someone in several listed groups gets the highest of their roles.
 - Admin is never given by accident. To map a group to Admin you must tick a
   confirmation, and the role for people in no group can never be Admin.
+- Admin given by hand (Admin -> Users, or by the installer) stays when no group is mapped to Admin. Once a group is mapped to Admin, only people in that group are admins when they sign in through the provider; saving the mapping lists the admins who are not in it, and asks you to confirm if you are one of them. Groups never take admin from the last working admin, and the emergency admin does not count as that one.
 - The built-in administrator account is not changed by a mapping.
 - Only people who sign in through the provider are mapped. Someone who signs in with a portal password (for example after a password reset) keeps the role set in **Admin -> Users**.
 - On a hosted install, the mapping applies to people in the operator organization only.

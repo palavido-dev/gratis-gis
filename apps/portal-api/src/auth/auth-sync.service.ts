@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   groupsFromClaim,
   readIdpGroupMappings,
-  resolveMappedRole,
+  resolveSignInRole,
 } from './idp-group-roles.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -528,8 +528,14 @@ export class AuthSyncService {
       typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
         ? mappings[claims.idp_alias]
         : undefined;
+    // Taken before the groups decide, because it is the role that was
+    // given by hand or by the installer (groups never write it).
+    const tokenRole = normalisedRole;
+    let groupsLowerAdmin = false;
     if (mapping !== undefined) {
-      normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
+      const decided = resolveSignInRole(mapping, groupsFromClaim(claims.idp_groups), tokenRole);
+      normalisedRole = decided.role;
+      groupsLowerAdmin = decided.groupsLowerAdmin;
     }
     // A role the portal does not know is refused with a plain sentence, before anything is
     // written for it (a group mapping above always yields a known role).
@@ -615,6 +621,27 @@ export class AuthSyncService {
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
       normalisedRole = existing.orgRole;
+    } else if (groupsLowerAdmin) {
+      // Groups never lower the last working admin. The emergency admin
+      // signs in with a password and does not count as that one.
+      const emergencyName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
+      const others = await this.prisma.user.count({
+        where: {
+          orgId: org.id,
+          orgRole: 'admin',
+          deletedAt: null,
+          disabledAt: null,
+          id: { not: existing?.id ?? claims.sub },
+          ...(org.breakGlassUserId ? { NOT: { id: org.breakGlassUserId } } : {}),
+          ...(emergencyName ? { username: { not: emergencyName } } : {}),
+        },
+      });
+      if (others === 0) {
+        normalisedRole = 'admin';
+        this.log.warn(
+          `Group mapping would remove admin from ${JSON.stringify(claims.preferred_username)}, the last working admin. Role kept; add the admin group to someone first.`,
+        );
+      }
     }
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);

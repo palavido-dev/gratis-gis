@@ -239,6 +239,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
+  'POST /api/admin/security/oidc/:alias/group-mapping/preview': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),

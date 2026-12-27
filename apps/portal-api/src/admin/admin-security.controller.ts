@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   Param,
+  HttpCode,
   Post,
   Optional,
   Put,
@@ -47,8 +48,10 @@ import {
 } from './embed-origins.js';
 import {
   MAX_MAPPINGS,
+  mapsConfirmedAdmin,
   parseIdpGroupMapping,
   readIdpGroupMappings,
+  type IdpGroupMapping,
 } from '../auth/idp-group-roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -81,6 +84,8 @@ class GroupMappingDto {
   mappings!: Array<{ group: string; role: string }>;
   /** Must be true to save a mapping that gives admin. */
   @IsOptional() @IsBoolean() confirmAdmin?: boolean;
+  /** Must be true when saving would take admin from the person saving. */
+  @IsOptional() @IsBoolean() confirmLoseAdmin?: boolean;
 }
 
 class ProviderOnlyDto {
@@ -406,6 +411,18 @@ export class AdminSecurityController {
     if (!known.some((p) => p.alias === target)) {
       throw new BadRequestException('That sign-in method does not exist.');
     }
+    // Admins the new mapping would not confirm through the admin group.
+    // Shown on every save; the person saving has to confirm only when
+    // they are one of them.
+    const adminImpact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
+    if (adminImpact.some((a) => a.id === user.id) && dto.confirmLoseAdmin !== true) {
+      throw new ConflictException({
+        message:
+          'You are an admin, but not in the group mapped to admin. Saving this takes admin from you the next time you sign in through this provider. Confirm to save, or add yourself to that group first.',
+        code: 'admin_loss_needs_confirm',
+        adminImpact: adminImpact.map(({ id: _id, ...rest }) => rest),
+      });
+    }
     await this.keycloak.ensureGroupClaim(target, mapping.claim);
     const org = await this.prisma.organization.findFirst({
       where: { id: user.orgId },
@@ -428,9 +445,73 @@ export class AdminSecurityController {
         groups: mapping.mappings.length,
         mapsAdmin: mapping.adminConfirmed,
         defaultRole: mapping.defaultRole,
+        adminsOutsideGroup: adminImpact.length,
       },
     });
-    return { groupMapping: mapping };
+    return {
+      groupMapping: mapping,
+      adminImpact: adminImpact.map(({ id: _id, ...rest }) => rest),
+    };
+  }
+
+  /**
+   * Active admins who are not in an admin-mapped group, as far as the
+   * provider has told us (their stored groups). They keep admin until
+   * their next sign-in through the provider, then lose it unless they
+   * are the last working admin. Empty when no group maps to admin.
+   * The emergency admin and protected accounts are not listed: neither
+   * is touched by groups.
+   */
+  private async adminsOutsideAdminGroup(
+    orgId: string,
+    mapping: IdpGroupMapping,
+  ): Promise<Array<{ id: string; username: string; fullName: string }>> {
+    if (!mapsConfirmedAdmin(mapping)) return [];
+    const adminGroups = new Set(mapping.mappings.filter((m) => m.role === 'admin').map((m) => m.group));
+    const org = await this.prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { breakGlassUserId: true },
+    });
+    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
+    const rows = await this.prisma.user.findMany({
+      where: { orgId, orgRole: 'admin', deletedAt: null, disabledAt: null, isProtected: false },
+      select: { id: true, subject: true, username: true, fullName: true },
+      take: 100,
+    });
+    const out: Array<{ id: string; username: string; fullName: string }> = [];
+    for (const row of rows) {
+      if (row.id === org?.breakGlassUserId || (envName && row.username === envName)) continue;
+      const kc = await this.keycloak.getUser(row.subject ?? row.id).catch(() => null);
+      const groups = kc?.attributes?.idp_groups ?? [];
+      if (groups.some((g) => adminGroups.has(g))) continue;
+      out.push({ id: row.id, username: row.username, fullName: row.fullName });
+    }
+    return out;
+  }
+
+  /**
+   * Who would lose admin if this mapping were saved: active admins not in
+   * an admin-mapped group. Writes nothing. The same check the save runs.
+   */
+  @Post('oidc/:alias/group-mapping/preview')
+  @HttpCode(200)
+  async previewGroupMapping(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Body() dto: GroupMappingDto,
+  ) {
+    assertAlias(alias);
+    let mapping;
+    try {
+      mapping = parseIdpGroupMapping({ ...dto, confirmAdmin: true });
+    } catch (e) {
+      throw new BadRequestException(e instanceof Error ? e.message : 'Invalid mapping.');
+    }
+    const impact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
+    return {
+      adminImpact: impact.map(({ id: _id, ...rest }) => rest),
+      includesYou: impact.some((a) => a.id === user.id),
+    };
   }
 
   /** Turn the mapping off: that method goes back to one role for everyone. */
