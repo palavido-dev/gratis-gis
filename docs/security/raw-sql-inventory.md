@@ -26,10 +26,10 @@ builds on it.
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 229 |
+| item-scoped | 228 |
 | system | 137 |
 | external | 9 |
-| org-scoped | 29 |
+| org-scoped | 30 |
 | user-scoped | 0 |
 | UNVERIFIED | 0 |
 | GAP | 0 |
@@ -703,7 +703,7 @@ the statement they set up.
 | 371b | `data-layer/move-start-check.ts:39` | prisma | `isOpenToOthers` (two hops) | item, item_share | ids found by the one hop query, same org | **item-scoped** | Read only: is any shared item mentioning one of those items (a shared collection pointing at a private map that holds the layer). All values bound. |
 | 371c | `data-layer/move-exposure-warning.service.ts:34` | prisma | `findExposed` | item | none (system sweep, runs as system, read only, log only) | **system** | Finds data layers with an open move whose access is not private and warns in the log with their ids. Returns ids only; no value is user supplied. |
 | 371d | `forms/form-engine-restamp-sql.ts:14` | prisma | `setFormStampSql` | item | form id read by the boot pass itself, written only if the stored form is still the one it read | **system** | Boot and daily pass that brings every form's engine stamp up to date. Runs as system on the elected leader. Writes one key, `requiredEngineVersion`, and leaves the edit time alone. |
-| 371e | `data-layer/features.service.ts:324` | prisma | `mapRulesFor` | item | the layer's own item id, bound; the caller's write on that layer was checked before this runs | item-scoped | Reads the forms linked to the layer (`data_json @> {linkedLayerId}`) to find its map questions; nothing from the forms is returned to a caller. |
+| 371e | `data-layer/features.service.ts:324` | prisma | `mapRulesFor` | item | the layer's own item id, bound; there is no organization filter in the statement: the caller's organization is applied by row-level security on `item` (RB-06) | **org-scoped** | Reads the forms linked to the layer (`data_json @> {linkedLayerId}`) to find its map questions. Nothing from the forms is returned to a caller; the answer only decides how a map answer is cleaned or whether a calculation or rename is refused. It relies on row-level security, so a role without it would also see forms of other organizations. |
 
 ## Keeping this up to date
 

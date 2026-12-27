@@ -7,6 +7,7 @@ import {
   cleanMapAnswers,
   cleanMapAnswersBatch,
   hasMapRules,
+  mapFieldRefusal,
   mapRulesFor,
   type MapRules,
 } from './map-answer-write.js';
@@ -329,6 +330,16 @@ export class DataLayerFeaturesService {
       }
       return mapRulesFor(rows.slice(0, limit).map((r) => r.data), layerId);
     });
+  }
+
+  /**
+   * A calculation or a rename must not write into a map question's field (path, area, buffer, pick, route) or into a
+   * repeating group that holds one: a string or a number there would never be a valid answer, and the phones could not
+   * read the record. Refused with a message that says why, before anything is read or written.
+   */
+  private async refuseMapField(itemId: string, layerId: string, names: readonly string[], what: string): Promise<void> {
+    const refusal = mapFieldRefusal(await this.mapRulesFor(itemId, layerId), names, what);
+    if (refusal !== null) throw new BadRequestException(refusal);
   }
 
   /**
@@ -3227,6 +3238,7 @@ export class DataLayerFeaturesService {
         'outputName must match [a-z_][a-z0-9_]* (letters, digits, underscores; not starting with a digit)',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.outputName], 'A calculation cannot write');
     let ast;
     try {
       ast = parseExpression(args.expression);
@@ -3614,6 +3626,7 @@ export class DataLayerFeaturesService {
         'Field names use letters, digits and underscores, and do not start with a digit.',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.from, args.to], 'Values cannot be moved from or into');
     const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
     let rewritten = 0;
 
