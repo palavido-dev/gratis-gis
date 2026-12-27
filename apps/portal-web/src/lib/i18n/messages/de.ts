@@ -5077,6 +5077,8 @@ export const de: Partial<CatalogShape> = {
     poUnlinked: '{count} von {checked} Personen haben sich noch nicht über diese Methode angemeldet: {names}. Nach dem Einschalten werden sie abgewiesen. Bitten Sie jede Person, sich vorher einmal darüber anzumelden und bei Nachfrage ihr Passwort zu bestätigen. Das verknüpft die Methode mit ihrem bestehenden Konto.',
     poUnlinkedNone: 'Alle haben sich bereits über diese Methode angemeldet.',
     poUnlinkedMore: 'Es wurden nur die ersten Konten geprüft.',
+    poBreakGlassNone: 'Kein Notfall-Admin',
+    poUnlinkedKept: '{name} ist der Notfall-Admin und meldet sich weiterhin mit einem Passwort an, daher wird das Konto hier nicht mitgezählt.',
     offlineTitle: "Anmeldungen von Handy und Plug-ins",
     offlineIntro: "Die Feld-Apps und die Plug-ins für QGIS und ArcGIS Pro bleiben angemeldet, ohne nach dem Passwort zu fragen. Hier legen Sie fest, wie lange. Ein kürzeres Limit bedeutet häufigere Anmeldungen und begrenzt auch, wie lange jemand nach dem Ausscheiden angemeldet bleibt. Wer unter Admin > Benutzer deaktiviert wird, verliert die Anmeldungen sofort.",
     offlineIdle: "Abmelden nach so vielen Tagen ohne Nutzung",

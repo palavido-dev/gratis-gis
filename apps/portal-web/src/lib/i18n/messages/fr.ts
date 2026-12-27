@@ -5066,6 +5066,8 @@ export const fr: Partial<CatalogShape> = {
     poUnlinked: '{count} personnes sur {checked} ne se sont pas encore connectées avec cette méthode : {names}. Une fois l\'option activée, elles seront refusées. Demandez à chacune de se connecter d\'abord une fois avec elle et de confirmer son mot de passe si on le lui demande, ce qui la lie à son compte existant.',
     poUnlinkedNone: 'Tout le monde s\'est déjà connecté avec cette méthode.',
     poUnlinkedMore: 'Seuls les premiers comptes ont été vérifiés.',
+    poBreakGlassNone: 'Aucun administrateur de secours',
+    poUnlinkedKept: '{name} est l\'administrateur de secours et continue de se connecter avec un mot de passe ; il n\'est donc pas compté ici.',
     offlineTitle: "Connexions du téléphone et des extensions",
     offlineIntro: "Les applications de terrain et les extensions QGIS et ArcGIS Pro restent connectées sans redemander de mot de passe. Ce réglage fixe la durée. Une limite plus courte oblige à se reconnecter plus souvent et limite aussi le temps pendant lequel une personne qui part reste connectée. Désactiver une personne dans Administration > Utilisateurs met fin à ses connexions immédiatement.",
     offlineIdle: "Déconnecter après ce nombre de jours sans utilisation",

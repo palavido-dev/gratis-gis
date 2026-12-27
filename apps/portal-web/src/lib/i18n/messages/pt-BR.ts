@@ -5054,6 +5054,8 @@ export const ptBR: Partial<CatalogShape> = {
     poUnlinked: '{count} de {checked} pessoas ainda não entraram por este método: {names}. Depois de ativar, elas serão recusadas. Peça a cada uma que entre uma vez por ele antes e confirme a senha se solicitado, o que o vincula à conta existente.',
     poUnlinkedNone: 'Todos já entraram por este método.',
     poUnlinkedMore: 'Apenas as primeiras contas foram verificadas.',
+    poBreakGlassNone: 'Nenhum administrador de emergência',
+    poUnlinkedKept: '{name} é o administrador de emergência e continua entrando com senha, então não é contado aqui.',
     offlineTitle: "Logins do telefone e dos plug-ins",
     offlineIntro: "Os aplicativos de campo e os plug-ins do QGIS e do ArcGIS Pro continuam conectados sem pedir a senha. Aqui você define por quanto tempo. Um limite menor faz as pessoas entrarem com mais frequência e também limita por quanto tempo quem saiu continua conectado. Desativar uma pessoa em Administração > Usuários encerra os logins dela na hora.",
     offlineIdle: "Desconectar após este número de dias sem uso",

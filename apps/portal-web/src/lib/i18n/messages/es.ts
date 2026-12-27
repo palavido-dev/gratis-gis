@@ -5051,6 +5051,8 @@ export const es: Partial<CatalogShape> = {
     poUnlinked: '{count} de {checked} personas aún no han iniciado sesión con este método: {names}. Cuando lo active, se les rechazará. Pida a cada una que inicie sesión con él una vez antes y que confirme su contraseña si se la piden, lo que lo vincula a su cuenta existente.',
     poUnlinkedNone: 'Todos ya han iniciado sesión con este método.',
     poUnlinkedMore: 'Solo se comprobaron las primeras cuentas.',
+    poBreakGlassNone: 'Sin administrador de emergencia',
+    poUnlinkedKept: '{name} es el administrador de emergencia y sigue iniciando sesión con contraseña, por lo que no se cuenta aquí.',
     offlineTitle: "Inicios de sesión del teléfono y de los complementos",
     offlineIntro: "Las aplicaciones de campo y los complementos de QGIS y ArcGIS Pro siguen con la sesión iniciada sin pedir la contraseña. Aquí se fija cuánto tiempo. Un límite más corto hace que la gente inicie sesión con más frecuencia y también limita cuánto sigue con acceso alguien que se va. Desactivar a una persona en Administración > Usuarios termina sus sesiones de inmediato.",
     offlineIdle: "Cerrar la sesión tras esta cantidad de días sin uso",

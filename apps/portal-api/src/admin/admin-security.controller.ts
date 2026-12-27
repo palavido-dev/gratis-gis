@@ -207,9 +207,18 @@ export class AdminSecurityController {
     const bg = bgId
       ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
       : null;
+    // Active admins of this org, for the emergency-admin drop-down, so the
+    // name is picked rather than typed.
+    const admins = await this.prisma.user.findMany({
+      where: { orgId, orgRole: 'admin', deletedAt: null, disabledAt: null },
+      select: { username: true },
+      orderBy: { username: 'asc' },
+      take: 200,
+    });
     return {
       available: true as const,
       enabled: policy !== null,
+      emergencyCandidates: (admins ?? []).map((a) => a.username),
       alias: policy?.alias ?? null,
       lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
       forcedOff: envProviderForcedOff(),

@@ -5390,6 +5390,8 @@ export const en = {
     poUnlinked: '{count} of {checked} people have not signed in through this method yet: {names}. Once you turn this on they are refused. Ask each of them to sign in once through it first, and to confirm their password if asked, which links it to their existing account.',
     poUnlinkedNone: 'Everyone has already signed in through this method.',
     poUnlinkedMore: 'Only the first accounts were checked.',
+    poBreakGlassNone: 'No emergency admin',
+    poUnlinkedKept: '{name} is the emergency admin and keeps signing in with a password, so it is not counted here.',
     offlineTitle: "Phone and plugin sign-ins",
     offlineIntro: "The field apps and the QGIS and ArcGIS Pro plugins stay signed in without asking for a password. This sets how long. A shorter limit means people sign in again more often, and also limits how long someone stays signed in after they leave. Turning a person off in Admin > Users ends their sign-ins right away.",
     offlineIdle: "Sign out after this many days unused",

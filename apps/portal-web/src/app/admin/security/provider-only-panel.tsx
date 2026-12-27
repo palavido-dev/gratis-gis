@@ -13,6 +13,7 @@ export type ProviderOnlyState =
       alias: string | null;
       lockedByOperator: boolean;
       breakGlassUsername: string | null;
+      emergencyCandidates?: string[];
       allowedIps: string[];
       forcedOff?: boolean;
       credentials?: { apiKeys: number; connections: number } | null;
@@ -143,12 +144,18 @@ export function ProviderOnlyPanel({
               </label>
               <label className="block text-sm text-ink-0">
                 {t('adminSecurity.poBreakGlass')}
-                <input
+                <select
                   className={field}
                   value={breakGlass}
                   onChange={(e) => setBreakGlass(e.target.value)}
-                  autoComplete="off"
-                />
+                >
+                  <option value="">{t('adminSecurity.poBreakGlassNone')}</option>
+                  {(state.emergencyCandidates ?? []).map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
                 <span className="mt-1 block text-xs text-muted">{t('adminSecurity.poBreakGlassHelp')}</span>
               </label>
               {breakGlass.trim() !== '' ? (
@@ -162,14 +169,23 @@ export function ProviderOnlyPanel({
           ) : null}
           {!on && unlinked ? (
             <p className="mt-3 text-sm text-ink-1">
-              {unlinked.count === 0
-                ? t('adminSecurity.poUnlinkedNone')
-                : t('adminSecurity.poUnlinked', {
-                    count: unlinked.count,
-                    checked: unlinked.checked,
-                    names: unlinked.names.join(', '),
-                  })}
-              {unlinked.partial ? ` ${t('adminSecurity.poUnlinkedMore')}` : ''}
+              {(() => {
+                // The emergency admin keeps signing in with a password, so
+                // it is never one of the people who would be refused.
+                const kept = breakGlass !== '' && unlinked.names.includes(breakGlass);
+                const names = unlinked.names.filter((n) => n !== breakGlass);
+                const count = unlinked.count - (kept ? 1 : 0);
+                const checked = unlinked.checked - (kept ? 1 : 0);
+                return (
+                  <>
+                    {count === 0
+                      ? t('adminSecurity.poUnlinkedNone')
+                      : t('adminSecurity.poUnlinked', { count, checked, names: names.join(', ') })}
+                    {unlinked.partial ? ` ${t('adminSecurity.poUnlinkedMore')}` : ''}
+                    {kept ? ` ${t('adminSecurity.poUnlinkedKept', { name: breakGlass })}` : ''}
+                  </>
+                );
+              })()}
             </p>
           ) : null}
           <button
