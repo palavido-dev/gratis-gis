@@ -35,4 +35,8 @@ describe('shouldZoomToFirstLayer', () => {
     const live = { ...fresh, center: [-122.4, 37.8] as [number, number], zoom: 15 };
     expect(shouldZoomToFirstLayer({ ...base, map: live })).toBe(false);
   });
+  it('tolerates the small rounding MapLibre gives back', () => {
+    const near = { ...fresh, center: [fresh.center[0] + 0.001, fresh.center[1] - 0.001] as [number, number], zoom: fresh.zoom + 0.01 };
+    expect(shouldZoomToFirstLayer({ ...base, map: near })).toBe(true);
+  });
 });
