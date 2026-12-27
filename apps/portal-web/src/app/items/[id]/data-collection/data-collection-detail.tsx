@@ -20,6 +20,7 @@ import { GpsAccuracyPanel } from './gps-accuracy-panel';
 import { NetworkPanel } from './network-panel';
 import { TapButtonsPanel } from './tap-buttons-panel';
 import { ConfirmLocationPanel } from './confirm-location-panel';
+import { collectorActionsOf, LayerAccessSummary, type LayerAccessSummaryData } from './layer-access-summary';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -46,6 +47,7 @@ export function DataCollectionDetail({
   hiddenLayers = 0,
   viewerIsOwner = false,
   lendNarrowed = null,
+  layerSummary = null,
 }: {
   itemId: string;
   initial: DataCollectionData;
@@ -61,6 +63,8 @@ export function DataCollectionDetail({
   viewerIsOwner?: boolean;
   /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
   lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
+  /** What crews can do on each layer, for the people who manage the collection. */
+  layerSummary?: LayerAccessSummaryData | null;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -147,6 +151,11 @@ export function DataCollectionDetail({
         </div>
       </header>
 
+
+      {layerSummary ? <LayerAccessSummary summary={layerSummary} actions={collectorActionsOf(initial)} /> : null}
+
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} hiddenLayers={hiddenLayers} viewerIsOwner={viewerIsOwner} />
+
       {!hasMap ? (
         <section className="rounded-md border border-border bg-surface-1 p-4">
           <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
@@ -225,7 +234,9 @@ export function DataCollectionDetail({
           Open in the field
         </h3>
         <p className="mb-3 text-xs text-muted">
-          Tap features to edit them, tap empty space to add new ones.
+          {hasMap
+            ? 'Tap features to edit them, tap empty space to add new ones. '
+            : 'Fill in a form for each new record. '}
           Forms come from each editable layer&apos;s schema unless a
           custom form is bound above.
         </p>
@@ -261,8 +272,6 @@ export function DataCollectionDetail({
       <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
-
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} hiddenLayers={hiddenLayers} viewerIsOwner={viewerIsOwner} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

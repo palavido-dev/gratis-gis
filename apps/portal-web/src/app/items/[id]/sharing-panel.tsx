@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { itemTypeTakesEditShare } from '@gratis-gis/shared-types';
 import type {
+  CollectorActions,
   Group,
   ItemAccess,
   ItemShare,
@@ -106,6 +107,8 @@ interface Props {
    * visibility option. Pass 'Your organization' as a safe default.
    */
   orgLabel?: string;
+  /** For a data collection: what its saved collector setting lets crews do. Decides the note under the picker. */
+  collectorActions?: CollectorActions | undefined;
 }
 
 /**
@@ -131,6 +134,7 @@ export function SharingPanel({
   initialOrgGeoBoundaryId = null,
   geoBoundaryItems = [],
   orgLabel = 'Your organization',
+  collectorActions,
 }: Props) {
   const t = useT();
   const router = useRouter();
@@ -1422,7 +1426,17 @@ export function SharingPanel({
           </select>
         </div>
         {itemType === 'data_collection' ? (
-          <p className="mt-2 text-xs text-muted">{t('sharing.collectionNote')}</p>
+          <p className="mt-2 text-xs text-muted">
+            {t(
+              collectorActions === 'add'
+                ? 'sharing.collectionNoteAdd'
+                : collectorActions === 'add-edit'
+                  ? 'sharing.collectionNoteAddEdit'
+                  : collectorActions === 'add-edit-delete'
+                    ? 'sharing.collectionNoteAddEditDelete'
+                    : 'sharing.collectionNoteNone',
+            )}
+          </p>
         ) : null}
         {error ? (
           <p className="mt-3 text-sm text-danger" role="alert">
