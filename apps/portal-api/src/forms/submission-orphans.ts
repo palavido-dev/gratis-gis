@@ -103,6 +103,8 @@ export function nextRetiredIds(prevData: unknown, nextData: unknown): string[] {
   };
   const before = ids(prevData);
   const after = ids(nextData);
+  // An id back in use is no longer retired; removing it again records it again.
+  for (const id of after) out.delete(id);
   for (const id of before) if (!after.has(id)) out.add(id);
   return [...out].slice(-MAX_RETIRED_IDS);
 }
@@ -133,6 +135,7 @@ export function nextRetiredTypes(prevData: unknown, nextData: unknown): Record<s
   };
   const before = types(prevData);
   const after = types(nextData);
+  for (const id of after.keys()) delete out[id];
   for (const [id, type] of before) if (!after.has(id)) out[id] = type;
   const keep = Object.entries(out).slice(-MAX_RETIRED_IDS);
   return Object.fromEntries(keep);

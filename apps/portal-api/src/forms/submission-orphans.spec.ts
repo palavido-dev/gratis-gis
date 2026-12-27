@@ -212,4 +212,22 @@ describe('a removed question id is not given to another kind of question', () =>
     };
     expect(() => assertRetiredIdsKeepType(saved, grouped)).toThrow(/color/);
   });
+
+  it('forgets an id once it is back in use, so its type can change later, and records it again if removed again', () => {
+    const putBack = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'select_one' }]);
+    const afterPutBack = {
+      ...putBack,
+      retiredQuestionIds: nextRetiredIds(saved, putBack),
+      retiredQuestionTypes: nextRetiredTypes(saved, putBack),
+    };
+    expect(afterPutBack.retiredQuestionIds).toEqual([]);
+    expect(afterPutBack.retiredQuestionTypes).toEqual({});
+    // Changing the type of a question that is in use is not a reuse of a removed id.
+    const changed = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'number' }]);
+    expect(() => assertRetiredIdsKeepType(afterPutBack, changed)).not.toThrow();
+    // Removing it again records it again, with the type it had then.
+    const removedAgain = form([{ id: 'name', type: 'text' }]);
+    expect(nextRetiredIds(afterPutBack, removedAgain)).toEqual(['color']);
+    expect(nextRetiredTypes(afterPutBack, removedAgain)).toEqual({ color: 'select_one' });
+  });
 });
