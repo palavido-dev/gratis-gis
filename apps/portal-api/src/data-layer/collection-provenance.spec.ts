@@ -5,6 +5,7 @@ import {
   collectorMapLayers,
   stampCollectorMapLayers,
   stampCollectorMapLayersOnSave,
+  CollectorSettingsConfirmRequired,
   stampCollectorAccessProvenance,
 } from './collection-provenance.js';
 
@@ -43,13 +44,13 @@ describe('collector access provenance', () => {
     expect(collectorAccessSetBy(out)).toBe('bob');
   });
 
-  it('lets the owner take over by saving', () => {
+  it('lets the owner take over by changing the settings and confirming', () => {
     const prev = { collectorAccess: access, collectorAccessSetBy: 'bob' };
     const out = stampCollectorAccessProvenance({
       ownerId: 'alice',
       editorId: 'alice',
       prevData: prev,
-      nextData: { collectorAccess: access },
+      nextData: { collectorAccess: { ...access, actions: 'add' }, confirmCollectorAccess: true },
     });
     expect(collectorAccessSetBy(out)).toBe('alice');
   });
@@ -149,5 +150,26 @@ describe('saving a collection with the map record', () => {
     const out = save('bob', same, mapWith('a', 'b'), noRecord);
     expect(collectorAccessSetBy(out)).toBe('bob');
     expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+});
+
+describe('owner saving a collection whose settings someone else chose', () => {
+  const prev = { collectorAccess: { actions: 'edit' }, targets: [{ id: 't' }], mapId: 'm', collectorAccessSetBy: 'carol' };
+  const run = (nextData: Record<string, unknown>) =>
+    stampCollectorAccessProvenance({ ownerId: 'alice', editorId: 'alice', prevData: prev, nextData });
+
+  it('keeps the previous setter when the owner saves a title or another panel', () => {
+    const out = run({ ...prev, collectorAccessSetBy: undefined, title: 'x' });
+    expect(out.collectorAccessSetBy).toBe('carol');
+  });
+
+  it('refuses a change to the settings without the confirm field', () => {
+    expect(() => run({ ...prev, collectorAccess: { actions: 'add' } })).toThrow(CollectorSettingsConfirmRequired);
+  });
+
+  it('credits the owner for a confirmed change and does not store the confirm field', () => {
+    const out = run({ ...prev, collectorAccess: { actions: 'add' }, confirmCollectorAccess: true });
+    expect(out.collectorAccessSetBy).toBe('alice');
+    expect('confirmCollectorAccess' in out).toBe(false);
   });
 });

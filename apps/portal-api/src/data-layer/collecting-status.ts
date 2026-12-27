@@ -2,7 +2,7 @@
 import { resolveCollectorAccess } from '@gratis-gis/shared-types';
 
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { collectorAccessSetBy, collectorMapLayers } from './collection-provenance.js';
+import { collectorAccessSetBy, collectorMapLayers, mapDataLayerRefs } from './collection-provenance.js';
 
 /**
  * Whether collecting through a data collection is switched off for what the
@@ -27,4 +27,22 @@ export async function collectingSwitchedOff(
     if (!row) return true;
   }
   return false;
+}
+
+/**
+ * How many data layers the collection's map draws now that its recorded layers do not include. Collectors
+ * cannot use them until the owner saves the collection's settings. Zero when the collection has no map or
+ * no record (that case is reported as switched off).
+ */
+export async function collectorLayersWaiting(
+  prisma: Pick<PrismaService, 'item'>,
+  item: { data: unknown; orgId: string },
+): Promise<number> {
+  const data = (item.data ?? null) as { mapId?: unknown } | null;
+  const recorded = collectorMapLayers(data);
+  if (typeof data?.mapId !== 'string' || data.mapId.length === 0 || !recorded) return 0;
+  const map = await prisma.item.findFirst({ where: { id: data.mapId, orgId: item.orgId }, select: { data: true } });
+  if (!map) return 0;
+  const known = new Set(recorded);
+  return mapDataLayerRefs(map.data).filter((ref) => !known.has(ref)).length;
 }

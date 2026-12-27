@@ -245,6 +245,7 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import {
+  CollectorSettingsConfirmRequired,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
@@ -3964,12 +3965,19 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      nextData = stampCollectorAccessProvenance({
-        ownerId: item.ownerId,
-        editorId: user.id,
-        prevData: item.data ?? {},
-        nextData: input.data,
-      }) as Prisma.InputJsonValue;
+      try {
+        nextData = stampCollectorAccessProvenance({
+          ownerId: item.ownerId,
+          editorId: user.id,
+          prevData: item.data ?? {},
+          nextData: input.data,
+        }) as Prisma.InputJsonValue;
+      } catch (e) {
+        if (e instanceof CollectorSettingsConfirmRequired) {
+          throw new ConflictException({ code: 'collector_settings_confirm', message: e.message });
+        }
+        throw e;
+      }
       // Someone other than the owner who saves without changing the access, the targets or the map
       // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
       const mapId = (nextData as { mapId?: unknown } | null)?.mapId;

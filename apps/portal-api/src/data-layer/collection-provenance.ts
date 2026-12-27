@@ -45,11 +45,31 @@ export function collectorAccessSetBy(data: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** Name of the field a save carries to confirm a change of collector settings someone else chose. Never stored. */
+export const CONFIRM_COLLECTOR_ACCESS = 'confirmCollectorAccess';
+
+/** Thrown when the owner changes collector settings that someone else chose, without confirming. */
+export class CollectorSettingsConfirmRequired extends Error {
+  constructor() {
+    super(
+      'These collector settings were chosen by someone else. Check them, then confirm to change them.',
+    );
+  }
+}
+
 /**
  * The collection data to store after `editorId` writes `nextData` over
- * `prevData` (`prevData` null on create). The owner saving marks the
- * settings as theirs; anyone else who changes them becomes their author;
- * anyone else who saves without changing them keeps the previous author.
+ * `prevData` (`prevData` null on create).
+ *
+ * - On create the creator is the setter.
+ * - Someone other than the owner who changes the access, the targets or the
+ *   map choice becomes the setter; if they change none of them the previous
+ *   setter stays.
+ * - The owner, when the settings were chosen by someone else (a previous owner or a
+ *   co-manager): a save that changes none of the three keeps the previous setter, and a
+ *   save that changes one needs `confirmCollectorAccess: true`, without which it is
+ *   refused, and with which the owner becomes the setter.
+ * - The owner otherwise is the setter.
  */
 export function stampCollectorAccessProvenance(input: {
   ownerId: string;
@@ -60,16 +80,27 @@ export function stampCollectorAccessProvenance(input: {
   const prev = asData(input.prevData);
   const next: Data = { ...asData(input.nextData) };
   delete next[COLLECTOR_ACCESS_SET_BY];
-  if (input.editorId === input.ownerId || input.prevData === null) {
+  const confirmed = next[CONFIRM_COLLECTOR_ACCESS] === true;
+  delete next[CONFIRM_COLLECTOR_ACCESS];
+  if (input.prevData === null) {
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
     return next;
   }
-  if (!sameGrantSettings(prev, next)) {
+  const was = collectorAccessSetBy(prev);
+  const changed = !sameGrantSettings(prev, next);
+  if (input.editorId === input.ownerId) {
+    if (was && was !== input.ownerId) {
+      if (!changed) {
+        next[COLLECTOR_ACCESS_SET_BY] = was;
+        return next;
+      }
+      if (!confirmed) throw new CollectorSettingsConfirmRequired();
+    }
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
-  } else {
-    const was = collectorAccessSetBy(prev);
-    if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
+    return next;
   }
+  if (changed) next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
+  else if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
   return next;
 }
 
