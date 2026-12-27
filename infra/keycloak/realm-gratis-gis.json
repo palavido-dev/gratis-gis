@@ -24,7 +24,8 @@
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
   "attributes": {
-    "frontendUrl": "http://localhost:8080"
+    "frontendUrl": "http://localhost:8080",
+    "gratisSignInLanguages": "offered"
   },
   "clients": [
     {

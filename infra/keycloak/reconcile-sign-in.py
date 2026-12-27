@@ -17,8 +17,9 @@ it has no manage-clients role on purpose:
    own sign-in and required-action pages, which need neither role.
 
 3. The sign-in languages (English, German, Spanish, French, Brazilian
-   Portuguese), switched on once for a realm that has none. A realm that
-   already chose its languages keeps them.
+   Portuguese), offered once to a realm that has none. A marker on the
+   realm records it, so languages an admin later switches off stay off. A
+   realm that already chose its languages keeps them.
 
 Runs as the master admin, from deploy.sh (through kcadm in the Keycloak
 container), from the NAS start (nas-init.py carries the same steps) and from
@@ -251,29 +252,44 @@ def account_page_off(api, say, fix: bool, rep: Report) -> None:
 
 
 LANGUAGES = ["en", "de", "es", "fr", "pt-BR"]
+# Realm attribute that says the languages were offered once. Keep in step
+# with SIGN_IN_LANGUAGES_MARKER in infra/nas-init.py and the realm templates.
+LANGUAGES_MARKER = "gratisSignInLanguages"
 
 
 def languages_on(api, say, fix: bool, rep: Report) -> None:
-    """Switch on the sign-in languages the portal ships, once.
+    """Offer the sign-in languages the portal ships, once.
 
-    A realm that already has languages switched on keeps whatever it chose.
-    A realm imported by an older release never had them, so its sign-in
-    pages stayed English. This is a nicety, not a security setting: it is
-    never counted as something wrong, so --check and doctor.sh ignore it.
+    A marker on the realm records that this was done, so an admin who later
+    switches languages off in Keycloak keeps them off. A realm that already
+    has languages on keeps whatever it chose. This is a nicety, not a
+    security setting: it is never counted as something wrong, so --check
+    and doctor.sh ignore it.
+
+    Only the language fields and the attributes map go in the update, and
+    the attributes map is the realm's own plus the marker: Keycloak drops
+    attributes that are missing from the map it is sent.
     """
     st, realm = api("GET", "")
     if st != 200 or not isinstance(realm, dict):
         rep.fail(f"could not read the realm's languages (status {st}).")
         return
-    if realm.get("internationalizationEnabled"):
+    attrs = dict(realm.get("attributes") or {})
+    if LANGUAGES_MARKER in attrs:
         return
+    already_on = bool(realm.get("internationalizationEnabled"))
     if not fix:
-        say("NOTE: sign-in languages are off (pages stay in English).")
+        if not already_on:
+            say("NOTE: sign-in languages are not offered yet (pages stay in English).")
         return
-    body = {**realm, "internationalizationEnabled": True, "supportedLocales": LANGUAGES, "defaultLocale": "en"}
+    attrs[LANGUAGES_MARKER] = "offered"
+    body: dict = {"attributes": attrs}
+    if not already_on:
+        body.update({"internationalizationEnabled": True, "supportedLocales": LANGUAGES, "defaultLocale": "en"})
     st, _ = api("PUT", "", body)
     if st < 300:
-        say("turned on the sign-in languages (en, de, es, fr, pt-BR).")
+        if not already_on:
+            say("turned on the sign-in languages (en, de, es, fr, pt-BR).")
     else:
         rep.fail(f"could not turn on the sign-in languages (status {st}).")
 
