@@ -8429,6 +8429,10 @@ export const es: Partial<CatalogShape> = {
   },
   collectorAccess: {
     title: 'Qué pueden hacer los recolectores',
+    inheritedNote: 'Otra persona eligió esta configuración. Revísala antes de cambiar nada, porque al guardar pasas a ser quien la estableció.',
+    inheritedConfirm: 'He revisado esta configuración',
+    layersWaiting: 'Hay capas nuevas del mapa en espera ({count}). Los recolectores no pueden usarlas hasta que el propietario guarde esta configuración.',
+    layersWaitingOwner: 'Hay capas nuevas del mapa en espera ({count}). Los recolectores no pueden usarlas hasta que usted guarde esta configuración.',
     switchedOff: 'La recolección a través de esta colección está desactivada. Guarda de nuevo su configuración para volver a activarla. Si sigue desactivada, es posible que la persona que la configuró por última vez ya no pueda editar las capas.',
     intro: 'Esto se aplica a todas las personas con las que se comparte esta colección y que aún no tienen acceso de edición a la propia capa. Quien ya tiene acceso de edición lo conserva. Solo funciona en capas que el propietario de la colección puede editar, y solo en las que usa esta colección. Si otra persona distinta del propietario cambia esta configuración, la recolección también necesita que esa persona pueda editar las capas. Si no puede, la recolección se detiene hasta que el propietario vuelva a guardar la configuración.',
     actionsNone: 'Nada adicional (solo las personas con acceso de edición a las capas pueden recolectar)',
