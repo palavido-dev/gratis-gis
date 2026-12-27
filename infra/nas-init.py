@@ -589,7 +589,7 @@ def build_realm(values: dict[str, str]) -> dict:
                 "directAccessGrantsEnabled": False,
                 "redirectUris": ["gratisgis://auth-callback"],
                 "webOrigins": [],
-                "attributes": {"pkce.code.challenge.method": "S256"},
+                "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "+"},
                 "protocolMappers": org_mappers(),
             },
             {
