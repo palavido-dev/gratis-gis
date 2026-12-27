@@ -44,6 +44,8 @@ export interface QueuedSubmission {
    *  queued by older builds. */
   utcOffsetMinutes?: number;
   status: 'queued' | 'sending' | 'sent' | 'failed';
+  /** When the server accepted it. Sent rows are pruned a week later. */
+  sentAt?: string;
   lastError?: string;
   attempts: number;
   /**
@@ -69,6 +71,41 @@ export const ANONYMOUS_SUBMISSION_OWNER = 'anonymous';
 /** True for a row captured without an account (see above). */
 export function isAnonymousSubmission(row: { ownerUserId?: string }): boolean {
   return row.ownerUserId === ANONYMOUS_SUBMISSION_OWNER;
+}
+
+/**
+ * The offset to send with a response, or nothing. Only a whole number
+ * of minutes within the range real time zones use (UTC-14 to UTC+14);
+ * anything else is left out and the server falls back to its own rule.
+ * LOCKSTEP: public/sw.js sends the same way.
+ */
+export function sendableOffset(row: { utcOffsetMinutes?: unknown }): { utcOffsetMinutes?: number } {
+  const n = row.utcOffsetMinutes;
+  return typeof n === 'number' && Number.isInteger(n) && Math.abs(n) <= 840
+    ? { utcOffsetMinutes: n }
+    : {};
+}
+
+/** Sent rows are kept this long, then dropped. */
+const SENT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A copy of the answers without the device's own bytes (photos and
+ * files captured offline are stored as `dataUrl`). Called once the
+ * server has accepted the response, so a finished row no longer holds
+ * megabytes of images. The uploaded descriptor (name, url, key) stays.
+ */
+export function withoutLocalBytes<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => withoutLocalBytes(v)) as unknown as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === 'dataUrl') continue;
+      out[k] = withoutLocalBytes(v);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -139,7 +176,7 @@ export async function queueSubmission(opts: {
     schemaVersion: opts.schemaVersion,
     response: opts.response,
     capturedAt: new Date().toISOString(),
-    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    ...sendableOffset({ utcOffsetMinutes: -new Date().getTimezoneOffset() }),
     status: 'queued',
     attempts: 0,
   };
@@ -161,20 +198,60 @@ async function listAll(): Promise<QueuedSubmission[]> {
   });
 }
 
+/** Rows not yet accepted (queued, sending, failed), read through the
+ *  status index so finished rows are never loaded. */
+async function listPending(): Promise<QueuedSubmission[]> {
+  const db = await openDb();
+  const index = tx(db, 'readonly').index('byStatus');
+  const read = (status: QueuedSubmission['status']) =>
+    new Promise<QueuedSubmission[]>((resolve, reject) => {
+      const r = index.getAll(status);
+      r.onsuccess = () => resolve((r.result as QueuedSubmission[]) ?? []);
+      r.onerror = () => reject(r.error);
+    });
+  const groups = await Promise.all((['queued', 'sending', 'failed'] as const).map(read));
+  return groups.flat();
+}
+
+/**
+ * What to tell the person after a send attempt, from the row as it is
+ * stored now. A missing row is treated as sent (it was pruned or
+ * removed); a row still waiting is "saved on the device", not a
+ * failure; a failed row carries the server's reason.
+ */
+export function outcomeOfRow(
+  row: Pick<QueuedSubmission, 'status' | 'lastError'> | null,
+  shorten: (raw: string | undefined) => string = (r) => r ?? '',
+): { kind: 'sent' } | { kind: 'saved' } | { kind: 'failed'; reason: string } {
+  if (!row || row.status === 'sent') return { kind: 'sent' };
+  if (row.status === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
+  return { kind: 'saved' };
+}
+
+/** One row by id, or null. */
+export async function getQueuedRow(clientId: string): Promise<QueuedSubmission | null> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const r = tx(db, 'readonly').get(clientId);
+    r.onsuccess = () => resolve((r.result as QueuedSubmission | undefined) ?? null);
+    r.onerror = () => reject(r.error);
+  });
+}
+
 /** Queued submissions the given account may see: its own, legacy
  *  rows with no owner, and rows captured without an account (shown so
  *  they are not lost, never sent; see ANONYMOUS_SUBMISSION_OWNER). */
 export async function listQueued(
   currentUserId: string | null,
 ): Promise<QueuedSubmission[]> {
-  return (await listAll()).filter(
+  return (await listPending()).filter(
     (r) => isAnonymousSubmission(r) || isQueueRowOwnedBy(r, currentUserId),
   );
 }
 
 /** Queued submissions the given account may send. */
 function listSendable(currentUserId: string | null): Promise<QueuedSubmission[]> {
-  return listAll().then((rows) =>
+  return listPending().then((rows) =>
     rows.filter(
       (r) => !isAnonymousSubmission(r) && isQueueRowOwnedBy(r, currentUserId),
     ),
@@ -202,9 +279,7 @@ function isForeign(row: QueuedSubmission, currentUserId: string): boolean {
 export async function countForeignSubmissions(
   currentUserId: string,
 ): Promise<number> {
-  return (await listAll()).filter(
-    (r) => r.status !== 'sent' && isForeign(r, currentUserId),
-  ).length;
+  return (await listPending()).filter((r) => isForeign(r, currentUserId)).length;
 }
 
 /** Delete every submission another account left on this device.
@@ -220,7 +295,16 @@ export async function removeForeignSubmissions(
 
 export async function markSent(clientId: string): Promise<void> {
   const db = await openDb();
-  await update(db, clientId, (row) => ({ ...row, status: 'sent' }));
+  await update(db, clientId, (row) => {
+    const rest: QueuedSubmission = { ...row };
+    delete rest.lastError;
+    return {
+      ...rest,
+      status: 'sent',
+      sentAt: new Date().toISOString(),
+      response: withoutLocalBytes(row.response),
+    };
+  });
 }
 
 export async function markFailed(
@@ -249,10 +333,20 @@ export async function updateQueuedResponse(
   await update(db, clientId, (row) => ({ ...row, response }));
 }
 
-export async function clearSent(): Promise<void> {
+/** Drop rows the server accepted more than a week ago. */
+export async function pruneSent(now: number = Date.now()): Promise<number> {
   const db = await openDb();
-  const all = (await listAll()).filter((r) => r.status === 'sent');
-  await Promise.all(all.map((r) => del(db, r.clientId)));
+  const sent = await new Promise<QueuedSubmission[]>((resolve, reject) => {
+    const r = tx(db, 'readonly').index('byStatus').getAll('sent');
+    r.onsuccess = () => resolve((r.result as QueuedSubmission[]) ?? []);
+    r.onerror = () => reject(r.error);
+  });
+  const old = sent.filter((r) => {
+    const at = Date.parse(r.sentAt ?? r.capturedAt);
+    return Number.isFinite(at) && now - at > SENT_KEEP_MS;
+  });
+  await Promise.all(old.map((r) => del(db, r.clientId)));
+  return old.length;
 }
 
 function del(db: IDBDatabase, key: string): Promise<void> {
@@ -299,6 +393,11 @@ export async function drain(
   currentUserId: string | null,
   send: (s: QueuedSubmission) => Promise<void>,
 ): Promise<{ sent: number; failed: number; remaining: number }> {
+  try {
+    await pruneSent();
+  } catch {
+    /* housekeeping only */
+  }
   const all = await listSendable(currentUserId);
   const mine = all.filter((r) => r.formId === formId && r.status !== 'sent');
   let sent = 0;
