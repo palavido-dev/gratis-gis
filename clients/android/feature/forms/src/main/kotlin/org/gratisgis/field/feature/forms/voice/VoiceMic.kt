@@ -74,6 +74,7 @@ class VoiceMic(private val context: Context) {
   }
 
   /** Sets what the strips show without a recognizer, so a picture of each state can be taken. Not used by the app. */
+  @androidx.annotation.VisibleForTesting
   fun showForPreview(status: SpeechStatus?, partial: String?, notCommand: String?, saved: Int?, line: String?) {
     this.status = status
     this.partial = partial
