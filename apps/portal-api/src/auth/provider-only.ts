@@ -27,14 +27,18 @@ export const PROVIDER_ONLY_MESSAGE =
   'This organization requires signing in through its identity provider. Sign out and sign in again with it.';
 
 /**
- * The 401 for a session this organization no longer accepts. `code` lets a
- * page say it in plain words, and `provider` names the one sign-in method
- * to use instead (its alias), so the page can send the person straight to it.
+ * The 401 for the emergency account used from an address that is not on its
+ * list. The page says so, without listing the allowed addresses.
  */
 export function emergencyAddressBody(): { statusCode: 401; code: 'emergency_address'; message: string } {
   return { statusCode: 401, code: 'emergency_address', message: PROVIDER_ONLY_MESSAGE };
 }
 
+/**
+ * The 401 for a session this organization no longer accepts. `code` lets a
+ * page say it in plain words, and `provider` names the one sign-in method
+ * to use instead (its alias), so the page can send the person straight to it.
+ */
 export function providerRequiredBody(alias: string | null): {
   statusCode: 401;
   code: 'provider_required';
