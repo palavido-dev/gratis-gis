@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: the web form page no longer says "Submitted" when a response is only saved on the device or the server refused it; it says which, with the reason. A response the server has accepted gives up the photo copies kept on the device, and finished rows are dropped after a week. The outbox, its statuses and its Try again button are translated and announced to screen readers, and the Receipts panel shows a load error with a Try again button instead of also saying there are no submissions.
+
+- Fixed: a form response queued on the device now sends the time zone it was captured in when the browser's background sync delivers it, not only when the page does (only a whole number of minutes within 14 hours is sent).
+
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 
 - Upgrading: one small database change runs on upgrade (three columns on the organization, for the new sign-in switch). New settings are listed in the lines below and are off by default. Defaults that change: `deploy.sh` now verifies the signed release manifest for every release tag and stops the upgrade if the check fails (it needs Docker and outbound access to github.com, tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev, and `GG_VERIFY_RELEASE=0` skips it); and request limits now count each signed-in person on their own (set `RATE_LIMIT_PER_PERSON=false` to count by address as before), Keycloak now records its own sign-in and admin events for 90 days (`KEYCLOAK_EVENTS_RETENTION_DAYS`). If you keep your own Caddyfile, copy the `servers` block and the `import` lines from `infra/Caddyfile`. The Keycloak, storage, Caddy and script-runner containers no longer hold the NET_RAW capability. `deploy.sh` and `restore-golden.sh` no longer reset the phone and plugin sign-in idle limit to 30 days on every run.
