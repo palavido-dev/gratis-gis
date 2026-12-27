@@ -405,19 +405,25 @@ private fun SketchDrawing(
     Surface(modifier = Modifier.fillMaxSize()) {
       Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Two rows, so that Done always has room: with Discard, Undo last stroke, Clear and Done in one row, a 360 dp wide
-        // phone (or a longer word in another language) left Done squeezed to nothing, and the drawing could not be saved.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          TextButton(onClick = { requestClose() }, modifier = Modifier.testTag("form.sketch.back.$path")) { Text(stringResource(R.string.form_sketch_discard)) }
-          Spacer(Modifier.weight(1f))
+        // phone (or a longer word in another language, or a large font) left Done squeezed to nothing, and the drawing
+        // could not be saved. Done is measured first and never gives way; the words around it are what wrap.
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          TextButton(onClick = { requestClose() }, modifier = Modifier.weight(1f, fill = false).testTag("form.sketch.back.$path")) {
+            Text(stringResource(R.string.form_sketch_discard))
+          }
           Button(onClick = { done() }, enabled = ready && !busy, modifier = Modifier.testTag("form.sketch.done.$path")) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.form_sketch_done))
           }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
           TextButton(
             onClick = { strokes.value = strokes.value.dropLast(1) },
             enabled = strokes.value.isNotEmpty() && !busy,
-            modifier = Modifier.testTag("form.sketch.undo.$path"),
+            modifier = Modifier.weight(1f, fill = false).testTag("form.sketch.undo.$path"),
           ) { Text(stringResource(R.string.form_sketch_undo)) }
           TextButton(
             onClick = { strokes.value = emptyList() },
