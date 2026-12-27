@@ -17,6 +17,7 @@ import {
   readRetiredIds,
   RETAINED_KEY,
 } from './submission-orphans.js';
+import { isKeyOfKind, keyMayBelongToOrg } from '../storage/object-keys.js';
 import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
@@ -268,10 +269,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // are pruned and re-registers only these; a key the client named
     // but was not issued is still stored in the answers, but never
     // registered on a layer by repair.
-    const verifiedAttachmentKeys = await this.grantedAttachmentKeys(
-      user.id,
-      cleanedResponse,
-    );
+    // Includes files kept from removed questions: this list is what
+    // lets the owner open them later (keptFile).
+    const verifiedAttachmentKeys = await this.grantedAttachmentKeys(user.id, response);
 
     // Plain insert, so only the request that actually wrote the row
     // counts as created. Two copies of one capture racing (two tabs
@@ -1213,6 +1213,58 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     return {
       filename: receiptFilename(form.title, row.id),
       bytes: renderSubmissionPdf(receipt),
+    };
+  }
+
+  /**
+   * A file kept from a removed question, for the form owner or an org
+   * admin. It is served only when the stored response lists it among
+   * the kept answers AND the server recorded it, when the response was
+   * stored, as a file the submitter was issued an upload for
+   * (verifiedAttachmentKeys); the key a client sent is never enough.
+   * The caller streams it from the form's own organization, so a key
+   * that belongs to another organization is refused there.
+   */
+  async keptFile(
+    formId: string,
+    submissionId: string,
+    key: string,
+    user: AuthUser,
+  ): Promise<{ storageKey: string; fileName: string; mime: string; orgId: string }> {
+    const form = await this.getVisibleForm(formId, user);
+    if (form.ownerId !== user.id && user.orgRole !== 'admin') {
+      throw new ForbiddenException(
+        'Only the form owner or an org admin can open kept files.',
+      );
+    }
+    const sub = await this.prisma.formSubmission.findFirst({
+      where: { id: submissionId, formId: form.id, orgId: form.orgId },
+      select: { response: true, verifiedAttachmentKeys: true },
+    });
+    const kept =
+      sub?.response && typeof sub.response === 'object' && !Array.isArray(sub.response)
+        ? (sub.response as Record<string, unknown>)[RETAINED_KEY]
+        : undefined;
+    const removed =
+      kept && typeof kept === 'object' ? (kept as { removed?: unknown }).removed : undefined;
+    const descriptor =
+      removed && typeof removed === 'object'
+        ? extractAttachments(removed as Record<string, unknown>).find((a) => a.key === key)
+        : undefined;
+    if (
+      !sub ||
+      !descriptor ||
+      !(sub.verifiedAttachmentKeys ?? []).includes(key) ||
+      !isKeyOfKind(key, 'feature-attachment') ||
+      !keyMayBelongToOrg(key, form.orgId)
+    ) {
+      throw new NotFoundException('File not found');
+    }
+    return {
+      storageKey: key,
+      fileName: descriptor.name,
+      mime: descriptor.mimeType,
+      orgId: form.orgId,
     };
   }
 
