@@ -141,6 +141,7 @@ class AuthSession(
   suspend fun completeSignIn(redirect: Url): TokenSet {
     val pending = store.loadPending() ?: throw SignInException("No sign-in in progress")
     store.savePending(null)
+    endUnknown = false
     val params = redirect.parameters
     params["error"]?.let { err ->
       // The text comes from whoever fired the redirect, so it is not shown.
@@ -201,6 +202,8 @@ class AuthSession(
       val refresh = held.refreshToken
       val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
       if (refresh == null || issuer == null) {
+        // Nothing to end it with: the browser may still hold the person's sign-in, so the next page is not opened the usual way.
+        endUnknown = true
         onEndSessionProblem("no refresh token or issuer")
       } else {
         // Kept until the server has taken it, so an end that never got through is tried again before the next sign-in page.
@@ -214,13 +217,17 @@ class AuthSession(
   @Volatile
   internal var endSessionJob: kotlinx.coroutines.Job? = null
 
+  /** Set when a sign-out had nothing to end the server session with. Cleared by the next completed sign-in. */
+  @Volatile
+  private var endUnknown = false
+
   /**
    * Before the sign-in page opens after a sign-out: finish ending the earlier session if that did not get through. True when
    * nothing of the earlier person is left at the sign-in server. False when it still could not be ended: the browser may then
    * still hold that person's sign-in, so the page must not be opened in the shared browser session (see [browserSignOutUrl]).
    */
   suspend fun prepareSignIn(): Boolean {
-    if (store.loadUnfinishedEnd() == null) return true
+    if (store.loadUnfinishedEnd() == null) return !endUnknown
     return finishUnfinishedEnd()
   }
 
