@@ -107,6 +107,10 @@ it warns you and asks a second time, because they cannot be recovered.
 
 ![Remove from this device confirmation](/help/android/collection-remove.png)
 
+If the collection has a saved utility network, the confirmation also asks
+whether to remove it. It is taken along by default. If another downloaded
+collection uses the same network, it stays and the app says so.
+
 ## Drafts
 
 A form you started and left shows under **Drafts** on the collection's

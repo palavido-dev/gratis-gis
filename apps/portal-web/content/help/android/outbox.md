@@ -45,15 +45,30 @@ which layer and when.
 - **Conflict**: someone else changed the feature before your edit
   arrived. These are under **Needs you**.
 
+### When a file is missing from the phone
+
+Now and then a record names a photo or file that is no longer on the
+phone. The app does not send the record without it behind your back. The row fails with a note that the
+file is missing on this phone, and shows **Send without the missing
+file**.
+
+Tap it and the app lists the questions that will lose their file, for
+example "These questions lose their file: Site photo. The rest of the
+record is sent." Tap **Send** to go on. Only that one record is changed,
+and every other answer is kept. If you would rather look for the file
+first, leave the row as it is.
+
 A photo the portal refuses (for example, the layer has attachments
 turned off) is listed under **Photos the portal refused**, with the
 reason. **Retry** puts it back in line. **Discard** deletes it from the
 phone (tap twice to confirm). It counts in the summary until you decide.
 
 **Sync now** sends everything waiting. Sending also happens in the
-background when a connection returns. Photos taken inside a form's photo
-question go up before the record, in the same send. Photos added to the
-record itself (its attachments) follow the record.
+background when a connection returns. A form's record goes up first and
+its photos follow it, so a photo that fails does not hold the record back.
+(A portal that is a few versions old, or a form with a required photo
+question, still sends the photos first.) Photos added to the record itself
+(its attachments) follow the record too.
 
 ## Resolving a conflict
 
@@ -76,5 +91,6 @@ the new version.
 
 ## If you sign out
 
-Signing out warns you if edits are waiting. Sending needs you to be
+Signing out warns you if edits are waiting, and says how many unfinished
+drafts stay on the phone under your account. Sending needs you to be
 signed in, and signing in again needs a connection.

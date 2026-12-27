@@ -75,7 +75,10 @@ Also supported:
 - **Signatures.** Draw, then **Save signature**. Clearing one asks first.
 - **Repeating groups.** **Add an entry** adds a block of questions, and
   **Remove entry** deletes one (it asks first, since it deletes the
-  photos inside).
+  photos and files inside). Photos, signatures, audio and files can be
+  answered inside an entry, on a new record and when you edit an
+  existing one. Each entry keeps its own files, so removing the middle
+  entry does not mix up the others.
 - **Image hotspots.** Tap the picture to place a point. A single-point question moves the point with each tap; one that allows more adds points in order and drops the oldest past the limit. Drag a point to fine-tune it, **Undo last point** takes the last one off, and **Clear** removes them all. With TalkBack, each point has actions to move or remove it, and the picture has **Add a point at the centre**.
 - **Location questions.** **Use my location** fills the latitude and
   longitude from your GPS position, or type them.
