@@ -59,6 +59,7 @@ function makeFakePrisma(opts: {
 }) {
   const txRef: { current: unknown } = { current: null };
   const fake = {
+    $queryRaw: jest.fn(async () => []),
     user: {
       findFirst: jest.fn(async ({ where }: { where: { username: string } }) => {
         return opts.localByUsername.get(where.username) ?? null;

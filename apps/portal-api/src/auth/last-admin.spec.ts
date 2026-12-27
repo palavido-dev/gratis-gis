@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { lowerAdminUnlessLast } from './last-admin.js';
+import { lowerAdminUnlessLast, withAdminFloor } from './last-admin.js';
 
 /** A tiny in-memory user table whose transactions run one at a time, as the advisory lock makes them. */
 function fakeDb(roles: Record<string, string>) {
@@ -64,5 +64,51 @@ describe('lowerAdminUnlessLast', () => {
     const db = fakeDb({ a: 'admin', e: 'admin' });
     await lowerAdminUnlessLast(db as never, { ...args('a'), emergencyUserId: 'e' });
     expect(db.user.count.mock.calls[0]![0]).toMatchObject({ where: { NOT: { id: 'e' } } });
+  });
+});
+
+describe('withAdminFloor', () => {
+  // The count here sees active admins, as the real query does.
+  const floorDb = (roles: Record<string, string>) => {
+    let chain: Promise<unknown> = Promise.resolve();
+    const user = {
+      count: jest.fn(async () => Object.values(roles).filter((r) => r === 'admin').length),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: { orgRole: string } }) => {
+        await new Promise((r) => setTimeout(r, 5));
+        roles[where.id] = data.orgRole;
+        return {};
+      }),
+    };
+    return {
+      user,
+      $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
+        const run = chain.then(() => fn({ $queryRaw: async () => [], user }));
+        chain = run.catch(() => undefined);
+        return run;
+      },
+    };
+  };
+  const lowerTo = (db: ReturnType<typeof floorDb>, id: string) =>
+    withAdminFloor(db as never, { orgId: 'o', guard: true }, (tx) =>
+      tx.user.update({ where: { id }, data: { orgRole: 'viewer' } }),
+    );
+
+  it('lets one of two admins be lowered and refuses the other, even at the same moment', async () => {
+    const roles: Record<string, string> = { a: 'admin', b: 'admin' };
+    const db = floorDb(roles);
+    const out = await Promise.allSettled([lowerTo(db, 'a'), lowerTo(db, 'b')]);
+    expect(out.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(Object.values(roles).filter((r) => r === 'admin')).toHaveLength(1);
+  });
+
+  it('refuses the only admin with the usual message', async () => {
+    const db = floorDb({ a: 'admin' });
+    await expect(lowerTo(db, 'a')).rejects.toThrow('Refusing to remove the last active admin');
+  });
+
+  it('counts nothing and still writes when the guard is off', async () => {
+    const db = floorDb({ a: 'viewer' });
+    await withAdminFloor(db as never, { orgId: 'o', guard: false }, async () => undefined);
+    expect(db.user.count).not.toHaveBeenCalled();
   });
 });

@@ -98,6 +98,7 @@ function setup(rows: Row[]) {
   };
   const owned = { items: 0, groups: 0 };
   const tx = {
+    $queryRaw: jest.fn(async () => []),
     user,
     apiKey: { updateMany: jest.fn(async () => ({ count: 0 })) },
     oauthGrant: { updateMany: jest.fn(async (_a: unknown) => ({ count: 1 })) },

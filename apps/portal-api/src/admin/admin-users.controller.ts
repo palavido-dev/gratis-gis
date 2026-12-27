@@ -41,6 +41,7 @@ import { keycloakAccountInOrg, keycloakOrgAttribute } from './keycloak-org.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
+import { withAdminFloor } from '../auth/last-admin.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -620,14 +621,8 @@ export class AdminUsersController {
       target !== null &&
       dto.orgRole !== undefined &&
       ROLE_RANK[dto.orgRole] < ROLE_RANK[target.orgRole];
-    if (target && demotes && dto.orgRole !== undefined) {
-      await this.prisma.user.update({
-        where: { id: target.id },
-        data: { orgRole: dto.orgRole },
-      });
-    }
-    if (target && patch.enabled === false) {
-      await disableLocalAccount(this.prisma, target.id);
+    if (target && ((demotes && dto.orgRole !== undefined) || patch.enabled === false)) {
+      await this.takeAccessAway(me, target, demotes ? dto.orgRole : undefined, patch.enabled === false);
     }
     if (target && (demotes || patch.enabled === false)) {
       this.authSync.invalidate(target.id);
@@ -778,7 +773,7 @@ export class AdminUsersController {
       }
       // Lock the account out locally before anything else, so a
       // failure further down never leaves working API keys behind.
-      await disableLocalAccount(this.prisma, local.id);
+      await this.takeAccessAway(me, local, undefined, true);
       this.authSync.invalidate(local.id);
     }
 
@@ -1202,10 +1197,9 @@ export class AdminUsersController {
     const demotes = dto.orgRole !== undefined && ROLE_RANK[dto.orgRole] < ROLE_RANK[target.orgRole];
     // Taking access away is written first, giving it back last, as in
     // the single-organization path.
-    if (demotes && dto.orgRole !== undefined) {
-      await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
+    if ((demotes && dto.orgRole !== undefined) || enabled === false) {
+      await this.takeAccessAway(me, target, demotes ? dto.orgRole : undefined, enabled === false);
     }
-    if (enabled === false) await disableLocalAccount(this.prisma, target.id);
     this.authSync.invalidate(target.id);
     if (dto.orgRole !== undefined && !demotes) {
       await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
@@ -1243,7 +1237,7 @@ export class AdminUsersController {
           `and ${ownedGroups} group(s). Reassign them to someone else first.`,
       );
     }
-    await disableLocalAccount(this.prisma, local.id);
+    await this.takeAccessAway(me, local, undefined, true);
     this.authSync.invalidate(local.id);
     try {
       await this.prisma.user.delete({ where: { id: local.id } });
@@ -1366,6 +1360,28 @@ export class AdminUsersController {
    * `intent.kind === 'delete'` is treated as a demote+disable; it
    * removes the user entirely so they no longer count as an admin.
    */
+  /**
+   * The local part of taking access away from a person: a lower role,
+   * a turned-off account, or both. For an admin it runs under the
+   * organization-wide admin lock and is refused when no other active admin
+   * would remain, so two administrators removing each other at the same
+   * moment cannot leave the organization with none.
+   */
+  private async takeAccessAway(
+    me: AuthUser,
+    target: { id: string; orgRole: OrgRole },
+    lowerTo: OrgRole | undefined,
+    disable: boolean,
+  ): Promise<void> {
+    const removesAdmin = target.orgRole === 'admin' && ((lowerTo !== undefined && lowerTo !== 'admin') || disable);
+    await withAdminFloor(this.prisma, { orgId: me.orgId, guard: removesAdmin }, async (tx) => {
+      if (lowerTo !== undefined) {
+        await tx.user.update({ where: { id: target.id }, data: { orgRole: lowerTo } });
+      }
+      if (disable) await disableLocalAccount({ $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) } as never, target.id);
+    });
+  }
+
   private async assertMutationAllowed(
     me: AuthUser,
     targetId: string,
