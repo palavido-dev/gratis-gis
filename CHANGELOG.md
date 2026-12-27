@@ -37,6 +37,13 @@ Field apps, shared phones (Android and iPhone)
 - Fixed: track logs now belong to the person who recorded them, are listed only to them and are removed with their other data when an organization clears a removed account. Someone else signing in ends a running recording, in the sign-in itself, and the track is saved under the person who made it. With nobody signed in the Track log switch says why it does nothing.
 - Fixed: a record's details and the parent a new record is linked to are read from the phone's copy only when the signed-in person downloaded it, and a collection's permissions are kept per person, so what another person's account was allowed is never applied to the next one. A clear of a removed account also removes its saved utility network copies.
 - Changed: when a portal starts answering at a new address, unsent work made at the old one is no longer hidden. After sign-in the app asks the new address about each collection and, only for those it knows and lets this account use as the work needs, asks the person once whether to send the work there. Nothing moves without a yes, and every record keeps its identity so a resend cannot make a duplicate. If the person leaves it, the Outbox keeps a quiet line with a way to send it later.
+Field apps (Android and iPhone)
+
+- Changed: signing out of a phone app now also ends that phone's session at the sign-in server, as a short background request that never delays signing out and is skipped with no connection.
+- Added: a managed setting `allow_gallery_copy` (default true) that turns off copying photos to the phone's gallery and hides the switch for it, the same on both phones. See docs/mobile-device-management.md.
+- Changed: a link or QR code for a portal this phone has not signed in to before now asks the person to confirm the address once, in plain words, before the sign-in page opens. Typed addresses, portals already used and managed phones are unchanged.
+- Changed: a plain http address now gets the "needs a secure (https) address" message on Android, and on release builds of the iPhone app.
+- Fixed: on iPhone, saved network copies, collection preview pictures and form pictures are now kept out of iCloud and computer backups with the rest of the app's files. Copies already on the phone are moved, not lost.
 
 - Fixed: Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
 

@@ -16,6 +16,7 @@ import io.ktor.http.parameters
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -46,6 +47,9 @@ class AuthSession(
   private val revocation: RevocationWatch? = null,
   /** Called once, when the portal has confirmed twice that the account was removed. The session is signed out after it. */
   private val onRevoked: () -> Unit = {},
+  /** Where the best-effort end of the sign-in server's session runs after a sign-out. Tests pass their own. */
+  private val endSessionScope: kotlinx.coroutines.CoroutineScope =
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
 ) : TokenProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -93,7 +97,7 @@ class AuthSession(
     if (config.issuer.trimEnd('/') != key) throw java.io.IOException("The sign-in server answered for a different address")
     // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
     // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
-    for (endpoint in listOfNotNull(config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint)) {
+    for (endpoint in listOfNotNull(config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint, config.revocationEndpoint)) {
       if (!SignInTrust.sameOrigin(key, endpoint)) throw java.io.IOException("The sign-in server points at another address")
     }
     discovered[key] = config
@@ -171,15 +175,52 @@ class AuthSession(
     return set
   }
 
-  /** Forget the session locally. The Keycloak offline session stays
-   *  revocable server-side; ending it from the device is later work. */
-  fun signOut() {
+  /**
+   * Forget the session on the phone, then ask the sign-in server to end it as well so a copy of the refresh token
+   * taken earlier stops working. The ask is best effort: it runs in the background with a short limit, never delays
+   * the sign-out, and is skipped with no connection. Pass [endAtServer] false when the server already refused
+   * the session or the account was removed.
+   */
+  fun signOut(endAtServer: Boolean = true) {
+    val held = _tokens.value
     // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
     revocation?.clear()
     synchronized(stateLock) {
       store.clear()
       store.savePending(null)
       _tokens.value = null
+    }
+    if (endAtServer && held != null) {
+      endSessionScope.launch { endServerSession(held) }
+    }
+  }
+
+  /** Revoke the refresh token at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. Never throws. */
+  internal suspend fun endServerSession(held: TokenSet) {
+    val refresh = held.refreshToken ?: return
+    val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return
+    try {
+      kotlinx.coroutines.withTimeout(END_SESSION_LIMIT_MS) {
+        val config = discover(issuer)
+        val endpoint = config.revocationEndpoint ?: config.endSessionEndpoint
+        if (endpoint != null) http.submitForm(
+          url = endpoint,
+          formParameters = parameters {
+            append("client_id", clientId)
+            if (endpoint == config.revocationEndpoint) {
+              append("token", refresh)
+              append("token_type_hint", "refresh_token")
+            } else {
+              append("refresh_token", refresh)
+            }
+          },
+        )
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      if (e is kotlinx.coroutines.TimeoutCancellationException) return
+      throw e
+    } catch (_: Exception) {
+      // Offline, refused or slow: the phone is signed out either way.
     }
   }
 
@@ -206,7 +247,7 @@ class AuthSession(
     try {
       onRevoked()
     } finally {
-      signOut()
+      signOut(endAtServer = false)
     }
   }
 
@@ -293,12 +334,12 @@ class AuthSession(
   /** Sign out only when [refresh] is still the stored session's refresh token. */
   private fun signOutIfStill(refresh: String): Boolean = synchronized(stateLock) {
     if (_tokens.value?.refreshToken != refresh) return@synchronized false
-    signOut()
+    signOut(endAtServer = false)
     true
   }
 
   private fun signOutAndNull(): String? {
-    signOut()
+    signOut(endAtServer = false)
     return null
   }
 
@@ -325,6 +366,7 @@ class AuthSession(
     const val CLIENT_ID = "field-app"
     const val REDIRECT_URI = "gratisgis://auth-callback"
     const val SCOPES = "openid offline_access"
+    const val END_SESSION_LIMIT_MS = 5_000L
   }
 }
 

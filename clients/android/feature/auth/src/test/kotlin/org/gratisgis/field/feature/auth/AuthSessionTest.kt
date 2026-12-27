@@ -335,7 +335,7 @@ class AuthSessionTest {
         req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
         else -> {
           // The person signs out while the refresh request is on the wire.
-          session.signOut()
+          session.signOut(endAtServer = false)
           respond(tokenJson(jwt(sub = "old"), refresh = "r2"), HttpStatusCode.OK, jsonHeaders)
         }
       }
@@ -356,7 +356,7 @@ class AuthSessionTest {
         req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
         req.form()["grant_type"] == "refresh_token" -> {
           // Someone else signs in while the old refresh is in flight, then the old one is refused.
-          session.signOut()
+          session.signOut(endAtServer = false)
           val url = session.beginSignIn(session.discover(issuer))
           val state = url.parameters["state"]!!
           session.completeSignIn(Url("gratisgis://auth-callback?code=c&state=$state"))
@@ -396,5 +396,62 @@ class AuthSessionTest {
     val session = AuthSession(store, engine = engine, clock = { 5_000_000L })
     assertNull(session.refreshAccessToken())
     assertTrue(session.isSignedIn)
+  }
+
+  @Test
+  fun signOutAsksTheSignInServerToRevokeTheRefreshToken() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var revoked: Map<String, String>? = null
+    val withRevocation = discovery.replace(
+      "\"jwks_uri\"",
+      "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+    )
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/revoke") -> {
+          revoked = req.form()
+          respond("", HttpStatusCode.OK)
+        }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    assertFalse(session.isSignedIn)
+    assertNull(store.load())
+    assertEquals("r1", revoked?.get("token"))
+    assertEquals("refresh_token", revoked?.get("token_type_hint"))
+    assertEquals(AuthSession.CLIENT_ID, revoked?.get("client_id"))
+  }
+
+  @Test
+  fun signOutStillWorksWhenTheSignInServerCannotBeReached() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    val engine = MockEngine { throw java.io.IOException("offline") }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    assertFalse(session.isSignedIn)
+    assertNull(store.load())
+  }
+
+  @Test
+  fun aSessionTheServerAlreadyRefusedIsNotRevokedAgain() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var logouts = 0
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/logout") -> { logouts++; respond("", HttpStatusCode.OK) }
+        else -> respond("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest, jsonHeaders)
+      }
+    }
+    val session = AuthSession(store, engine = engine, clock = { 5_000_000L }, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    assertNull(session.accessToken())
+    assertFalse(session.isSignedIn)
+    assertEquals(0, logouts)
   }
 }

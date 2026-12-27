@@ -27,8 +27,11 @@ import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
 import org.gratisgis.field.feature.auth.SignInTrust
 
-/** The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal. */
-data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?)
+/**
+ * The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal.
+ * [fromLink]: the address came from a link or QR code for a portal this phone has not used before, with nothing else to show.
+ */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?, val fromLink: Boolean = false)
 
 /**
  * Connect to a portal, sign in, list data_collection items.
@@ -177,7 +180,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
       return
     }
-    if (!signedIn && !same) _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    if (!signedIn && !same) {
+      addressFromLink = SignInAddress.normalize(link.portal).lowercase()
+      _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    }
     _state.update { it.copy(pendingLink = link, error = null) }
     if (signedIn) loadCollections()
   }
@@ -397,6 +403,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setPortalUrl(url: String) {
     if (_state.value.portalLocked) return
+    // Typing or picking an address is the person's own choice, so it is no longer "from a link".
+    if (SignInAddress.normalize(url).lowercase() != addressFromLink) addressFromLink = null
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
@@ -409,6 +417,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   )
 
   private var held: HeldSignIn? = null
+
+  /** The portal address a link or QR code filled in, until the person changes it or signs in. */
+  private var addressFromLink: String? = null
 
   /**
    * Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first.
@@ -432,10 +443,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val info = app.discover(url)
         val config = app.auth.discover(info.auth.issuer)
-        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
+        // A managed phone is pointed at its portal by the organization, so a link adds no step there.
+        val fromLink = addressFromLink == url.lowercase() && app.managedConfig().portalUrl == null
+        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url), fromLink)) {
           held = HeldSignIn(url, info, config, local)
           val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
-          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
+          val issuerHost = SignInTrust.host(info.auth.issuer)
+          val onlyNew = apiHost == null && issuerHost == SignInTrust.host(url)
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), issuerHost, apiHost, fromLink = onlyNew)) }
         } else {
           open(url, info, config, local)
         }
@@ -456,6 +471,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   fun confirmSignIn() {
     val h = held ?: return
     held = null
+    addressFromLink = null
     _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
     viewModelScope.launch {
       try {
