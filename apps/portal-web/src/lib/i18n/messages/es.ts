@@ -4907,6 +4907,20 @@ export const es: Partial<CatalogShape> = {
     mismatchGo:
       'Ir a su organización',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'el proveedor de identidad de su organización',
+    refusedProviderTitle: 'Inicie sesión con el proveedor de su organización',
+    refusedProviderBody: 'Su organización ahora exige iniciar sesión con {provider}. Esta sesión no se inició a través de {provider}, por lo que ya no se puede usar.',
+    refusedEmergencyTitle: 'La cuenta de emergencia no se puede usar desde aquí',
+    refusedEmergencyBody: 'La cuenta de emergencia no se puede usar desde esta red. Inicie sesión desde una red permitida o a través del proveedor de su organización.',
+    refusedProviderGo: 'Cerrar sesión y continuar con {provider}',
+    refusedDisabledTitle: 'Su cuenta se ha desactivado',
+    refusedDisabledBody: 'Su cuenta se ha desactivado. Póngase en contacto con su administrador.',
+    refusedDeletedTitle: 'Su cuenta se ha eliminado',
+    refusedDeletedBody: 'Su cuenta se ha eliminado. Póngase en contacto con su administrador.',
+    refusedUnavailableTitle: 'Esta organización no está disponible en este momento',
+    refusedUnavailableBody: 'Inténtelo de nuevo más tarde o póngase en contacto con su administrador.',
+    refusedNotAttachedTitle: 'Su cuenta no está asociada a una organización',
+    refusedNotAttachedBody: 'Póngase en contacto con su administrador para que lo agregue.',
     mismatchSignOut:
       'Cerrar sesión',
     notFoundTitle:
