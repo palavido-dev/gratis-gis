@@ -141,9 +141,52 @@ enum AddressMove {
         return writes + other + (await keptEditCount(db: db, scope: scope, from: from, collectionId: collectionId))
     }
 
+    /// Where a kept edit would be filed under `scope`'s address: the same record, this person, the current portal. Nil for a key that
+    /// is not this person's or already is under the current address.
+    static func counterpart(of key: String, scope: AccountScope) -> String? {
+        guard key.hasPrefix("editdraft/") else { return nil }
+        let rest = String(key.dropFirst("editdraft/".count))
+        guard let at = rest.range(of: "/\(scope.userId)/"), at.lowerBound > rest.startIndex,
+              String(rest[rest.startIndex..<at.lowerBound]) != scope.portal else { return nil }
+        return EditDraft.prefix(scope: scope) + String(rest[at.upperBound...])
+    }
+
+    /// The address and number of records that have another version of their kept edit filed under an earlier address.
+    struct OtherVersions: Equatable {
+        let from: String
+        let records: Int
+    }
+
+    static func otherVersions(db: FieldDatabase, scope: AccountScope) async -> OtherVersions? {
+        let keys = (try? await db.keptEditKeys()) ?? []
+        var froms: [String] = []
+        for key in keys where key.hasPrefix("editdraft/") {
+            let rest = String(key.dropFirst("editdraft/".count))
+            guard let at = rest.range(of: "/\(scope.userId)/"), at.lowerBound > rest.startIndex else { continue }
+            let from = String(rest[rest.startIndex..<at.lowerBound])
+            if from != scope.portal, !froms.contains(from) { froms.append(from) }
+        }
+        for from in froms {
+            let count = ((try? await db.otherVersions(userId: scope.userId, from: from, to: scope.portal)) ?? []).count
+            if count > 0 { return OtherVersions(from: from, records: count) }
+        }
+        return nil
+    }
+
+    /// Trade the versions, so the person can open the other one. Trading again undoes it; nothing is deleted.
+    static func switchVersions(db: FieldDatabase, scope: AccountScope, from: String, now: Date = Date()) async -> Int {
+        (try? await db.swapOtherVersions(userId: scope.userId, from: from, to: scope.portal,
+                                         at: ISO8601DateFormatter().string(from: now))) ?? 0
+    }
+
     private static func filed(db: FieldDatabase, scope: AccountScope) async -> [FiledElsewhere] {
         let rows = (try? await db.filedElsewhere(userId: scope.userId, portal: scope.portal)) ?? []
-        let keys = (try? await db.keptEditKeys()) ?? []
+        // A kept edit whose record already has one under the current address is another version, not work to move: it stays put.
+        var keys: [String] = []
+        for key in (try? await db.keptEditKeys()) ?? [] {
+            if let other = counterpart(of: key, scope: scope), (try? await db.keptEdit(id: other)) != nil { continue }
+            keys.append(key)
+        }
         var seen = Set<FiledElsewhere>()
         return (rows + keptEditPairs(keys, userId: scope.userId, portal: scope.portal)).filter { seen.insert($0).inserted }
     }

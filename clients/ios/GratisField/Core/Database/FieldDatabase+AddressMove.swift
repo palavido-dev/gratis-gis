@@ -113,9 +113,60 @@ extension FieldDatabase {
             try db.execute(sql: """
                 UPDATE OR IGNORE form SET id = ?1 || substr(id, length(?2) + 1) WHERE substr(id, 1, length(?2)) = ?2
                 """, arguments: [newPrefix, oldPrefix])
-            // A kept edit that already existed under the new name wins; the old copy would be offered again at every sign-in.
-            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldPrefix])
+            // What is left under the old name already has a kept edit under the new one. The same text is a plain copy and goes.
+            // A different text is another version of that record's edit: it stays where it is, never deleted, and the Outbox says so.
+            let left = try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldPrefix])
+            for old in left {
+                let key = newPrefix + String(old.id.dropFirst(oldPrefix.count))
+                if let current = try FormRecord.fetchOne(db, key: key), current.schemaJson == old.schemaJson {
+                    _ = try FormRecord.deleteOne(db, key: old.id)
+                }
+            }
             return true
+        }
+    }
+
+    func keptEdit(id: String) async throws -> FormRecord? {
+        try await queue.read { db in try FormRecord.fetchOne(db, key: id) }
+    }
+
+    /// One record with a different kept edit under each address: `oldKey` under the earlier one, `newKey` under the current one.
+    struct OtherVersion: Equatable {
+        let oldKey: String
+        let newKey: String
+    }
+
+    /// The records of `userId` that have a kept edit under `from` and a different kept edit under `to`.
+    func otherVersions(userId: String, from: String, to: String) async throws -> [OtherVersion] {
+        try await queue.read { db in try Self.otherVersions(db, userId: userId, from: from, to: to) }
+    }
+
+    private static func otherVersions(_ db: Database, userId: String, from: String, to: String) throws -> [OtherVersion] {
+        let oldRoot = EditDraft.prefix(scope: AccountScope(userId: userId, portal: from))
+        let newRoot = EditDraft.prefix(scope: AccountScope(userId: userId, portal: to))
+        let rows = try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldRoot])
+        return try rows.compactMap { old in
+            let key = newRoot + String(old.id.dropFirst(oldRoot.count))
+            guard let current = try FormRecord.fetchOne(db, key: key), current.schemaJson != old.schemaJson else { return nil }
+            return OtherVersion(oldKey: old.id, newKey: key)
+        }
+    }
+
+    /// Trade the two versions of each such record, so the one that was kept aside becomes the one the record opens with.
+    func swapOtherVersions(userId: String, from: String, to: String, at: String) async throws -> Int {
+        try await queue.write { db in
+            let pairs = try Self.otherVersions(db, userId: userId, from: from, to: to)
+            for pair in pairs {
+                guard var old = try FormRecord.fetchOne(db, key: pair.oldKey), var current = try FormRecord.fetchOne(db, key: pair.newKey) else { continue }
+                let oldJson = old.schemaJson
+                old.schemaJson = current.schemaJson
+                old.cachedAt = at
+                current.schemaJson = oldJson
+                current.cachedAt = at
+                try old.update(db)
+                try current.update(db)
+            }
+            return pairs.count
         }
     }
 }

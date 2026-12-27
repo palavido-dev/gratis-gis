@@ -134,6 +134,19 @@ struct OutboxScreen: View {
                         .accessibilityIdentifier("outbox.filed_elsewhere_review")
                 }
             }
+            // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which to open.
+            if let other = app.addressOtherVersion {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_other_version"), other.records,
+                                          URL(string: other.from)?.host ?? other.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.other_version")
+                    Spacer()
+                    Button("outbox_other_version_switch") { Task { await app.switchToOtherVersion() } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.other_version_switch")
+                }
+            }
         }
         .task { await app.refreshAddressWaiting() }
         .padding(.horizontal, Spacing.s12).padding(.top, Spacing.s12)
