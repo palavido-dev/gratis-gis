@@ -107,6 +107,17 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("e")?.multi, false)
     }
 
+    func testAnImageHotspotKeepsItsPictureAndPointLimit() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[{"id":"h","type":"image-hotspot","label":"Spot","imageUrl":"/uploads/plan.png","alt":"A plan","maxPoints":3}]}
+        """))
+        let h = model.find("h")
+        XCTAssertEqual(h?.kind, .imageHotspot)
+        XCTAssertEqual(h?.imageUrl, "/uploads/plan.png")
+        XCTAssertEqual(h?.alt, "A plan")
+        XCTAssertEqual(h?.maxPoints, 3)
+    }
+
     func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
         let model = FormModelParser.parse(obj("""
         {"title":"T","questions":[

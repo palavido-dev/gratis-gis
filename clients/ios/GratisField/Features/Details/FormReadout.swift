@@ -37,6 +37,8 @@ struct ReadoutWords {
     let notSet: String
     /// What a stored file with no name is called.
     var unnamedFile = "File"
+    /// An image hotspot's answer: how many points are placed, and how many the question allows.
+    var points: (Int, Int) -> String = { n, max in "\(n) / \(max)" }
     let photos: (Int) -> String
 }
 
@@ -125,6 +127,9 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
+        case .imageHotspot:
+            let placed = HotspotPoints.read(answer)
+            shown = placed.isEmpty ? "" : words.points(placed.count, HotspotPoints.limit(q))
         case .imageChoice:
             shown = q.multi ? AnswerCodec.toChoices(answer).map { label(q, $0) }.joined(separator: ", ") : label(q, AnswerCodec.toText(answer))
         case .selectMany, .ranking:

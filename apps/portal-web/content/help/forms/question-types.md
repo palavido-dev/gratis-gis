@@ -169,17 +169,17 @@ apps. Today a few do not:
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
 | Matrix (all four kinds) | yes | not yet |
-| Image hotspot, sketch | yes | not yet |
+| Sketch | yes | not yet |
 | Video | yes | not yet |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 
-Image choice and image work on the web and in both phone apps. A phone
+Image choice, image and image hotspot work on the web and in both phone apps. A phone
 shows a picture it has fetched once with no connection, but only for a
 picture the form gets at an `https` address (or one kept on the portal
 or typed in as a `data:` picture). A picture at an `http` address shows
 as **Picture not available** on a phone, and an image choice can still
-be answered by its label.
+be answered by its label. An image hotspot needs its picture to place a point, so on a phone with no connection and no copy of the picture it says so and cannot be answered until the picture is there (downloading the collection keeps it).
 
 On a phone, a question it cannot answer says **Fill this question on
 the web**. If that question is required, the form cannot be sent from

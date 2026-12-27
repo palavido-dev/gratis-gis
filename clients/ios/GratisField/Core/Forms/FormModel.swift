@@ -23,6 +23,8 @@ enum QuestionKind: Hashable {
     case imageChoice
     /// A picture with an optional caption. No answer.
     case imageDisplay
+    /// Points placed on a picture: the answer is a list of {x, y} fractions of the picture's width and height.
+    case imageHotspot
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
@@ -79,6 +81,8 @@ struct FormQuestion: Equatable {
     /// An image display's picture address as the author wrote it, and its alternate text (its caption is `caption`).
     var imageUrl: String?
     var alt: String?
+    /// An image hotspot's cap on how many points may be placed; nil reads as 1.
+    var maxPoints: Int?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
@@ -220,6 +224,7 @@ enum FormModelParser {
         question.maxSelected = int(q["maxSelected"])
         question.imageUrl = str(q["imageUrl"])
         question.alt = str(q["alt"])
+        question.maxPoints = int(q["maxPoints"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
@@ -263,6 +268,7 @@ enum FormModelParser {
         // An image choice has no pick list, so it is drawn as the web draws it, empty or not.
         case "image-choice": return .imageChoice
         case "image-display": return .imageDisplay
+        case "image-hotspot": return .imageHotspot
         case "hidden": return .skipped
         // A calculated value on an otherwise unsupported type is still just a value to show.
         default: return hasCalculate ? .calculated : .unsupported
