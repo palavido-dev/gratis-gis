@@ -26,6 +26,7 @@ describe('AdminSecurityController provider-only switch', () => {
     apiKey: { count: jest.fn(async () => 3), updateMany: jest.fn(async () => ({ count: 3 })) },
     oauthGrant: { count: jest.fn(async () => 2), updateMany: jest.fn(async () => ({ count: 2 })) },
     user: {
+      findMany: jest.fn(async () => users.filter((u) => u.orgRole === 'admin').map((u) => ({ username: u.username }))),
       findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
         users.find((u) => u.username === where.username || u.id === where.id) ?? null,
       ),
