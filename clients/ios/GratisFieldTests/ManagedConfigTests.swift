@@ -86,4 +86,12 @@ final class ManagedConfigTests: XCTestCase {
         XCTAssertEqual(m.portalUrl, "https://mine.example.org")
         XCTAssertFalse(m.portalLocked)
     }
+
+    func testGalleryCopiesAreAllowedUnlessTurnedOff() {
+        XCTAssertTrue(ManagedConfig.parse([:]).allowGalleryCopy)
+        XCTAssertFalse(ManagedConfig.parse(["allow_gallery_copy": false]).allowGalleryCopy)
+        XCTAssertFalse(ManagedConfig.parse(["allow_gallery_copy": " FALSE "]).allowGalleryCopy)
+        XCTAssertTrue(ManagedConfig.parse(["allow_gallery_copy": true]).allowGalleryCopy)
+        XCTAssertTrue(ManagedConfig.parse(["allow_gallery_copy": "maybe"]).allowGalleryCopy)
+    }
 }
