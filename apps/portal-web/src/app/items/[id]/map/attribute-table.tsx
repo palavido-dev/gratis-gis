@@ -706,6 +706,9 @@ export function AttributeTable({
     asOfTime,
   ]);
 
+  // The count does not depend on where the map is, so panning does not ask
+  // again: only whether there is a map area at all, the filter and the data.
+  const hasMapBbox = mapBbox !== null && mapBbox !== undefined;
   // The whole-layer count, asked only while the table is limited to the map
   // area and nothing narrows it further that the count route cannot take.
   useEffect(() => {
@@ -716,7 +719,7 @@ export function AttributeTable({
       !serverItemId ||
       !serverLayerKey ||
       !extentOnly ||
-      !mapBbox ||
+      !hasMapBbox ||
       debouncedQuery.trim().length > 0 ||
       entityIdsForServer
     ) {
@@ -752,7 +755,7 @@ export function AttributeTable({
     reloadNonce,
     reloadToken,
     extentOnly,
-    mapBbox,
+    hasMapBbox,
     debouncedQuery,
     entityIdsForServer,
     whereForServer,
