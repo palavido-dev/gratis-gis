@@ -51,7 +51,7 @@ import java.util.Locale
 
 /** What the voice strip on a form shows. */
 @Stable
-class VoiceInputState internal constructor(private val mic: VoiceMic, private val isSession: Boolean, private val toggle: () -> Unit) {
+class VoiceInputState(private val mic: VoiceMic, private val isSession: Boolean, private val toggle: () -> Unit) {
   val active: Boolean get() = mic.active
   val status: SpeechStatus? get() = mic.status
 

@@ -66,6 +66,16 @@ class VoiceMic(private val context: Context) {
     main.postDelayed(clearSaved, SAVED_MS)
   }
 
+  /** Sets what the strips show without a recognizer, so a picture of each state can be taken. Not used by the app. */
+  fun showForPreview(status: SpeechStatus?, partial: String?, notCommand: String?, saved: Int?, line: String?) {
+    this.status = status
+    this.partial = partial
+    this.notCommand = notCommand
+    this.savedNotice = saved
+    lines.clear()
+    if (line != null) lines.add(line)
+  }
+
   fun showNotCommand(text: String?) {
     main.removeCallbacks(clearNotCommand)
     notCommand = text?.takeIf { it.isNotBlank() }
