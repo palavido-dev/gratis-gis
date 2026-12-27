@@ -142,10 +142,11 @@ fun FeatureHost(
 
       FeatureMode.Edit -> {
         // The edit in progress, kept in saved state so a killed process does not lose it.
+        // A long edit stays out of saved state (see SavedEditText): the database copy brings it back after the app is ended.
         var heldEdit by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
         val vm: FeatureEditViewModel = viewModel(
           key = "feature-edit:${ref.openId}",
-          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = it } } },
+          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = SavedEditText.of(it) } } },
         )
         val st by vm.state.collectAsStateWithLifecycle()
         var askDiscard by remember { mutableStateOf(false) }
@@ -213,6 +214,7 @@ fun FeatureHost(
               onRemovePhoto = vm::removePhoto,
               onSaveSignature = vm::saveSignature,
               storedFiles = { question -> st.storedFiles[question].orEmpty() },
+              lockedRepeats = st.lockedRepeats,
               onRemoveStored = vm::removeStored,
               onAddEntry = vm::addEntry,
               onRemoveEntry = vm::removeEntry,
@@ -223,6 +225,7 @@ fun FeatureHost(
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
               },
               loadPicture = { address, edge -> app.pictures.bitmap(address, edge) },
+              sketchDrafts = vm.sketchDrafts,
             ),
             busy = st.busy,
             message = st.message,

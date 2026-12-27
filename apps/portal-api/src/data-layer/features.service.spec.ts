@@ -123,7 +123,8 @@ function makePrisma(fields: unknown[] | null) {
     updatedAt = new Date(updatedAt.getTime() + 1);
     return { count: 1 };
   });
-  return { item: { findFirst, findMany, updateMany } };
+  // No form is linked to the layer, so no map answer rules apply.
+  return { item: { findFirst, findMany, updateMany }, $queryRaw: jest.fn(async () => []) };
 }
 
 function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFormPhotos: jest.Mock }) {

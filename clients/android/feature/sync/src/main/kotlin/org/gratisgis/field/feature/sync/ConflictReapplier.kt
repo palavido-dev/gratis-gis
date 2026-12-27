@@ -35,6 +35,9 @@ sealed interface ReapplyOutcome {
  * already has. The record was not changed (the new photos may already be on the portal). The Outbox says so in the person's
  * language.
  */
+/** The write holds the stand-in for a picture too big for this phone: sending it would overwrite the real picture on the portal. */
+class StandInNotSent : IllegalStateException("The write holds a picture too big for this phone, so it was not sent.")
+
 class LiveRecordUnreadable : IllegalStateException("The photos this record already has could not be read, so the record was not changed.")
 
 /**
@@ -94,6 +97,7 @@ class ConflictReapplier(
           }
           // A placeholder still in the write means a file for it is missing: it is not sent without the photo.
           if (PendingFiles.hasAny(properties)) throw MissingFile.failure()
+          if (org.gratisgis.field.core.engine.OversizedInline.containsMarker(properties)) throw StandInNotSent()
           portal.patchFeature(
             row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,
             baseObservationId = plan.baseObservationId,
@@ -102,12 +106,14 @@ class ConflictReapplier(
         }
         is ConflictReapplyPlan.Delete ->
           portal.deleteFeature(row.dataLayerId, row.layerKey, plan.featureId, baseObservationId = plan.baseObservationId, dataCollectionId = row.collectionId)
-        is ConflictReapplyPlan.Post ->
+        is ConflictReapplyPlan.Post -> {
+          if (org.gratisgis.field.core.engine.OversizedInline.containsMarker(plan.properties)) throw StandInNotSent()
           portal.insertFeatures(
             row.dataLayerId, row.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, plan.properties))),
             dataCollectionId = row.collectionId,
           )
+        }
       }
     } catch (e: PortalError.Conflict) {
       if (e.code != "feature-conflict") throw e

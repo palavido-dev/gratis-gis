@@ -57,7 +57,7 @@ describe('restamping saved forms', () => {
     const rows = [row('f1'), row('f2', 'o2')];
     const { db } = fixture(rows);
     const r = await restampForms(db);
-    expect(r).toEqual({ changed: 2, failed: 0, perOrg: { o1: 1, o2: 1 } });
+    expect(r).toEqual({ changed: 2, failed: 0, failedIds: [], perOrg: { o1: 1, o2: 1 } });
     expect(rows[0]!.data.requiredEngineVersion).toBeGreaterThan(1);
   });
 
@@ -83,12 +83,13 @@ describe('restamping saved forms', () => {
     expect(rows[0]!.data.requiredEngineVersion).toBe(1);
     expect(r.changed).toBe(0);
     expect(r.failed).toBe(1);
+    expect(r.failedIds).toHaveLength(1);
   });
 
   it('does not touch a form whose stamp is already right, or one that is not shaped like a form', async () => {
     const rows = [current('f1'), row('f2', 'o1', { note: 'no questions' })];
     const { db } = fixture(rows);
-    expect(await restampForms(db)).toEqual({ changed: 0, failed: 0, perOrg: {} });
+    expect(await restampForms(db)).toEqual({ changed: 0, failed: 0, failedIds: [], perOrg: {} });
     expect(db.setFormStamp).not.toHaveBeenCalled();
   });
 

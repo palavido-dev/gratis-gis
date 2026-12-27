@@ -97,6 +97,9 @@ data class FeatureEntity(
   val cachedAt: String,
 )
 
+/** The key of a cached feature, read without its JSON. */
+data class FeatureKey(val collectionId: String, val dataLayerId: String, val layerKey: String, val globalId: String)
+
 /** A bound form's schema, fetched with the collection. */
 @Entity(tableName = "form")
 data class FormEntity(

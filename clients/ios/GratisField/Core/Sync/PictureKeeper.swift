@@ -28,6 +28,7 @@ enum PictureRefs {
             for q in el?.arrayValue ?? [] {
                 switch q["type"]?.stringValue {
                 case "image-display", "image-hotspot": add(q["imageUrl"])
+                case "sketch": add(q["backgroundImageUrl"])
                 case "image-choice": for c in q["choices"]?.arrayValue ?? [] { add(c["imageUrl"]) }
                 default: break
                 }

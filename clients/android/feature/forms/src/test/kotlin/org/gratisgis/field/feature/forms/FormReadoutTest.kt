@@ -139,4 +139,12 @@ class FormReadoutTest {
     val rows = FormReadout.rows(m.questions, response, emptyMap(), words)
     assertEquals(listOf("Yes", "Ana Ruiz", "1 Main St, Reston, 20190"), rows.map { it.value })
   }
+
+  @Test
+  fun anAnswerThatIsOnlyTheStandInForATooLargePictureReadsAsTooLargeInAnyQuestion() {
+    val response = Json.parseToJsonElement("""{"name":"${org.gratisgis.field.core.engine.OversizedInline.MARKER}","flag":true}""").jsonObject
+    val rows = FormReadout.rows(model.questions, response, emptyMap(), words)
+    assertEquals("Too large for this phone", rows.first { it.id == "name" }.value)
+    assertEquals(false, rows.any { it.value.contains("gratisgis:") })
+  }
 }

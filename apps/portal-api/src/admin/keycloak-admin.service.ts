@@ -110,6 +110,11 @@ export interface KeycloakUserUpdateInput {
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 
+/** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
+function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+}
+
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
 
@@ -380,7 +385,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
     let res: Response;
     try {
-      res = await fetch(tokenUrl, {
+      res = await keycloakFetch(tokenUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body,
@@ -437,7 +442,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     qs.set('first', String(opts.first ?? 0));
     qs.set('max', String(opts.max ?? 100));
     qs.set('briefRepresentation', 'false');
-    const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -464,7 +469,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   async listServiceAccountUsernames(): Promise<Set<string>> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
-    const res = await fetch(this.adminUrl('/clients?first=0&max=1000'), {
+    const res = await keycloakFetch(this.adminUrl('/clients?first=0&max=1000'), {
       headers,
     });
     if (!res.ok) {
@@ -479,7 +484,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const names = new Set<string>();
     for (const c of clients) {
       if (!c.serviceAccountsEnabled) continue;
-      const saRes = await fetch(
+      const saRes = await keycloakFetch(
         this.adminUrl(`/clients/${c.id}/service-account-user`),
         { headers },
       );
@@ -511,7 +516,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       max: '1',
       briefRepresentation: 'true',
     });
-    const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -543,7 +548,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         ['max', '5'],
         ['briefRepresentation', 'false'],
       ]);
-      const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
+      const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       });
@@ -572,7 +577,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       max: '1',
       briefRepresentation: 'true',
     });
-    const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -589,7 +594,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     opts: { timeoutMs?: number } = {},
   ): Promise<KeycloakUserRep> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
       headers: { authorization: `Bearer ${token}` },
       ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     });
@@ -630,7 +635,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       attributes,
       ...(input.requiredActions ? { requiredActions: input.requiredActions } : {}),
     };
-    const res = await fetch(this.adminUrl('/users'), {
+    const res = await keycloakFetch(this.adminUrl('/users'), {
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
@@ -716,7 +721,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         new Set([...(current.requiredActions ?? []), 'VERIFY_EMAIL']),
       );
     }
-    const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
       method: 'PUT',
       headers: {
         authorization: `Bearer ${token}`,
@@ -737,7 +742,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
   async deleteUser(id: string): Promise<void> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
+    const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}`), {
       method: 'DELETE',
       headers: { authorization: `Bearer ${token}` },
     });
@@ -757,7 +762,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     actions: Array<'UPDATE_PASSWORD' | 'VERIFY_EMAIL' | 'UPDATE_PROFILE'>,
   ): Promise<void> {
     const token = await this.getAccessToken();
-    const res = await fetch(
+    const res = await keycloakFetch(
       this.adminUrl(`/users/${encodeURIComponent(id)}/execute-actions-email`),
       {
         method: 'PUT',
@@ -809,7 +814,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
     };
-    const res = await fetch(this.adminUrl(''), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    const res = await keycloakFetch(this.adminUrl(''), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
     if (!res.ok) throw new BadGatewayException(`Could not read the realm (${res.status}).`);
     const realm = (await res.json()) as {
       passwordPolicy?: string | null;
@@ -820,7 +825,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (attrs[PASSWORD_POLICY_MARK] !== undefined) return false;
     // Keycloak replaces the whole attribute map on a realm update, so every
     // attribute read above goes back with the mark added.
-    const put = await fetch(this.adminUrl(''), {
+    const put = await keycloakFetch(this.adminUrl(''), {
       method: 'PUT',
       headers,
       signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
@@ -873,7 +878,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // merges it into the existing RealmRepresentation, so we don't have
     // to GET-then-PUT. Sending only smtpServer keeps unrelated fields
     // (login flows, themes, etc) untouched.
-    const res = await fetch(this.adminUrl(''), {
+    const res = await keycloakFetch(this.adminUrl(''), {
       method: 'PUT',
       headers: {
         authorization: `Bearer ${token}`,
@@ -929,7 +934,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // 1. Find the admin client by clientId env var, get its
     //    service-account user id.
     const clientId = this.adminClientId!;
-    const clientsRes = await fetch(
+    const clientsRes = await keycloakFetch(
       this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
       { headers },
     );
@@ -945,7 +950,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       );
     }
     const clientUuid = clients[0]!.id;
-    const saRes = await fetch(
+    const saRes = await keycloakFetch(
       this.adminUrl(`/clients/${clientUuid}/service-account-user`),
       { headers },
     );
@@ -958,7 +963,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const saUser = (await saRes.json()) as { id: string };
 
     // 2. Find the realm-management client (built into Keycloak).
-    const rmRes = await fetch(
+    const rmRes = await keycloakFetch(
       this.adminUrl(`/clients?clientId=realm-management`),
       { headers },
     );
@@ -976,7 +981,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       'view-identity-providers',
       'manage-identity-providers',
     ];
-    const existingRes = await fetch(
+    const existingRes = await keycloakFetch(
       this.adminUrl(
         `/users/${saUser.id}/role-mappings/clients/${rmClientUuid}`,
       ),
@@ -995,7 +1000,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
     const roles: Array<{ id: string; name: string }> = [];
     for (const name of missing) {
-      const roleRes = await fetch(
+      const roleRes = await keycloakFetch(
         this.adminUrl(`/clients/${rmClientUuid}/roles/${name}`),
         { headers },
       );
@@ -1004,7 +1009,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }
       roles.push((await roleRes.json()) as { id: string; name: string });
     }
-    const grantRes = await fetch(
+    const grantRes = await keycloakFetch(
       this.adminUrl(
         `/users/${saUser.id}/role-mappings/clients/${rmClientUuid}`,
       ),
@@ -1052,7 +1057,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
     };
-    const listRes = await fetch(
+    const listRes = await keycloakFetch(
       this.adminUrl(`/clients?clientId=qgis-plugin`),
       { headers },
     );
@@ -1071,7 +1076,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const clients = (await listRes.json()) as Array<{ id: string }>;
     if (clients.length === 0) return;
     const id = clients[0]!.id;
-    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers });
+    const getRes = await keycloakFetch(this.adminUrl(`/clients/${id}`), { headers });
     if (notAllowed(getRes.status)) return;
     if (!getRes.ok) {
       throw new Error(`qgis-plugin read failed: ${getRes.status}`);
@@ -1081,7 +1086,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
     if (!qgisRedirectsChanged(client.redirectUris)) return;
     client.redirectUris = qgisRedirectUris(client.redirectUris);
-    const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
+    const putRes = await keycloakFetch(this.adminUrl(`/clients/${id}`), {
       method: 'PUT',
       headers,
       body: JSON.stringify(client),
@@ -1104,7 +1109,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const token = await this.getClientEditToken();
     const headers = { authorization: `Bearer ${token}` };
     const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
-    const listRes = await fetch(
+    const listRes = await keycloakFetch(
       this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
       { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
     );
@@ -1113,7 +1118,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
     const id = ((await listRes.json()) as Array<{ id: string }>)[0]?.id;
     if (!id) throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
-    const getRes = await fetch(this.adminUrl(`/clients/${id}`), {
+    const getRes = await keycloakFetch(this.adminUrl(`/clients/${id}`), {
       headers,
       signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
@@ -1146,7 +1151,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       'content-type': 'application/json',
     };
     const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
-    const listRes = await fetch(
+    const listRes = await keycloakFetch(
       this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
       { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), },
     );
@@ -1158,7 +1163,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!id) {
       throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
     }
-    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), });
+    const getRes = await keycloakFetch(this.adminUrl(`/clients/${id}`), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), });
     if (!getRes.ok) {
       throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
     }
@@ -1173,7 +1178,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (newRedirects.length === 0 && newOrigins.length === 0) return;
     client.redirectUris = [...redirectUris, ...newRedirects];
     client.webOrigins = [...webOrigins, ...newOrigins];
-    const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
+    const putRes = await keycloakFetch(this.adminUrl(`/clients/${id}`), {
       method: 'PUT',
       headers,
       body: JSON.stringify(client),
@@ -1196,7 +1201,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null }>
   > {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl('/identity-provider/instances'), {
+    const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -1232,7 +1237,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   > {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
-    const res = await fetch(this.adminUrl('/identity-provider/instances'), {
+    const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
       headers,
       signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
@@ -1250,7 +1255,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       // assigns. Anything but a clear answer is "unknown", never "none".
       let owner: ProviderOwner = { state: 'unknown' };
       try {
-        const m = await fetch(
+        const m = await keycloakFetch(
           this.adminUrl(`/identity-provider/instances/${encodeURIComponent(row.alias)}/mappers`),
           { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
         );
@@ -1285,10 +1290,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
-    const got = await fetch(url, { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
+    const got = await keycloakFetch(url, { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const rep = (await got.json()) as Record<string, unknown>;
-    const put = await fetch(url, {
+    const put = await keycloakFetch(url, {
       method: 'PUT',
       headers,
       signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
@@ -1329,7 +1334,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       syncMode: 'IMPORT',
     };
     if (input.domain) config.gratisDomain = input.domain;
-    const created = await fetch(this.adminUrl('/identity-provider/instances'), {
+    const created = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -1375,7 +1380,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       'content-type': 'application/json',
     };
     const base = `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`;
-    const listed = await fetch(this.adminUrl(base), { headers });
+    const listed = await keycloakFetch(this.adminUrl(base), { headers });
     if (listed.status === 404) throw new BadRequestException('That sign-in method does not exist.');
     if (!listed.ok) throw new BadGatewayException(`Could not read the sign-in method (${listed.status}).`);
     const existing = (await listed.json()) as Array<{ id?: string; name?: string }>;
@@ -1387,12 +1392,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
     const groupsRow = existing.find((m) => m.name === 'idp_groups');
     const res = groupsRow?.id
-      ? await fetch(this.adminUrl(`${base}/${groupsRow.id}`), {
+      ? await keycloakFetch(this.adminUrl(`${base}/${groupsRow.id}`), {
           method: 'PUT',
           headers,
           body: JSON.stringify({ ...groupsBody, id: groupsRow.id }),
         })
-      : await fetch(this.adminUrl(base), {
+      : await keycloakFetch(this.adminUrl(base), {
           method: 'POST',
           headers,
           body: JSON.stringify(groupsBody),
@@ -1426,7 +1431,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       for (const u of page) {
         if (!u.enabled || serviceAccounts.has(u.username.toLowerCase())) continue;
         checked += 1;
-        const res = await fetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
+        const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
           headers: { authorization: `Bearer ${token}` },
         });
         if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
@@ -1456,11 +1461,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     await this.setLinksRole(true, headers, false);
     await this.ensureCreateOnlyFlow(headers);
     const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
-    const got = await fetch(url, { headers });
+    const got = await keycloakFetch(url, { headers });
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const idp = (await got.json()) as Record<string, unknown>;
     if (idp.firstBrokerLoginFlowAlias === PROVIDER_ONLY_FLOW) return;
-    const put = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: PROVIDER_ONLY_FLOW }) });
+    const put = await keycloakFetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: PROVIDER_ONLY_FLOW }) });
     if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
   }
 
@@ -1474,14 +1479,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   async releaseAccountLinking(): Promise<void> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    const list = await fetch(this.adminUrl('/identity-provider/instances'), { headers });
+    const list = await keycloakFetch(this.adminUrl('/identity-provider/instances'), { headers });
     if (!list.ok) throw new BadGatewayException(`Could not read the sign-in methods (${list.status}).`);
     const idps = (await list.json()) as Array<Record<string, unknown>>;
     const ours = idps.filter((i) => i.firstBrokerLoginFlowAlias === PROVIDER_ONLY_FLOW);
     // The flows go first: if a later step fails, the role record is still
     // there and a repeat puts the roles back as recorded.
     for (const idp of ours) {
-      const put = await fetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(String(idp.alias))}`), {
+      const put = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(String(idp.alias))}`), {
         method: 'PUT',
         headers,
         body: JSON.stringify({ ...idp, firstBrokerLoginFlowAlias: 'first broker login' }),
@@ -1492,18 +1497,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   private async setLinksRole(lock: boolean, headers: Record<string, string>, lockedByUs: boolean): Promise<void> {
-    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    const found = await keycloakFetch(this.adminUrl('/clients?clientId=account'), { headers });
     if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
     const client = ((await found.json()) as Array<{ id?: string }>)[0];
     if (!client?.id) return;
-    const links = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account-links`), { headers });
-    const manage = await fetch(this.adminUrl(`/clients/${client.id}/roles/manage-account`), { headers });
+    const links = await keycloakFetch(this.adminUrl(`/clients/${client.id}/roles/manage-account-links`), { headers });
+    const manage = await keycloakFetch(this.adminUrl(`/clients/${client.id}/roles/manage-account`), { headers });
     if (!links.ok || !manage.ok) throw new BadGatewayException('Could not read the account roles.');
     const linksRole = (await links.json()) as { id?: string };
     const manageRole = (await manage.json()) as { id?: string };
     if (!linksRole.id || !manageRole.id) return;
     const write = async (parentId: string, child: unknown): Promise<void> => {
-      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
+      const res = await keycloakFetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
         method: lock ? 'DELETE' : 'POST',
         headers,
         body: JSON.stringify([child]),
@@ -1513,7 +1518,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }
     };
     const has = async (parentId: string, childId: string): Promise<boolean> => {
-      const res = await fetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), { headers });
+      const res = await keycloakFetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), { headers });
       if (!res.ok) throw new BadGatewayException(`Could not read the account roles (${res.status}).`);
       return ((await res.json()) as Array<{ id?: string }>).some((r) => r.id === childId);
     };
@@ -1524,7 +1529,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // from the realm (a templated install names it "viewer", not
     // "default-roles-<realm>") and a failure here is an error, never a skip,
     // because skipping would leave linking open.
-    const realmRes = await fetch(this.adminUrl(''), { headers });
+    const realmRes = await keycloakFetch(this.adminUrl(''), { headers });
     if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
     const realmRep = (await realmRes.json()) as { defaultRole?: { id?: string }; attributes?: Record<string, string> };
     const defaultId = realmRep.defaultRole?.id;
@@ -1545,11 +1550,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const saveRecord = async (next: { links: boolean; manage: boolean } | null): Promise<void> => {
       // Keycloak replaces the whole attribute map on a realm update, so send
       // every attribute it has right now, read again just before the write.
-      const fresh = await fetch(this.adminUrl(''), { headers });
+      const fresh = await keycloakFetch(this.adminUrl(''), { headers });
       if (!fresh.ok) throw new BadGatewayException(`Could not read the realm (${fresh.status}).`);
       const rest = { ...(((await fresh.json()) as { attributes?: Record<string, string> }).attributes ?? attrs) };
       delete rest[LINK_LOCK_RECORD];
-      const res = await fetch(this.adminUrl(''), {
+      const res = await keycloakFetch(this.adminUrl(''), {
         method: 'PUT',
         headers,
         body: JSON.stringify({ attributes: next ? { ...rest, [LINK_LOCK_RECORD]: JSON.stringify(next) } : rest }),
@@ -1566,7 +1571,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       await saveRecord(next);
       await write(manageRole.id, linksRole);
       await write(defaultId, manageRole);
-      const left = await fetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
+      const left = await keycloakFetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
       const rows = left.ok ? ((await left.json()) as Array<{ id?: string }>) : [];
       if (!left.ok || rows.some((r) => r.id === manageRole.id)) {
         throw new BadGatewayException('manage-account could not be removed from the default role.');
@@ -1590,7 +1595,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   async accountRoleHolders(): Promise<{ users: string[]; groups: string[] }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
-    const found = await fetch(this.adminUrl('/clients?clientId=account'), { headers });
+    const found = await keycloakFetch(this.adminUrl('/clients?clientId=account'), { headers });
     if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
     const client = ((await found.json()) as Array<{ id?: string }>)[0];
     const users = new Set<string>();
@@ -1599,10 +1604,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     for (const role of ['manage-account', 'manage-account-links']) {
       // A lookup that fails is an error, never "nobody holds it": the answer
       // decides whether the switch may be turned on.
-      const u = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/users?first=0&max=50`), { headers });
+      const u = await keycloakFetch(this.adminUrl(`/clients/${client.id}/roles/${role}/users?first=0&max=50`), { headers });
       if (!u.ok) throw new BadGatewayException(`Could not check who holds ${role} (${u.status}).`);
       for (const r of (await u.json()) as Array<{ username?: string }>) if (r.username) users.add(r.username);
-      const g = await fetch(this.adminUrl(`/clients/${client.id}/roles/${role}/groups?first=0&max=50`), { headers });
+      const g = await keycloakFetch(this.adminUrl(`/clients/${client.id}/roles/${role}/groups?first=0&max=50`), { headers });
       if (!g.ok) throw new BadGatewayException(`Could not check who holds ${role} (${g.status}).`);
       for (const r of (await g.json()) as Array<{ name?: string }>) if (r.name) groups.add(r.name);
     }
@@ -1612,9 +1617,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   /** A first-broker-login flow that creates a new user or fails, and never links. */
   private async ensureCreateOnlyFlow(headers: Record<string, string>): Promise<void> {
     const flowUrl = this.adminUrl(`/authentication/flows/${encodeURIComponent(PROVIDER_ONLY_FLOW)}`);
-    const exists = await fetch(`${flowUrl}/executions`, { headers });
+    const exists = await keycloakFetch(`${flowUrl}/executions`, { headers });
     if (exists.ok) return;
-    const made = await fetch(this.adminUrl('/authentication/flows'), {
+    const made = await keycloakFetch(this.adminUrl('/authentication/flows'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -1626,16 +1631,16 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }),
     });
     if (!made.ok && made.status !== 409) throw new BadGatewayException(`Could not create the sign-in flow (${made.status}).`);
-    const add = await fetch(`${flowUrl}/executions/execution`, {
+    const add = await keycloakFetch(`${flowUrl}/executions/execution`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ provider: 'idp-create-user-if-unique' }),
     });
     if (!add.ok) throw new BadGatewayException(`Could not set up the sign-in flow (${add.status}).`);
-    const list = await fetch(`${flowUrl}/executions`, { headers });
+    const list = await keycloakFetch(`${flowUrl}/executions`, { headers });
     const rows = (await list.json()) as Array<Record<string, unknown>>;
     for (const row of rows) {
-      const put = await fetch(`${flowUrl}/executions`, {
+      const put = await keycloakFetch(`${flowUrl}/executions`, {
         method: 'PUT',
         headers,
         body: JSON.stringify({ ...row, requirement: 'ALTERNATIVE' }),
@@ -1663,7 +1668,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     multivalued: boolean,
     headers: Record<string, string>,
   ): Promise<void> {
-    const found = await fetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), {
+    const found = await keycloakFetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), {
       headers,
     });
     if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
@@ -1714,7 +1719,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         `Replacing the ${attribute} mapper on ${clientId}: it was ${have?.protocolMapper ?? 'an unknown kind'}, and this build needs ${body.protocolMapper}.`,
       );
     }
-    const res = await fetch(
+    const res = await keycloakFetch(
       this.adminUrl(
         replace
           ? `/clients/${client.id}/protocol-mappers/models/${have.id}`
@@ -1731,9 +1736,33 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /**
+   * Which of these Keycloak users have a portal password. An account made
+   * only through a provider has none, and once provider sign-in is required
+   * there is no way to make one, so it cannot be the emergency account.
+   */
+  async usersWithPassword(ids: string[]): Promise<Set<string>> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const have = new Set<string>();
+    const check = async (id: string): Promise<void> => {
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}/credentials`), { headers });
+      if (res.status === 404) return;
+      if (!res.ok) throw new BadGatewayException(`Could not read sign-in credentials (${res.status}).`);
+      const rows = (await res.json()) as Array<{ type?: string }>;
+      if (rows.some((c) => c.type === 'password')) have.add(id);
+    };
+    // A few at a time, not one after another.
+    const GROUP = 5;
+    for (let i = 0; i < ids.length; i += GROUP) {
+      await Promise.all(ids.slice(i, i + GROUP).map(check));
+    }
+    return have;
+  }
+
   async deleteIdentityProvider(alias: string): Promise<void> {
     const token = await this.getAccessToken();
-    const res = await fetch(
+    const res = await keycloakFetch(
       this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`),
       { method: 'DELETE', headers: { authorization: `Bearer ${token}` } },
     );
@@ -1752,7 +1781,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    */
   async getOfflineSessionLimits(): Promise<{ idleDays: number; maxDays: number }> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl(''), {
+    const res = await keycloakFetch(this.adminUrl(''), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -1781,7 +1810,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    */
   async setOfflineSessionLimits(idleDays: number, maxDays: number): Promise<void> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl(''), {
+    const res = await keycloakFetch(this.adminUrl(''), {
       method: 'PUT',
       headers: {
         authorization: `Bearer ${token}`,
@@ -1803,7 +1832,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   /** Whether CONFIGURE_TOTP is a default required action on the realm. */
   async getMfaRequired(): Promise<boolean> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl('/authentication/required-actions'), {
+    const res = await keycloakFetch(this.adminUrl('/authentication/required-actions'), {
       headers: { authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -1830,7 +1859,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    */
   async setResetPasswordAllowed(allowed: boolean): Promise<void> {
     const token = await this.getAccessToken();
-    const res = await fetch(this.adminUrl(''), {
+    const res = await keycloakFetch(this.adminUrl(''), {
       method: 'PUT',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ resetPasswordAllowed: allowed }),
@@ -1846,7 +1875,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
     };
-    const list = await fetch(this.adminUrl('/authentication/required-actions'), {
+    const list = await keycloakFetch(this.adminUrl('/authentication/required-actions'), {
       headers,
     });
     if (!list.ok) {
@@ -1860,7 +1889,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       enabled: true,
       defaultAction: required,
     };
-    const updated = await fetch(
+    const updated = await keycloakFetch(
       this.adminUrl('/authentication/required-actions/CONFIGURE_TOTP'),
       { method: 'PUT', headers, body: JSON.stringify(body) },
     );
@@ -1897,7 +1926,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         const pending = actions.includes('CONFIGURE_TOTP');
         let next: string[] | null = null;
         if (required && !pending) {
-          const creds = await fetch(this.adminUrl(`/users/${u.id}/credentials`), {
+          const creds = await keycloakFetch(this.adminUrl(`/users/${u.id}/credentials`), {
             headers,
           });
           if (!creds.ok) {
@@ -1914,7 +1943,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         }
         if (!next) continue;
         // Keycloak's PUT only changes the fields present in the body.
-        const res = await fetch(this.adminUrl(`/users/${u.id}`), {
+        const res = await keycloakFetch(this.adminUrl(`/users/${u.id}`), {
           method: 'PUT',
           headers,
           body: JSON.stringify({ requiredActions: next }),
@@ -1938,7 +1967,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     value: string,
     syncMode: 'INHERIT' | 'FORCE' = 'INHERIT',
   ): Promise<void> {
-    const res = await fetch(
+    const res = await keycloakFetch(
       this.adminUrl(
         `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`,
       ),
