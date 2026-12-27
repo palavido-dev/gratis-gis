@@ -91,9 +91,44 @@ object AddressMove {
       db.forms().countWithPrefix(EditDraftKeys.prefix(AccountScope(scope.userId, from), collectionId))
   }
 
-  private suspend fun filed(db: FieldDatabase, scope: AccountScope): List<FiledElsewhere> =
-    (db.addressMoves().filedElsewhere(scope.userId, scope.portal) +
-      keptEditPairs(db.addressMoves().keptEditKeys(EditDraftKeys.ROOT), scope.userId, scope.portal)).distinct()
+  /**
+   * Where a kept edit would be filed under [scope]'s address: the same record, this person, the current portal. Null for a key that
+   * is not this person's or already is under the current address.
+   */
+  internal fun counterpart(key: String, scope: AccountScope): String? {
+    val rest = key.removePrefix(EditDraftKeys.ROOT)
+    val at = rest.indexOf("/${scope.userId}/")
+    if (at <= 0 || rest.substring(0, at) == scope.portal) return null
+    return EditDraftKeys.prefix(scope) + rest.substring(at + scope.userId.length + 2)
+  }
+
+  private suspend fun filed(db: FieldDatabase, scope: AccountScope): List<FiledElsewhere> {
+    val dao = db.addressMoves()
+    // A kept edit whose record already has one under the current address is another version, not work to move: it stays put.
+    val keys = dao.keptEditKeys(EditDraftKeys.ROOT).filter { key -> counterpart(key, scope)?.let { dao.keptRow(it) } == null }
+    return (dao.filedElsewhere(scope.userId, scope.portal) + keptEditPairs(keys, scope.userId, scope.portal)).distinct()
+  }
+
+  /** The address and number of records that have another version of their kept edit filed under an earlier address. */
+  data class OtherVersions(val from: String, val records: Int)
+
+  suspend fun otherVersions(db: FieldDatabase, scope: AccountScope): OtherVersions? {
+    val dao = db.addressMoves()
+    val froms = dao.keptEditKeys(EditDraftKeys.ROOT).mapNotNull { key ->
+      val rest = key.removePrefix(EditDraftKeys.ROOT)
+      val at = rest.indexOf("/${scope.userId}/")
+      if (at <= 0) null else rest.substring(0, at)
+    }.filter { it != scope.portal }.distinct()
+    for (from in froms) {
+      val count = dao.otherVersions(scope.userId, from, scope.portal).size
+      if (count > 0) return OtherVersions(from, count)
+    }
+    return null
+  }
+
+  /** Trade the versions, so the person can open the other one. Trading again undoes it; nothing is deleted. */
+  suspend fun switchVersions(db: FieldDatabase, scope: AccountScope, from: String, nowIso: String = Instant.now().toString()): Int =
+    db.addressMoves().swapOtherVersions(scope.userId, from, scope.portal, nowIso)
 
   /**
    * Looks for work of this account filed under another address and asks the new address ([check]) about each collection.

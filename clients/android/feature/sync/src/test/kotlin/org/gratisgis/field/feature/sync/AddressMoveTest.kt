@@ -5,6 +5,7 @@ import org.gratisgis.field.core.database.FiledElsewhere
 import org.gratisgis.field.core.database.QueuedNeed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,16 @@ class AddressMoveTest {
       listOf(FiledElsewhere("c1", "https://old.example.org/api")),
       AddressMove.keptEditPairs(keys, "u1", "https://new.example.org/api"),
     )
+  }
+
+  @Test
+  fun aKeptEditsCounterpartIsTheSameRecordUnderTheCurrentAddress() {
+    val scope = org.gratisgis.field.core.database.AccountScope("u1", "https://new.example.org/api")
+    val old = org.gratisgis.field.core.database.AccountScope("u1", "https://old.example.org/api")
+    val key = org.gratisgis.field.core.database.EditDraftKeys.record(old, "c1", "dl", "pts", "g1")
+    assertEquals(org.gratisgis.field.core.database.EditDraftKeys.record(scope, "c1", "dl", "pts", "g1"), AddressMove.counterpart(key, scope))
+    assertNull("already under the current address", AddressMove.counterpart(org.gratisgis.field.core.database.EditDraftKeys.record(scope, "c1", "dl", "pts", "g1"), scope))
+    assertNull("another person's", AddressMove.counterpart(org.gratisgis.field.core.database.EditDraftKeys.record(org.gratisgis.field.core.database.AccountScope("u2", old.portal), "c1", "dl", "pts", "g1"), scope))
   }
 
   @Test

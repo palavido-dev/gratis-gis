@@ -494,6 +494,16 @@ class FieldApplication : Application() {
       return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(waiting.from.substringAfter("://").substringBefore('/'), waiting.items)
     }
     override suspend fun reviewFiledUnderAnotherAddress() = lookForMovedWork(includeKept = true)
+    override suspend fun otherVersionKept(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(other.from.substringAfter("://").substringBefore('/'), other.records)
+    }
+    override suspend fun switchToOtherVersion() {
+      val scope = this@FieldApplication.accountScope() ?: return
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return
+      org.gratisgis.field.feature.sync.AddressMove.switchVersions(db, scope, other.from)
+    }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)

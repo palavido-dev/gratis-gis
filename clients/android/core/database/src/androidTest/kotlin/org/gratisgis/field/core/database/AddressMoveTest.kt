@@ -88,15 +88,42 @@ class AddressMoveTest {
   }
 
   @Test
-  fun aKeptEditAlreadyUnderTheNewNameWinsAndTheOldCopyIsDropped() = runBlocking {
+  fun anIdenticalKeptEditUnderTheNewNameIsAPlainCopyAndIsDropped() = runBlocking {
     val oldKey = EditDraftKeys.record(AccountScope("u1", old), "c1", "dl", "pts", "g1")
     val newKey = EditDraftKeys.record(AccountScope("u1", new), "c1", "dl", "pts", "g1")
-    db.forms().upsert(FormEntity(oldKey, "old", null, "2026-12-25T10:00:00Z"))
-    db.forms().upsert(FormEntity(newKey, "new", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(oldKey, "same", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(newKey, "same", null, "2026-12-25T10:05:00Z"))
     db.queue().upsert(queued("q1", "c1", "u1", old))
     assertTrue(db.addressMoves().move("u1", old, new, "c1", NOW))
-    assertEquals("new", db.forms().get(newKey)?.schemaJson)
+    assertEquals("same", db.forms().get(newKey)?.schemaJson)
     assertNull("not offered again at every sign-in", db.forms().get(oldKey))
+  }
+
+  @Test
+  fun aDifferentKeptEditUnderTheNewNameKeepsBothAndNothingIsDeleted() = runBlocking {
+    val oldKey = EditDraftKeys.record(AccountScope("u1", old), "c1", "dl", "pts", "g1")
+    val newKey = EditDraftKeys.record(AccountScope("u1", new), "c1", "dl", "pts", "g1")
+    db.forms().upsert(FormEntity(oldKey, "earlier", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(newKey, "later", null, "2026-12-25T10:05:00Z"))
+    db.queue().upsert(queued("q1", "c1", "u1", old))
+    assertTrue(db.addressMoves().move("u1", old, new, "c1", NOW))
+    assertEquals("later", db.forms().get(newKey)?.schemaJson)
+    assertEquals("the earlier edit stays where it is", "earlier", db.forms().get(oldKey)?.schemaJson)
+    assertEquals(listOf(AddressMoveDao.OtherVersion(oldKey, newKey)), db.addressMoves().otherVersions("u1", old, new))
+  }
+
+  @Test
+  fun switchingVersionsTradesThemAndTradingAgainTradesBack() = runBlocking {
+    val oldKey = EditDraftKeys.record(AccountScope("u1", old), "c1", "dl", "pts", "g1")
+    val newKey = EditDraftKeys.record(AccountScope("u1", new), "c1", "dl", "pts", "g1")
+    db.forms().upsert(FormEntity(oldKey, "earlier", null, "2026-12-25T10:00:00Z"))
+    db.forms().upsert(FormEntity(newKey, "later", null, "2026-12-25T10:05:00Z"))
+    assertEquals(1, db.addressMoves().swapOtherVersions("u1", old, new, "2026-12-26T00:00:00Z"))
+    assertEquals("earlier", db.forms().get(newKey)?.schemaJson)
+    assertEquals("later", db.forms().get(oldKey)?.schemaJson)
+    assertEquals(1, db.addressMoves().swapOtherVersions("u1", old, new, "2026-12-26T00:01:00Z"))
+    assertEquals("later", db.forms().get(newKey)?.schemaJson)
+    assertEquals("earlier", db.forms().get(oldKey)?.schemaJson)
   }
 
   @Test
