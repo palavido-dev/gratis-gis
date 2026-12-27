@@ -172,41 +172,60 @@ actor AuthSession {
         tokens = nil
         changeContinuation.yield(false)
         if endAtServer, let held {
-            endSessionTask = Task { await self.endServerSession(held) }
+            if let refresh = held.refreshToken, let issuer = held.issuer {
+                // Kept until the server has taken it, so an end that never got through is tried again before the next sign-in page.
+                store.saveUnfinishedEnd(UnfinishedEnd(issuer: issuer, refreshToken: refresh))
+                endSessionTask = Task { _ = await self.finishUnfinishedEnd() }
+            } else {
+                Logger(subsystem: "org.gratisgis.field", category: "sign-out").notice("sign-in server session not ended: no refresh token or issuer")
+            }
         }
     }
 
-    /// Revoke the refresh token at the sign-in server. Never throws; gives up after `endSessionLimit`.
-    func endServerSession(_ held: TokenSet) async {
+    /// Before the sign-in page opens: finish ending the earlier session if that did not get through. True when it is ended or
+    /// there was nothing to end. False means the browser may still hold the last person's sign-in, so the page is opened in a
+    /// private session that shares no cookies (a sign-in through the usual session would be carried over or stopped).
+    func prepareSignIn() async -> Bool {
+        await finishUnfinishedEnd()
+    }
+
+    /// Revoke the refresh token kept by the last sign-out at the sign-in server, giving up after `endSessionLimit`. The token is
+    /// forgotten once the server has taken it, or says the session is already gone. Never throws; false when it did not finish.
+    func finishUnfinishedEnd() async -> Bool {
+        guard let end = store.loadUnfinishedEnd() else { return true }
         let log = Logger(subsystem: "org.gratisgis.field", category: "sign-out")
-        guard let refresh = held.refreshToken, let issuer = held.issuer else {
-            log.notice("sign-in server session not ended: no refresh token or issuer")
-            return
-        }
         // One budget for the whole ask: discovery and the request share the limit, as on Android.
         let started = Date()
-        guard let config = try? await discover(issuer: issuer, timeout: Self.endSessionLimit) else {
+        guard let config = try? await discover(issuer: end.issuer, timeout: Self.endSessionLimit) else {
             log.notice("sign-in server session not ended: discovery failed")
-            return
+            return false
         }
         let useRevocation = config.revocationEndpoint != nil
         guard let endpoint = config.revocationEndpoint ?? config.endSessionEndpoint else {
             log.notice("sign-in server session not ended: no end-of-session address")
-            return
+            return false
         }
         let fields: [(String, String)] = useRevocation
-            ? [("client_id", clientId), ("token", refresh), ("token_type_hint", "refresh_token")]
-            : [("client_id", clientId), ("refresh_token", refresh)]
+            ? [("client_id", clientId), ("token", end.refreshToken), ("token_type_hint", "refresh_token")]
+            : [("client_id", clientId), ("refresh_token", end.refreshToken)]
         do {
             let left = Self.endSessionLimit - Date().timeIntervalSince(started)
             guard left > 0.1 else {
                 log.notice("sign-in server session not ended: out of time")
-                return
+                return false
             }
-            _ = try await postForm(endpoint, fields, timeout: left)
+            let (_, status) = try await postForm(endpoint, fields, timeout: left)
+            // Taken, or the server no longer knows this session: nothing left to end.
+            if (200..<300).contains(status) || [400, 401, 403].contains(status) {
+                store.saveUnfinishedEnd(nil)
+                return true
+            }
+            log.notice("sign-in server session not ended: HTTP \(status)")
+            return false
         } catch {
             // Only the kind of failure is logged, never an address or a token.
             log.notice("sign-in server session not ended: request failed (\((error as NSError).code))")
+            return false
         }
     }
 

@@ -1765,8 +1765,11 @@ final class AppModel: ObservableObject {
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
             rememberFieldPolicy(info)
+            // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
+            // browser from carrying them into this sign-in; when that still cannot be done the page opens in a private session.
+            let ended = await auth.prepareSignIn()
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
-            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
+            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))

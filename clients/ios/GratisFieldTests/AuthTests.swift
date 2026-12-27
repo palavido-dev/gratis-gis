@@ -742,4 +742,49 @@ final class AuthTests: XCTestCase {
         XCTAssertFalse(signedInNow)
         XCTAssertNil(store.load())
     }
+
+    private final class Flag: @unchecked Sendable { var up = false }
+
+    private func discoveryWithRevocation() -> [String: Any] {
+        var doc = oidc
+        doc["revocation_endpoint"] = issuer + "/protocol/openid-connect/revoke"
+        return doc
+    }
+
+    func testAnEndThatDidNotGetThroughIsTriedAgainBeforeTheNextSignInPage() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let flag = Flag()
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") {
+                return .json(self.discoveryWithRevocation())
+            }
+            return url.hasSuffix("/revoke") ? .init(status: flag.up ? 200 : 503) : .init(status: 404)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        XCTAssertNotNil(store.loadUnfinishedEnd(), "the request did not get through, so the token is kept for the retry")
+        let failed = await auth.prepareSignIn()
+        XCTAssertFalse(failed, "still not ended: the sign-in page opens in a private session")
+        flag.up = true
+        let ended = await auth.prepareSignIn()
+        XCTAssertTrue(ended)
+        XCTAssertNil(store.loadUnfinishedEnd(), "forgotten once the server has taken it")
+    }
+
+    func testAServerThatSaysTheSessionIsGoneEndsTheRetry() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.discoveryWithRevocation()) }
+            return .init(status: 400)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        XCTAssertNil(store.loadUnfinishedEnd())
+    }
 }
