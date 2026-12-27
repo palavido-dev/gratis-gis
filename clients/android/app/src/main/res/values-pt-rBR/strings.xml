@@ -517,4 +517,7 @@
     <string name="draft_needs_download_action">Baixar</string>
     <string name="draft_layer_gone_title">Este rascunho não pode ser aberto</string>
     <string name="draft_layer_gone_body">Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele.</string>
+    <string name="voice_say_point_again">Diga “point” de novo</string>
+    <string name="voice_saved_point">Salvo. Ponto %1$d</string>
+    <string name="voice_saved_point_waiting">Salvo. O ponto %1$d aguarda o envio</string>
 </resources>

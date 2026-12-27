@@ -52,6 +52,7 @@ import org.gratisgis.field.feature.forms.voice.SpeechStatus
 import org.gratisgis.field.feature.forms.voice.VoiceCommand
 import org.gratisgis.field.feature.forms.voice.VoiceKeepAliveHost
 import org.gratisgis.field.feature.forms.voice.VoiceMic
+import org.gratisgis.field.feature.forms.voice.isProblem
 import org.gratisgis.field.feature.forms.voice.VoiceParser
 import org.gratisgis.field.feature.forms.voice.VoiceResult
 import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
@@ -419,15 +420,16 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
  * the last result, and the way out. Hidden while a point's form is up, because the form has the same strip.
  */
 @Composable
-fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modifier = Modifier) {
+fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, waiting: Int = 0, modifier: Modifier = Modifier) {
   if (!state.on || hidden) return
   val status = state.mic.status
   val dot = if (status == SpeechStatus.Hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
   Surface(
     color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     shape = MaterialTheme.shapes.medium,
-    modifier = modifier.fillMaxWidth().testTag("voice.points.bar"),
+    modifier = Modifier.fillMaxWidth().testTag("voice.points.bar"),
   ) {
     Row(
       Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
@@ -456,18 +458,28 @@ fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modif
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier
               .testTag("voice.points.status")
-              // Read out as it changes, so TalkBack says "Hearing you" and "Listening" without a touch.
-              .semantics { liveRegion = LiveRegionMode.Polite },
+              // Only a problem that ends listening is announced by itself; "Listening" and "Hearing you" change on every
+              // phrase, and a screen reader speaking them would be heard by the microphone.
+              .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
           )
         }
         // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
-        (state.mic.partial ?: state.mic.notCommand)?.let {
-          Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
+        val partial = state.mic.partial
+        val notCommand = state.mic.notCommand
+        if (partial != null || notCommand != null) {
+          Text(
+            stringResource(if (partial != null) FormsR.string.voice_you_said else FormsR.string.voice_not_command),
+            style = MaterialTheme.typography.labelSmall,
+          )
+          Text("\u201C${partial ?: notCommand}\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
+          if (partial == null) Text(stringResource(R.string.voice_say_point_again), style = MaterialTheme.typography.bodySmall)
         }
         val last = state.mic.lines.firstOrNull()
-        if (last != null) {
+        if (partial != null || notCommand != null) {
+          Unit
+        } else if (last != null) {
           Text(last, style = MaterialTheme.typography.bodySmall)
-        } else if (state.mic.partial == null && state.mic.notCommand == null) {
+        } else {
           Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodySmall)
         }
       }
@@ -476,6 +488,22 @@ fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modif
         modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
       ) { Text(stringResource(R.string.voice_points_stop)) }
     }
+  }
+  // After a save: which point it was, and, only when it really is waiting to be sent, that it is waiting.
+  state.mic.savedNotice?.let { n ->
+    Surface(
+      color = MaterialTheme.colorScheme.tertiaryContainer,
+      contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+      shape = MaterialTheme.shapes.medium,
+      modifier = Modifier.fillMaxWidth().testTag("voice.points.saved"),
+    ) {
+      Text(
+        stringResource(if (waiting > 0) R.string.voice_saved_point_waiting else R.string.voice_saved_point, n),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+      )
+    }
+  }
   }
 }
 

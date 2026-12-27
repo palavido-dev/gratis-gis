@@ -514,4 +514,7 @@
     <string name="draft_needs_download_action">Download</string>
     <string name="draft_layer_gone_title">This draft cannot be opened</string>
     <string name="draft_layer_gone_body">This draft is kept, with its answers, but its layer was removed from the collection. It can no longer be continued here; discard it when you are done with it.</string>
+    <string name="voice_say_point_again">Say “point” again</string>
+    <string name="voice_saved_point">Saved. Point %1$d</string>
+    <string name="voice_saved_point_waiting">Saved. Point %1$d is waiting to send</string>
 </resources>

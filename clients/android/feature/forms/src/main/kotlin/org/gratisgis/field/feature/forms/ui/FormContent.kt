@@ -2,6 +2,15 @@
 package org.gratisgis.field.feature.forms.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -111,9 +120,14 @@ fun FormContent(
   blobs: Map<String, BlobInfo> = emptyMap(),
   /** The answer path just filled by voice: that question is scrolled into view and highlighted for a moment. */
   spotlight: String? = null,
+  /** False while the person is dragging the list or typing: a highlighted question is then not scrolled to. */
+  allowScroll: Boolean = true,
+  /** The answer path of the next question waiting for a spoken answer, outlined with a dashed line; null for none. */
+  nextUp: String? = null,
 ) {
+  val voice = VoiceHints(spotlight, allowScroll, nextUp)
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response, spotlight = spotlight)
+    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response, spotlight = voice)
   }
 }
 
@@ -127,7 +141,7 @@ private fun QuestionRow(
   prefix: String,
   /** The object this question's answer lives in: the response, or the entry. */
   scope: JsonObject,
-  spotlight: String? = null,
+  spotlight: VoiceHints = VoiceHints.NONE,
 ) {
   if (q.kind == QuestionKind.SKIPPED || q.kind == QuestionKind.PAGE) return
   val path = prefix + q.id
@@ -157,23 +171,47 @@ private fun QuestionRow(
       q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     else -> {
-      val lit = spotlight == path
+      val lit = spotlight.lit == path
+      val next = !lit && spotlight.next == path
       val inView = remember { BringIntoViewRequester() }
-      // The question a spoken value just went into: scrolled into view and tinted for a moment, so the person sees it land.
-      LaunchedEffect(lit) { if (lit) inView.bringIntoView() }
-      val highlight = MaterialTheme.colorScheme.primaryContainer
-      Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .bringIntoViewRequester(inView)
-        .then(
-          if (lit) {
-            Modifier.background(highlight, MaterialTheme.shapes.medium).border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium).padding(8.dp)
-          } else {
-            Modifier
-          },
+      val scrollOk by rememberUpdatedState(spotlight.allowScroll)
+      // The question a spoken value just went into: scrolled into view (unless the person is dragging or typing) and
+      // tinted for a moment, so they see it land.
+      LaunchedEffect(lit) { if (lit && scrollOk) inView.bringIntoView() }
+      val primary = MaterialTheme.colorScheme.primary
+      val outline = MaterialTheme.colorScheme.outline
+      // The padding and border are always there, so the questions below never move when one lights up.
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .bringIntoViewRequester(inView)
+          .background(if (lit) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
+          .then(
+            if (next) {
+              Modifier.drawBehind {
+                drawRoundRect(
+                  color = outline,
+                  cornerRadius = CornerRadius(12.dp.toPx()),
+                  style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                )
+              }
+            } else {
+              Modifier.border(2.dp, if (lit) primary else Color.Transparent, MaterialTheme.shapes.medium)
+            },
+          )
+          .padding(8.dp),
+      ) {
+      CompositionLocalProvider(LocalContentColor provides if (lit) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current) {
+      if (lit) {
+        Text(
+          stringResource(R.string.voice_just_set),
+          style = MaterialTheme.typography.labelMedium,
+          color = primary,
+          modifier = Modifier.align(Alignment.TopEnd).testTag("form.voice.just_set"),
         )
-        .testTag("form.q.$path"),
+      }
+      Column(
+      modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       QuestionBody(q, path, scope, snap, state, cb, blobs)
@@ -186,6 +224,8 @@ private fun QuestionRow(
           modifier = Modifier.testTag("form.error.$path"),
         )
       }
+    }
+    }
     }
     }
   }
@@ -201,7 +241,7 @@ private fun RepeatGroup(
   blobs: Map<String, BlobInfo>,
   scope: JsonObject,
   error: String?,
-  spotlight: String? = null,
+  spotlight: VoiceHints = VoiceHints.NONE,
 ) {
   val entries = (scope[q.id] as? JsonArray).orEmpty()
   val atMax = q.maxEntries != null && entries.size >= q.maxEntries
@@ -433,4 +473,32 @@ internal fun ReadOnlyValue(id: String, label: String, text: String) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     Text(text.ifEmpty { "-" }, style = MaterialTheme.typography.bodyLarge)
   }
+}
+
+/** What the form shows while voice is filling it: the question just set, the next one to answer, and whether to scroll. */
+internal data class VoiceHints(val lit: String?, val allowScroll: Boolean, val next: String?) {
+  companion object {
+    val NONE = VoiceHints(null, true, null)
+  }
+}
+
+/**
+ * The first visible question, in form order, that has no answer yet and takes a spoken one: what to say next. Questions in
+ * repeating groups and ones the phone cannot answer by voice are left out.
+ */
+fun firstUnanswered(questions: List<FormQuestion>, snapshot: FormSnapshot): String? {
+  for (q in questions) {
+    if (snapshot.states[q.id]?.visible == false) continue
+    when (q.kind) {
+      QuestionKind.GROUP -> firstUnanswered(q.children, snapshot)?.let { return it }
+      QuestionKind.SKIPPED, QuestionKind.PAGE, QuestionKind.DIVIDER, QuestionKind.NOTE, QuestionKind.REPEAT -> Unit
+      else -> {
+        val v = snapshot.response[q.id]
+        val empty = v == null || v is kotlinx.serialization.json.JsonNull ||
+          (v is kotlinx.serialization.json.JsonPrimitive && v.isString && v.content.isEmpty())
+        if (empty && snapshot.states[q.id]?.readOnly != true) return q.id
+      }
+    }
+  }
+  return null
 }

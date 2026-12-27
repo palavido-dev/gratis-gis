@@ -1008,17 +1008,19 @@ private fun MapTab(
 
     HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
     HandsFreeProblemDialog(handsFree)
-    // While a form is up its own strip is the one status, so the map's bar is not shown twice.
-    HandsFreeBar(
-      handsFree,
-      hidden = pending != null,
-      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
-    )
-
     // A low battery says so, with a way to send what is waiting while there is still charge.
     val battery by rememberBattery()
     val queueRows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val unsent = OutboxModel.summary(queueRows).let { it.waiting + it.sending }
+
+    // While a form is up its own strip is the one status, so the map's bar is not shown twice.
+    HandsFreeBar(
+      handsFree,
+      hidden = pending != null,
+      waiting = unsent,
+      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
+    )
+
     battery?.takeIf { it.level != BatteryLevel.Fine }?.let { reading ->
       BatteryNotice(
         reading = reading,

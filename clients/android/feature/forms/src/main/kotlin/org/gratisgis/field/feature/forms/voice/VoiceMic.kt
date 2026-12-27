@@ -53,6 +53,19 @@ class VoiceMic(private val context: Context) {
     main.postDelayed(clearSpotlight, SPOTLIGHT_MS)
   }
 
+  /** Points this session has saved, and the number of the one just saved for a few seconds (else null). */
+  private var savedPoints = 0
+  var savedNotice by mutableStateOf<Int?>(null)
+    private set
+  private val clearSaved = Runnable { savedNotice = null }
+
+  fun markSaved() {
+    savedPoints++
+    savedNotice = savedPoints
+    main.removeCallbacks(clearSaved)
+    main.postDelayed(clearSaved, SAVED_MS)
+  }
+
   fun showNotCommand(text: String?) {
     main.removeCallbacks(clearNotCommand)
     notCommand = text?.takeIf { it.isNotBlank() }
@@ -117,6 +130,9 @@ class VoiceMic(private val context: Context) {
     showNotCommand(null)
     main.removeCallbacks(clearSpotlight)
     spotlight = null
+    main.removeCallbacks(clearSaved)
+    savedNotice = null
+    savedPoints = 0
   }
 
   /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */
@@ -182,3 +198,6 @@ private const val NOT_COMMAND_MS = 3_000L
 
 /** How long the question just filled by voice stays highlighted. */
 private const val SPOTLIGHT_MS = 2_500L
+
+/** How long "Saved. Point N" stays on the map. */
+private const val SAVED_MS = 4_000L

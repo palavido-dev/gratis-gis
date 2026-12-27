@@ -97,6 +97,15 @@ the one to add to. A bar on the map says voice points are on.
 - Words you say right after "point" in the same breath go to the new record:
   "point cover forty" drops a point and fills Cover.
 
+While you talk, the bar and the form show one status (**Listening** or
+**Hearing you**) and the words as the phone hears them, under "You said". A phrase
+that is not a command shows for a moment as "You said, not a command", with a
+reminder to say "point" again, and then goes. The form opens tall during a
+session, the question you just answered is highlighted and scrolled into view, and
+the next unanswered question is outlined with a dashed line. After a save the bar
+says "Saved. Point 4", and adds that the point is waiting to send only when it is.
+Nothing you say that is not a command is stored or logged.
+
 A weak GPS fix is kept and flagged, as it is everywhere else in the app, and
 the phone says so. If there is no fix yet it says "no GPS fix yet, say it again".
 Tap **Stop** on the bar to end the session.

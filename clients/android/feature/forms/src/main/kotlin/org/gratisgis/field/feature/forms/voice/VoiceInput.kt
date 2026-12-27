@@ -141,6 +141,7 @@ fun rememberVoiceInput(
               feedback.speak("saved")
               // The map's bar shows the outcome, not the "Saving" that was said before the save worked.
               mic.addLine("Saved")
+              mic.markSaved()
             } else {
               VoiceConfirmation.saved(context)
             }
@@ -269,8 +270,9 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
           modifier = Modifier
             .weight(1f)
             .testTag("form.voice.status")
-            // Read out as it changes, so TalkBack says "Hearing you" and "Listening" without a touch.
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            // Only a problem that ends listening is announced. "Listening" and "Hearing you" change on every phrase, and
+            // TalkBack speaking them would be heard by the microphone and talk over the read-backs.
+            .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
         )
         if (state.active) {
           Button(onClick = state::toggle, modifier = Modifier.heightIn(min = 48.dp).testTag("form.voice.toggle")) {
@@ -283,6 +285,7 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
         }
       }
       state.partial?.let {
+        Text(stringResource(R.string.voice_you_said), style = MaterialTheme.typography.labelSmall)
         Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.voice.heard"))
       }
       // The newest result is the one that matters; the older ones are in the form itself, highlighted when they landed.
@@ -291,4 +294,10 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
       }
     }
   }
+}
+
+/** A status that ends listening and needs the person: the only ones a screen reader announces by itself. */
+fun SpeechStatus.isProblem(): Boolean = when (this) {
+  SpeechStatus.Unavailable, SpeechStatus.NoPermission, SpeechStatus.NoLanguagePack, SpeechStatus.NeedsSignal -> true
+  else -> false
 }
