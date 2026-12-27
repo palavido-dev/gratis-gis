@@ -89,7 +89,7 @@ describe('submission pdf', () => {
       ReceiptTextUnsupportedError,
     );
     const err = await renderSubmissionPdf(receipt('Site 東京 and 京都')).catch((e) => e);
-    expect(err.characters).toEqual(['東', '京', '都']);
+    expect(err.characters).toEqual(['東 U+6771', '京 U+4EAC', '都 U+90FD']);
   });
 
   it('marks an emoji instead of refusing the receipt, and says so once', async () => {
@@ -100,6 +100,19 @@ describe('submission pdf', () => {
     expect(text).toContain('Some symbols could not be printed');
     expect(text).toContain('The saved answer is unchanged.');
     expect(extractText(await renderSubmissionPdf(receipt('plain')))).not.toContain('could not be printed');
+  });
+
+  it('draws an England flag as one marker, and handles composed, bidi and bold text', async () => {
+    const flag = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+    const text = extractText(await renderSubmissionPdf(receipt(`Team ${flag} ok`)));
+    expect(text).toContain('Team [emoji] ok');
+    // A decomposed accent is composed before it is drawn.
+    expect(extractText(await renderSubmissionPdf(receipt('Cafe\u0301')))).toContain('Café');
+    // Bidi controls are dropped, not refused.
+    expect(extractText(await renderSubmissionPdf(receipt('a\u202Eb\u200Fc')))).toContain('abc');
+    // A tag character outside an emoji is still refused, with its code.
+    const err = await renderSubmissionPdf(receipt('x\u{E0067}')).catch((e) => e);
+    expect(err.characters).toEqual(['U+E0067']);
   });
 
   it('still refuses an emoji beside text it cannot draw', async () => {

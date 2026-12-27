@@ -532,7 +532,7 @@ describe('FormsService.submissionPdf', () => {
     expect(err).toBeInstanceOf(UnprocessableEntityException);
     expect(err.getResponse()).toMatchObject({
       code: 'receipt_text_unsupported',
-      characters: ['東', '京'],
+      characters: ['東 U+6771', '京 U+4EAC'],
     });
   });
 });

@@ -92,9 +92,20 @@ export function receiptFilename(title: string, submissionId: string): string {
  * receipt is either right or absent. The stored answers are untouched.
  */
 export class ReceiptTextUnsupportedError extends Error {
-  constructor(readonly characters: string[]) {
-    super(`Receipt text has characters the font cannot draw: ${characters.join(' ')}`);
+  /** Each entry is the character with its code, such as "ก U+0E01". */
+  readonly characters: string[];
+  constructor(chars: string[]) {
+    super(`Receipt text has characters the font cannot draw: ${chars.join(' ')}`);
+    this.characters = chars.map(describeChar);
   }
+}
+
+/** The character and its U+ code; invisible characters show the code alone. */
+function describeChar(ch: string): string {
+  const cp = ch.codePointAt(0)!;
+  const code = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+  const visible = /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(ch);
+  return visible ? `${ch} ${code}` : code;
 }
 
 let fontBytes: Promise<{ regular: Buffer; bold: Buffer }> | null = null;
@@ -147,8 +158,11 @@ const EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicato
 
 function normalise(text: string): string {
   return text
+    .normalize('NFC')
     .replace(/[\t\r\n\u00a0]+/g, ' ')
-    .replace(/[\u200b\u200c\u200d\ufeff\ufe0e\ufe0f]/g, '');
+    // Zero width characters, variation selectors and bidi controls change
+    // nothing in a PDF drawn left to right, so they are dropped.
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\ufeff\ufe0e\ufe0f]/g, '');
 }
 
 export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<Buffer> {
@@ -157,10 +171,12 @@ export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<B
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(bytes.regular, { subset: true });
   const bold = await doc.embedFont(bytes.bold, { subset: true });
-  const has = new Set(regular.getCharacterSet());
+  // Each string is checked against the font it is drawn in.
+  const hasSets = { F1: new Set(bold.getCharacterSet()), F2: new Set(regular.getCharacterSet()) };
   const lacks = new Set<string>();
   let emojiSeen = false;
-  const check = (text: string): string => {
+  const check = (text: string, font: Drawn['font']): string => {
+    const has = hasSets[font];
     let out = '';
     let inEmoji = false;
     for (const ch of normalise(text)) {
@@ -168,6 +184,10 @@ export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<B
       if (drawable(cp) && has.has(cp)) {
         out += ch;
         inEmoji = false;
+      } else if (inEmoji && cp >= 0xe0020 && cp <= 0xe007f) {
+        // Tag characters spell out a regional flag (England, Scotland,
+        // Wales) after a black flag; they belong to the emoji run.
+        continue;
       } else if (EMOJI.test(ch)) {
         // A picture the font has no glyph for. It is marked, not
         // refused: the words around it are right, and the saved answer
@@ -203,7 +223,7 @@ export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<B
   };
   const rows: Drawn[] = [];
   const add = (text: string, font: Drawn['font'], size: number, leading: number, first = leading) => {
-    wrapToWidth(check(text) || ' ', (t) => widthAt(t, font, size), PAGE_W - 2 * MARGIN).forEach(
+    wrapToWidth(check(text, font) || ' ', (t) => widthAt(t, font, size), PAGE_W - 2 * MARGIN).forEach(
       (line, i) => rows.push({ text: line, font, size, leading: i === 0 ? first : leading }),
     );
   };
