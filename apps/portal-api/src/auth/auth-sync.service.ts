@@ -965,9 +965,9 @@ export class AuthSyncService {
    */
   private assertOrgUsable(org: Organization, role: OrgRole): void {
     // An org still being set up is not usable: nobody signs in until
-    // provisioning has finished every step. Same wording as before.
+    // provisioning has finished every step.
     if (org.state === 'provisioning') {
-      throw notAttachedError();
+      throw orgUnavailableError();
     }
     if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
       return;

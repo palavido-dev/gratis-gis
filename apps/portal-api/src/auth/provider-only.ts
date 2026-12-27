@@ -31,6 +31,10 @@ export const PROVIDER_ONLY_MESSAGE =
  * page say it in plain words, and `provider` names the one sign-in method
  * to use instead (its alias), so the page can send the person straight to it.
  */
+export function emergencyAddressBody(): { statusCode: 401; code: 'emergency_address'; message: string } {
+  return { statusCode: 401, code: 'emergency_address', message: PROVIDER_ONLY_MESSAGE };
+}
+
 export function providerRequiredBody(alias: string | null): {
   statusCode: 401;
   code: 'provider_required';
@@ -99,7 +103,7 @@ export function ipAllowed(list: readonly string[], ip: string | undefined): bool
 }
 
 /** What the policy says about one sign-in. */
-export type ProviderOnlyVerdict = 'ok' | 'break_glass' | 'refused';
+export type ProviderOnlyVerdict = 'ok' | 'break_glass' | 'refused' | 'emergency_address';
 
 export function judge(
   policy: ProviderOnlyPolicy,
@@ -107,7 +111,7 @@ export function judge(
 ): ProviderOnlyVerdict {
   if (who.idpAlias === policy.alias) return 'ok';
   if (policy.breakGlassUserId !== null && who.userId === policy.breakGlassUserId) {
-    return ipAllowed(policy.allowedIps, who.ip) ? 'break_glass' : 'refused';
+    return ipAllowed(policy.allowedIps, who.ip) ? 'break_glass' : 'emergency_address';
   }
   return 'refused';
 }

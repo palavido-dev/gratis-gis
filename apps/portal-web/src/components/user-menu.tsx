@@ -188,6 +188,7 @@ export async function signOutWithUnsyncedGuard(
   // Not a component, so it cannot call useT itself; the caller hands
   // its own translator down, exactly as it does with confirm.
   t: (key: string, vars?: Record<string, string | number>) => string,
+  landOn?: string,
 ): Promise<void> {
   let pending = 0;
   try {
@@ -210,7 +211,7 @@ export async function signOutWithUnsyncedGuard(
     });
     if (!ok) return;
   }
-  await federatedSignOut();
+  await federatedSignOut(landOn);
 }
 
 /**

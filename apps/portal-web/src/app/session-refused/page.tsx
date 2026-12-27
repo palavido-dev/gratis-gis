@@ -30,6 +30,7 @@ export default async function SessionRefusedPage({
   const provider = /^[a-z][a-z0-9_-]{0,39}$/.test(q.provider ?? '') ? (q.provider as string) : null;
   const key = {
     provider_required: 'Provider',
+    emergency_address: 'Emergency',
     account_disabled: 'Disabled',
     account_deleted: 'Deleted',
     org_unavailable: 'Unavailable',

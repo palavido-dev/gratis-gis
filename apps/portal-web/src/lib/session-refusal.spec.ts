@@ -5,7 +5,7 @@ describe('refusalPath', () => {
   it('sends a provider-required refusal to the page with the provider', () => {
     expect(refusalPath({ code: 'provider_required', provider: 'entra' })).toBe('/session-refused?code=provider_required&provider=entra');
   });
-  it.each(['account_disabled', 'account_deleted', 'org_unavailable', 'not_attached'])('knows %s', (code) => {
+  it.each(['account_disabled', 'account_deleted', 'org_unavailable', 'not_attached', 'emergency_address'])('knows %s', (code) => {
     expect(refusalPath({ code })).toBe(`/session-refused?code=${code}`);
   });
   it('drops a provider that is not a plain alias', () => {

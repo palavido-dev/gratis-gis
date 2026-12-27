@@ -7,6 +7,7 @@
  */
 export const REFUSAL_CODES = [
   'provider_required',
+  'emergency_address',
   'account_disabled',
   'account_deleted',
   'org_unavailable',

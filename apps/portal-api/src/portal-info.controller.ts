@@ -47,7 +47,8 @@ export class PortalInfoController {
     @Optional() private readonly keycloak?: KeycloakAdminService,
   ) {}
 
-  private nameCache = new Map<string, { at: number; name: string | null }>();
+  private nameCache = new Map<string, { at: number; name: string | null; failed?: boolean }>();
+  private refreshing = new Set<string>();
 
   @Public()
   @Get()
@@ -74,7 +75,7 @@ export class PortalInfoController {
         type: 'oidc',
         issuer: this.resolveIssuer(),
         providerOnly,
-        providerOnlyName: providerOnly ? await this.providerName(providerOnly) : null,
+        providerOnlyName: providerOnly ? this.providerName(providerOnly) : null,
       },
       timeZone: await expressionTimeZone(this.prisma, callerOrgId),
       tenancy: tenancyMode(),
@@ -88,20 +89,38 @@ export class PortalInfoController {
     };
   }
 
-  /** The provider's display name, kept for five minutes; null when it can't be read. */
-  private async providerName(alias: string): Promise<string | null> {
+  /**
+   * The provider's display name, never waited for. Returns what is cached
+   * (or null) at once and refreshes in the background: one refresh at a
+   * time, two seconds at most, and a failure is remembered for 30 seconds.
+   */
+  private providerName(alias: string): string | null {
     const hit = this.nameCache.get(alias);
-    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.name;
-    let name: string | null = null;
-    try {
-      const rows = (await this.keycloak?.listIdentityProviders()) ?? [];
-      const found = rows.find((r) => r.alias === alias)?.displayName ?? null;
-      name = found && found !== alias ? found : null;
-    } catch {
-      name = null;
+    const fresh = hit && Date.now() - hit.at < (hit.failed ? 30_000 : 5 * 60_000);
+    if (!fresh && !this.refreshing.has(alias)) {
+      this.refreshing.add(alias);
+      void this.refreshName(alias).finally(() => this.refreshing.delete(alias));
     }
-    this.nameCache.set(alias, { at: Date.now(), name });
-    return name;
+    return hit?.name ?? null;
+  }
+
+  private async refreshName(alias: string): Promise<void> {
+    const prev = this.nameCache.get(alias)?.name ?? null;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const rows = await Promise.race([
+        this.keycloak?.listIdentityProviders() ?? Promise.resolve([]),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), 2000);
+        }),
+      ]);
+      const found = rows.find((r) => r.alias === alias)?.displayName ?? null;
+      this.nameCache.set(alias, { at: Date.now(), name: found && found !== alias ? found : null });
+    } catch {
+      this.nameCache.set(alias, { at: Date.now(), name: prev, failed: true });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /**
