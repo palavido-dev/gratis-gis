@@ -4848,7 +4848,7 @@ export const fr: Partial<CatalogShape> = {
     redirectFallback: 'Si rien ne se passe,',
     continueToKeycloak: 'continuez vers Keycloak',
     signInCallbackTitle: "Votre connexion n'a pas pu être terminée",
-    signInCallbackBody: "Votre connexion n'a pas pu être terminée. Fermez les autres onglets de connexion et réessayez. Si cela continue, prévenez votre administrateur.",
+    signInCallbackBody: "Fermez les autres onglets de connexion et réessayez. Si cela continue, prévenez votre administrateur.",
     signInFailedTitle: 'La connexion n\'a pas démarré',
     signInFailedBody:
       'Le service de connexion est injoignable ou a refusé la demande. Réessayez dans un instant. Si le problème persiste, demandez à votre administrateur de vérifier les paramètres de connexion.',

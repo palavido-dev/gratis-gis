@@ -4859,7 +4859,7 @@ export const de: Partial<CatalogShape> = {
     redirectFallback: 'Wenn nichts passiert,',
     continueToKeycloak: 'weiter zu Keycloak',
     signInCallbackTitle: 'Ihre Anmeldung konnte nicht abgeschlossen werden',
-    signInCallbackBody: 'Ihre Anmeldung konnte nicht abgeschlossen werden. Schließen Sie andere Anmelde-Tabs und versuchen Sie es erneut. Wenn es weiterhin passiert, informieren Sie Ihre Administratorin oder Ihren Administrator.',
+    signInCallbackBody: 'Schließen Sie andere Anmelde-Tabs und versuchen Sie es erneut. Wenn es weiterhin passiert, informieren Sie Ihre Administratorin oder Ihren Administrator.',
     signInFailedTitle: 'Die Anmeldung ist nicht gestartet',
     signInFailedBody:
       'Der Anmeldedienst war nicht erreichbar oder hat die Anfrage abgelehnt. Versuchen Sie es gleich noch einmal. Wenn es weiter auftritt, bitten Sie Ihre Administration, die Anmeldeeinstellungen zu prüfen.',
