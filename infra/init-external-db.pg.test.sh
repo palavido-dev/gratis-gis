@@ -239,7 +239,8 @@ OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" KEEP_PUBLIC_CONNECT=1 "$he
 can_connect "$REPORTER_URL" || fail "KEEP_PUBLIC_CONNECT=1 took the default right away"
 out="$(OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" 2>&1)" \
   || fail "create-db-roles.sh fails as a superuser: $out"
-grep -qE "will not after this run: ${REPORTER}\. " <<<"$out" || fail "the login that relied on the default right is not named: $out"
+# Logins left by the earlier runs of this test can be named too, so look for the reporter in the list.
+grep -qE "will not after this run: ([^.]*, )?${REPORTER}(,|\.)" <<<"$out" || fail "the login that relied on the default right is not named: $out"
 grep -q "${GRANTED}" <<<"$out" && fail "a login with its own grant is named as losing access: $out"
 can_connect "$REPORTER_URL" && fail "a login without a grant can still connect"
 can_connect "$GRANTED_URL" || fail "a login with its own grant lost access"
