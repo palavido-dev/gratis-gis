@@ -314,6 +314,21 @@ export default async function FieldRuntimePage(props: Props) {
     if (item) dataLayerById.set(uniqueDataLayerIds[i]!, item);
   }
 
+  // A collection that follows the map's marks answers what the caller may add, layer by layer, from the
+  // server: the map's own switch is only part of it (a layer is also view only to people whose own
+  // access is narrower). When the answer cannot be read the page falls back to the map's switch, and the
+  // server still refuses what is not allowed.
+  const followsMarks =
+    !!dc.mapId && (dc as unknown as { layerMarks?: unknown }).layerMarks === 'map';
+  const fieldAccess = followsMarks
+    ? await fetchItem<{ layers?: Array<{ dataLayerId: string; layerKey: string; canAdd: boolean }> }>(
+        `/api/items/${params.id}/field-access`,
+      ).catch(() => null)
+    : null;
+  const canAddByLayer = fieldAccess?.layers
+    ? new Map(fieldAccess.layers.map((l) => [`${l.dataLayerId}:${l.layerKey}`, l.canAdd]))
+    : null;
+
   // Build the per-layer "editable target" descriptors the runtime
   // consumes. Each entry pairs a v3 sublayer with its parent
   // data_layer id and (when present) the explicit form binding from
@@ -363,7 +378,8 @@ export default async function FieldRuntimePage(props: Props) {
     const addable =
       !ref.expressionRef &&
       (sublayer.editingEnabled !== false || ownFormTable) &&
-      ref.mapLayerEditable !== false;
+      ref.mapLayerEditable !== false &&
+      (canAddByLayer === null || canAddByLayer.get(`${dlItem.id}:${sublayer.id}`) !== false);
     const binding = dc.formBindings?.[sublayer.id];
     // Phase C: enumerate child layers within the same data_layer
     // item that reference this layer via parentFkColumn. Used by

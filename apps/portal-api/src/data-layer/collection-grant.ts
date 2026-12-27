@@ -337,3 +337,51 @@ export async function collectionWriteGrant(
     ownEditWindow: dc.ownEditWindow,
   };
 }
+
+/** The code a write is refused with when the collection's map shows a layer as view only. */
+export const LAYER_VIEW_ONLY = 'layer_view_only';
+
+/**
+ * Whether a collection that follows the map's marks shows this sublayer as view only: the map draws the
+ * layer (or the table beneath a drawn layer) and no entry of it is marked editable. It holds for
+ * everyone who writes through the collection, including people who could edit the layer with their own
+ * access. False for a collection without the marker, a form-first collection, and a write the collection
+ * does not cover at all.
+ */
+export async function collectionLayerViewOnly(
+  deps: Pick<CollectionGrantDeps, 'prisma' | 'items'>,
+  user: AuthUser,
+  dataCollectionId: string,
+  dataLayerId: string,
+  layerKey: string,
+): Promise<boolean> {
+  const dc = await linkedDataCollection(deps.prisma, deps.items, user, dataCollectionId, dataLayerId).catch(() => null);
+  if (!dc || !collectionUsesLayerMarks(dc.item.data)) return false;
+  const mapId = (dc.item.data as { mapId?: unknown } | null)?.mapId;
+  if (typeof mapId !== 'string' || mapId.length === 0) return false;
+  const map = await deps.prisma.item.findFirst({
+    where: { id: mapId, orgId: dc.item.orgId },
+    select: { data: true },
+  });
+  let layerItem: Awaited<ReturnType<ItemsService['get']>>;
+  try {
+    layerItem = await deps.items.get(user, dataLayerId);
+  } catch {
+    return false;
+  }
+  const sublayers = ((layerItem.data as { layers?: Sublayer[] } | null)?.layers ?? []) as Sublayer[];
+  const dcData = dc.item.data as { mapId?: unknown; targets?: unknown } | null;
+  const drawn = sublayersUsedByCollection(dcData, map, dataLayerId, sublayers);
+  if (!drawn.has(layerKey)) return false;
+  const layers = (map?.data as { layers?: unknown } | null)?.layers;
+  const markedMap = map ? { data: { layers: (Array.isArray(layers) ? layers : []).filter(layerTicked) } } : null;
+  return !sublayersUsedByCollection(dcData, markedMap, dataLayerId, sublayers).has(layerKey);
+}
+
+/** The refusal for a write on a layer the collection's map shows as view only. */
+export function layerViewOnlyError(): ForbiddenException {
+  return new ForbiddenException({
+    code: LAYER_VIEW_ONLY,
+    message: 'This layer is view only in this data collection. Ask the owner of its map to mark it editable.',
+  });
+}
