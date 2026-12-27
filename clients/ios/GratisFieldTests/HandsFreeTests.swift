@@ -412,17 +412,14 @@ final class HandsFreeTests: XCTestCase {
     }
 
     func testPauseIgnoresPointUntilResume() async {
-        let (hands, _, source, box) = await makeSession()
+        let (hands, _, _, box) = await makeSession()
         hands.mapHeard(heard("pause"))
         hands.mapHeard(heard("point"))
         await wait(0.2)
         XCTAssertTrue(box.placed.isEmpty)
         hands.mapHeard(heard("resume"))
-        // A slow runner can let the first fix go stale before the point is placed: send a fresh one, and poll for the
-        // point instead of waiting a fixed time.
-        source.send(GpsFix(lat: 33.5, lon: -117.2, accuracyM: 3, fixAtMs: 1, elapsedMs: GpsFix.nowElapsedMs()))
         hands.mapHeard(heard("point"))
-        for _ in 0..<50 where box.placed.isEmpty { await wait(0.1) }
+        await wait(0.3)
         XCTAssertEqual(box.placed.count, 1)
     }
 
