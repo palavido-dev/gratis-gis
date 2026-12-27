@@ -6834,6 +6834,7 @@ export const ptBR: Partial<CatalogShape> = {
     heldTitle: "Capturada quando ninguém estava conectado. Fica neste dispositivo e não é enviada com outra conta.",
     reason: "Motivo: {reason}",
     waiting: "{count, plural, one {# resposta aguarda envio.} other {# respostas aguardam envio.}}",
+    signInNote: "Sua sessão expirou. Entre novamente e isto será enviado.",
     allSent: "Tudo na caixa de saída foi enviado.",
   },
   formRuntime: {
@@ -6844,6 +6845,7 @@ export const ptBR: Partial<CatalogShape> = {
     submitAnother: "Submit another response",
     savedHeading: "Salvo neste dispositivo",
     savedBody: "Você está sem conexão, então esta resposta será enviada quando a conexão voltar. Mantenha esta página ou o aplicativo disponível neste dispositivo até lá.",
+    savedSignInBody: "Sua sessão expirou. Esta resposta está salva neste dispositivo. Entre novamente e ela será enviada.",
     failedHeading: "Salvo, mas ainda não enviado",
     failedBody: "Esta resposta está segura neste dispositivo, mas o servidor não a aceitou: {reason} Ela continua na caixa de saída, e você pode tentar de novo.",
     pageProgress: "Page {current} of {total}",

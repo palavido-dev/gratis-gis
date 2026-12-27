@@ -153,7 +153,7 @@ function sameAnswers(a: Response, b: Response): boolean {
 /** What became of a submitted response. */
 export type SubmitOutcome =
   | { kind: 'sent' }
-  | { kind: 'saved' }
+  | { kind: 'saved'; signIn?: boolean }
   | { kind: 'failed'; reason: string };
 
 export function FormRuntime({
@@ -314,7 +314,9 @@ export function FormRuntime({
         </h2>
         <p role="status" className="text-sm text-muted">
           {outcome.kind === 'saved'
-            ? t('formRuntime.savedBody')
+            ? outcome.signIn
+              ? t('formRuntime.savedSignInBody')
+              : t('formRuntime.savedBody')
             : outcome.kind === 'failed'
               ? t('formRuntime.failedBody', { reason: outcome.reason })
               : t('formRuntime.submittedBody')}
