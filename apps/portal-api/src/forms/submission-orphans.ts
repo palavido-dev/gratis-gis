@@ -22,6 +22,8 @@ export const RETAINED_KEY = '__retained';
 
 /** Question ids a form once had and no longer has, kept on the form. */
 export const RETIRED_IDS_KEY = 'retiredQuestionIds';
+/** The type each retired id last had, so a save cannot hand it to another kind of question. */
+export const RETIRED_TYPES_KEY = 'retiredQuestionTypes';
 const MAX_RETIRED_IDS = 1000;
 
 /** Limits for answers to keys the form never had. */
@@ -51,7 +53,7 @@ export function assertNoReservedQuestionIds(data: unknown): void {
  *  list is server state and a value sent by a client is not trusted. */
 export function withoutRetiredIds<T>(data: T): T {
   if (!isPlainObject(data)) return data;
-  return { ...data, [RETIRED_IDS_KEY]: [] } as T;
+  return { ...data, [RETIRED_IDS_KEY]: [], [RETIRED_TYPES_KEY]: {} } as T;
 }
 
 export interface RetainedAnswers {
@@ -103,6 +105,61 @@ export function nextRetiredIds(prevData: unknown, nextData: unknown): string[] {
   const after = ids(nextData);
   for (const id of before) if (!after.has(id)) out.add(id);
   return [...out].slice(-MAX_RETIRED_IDS);
+}
+
+/** The retired ids and the type each had when it was removed. */
+export function readRetiredTypes(data: unknown): Record<string, string> {
+  const raw = isPlainObject(data) ? data[RETIRED_TYPES_KEY] : undefined;
+  const out: Record<string, string> = {};
+  if (isPlainObject(raw)) {
+    for (const [id, type] of Object.entries(raw)) if (typeof type === 'string') out[id] = type;
+  }
+  return out;
+}
+
+/**
+ * The retired id types to store: those already recorded plus the type of
+ * any question the previous version had and the new one does not. Server
+ * state, like the id list.
+ */
+export function nextRetiredTypes(prevData: unknown, nextData: unknown): Record<string, string> {
+  const out = readRetiredTypes(prevData);
+  const types = (d: unknown): Map<string, string> => {
+    const m = new Map<string, string>();
+    if (isPlainObject(d) && Array.isArray(d.questions)) {
+      for (const q of walkQuestions(d as unknown as FormSchema)) m.set(q.id, q.type);
+    }
+    return m;
+  };
+  const before = types(prevData);
+  const after = types(nextData);
+  for (const [id, type] of before) if (!after.has(id)) out[id] = type;
+  const keep = Object.entries(out).slice(-MAX_RETIRED_IDS);
+  return Object.fromEntries(keep);
+}
+
+/**
+ * Refuse a save that gives the id of a removed question to a different
+ * type of question. Answers saved under that id (kept with the
+ * responses) would otherwise be read as the new question's answers, and
+ * fail its rules. The same type is fine, so undoing a removal or putting
+ * the same question back works. A form saved before this list existed
+ * has no recorded types, so nothing is refused there.
+ */
+export function assertRetiredIdsKeepType(prevData: unknown, nextData: unknown): void {
+  const types = readRetiredTypes(prevData);
+  if (Object.keys(types).length === 0 || !isPlainObject(nextData) || !Array.isArray(nextData.questions)) {
+    return;
+  }
+  for (const q of walkQuestions(nextData as unknown as FormSchema)) {
+    const was = types[q.id];
+    if (was !== undefined && was !== q.type) {
+      throw new BadRequestException(
+        `The question id "${q.id}" belonged to a ${was} question that was removed, and answers to it may still be saved. ` +
+          'Choose another id for this question.',
+      );
+    }
+  }
 }
 
 /**
