@@ -6848,6 +6848,7 @@ export const fr: Partial<CatalogShape> = {
     waiting: "{count, plural, one {# réponse attend d'être envoyée.} other {# réponses attendent d'être envoyées.}}",
     editResend: "Modifier et renvoyer",
     editingNote: "Vous corrigez une réponse que le serveur a refusée. À l'envoi, elle remplace l'ancienne copie.",
+    signInNote: "Votre session a expiré. Reconnectez-vous et ceci sera envoyé.",
     allSent: "Tout ce qui était dans la boîte d'envoi a été envoyé.",
   },
   formRuntime: {
@@ -6858,6 +6859,7 @@ export const fr: Partial<CatalogShape> = {
     submitAnother: "Submit another response",
     savedHeading: "Enregistré sur cet appareil",
     savedBody: "Vous êtes hors ligne : cette réponse sera envoyée dès le retour de la connexion. Gardez cette page ou l'application disponible sur cet appareil d'ici là.",
+    savedSignInBody: "Votre session a expiré. Cette réponse est enregistrée sur cet appareil. Reconnectez-vous et elle sera envoyée.",
     failedHeading: "Enregistré, mais pas encore envoyé",
     failedBody: "Cette réponse est en sécurité sur cet appareil, mais le serveur ne l'a pas acceptée : {reason} Elle reste dans la boîte d'envoi, et vous pouvez réessayer.",
     pageProgress: "Page {current} of {total}",

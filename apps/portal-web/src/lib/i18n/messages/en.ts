@@ -7064,6 +7064,7 @@ export const en = {
     waiting: "{count, plural, one {# response is waiting to send.} other {# responses are waiting to send.}}",
     editResend: "Edit and resend",
     editingNote: "You are correcting a response the server refused. When you submit, it replaces the old copy.",
+    signInNote: "Your sign-in has expired. Sign in again and this will be sent.",
     allSent: "Everything in the outbox was sent.",
   },
   formRuntime: {
@@ -7074,6 +7075,7 @@ export const en = {
     submitAnother: "Submit another response",
     savedHeading: "Saved on this device",
     savedBody: "You are offline, so this response will be sent when the connection returns. Keep this page or the app available on this device until then.",
+    savedSignInBody: "Your sign-in has expired. This response is saved on this device. Sign in again and it will be sent.",
     failedHeading: "Saved, but not sent yet",
     failedBody: "This response is safe on this device, but the server did not accept it: {reason} It stays in the outbox, and you can try again.",
     pageProgress: "Page {current} of {total}",

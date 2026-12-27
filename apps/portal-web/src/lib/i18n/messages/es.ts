@@ -6917,6 +6917,7 @@ export const es: Partial<CatalogShape> = {
     waiting: "{count, plural, one {# respuesta espera para enviarse.} other {# respuestas esperan para enviarse.}}",
     editResend: "Editar y reenviar",
     editingNote: "Estás corrigiendo una respuesta que el servidor rechazó. Al enviarla, reemplaza la copia anterior.",
+    signInNote: "Tu sesión ha caducado. Inicia sesión de nuevo y esto se enviará.",
     allSent: "Todo lo de la bandeja de salida se envió.",
   },
   formRuntime: {
@@ -6927,6 +6928,7 @@ export const es: Partial<CatalogShape> = {
     submitAnother: "Submit another response",
     savedHeading: "Guardado en este dispositivo",
     savedBody: "Sin conexión: esta respuesta se enviará cuando vuelva la conexión. Mantén esta página o la aplicación disponible en este dispositivo hasta entonces.",
+    savedSignInBody: "Tu sesión ha caducado. Esta respuesta está guardada en este dispositivo. Inicia sesión de nuevo y se enviará.",
     failedHeading: "Guardado, pero aún sin enviar",
     failedBody: "Esta respuesta está a salvo en este dispositivo, pero el servidor no la aceptó: {reason} Sigue en la bandeja de salida y puedes intentarlo de nuevo.",
     pageProgress: "Page {current} of {total}",

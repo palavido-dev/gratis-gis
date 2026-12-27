@@ -6,11 +6,14 @@ import { CloudOff, RefreshCcw, Wifi } from 'lucide-react';
 import type { FormSchema, Response } from '@gratis-gis/form-schema';
 import { FormRuntime, type SubmitOutcome } from '@/components/form-runtime';
 import {
+  classifySendStatus,
   drain,
   getQueuedRow,
   listQueued,
   queueSubmission,
-  removeQueuedRow,
+  queueCorrection,
+  SendRefused,
+  SendRetry,
   type QueuedSubmission,
   isAnonymousSubmission,
   outcomeOfRow,
@@ -157,14 +160,14 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
           // after a partial failure reuses it instead of uploading the
           // same bytes again. The row also keeps the bytes until the
           // POST succeeds (see uploadQueuedAttachments). A failure
-          // throws; the outer drain marks the row failed and the queue
-          // retries on the next online tick.
+          // throws; the drain keeps the row waiting for a network or
+          // server problem and marks it failed only for a refusal.
           const answers = await uploadQueuedAttachments(row.response, (stored) =>
             updateQueuedResponse(row.clientId, stored),
           );
-          const res = await fetch(
-            `/api/portal/forms/${formId}/submissions`,
-            {
+          let res: globalThis.Response;
+          try {
+            res = await fetch(`/api/portal/forms/${formId}/submissions`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({
@@ -174,11 +177,22 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                 capturedAt: row.capturedAt,
                 ...sendableOffset(row),
               }),
-            },
-          );
-          if (!res.ok) {
-            throw new Error(await apiErrorMessage(res));
+            });
+          } catch (err) {
+            // No answer at all (offline, dropped, reply lost): not a refusal.
+            throw new SendRetry(err instanceof Error ? err.message : 'No answer');
           }
+          // Only a real refusal marks the row failed. A sign-in that has
+          // run out, a busy or failing server and a slow answer all leave
+          // it waiting; the same clientId makes a retry harmless.
+          const verdict = classifySendStatus(res.status);
+          if (verdict === 'signin') throw new SendRetry(await apiErrorMessage(res), true);
+          if (verdict === 'retry') throw new SendRetry(await apiErrorMessage(res));
+          if (verdict === 'refused') throw new SendRefused(await apiErrorMessage(res));
+          // Only the API's own answer counts as accepted (it carries the
+          // stored id); anything else must not free the photo bytes.
+          const accepted = (await res.json().catch(() => null)) as { id?: unknown } | null;
+          if (typeof accepted?.id !== 'string') throw new SendRetry('Unexpected answer');
         });
       } while (rerunRef.current);
     } finally {
@@ -205,18 +219,19 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
   }, [drainOnce, refreshOutbox]);
 
   async function handleSubmit(response: Response): Promise<SubmitOutcome> {
-    const queued = await queueSubmission({
+    // A corrected response replaces the refused one it came from, added
+    // and removed in one step (the old row only if it is still refused).
+    const replaced = editingRef.current;
+    const base = {
       formId,
       schemaVersion: form.schemaVersion,
       ownerUserId: await currentIdentity(),
       response,
-    });
-    // A corrected response replaces the refused one it came from.
-    const replaced = editingRef.current;
-    if (replaced) {
-      await removeQueuedRow(replaced.clientId).catch(() => undefined);
-      setEditing(null);
-    }
+    };
+    const queued = replaced
+      ? await queueCorrection({ ...base, replaces: replaced.clientId })
+      : await queueSubmission(base);
+    if (replaced) setEditing(null);
     // Arm background replay in case the tab closes before we get a
     // network (no-op off Chromium; see strategy note above).
     requestBackgroundSync();
@@ -292,6 +307,9 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                 >
                   <span className="min-w-0">
                     <span className="block truncate">{fmt.dateTime(r.capturedAt)}</span>
+                    {r.needsSignIn ? (
+                      <span className="block text-2xs text-warn">{t('formOutbox.signInNote')}</span>
+                    ) : null}
                     {r.status === 'failed' && r.lastError ? (
                       <span className="block break-words text-2xs text-warn">
                         {t('formOutbox.reason', { reason: reasonText(r.lastError) })}
@@ -301,6 +319,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                   {r.status === 'failed' && !isAnonymousSubmission(r) ? (
                     <button
                       type="button"
+                      disabled={draining}
                       onClick={() => {
                         setEditing(r);
                         setFormKey(r.clientId);

@@ -6859,6 +6859,7 @@ export const de: Partial<CatalogShape> = {
     waiting: "{count, plural, one {# Antwort wartet auf den Versand.} other {# Antworten warten auf den Versand.}}",
     editResend: "Bearbeiten und erneut senden",
     editingNote: "Sie korrigieren eine Antwort, die der Server abgelehnt hat. Beim Absenden ersetzt sie die alte Kopie.",
+    signInNote: "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, dann wird dies gesendet.",
     allSent: "Alles im Postausgang wurde gesendet.",
   },
   formRuntime: {
@@ -6869,6 +6870,7 @@ export const de: Partial<CatalogShape> = {
     submitAnother: "Submit another response",
     savedHeading: "Auf diesem Gerät gespeichert",
     savedBody: "Sie sind offline, deshalb wird diese Antwort gesendet, sobald die Verbindung zurück ist. Halten Sie diese Seite oder die App bis dahin auf diesem Gerät bereit.",
+    savedSignInBody: "Ihre Anmeldung ist abgelaufen. Diese Antwort ist auf diesem Gerät gespeichert. Melden Sie sich erneut an, dann wird sie gesendet.",
     failedHeading: "Gespeichert, aber noch nicht gesendet",
     failedBody: "Diese Antwort ist auf diesem Gerät gesichert, aber der Server hat sie nicht angenommen: {reason} Sie bleibt im Postausgang, und Sie können es erneut versuchen.",
     pageProgress: "Page {current} of {total}",

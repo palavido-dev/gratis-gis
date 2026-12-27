@@ -44,6 +44,9 @@ export interface QueuedSubmission {
    *  queued by older builds. */
   utcOffsetMinutes?: number;
   status: 'queued' | 'sending' | 'sent' | 'failed';
+  /** Set on a waiting row whose last try was turned away because the
+   *  sign-in expired: signing in again will send it. */
+  needsSignIn?: boolean;
   /** When the server accepted it. Sent rows are pruned a week later. */
   sentAt?: string;
   lastError?: string;
@@ -108,6 +111,38 @@ export function withoutLocalBytes<T>(value: T): T {
   return value;
 }
 
+/**
+ * Thrown by a sender when the server answered and refused the response
+ * (a 4xx with a reason, other than 401, 408 and 429). Only this marks
+ * a row 'failed'. The response was not stored, so correcting and
+ * resending it cannot make a second one.
+ */
+export class SendRefused extends Error {}
+
+/**
+ * Thrown by a sender when no answer reached us or the answer says
+ * "later": the network dropped, the server errored (5xx), asked to
+ * slow down (408, 429), or the sign-in expired (401). The row stays
+ * waiting and is tried again; the server may already have it, and
+ * the same clientId makes the retry harmless.
+ */
+export class SendRetry extends Error {
+  constructor(
+    message: string,
+    readonly needsSignIn = false,
+  ) {
+    super(message);
+  }
+}
+
+/** How to treat the server's HTTP status for a send. */
+export function classifySendStatus(status: number): 'ok' | 'signin' | 'retry' | 'refused' {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 401) return 'signin';
+  if (status >= 500 || status === 408 || status === 429) return 'retry';
+  return 'refused';
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
@@ -161,15 +196,12 @@ function genClientId(): string {
  * Queue a fresh submission. Returns the assigned clientId so the
  * caller can show "saved" feedback before any network attempt.
  */
-export async function queueSubmission(opts: {
+function buildRow(opts: {
   formId: string;
   schemaVersion: number;
   response: Record<string, unknown>;
-  /** The capturing account, or null when none is known; a null owner
-   *  is stored as ANONYMOUS_SUBMISSION_OWNER and the row is held. */
   ownerUserId: string | null;
-}): Promise<QueuedSubmission> {
-  const db = await openDb();
+}): QueuedSubmission {
   const row: QueuedSubmission = {
     clientId: genClientId(),
     formId: opts.formId,
@@ -181,10 +213,56 @@ export async function queueSubmission(opts: {
     attempts: 0,
   };
   row.ownerUserId = opts.ownerUserId || ANONYMOUS_SUBMISSION_OWNER;
+  return row;
+}
+
+export async function queueSubmission(opts: {
+  formId: string;
+  schemaVersion: number;
+  response: Record<string, unknown>;
+  /** The capturing account, or null when none is known; a null owner
+   *  is stored as ANONYMOUS_SUBMISSION_OWNER and the row is held. */
+  ownerUserId: string | null;
+}): Promise<QueuedSubmission> {
+  const db = await openDb();
+  const row = buildRow(opts);
   await new Promise<void>((resolve, reject) => {
     const r = tx(db, 'readwrite').add(row);
     r.onsuccess = () => resolve();
     r.onerror = () => reject(r.error);
+  });
+  return row;
+}
+
+/**
+ * Queue the corrected copy of a refused response and remove the
+ * refused one, in one transaction. The old row is deleted only if it
+ * is still 'failed' when the transaction runs; a row something else
+ * has taken (sent, or being sent) is left alone, so the corrected copy
+ * never races a ghost of the old one.
+ */
+export async function queueCorrection(opts: {
+  formId: string;
+  schemaVersion: number;
+  response: Record<string, unknown>;
+  ownerUserId: string | null;
+  /** The clientId of the refused row being replaced. */
+  replaces: string;
+}): Promise<QueuedSubmission> {
+  const db = await openDb();
+  const row = buildRow(opts);
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction(STORE, 'readwrite');
+    const store = t.objectStore(STORE);
+    store.add(row);
+    const get = store.get(opts.replaces);
+    get.onsuccess = () => {
+      const old = get.result as QueuedSubmission | undefined;
+      if (old && old.status === 'failed') store.delete(opts.replaces);
+    };
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
   });
   return row;
 }
@@ -220,12 +298,12 @@ async function listPending(): Promise<QueuedSubmission[]> {
  * failure; a failed row carries the server's reason.
  */
 export function outcomeOfRow(
-  row: Pick<QueuedSubmission, 'status' | 'lastError'> | null,
+  row: Pick<QueuedSubmission, 'status' | 'lastError' | 'needsSignIn'> | null,
   shorten: (raw: string | undefined) => string = (r) => r ?? '',
-): { kind: 'sent' } | { kind: 'saved' } | { kind: 'failed'; reason: string } {
+): { kind: 'sent' } | { kind: 'saved'; signIn?: boolean } | { kind: 'failed'; reason: string } {
   if (!row || row.status === 'sent') return { kind: 'sent' };
   if (row.status === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
-  return { kind: 'saved' };
+  return row.needsSignIn ? { kind: 'saved', signIn: true } : { kind: 'saved' };
 }
 
 /** One row by id, or null. */
@@ -293,23 +371,38 @@ export async function removeForeignSubmissions(
   return foreign.filter((r) => r.status !== 'sent').length;
 }
 
-/** Remove one stored response, once its corrected copy is safely queued. */
-export async function removeQueuedRow(clientId: string): Promise<void> {
-  const db = await openDb();
-  await del(db, clientId);
-}
-
 export async function markSent(clientId: string): Promise<void> {
   const db = await openDb();
   await update(db, clientId, (row) => {
     const rest: QueuedSubmission = { ...row };
     delete rest.lastError;
+    delete rest.needsSignIn;
     return {
       ...rest,
       status: 'sent',
       sentAt: new Date().toISOString(),
       response: withoutLocalBytes(row.response),
     };
+  });
+}
+
+/** A try that got no answer or a "later": back to waiting, with the reason. */
+export async function markWaiting(
+  clientId: string,
+  error: string,
+  needsSignIn: boolean,
+): Promise<void> {
+  const db = await openDb();
+  await update(db, clientId, (row) => {
+    const next: QueuedSubmission = {
+      ...row,
+      status: 'queued',
+      lastError: error,
+      attempts: row.attempts + 1,
+    };
+    if (needsSignIn) next.needsSignIn = true;
+    else delete next.needsSignIn;
+    return next;
   });
 }
 
@@ -415,8 +508,14 @@ export async function drain(
       sent += 1;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Send failed';
-      await markFailed(row.clientId, msg);
-      failed += 1;
+      if (err instanceof SendRefused) {
+        await markFailed(row.clientId, msg);
+        failed += 1;
+      } else {
+        // No answer, a server error, a slow-down or an expired sign-in
+        // (or something unexpected): not a refusal. Keep it waiting.
+        await markWaiting(row.clientId, msg, err instanceof SendRetry && err.needsSignIn);
+      }
     }
   }
   return { sent, failed, remaining: mine.length - sent };
