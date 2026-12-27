@@ -60,12 +60,20 @@ export function CollectorAccessPanel({
   data,
   canEdit,
   switchedOff = false,
+  inherited = false,
+  layersWaiting = 0,
+  viewerIsOwner = false,
 }: {
   itemId: string;
   data: DataCollectionData;
   canEdit: boolean;
   /** The server says collecting is off until the owner saves the settings again. */
   switchedOff?: boolean;
+  /** Someone else chose these settings: the owner checks them once before the first change. */
+  inherited?: boolean;
+  /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
+  layersWaiting?: number;
+  viewerIsOwner?: boolean;
 }) {
   const t = useT();
   const resolved = resolveCollectorAccess(data);
@@ -78,6 +86,8 @@ export function CollectorAccessPanel({
     stored === undefined ? UNLIMITED : stored === null ? NEVER : stored,
   );
   const [saving, setSaving] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const needsCheck = inherited && !checked;
   const isPreset = PRESETS.some((p) => p.value === windowValue);
   // The two lower settings only matter when collectors can edit.
   const editOff = actions === 'add' || actions === 'none';
@@ -85,7 +95,7 @@ export function CollectorAccessPanel({
   async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
     setSaving(true);
     try {
-      const res = await patchCollectionData(itemId, patch);
+      const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked });
       if (!res.ok) {
         revert();
         toast.error(t('collectorAccess.saveFailed'));
@@ -134,6 +144,25 @@ export function CollectorAccessPanel({
           {t('collectorAccess.switchedOff')}
         </p>
       )}
+      {layersWaiting > 0 && canEdit && (
+        <p role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
+          {t(viewerIsOwner ? 'collectorAccess.layersWaitingOwner' : 'collectorAccess.layersWaiting', { count: layersWaiting })}
+        </p>
+      )}
+      {inherited && canEdit && (
+        <div role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
+          <p>{t('collectorAccess.inheritedNote')}</p>
+          {needsCheck && (
+            <button
+              type="button"
+              onClick={() => setChecked(true)}
+              className="mt-2 rounded-md border border-border bg-surface-1 px-2 py-1 text-xs font-medium hover:bg-surface-2"
+            >
+              {t('collectorAccess.inheritedConfirm')}
+            </button>
+          )}
+        </div>
+      )}
       <p className="mb-3 text-xs text-muted">{t('collectorAccess.intro')}</p>
       <div className="space-y-3">
         <div>
@@ -143,7 +172,7 @@ export function CollectorAccessPanel({
           <select
             id="collector-actions"
             value={actions}
-            disabled={!canEdit || saving}
+            disabled={!canEdit || needsCheck || saving}
             onChange={(e) => changeAccess({ actions: e.target.value as CollectorActions })}
             className={SELECT_CLASS}
           >
@@ -161,7 +190,7 @@ export function CollectorAccessPanel({
           <select
             id="collector-rows"
             value={rows}
-            disabled={!canEdit || saving || editOff}
+            disabled={!canEdit || needsCheck || saving || editOff}
             aria-describedby={editOff ? 'collector-rows-hint' : undefined}
             onChange={(e) => changeAccess({ rows: e.target.value as CollectorRows })}
             className={SELECT_CLASS}
@@ -185,7 +214,7 @@ export function CollectorAccessPanel({
           <select
             id="own-edit-window"
             value={windowValue}
-            disabled={!canEdit || saving || editOff}
+            disabled={!canEdit || needsCheck || saving || editOff}
             aria-describedby={editOff ? 'own-edit-window-hint' : undefined}
             onChange={(e) => changeWindow(e.target.value)}
             className={SELECT_CLASS}

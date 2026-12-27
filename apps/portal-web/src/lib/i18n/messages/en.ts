@@ -3954,6 +3954,10 @@ export const en = {
   },
   collectorAccess: {
     title: 'What collectors can do',
+    inheritedNote: 'These settings were chosen by someone else. Look them over before you change anything, because saving makes you the person who set them.',
+    inheritedConfirm: 'I have checked these settings',
+    layersWaiting: 'New map layers are waiting ({count}). Collectors cannot use them until the owner saves these settings.',
+    layersWaitingOwner: 'New map layers are waiting ({count}). Collectors cannot use them until you save these settings.',
     switchedOff:
       'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:

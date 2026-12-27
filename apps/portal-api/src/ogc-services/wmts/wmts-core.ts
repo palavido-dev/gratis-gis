@@ -35,6 +35,8 @@ export interface WmtsCapabilitiesInput {
   endpoint: string;
   title: string;
   layers: WmtsLayerInfo[];
+  /** True when the list is cut at its limit, which the service description says. */
+  truncated?: boolean;
 }
 
 function clampBbox(b: WmtsLayerInfo['bbox']): [number, number, number, number] {
@@ -69,6 +71,9 @@ export function tileMatrixSetXml(): string {
   );
 }
 
+/** Said in the service description when the list is cut. */
+export const TRUNCATED_NOTE = 'Showing the 1,000 most recently updated layers. Use the per-item address for others.';
+
 export function buildCapabilities(input: WmtsCapabilitiesInput): string {
   const ep = escapeXml(input.endpoint);
   const op = (name: string, extra: string) =>
@@ -90,7 +95,11 @@ export function buildCapabilities(input: WmtsCapabilitiesInput): string {
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<Capabilities xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.0.0">` +
-    `<ows:ServiceIdentification><ows:Title>${escapeXml(input.title)}</ows:Title><ows:ServiceType>OGC WMTS</ows:ServiceType>` +
+    `<ows:ServiceIdentification><ows:Title>${escapeXml(input.title)}</ows:Title>${
+      input.truncated
+        ? `<ows:Abstract>${escapeXml(TRUNCATED_NOTE)}</ows:Abstract>`
+        : ''
+    }<ows:ServiceType>OGC WMTS</ows:ServiceType>` +
     `<ows:ServiceTypeVersion>1.0.0</ows:ServiceTypeVersion></ows:ServiceIdentification>` +
     `<ows:OperationsMetadata>${op('GetCapabilities', '')}${op('GetTile', '')}</ows:OperationsMetadata>` +
     `<Contents>${layers}${tileMatrixSetXml()}</Contents>` +

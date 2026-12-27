@@ -21,8 +21,22 @@ function asData(v: unknown): Data {
 
 const GRANT_KEYS = ['collectorAccess', 'targets', 'mapId'] as const;
 
+/** JSON text with object keys in sorted order, so stored key order never counts as a change. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Data;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
 function sameGrantSettings(a: Data, b: Data): boolean {
-  return GRANT_KEYS.every((k) => JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null));
+  return GRANT_KEYS.every((k) => canonicalJson(a[k] ?? null) === canonicalJson(b[k] ?? null));
 }
 
 /** The person recorded as having set the grant settings, or null when none is. */
@@ -31,11 +45,31 @@ export function collectorAccessSetBy(data: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** Name of the field a save carries to confirm a change of collector settings someone else chose. Never stored. */
+export const CONFIRM_COLLECTOR_ACCESS = 'confirmCollectorAccess';
+
+/** Thrown when the owner changes collector settings that someone else chose, without confirming. */
+export class CollectorSettingsConfirmRequired extends Error {
+  constructor() {
+    super(
+      'These collector settings were chosen by someone else. Check them, then confirm to change them.',
+    );
+  }
+}
+
 /**
  * The collection data to store after `editorId` writes `nextData` over
- * `prevData` (`prevData` null on create). The owner saving marks the
- * settings as theirs; anyone else who changes them becomes their author;
- * anyone else who saves without changing them keeps the previous author.
+ * `prevData` (`prevData` null on create).
+ *
+ * - On create the creator is the setter.
+ * - Someone other than the owner who changes the access, the targets or the
+ *   map choice becomes the setter; if they change none of them the previous
+ *   setter stays.
+ * - The owner, when the settings were chosen by someone else (a previous owner or a
+ *   co-manager): a save that changes none of the three keeps the previous setter, and a
+ *   save that changes one needs `confirmCollectorAccess: true`, without which it is
+ *   refused, and with which the owner becomes the setter.
+ * - The owner otherwise is the setter.
  */
 export function stampCollectorAccessProvenance(input: {
   ownerId: string;
@@ -46,16 +80,27 @@ export function stampCollectorAccessProvenance(input: {
   const prev = asData(input.prevData);
   const next: Data = { ...asData(input.nextData) };
   delete next[COLLECTOR_ACCESS_SET_BY];
-  if (input.editorId === input.ownerId || input.prevData === null) {
+  const confirmed = next[CONFIRM_COLLECTOR_ACCESS] === true;
+  delete next[CONFIRM_COLLECTOR_ACCESS];
+  if (input.prevData === null) {
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
     return next;
   }
-  if (!sameGrantSettings(prev, next)) {
+  const was = collectorAccessSetBy(prev);
+  const changed = !sameGrantSettings(prev, next);
+  if (input.editorId === input.ownerId) {
+    if (was && was !== input.ownerId) {
+      if (!changed) {
+        next[COLLECTOR_ACCESS_SET_BY] = was;
+        return next;
+      }
+      if (!confirmed) throw new CollectorSettingsConfirmRequired();
+    }
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
-  } else {
-    const was = collectorAccessSetBy(prev);
-    if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
+    return next;
   }
+  if (changed) next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
+  else if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
   return next;
 }
 
@@ -115,4 +160,35 @@ export function stampCollectorMapLayers(nextData: unknown, mapData: unknown | nu
     next[COLLECTOR_MAP_LAYERS] = mapDataLayerRefs(mapData);
   }
   return next;
+}
+
+/**
+ * The collection data to store, with the map's layers recorded, when `editorId`
+ * saves `nextData` over `prevData` (an existing collection).
+ *
+ * The owner's save records every layer the map draws now. Another person's
+ * save that leaves the access, the targets and the map choice as they were
+ * keeps what the owner already approved: layers still on the map stay
+ * recorded, layers no longer on it are dropped, and layers new on it are not
+ * added until the owner saves. A collection with no record yet, or a save
+ * that changes the access, the targets or the map choice, records the whole
+ * map as now (and the provenance stamp makes the saver the setter).
+ */
+export function stampCollectorMapLayersOnSave(input: {
+  ownerId: string;
+  editorId: string;
+  prevData: unknown;
+  nextData: unknown;
+  mapData: unknown | null;
+}): Data {
+  const whole = stampCollectorMapLayers(input.nextData, input.mapData);
+  if (input.editorId === input.ownerId) return whole;
+  const prev = asData(input.prevData);
+  const recorded = collectorMapLayers(prev);
+  const rebuilt = collectorMapLayers(whole);
+  // No record yet: recording the whole map turns collecting on, on the saver's own rights.
+  if (!recorded && rebuilt) return { ...whole, [COLLECTOR_ACCESS_SET_BY]: input.editorId };
+  if (!recorded || !rebuilt || !sameGrantSettings(prev, whole)) return whole;
+  const onMap = new Set(rebuilt);
+  return { ...whole, [COLLECTOR_MAP_LAYERS]: recorded.filter((ref) => onMap.has(ref)).sort() };
 }

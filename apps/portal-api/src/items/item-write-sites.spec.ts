@@ -38,6 +38,7 @@ const WRITE_SITES: Record<string, { count: number; why: string }> = {
   'engine/data-layer.ts': { count: 4, why: STORED },
   'features/features.controller.ts': { count: 1, why: STORED },
   'features/relationships.controller.ts': { count: 4, why: STORED },
+  'forms/form-engine-restamp-sql.ts': { count: 1, why: 'sets one key (requiredEngineVersion) of a form, never a data layer' },
   'import-jobs/import-jobs.worker.ts': { count: 1, why: OTHER },
   'ingest/ingest.controller.ts': { count: 2, why: 'stored data plus server-computed stats, and bbox' },
   'items/drawings.service.ts': { count: 1, why: 'a map, not a data layer' },

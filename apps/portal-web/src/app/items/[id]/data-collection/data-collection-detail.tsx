@@ -40,12 +40,20 @@ export function DataCollectionDetail({
   initial,
   canEdit,
   switchedOff = false,
+  inherited = false,
+  layersWaiting = 0,
+  viewerIsOwner = false,
 }: {
   itemId: string;
   initial: DataCollectionData;
   canEdit: boolean;
   /** The server reports collecting is off until the owner saves the settings again. */
   switchedOff?: boolean;
+  /** The collector settings were last chosen by someone other than the owner viewing them. */
+  inherited?: boolean;
+  /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
+  layersWaiting?: number;
+  viewerIsOwner?: boolean;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -212,7 +220,7 @@ export function DataCollectionDetail({
 
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
 
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} viewerIsOwner={viewerIsOwner} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

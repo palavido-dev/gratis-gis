@@ -8363,6 +8363,10 @@ export const fr: Partial<CatalogShape> = {
   },
   collectorAccess: {
     title: 'Ce que les collecteurs peuvent faire',
+    inheritedNote: 'Ces paramètres ont été choisis par quelqu\'un d\'autre. Vérifiez-les avant de changer quoi que ce soit, car en enregistrant, vous devenez la personne qui les a définis.',
+    inheritedConfirm: 'J\'ai vérifié ces paramètres',
+    layersWaiting: 'De nouvelles couches de la carte sont en attente ({count}). Les collecteurs ne peuvent pas les utiliser tant que le propriétaire n\'a pas enregistré ces paramètres.',
+    layersWaitingOwner: 'De nouvelles couches de la carte sont en attente ({count}). Les collecteurs ne peuvent pas les utiliser tant que vous n\'avez pas enregistré ces paramètres.',
     switchedOff: 'La collecte via cette collection est désactivée. Enregistrez de nouveau ses paramètres pour la réactiver. Si elle reste désactivée, la personne qui l\'a configurée en dernier ne peut peut-être plus modifier les couches.',
     intro: 'Cela s\'applique à toutes les personnes avec qui cette collection est partagée et qui n\'ont pas déjà un accès en modification à la couche elle-même. Les personnes qui ont déjà cet accès le gardent. Cela ne fonctionne que sur les couches que le propriétaire de la collection peut modifier, et seulement celles que cette collection utilise. Si quelqu\'un d\'autre que le propriétaire modifie ces paramètres, la collecte exige aussi que cette personne puisse modifier les couches. Si ce n\'est pas le cas, la collecte s\'arrête jusqu\'à ce que le propriétaire enregistre de nouveau les paramètres.',
     actionsNone: 'Rien de plus (seules les personnes ayant un accès en modification aux couches peuvent collecter)',
