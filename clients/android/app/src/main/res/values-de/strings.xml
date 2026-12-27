@@ -520,4 +520,5 @@
     <string name="address_move_body">%1$d nicht gesendete Einträge wurden auf %2$s erstellt. Diese Adresse, %3$s, kennt dieselben Sammlungen und erlaubt Ihnen dasselbe. Senden Sie sie nur hierher, wenn es dasselbe Portal ist.</string>
     <string name="address_move_send">Hierher senden</string>
     <string name="address_move_keep">Dort lassen</string>
+    <string name="signin_end_pending">Die Anmeldung der letzten Person konnte noch nicht beendet werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
 </resources>

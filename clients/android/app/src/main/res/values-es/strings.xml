@@ -524,4 +524,5 @@
     <string name="address_move_body">%1$d elementos sin enviar se hicieron en %2$s. Esta dirección, %3$s, conoce las mismas colecciones y le permite hacer lo mismo. Envíelos aquí solo si es el mismo portal.</string>
     <string name="address_move_send">Enviar aquí</string>
     <string name="address_move_keep">Dejarlo allí</string>
+    <string name="signin_end_pending">Aún no se pudo cerrar el inicio de sesión de la persona anterior. Revise la conexión e inténtelo de nuevo.</string>
 </resources>

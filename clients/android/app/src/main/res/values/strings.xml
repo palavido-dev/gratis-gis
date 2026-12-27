@@ -521,4 +521,5 @@
     <string name="address_move_body">%1$d unsent items were made on %2$s. This address, %3$s, knows the same collections and lets you do the same things. Send them here only if it is the same portal.</string>
     <string name="address_move_send">Send here</string>
     <string name="address_move_keep">Keep it there</string>
+    <string name="signin_end_pending">The last person\'s sign-in could not be closed yet. Check the connection and try again.</string>
 </resources>

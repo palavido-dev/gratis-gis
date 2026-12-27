@@ -6,6 +6,15 @@ import UIKit
 /// redirect. A protocol so the app model can be tested without a screen.
 protocol WebAuthenticating {
     @MainActor func authenticate(url: URL, callbackScheme: String) async throws -> URL
+    /// `ephemeral` opens a private session that shares no cookies with Safari, for a sign-in that must not be carried over
+    /// from the last person's browser session.
+    @MainActor func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL
+}
+
+extension WebAuthenticating {
+    @MainActor func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL {
+        try await authenticate(url: url, callbackScheme: callbackScheme)
+    }
 }
 
 /// ASWebAuthenticationSession: the system browser sheet that shares the phone's
@@ -17,6 +26,10 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
     private var session: ASWebAuthenticationSession?
 
     func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+        try await authenticate(url: url, callbackScheme: callbackScheme, ephemeral: false)
+    }
+
+    func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             let s = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { [weak self] callback, error in
                 self?.session = nil
@@ -29,7 +42,7 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
                 }
             }
             s.presentationContextProvider = self
-            s.prefersEphemeralWebBrowserSession = false
+            s.prefersEphemeralWebBrowserSession = ephemeral
             session = s
             if !s.start() {
                 session = nil

@@ -12,6 +12,15 @@ protocol TokenStore: AnyObject {
     /// True from a sign-out until the next sign-in finishes: the browser may still hold the last person's sign-in cookie.
     func loadFreshLogin() -> Bool
     func saveFreshLogin(_ needed: Bool)
+    /// The refresh token of a sign-out whose end at the sign-in server did not finish, kept only so that end can be retried
+    /// before the next sign-in page opens. Cleared once the server has taken it or says the session is gone.
+    func loadUnfinishedEnd() -> UnfinishedEnd?
+    func saveUnfinishedEnd(_ end: UnfinishedEnd?)
+}
+
+struct UnfinishedEnd: Codable, Equatable {
+    let issuer: String
+    let refreshToken: String
 }
 
 final class InMemoryTokenStore: TokenStore {
@@ -22,6 +31,9 @@ final class InMemoryTokenStore: TokenStore {
     func clear() { tokens = nil }
     func loadPending() -> PendingSignIn? { pending }
     func savePending(_ pending: PendingSignIn?) { self.pending = pending }
+    private var unfinished: UnfinishedEnd?
+    func loadUnfinishedEnd() -> UnfinishedEnd? { unfinished }
+    func saveUnfinishedEnd(_ end: UnfinishedEnd?) { unfinished = end }
     private var freshLogin = false
     func loadFreshLogin() -> Bool { freshLogin }
     func saveFreshLogin(_ needed: Bool) { freshLogin = needed }
@@ -44,6 +56,7 @@ final class KeychainTokenStore: TokenStore {
         static let tokens = "tokens"
         static let pending = "pending"
         static let freshLogin = "freshLogin"
+        static let unfinishedEnd = "unfinishedEnd"
     }
 
     func load() -> TokenSet? { read(Account.tokens).flatMap { try? decoder.decode(TokenSet.self, from: $0) } }
@@ -55,6 +68,10 @@ final class KeychainTokenStore: TokenStore {
         if let pending, let data = try? encoder.encode(pending) { write(Account.pending, data) } else { delete(Account.pending) }
     }
 
+    func loadUnfinishedEnd() -> UnfinishedEnd? { read(Account.unfinishedEnd).flatMap { try? decoder.decode(UnfinishedEnd.self, from: $0) } }
+    func saveUnfinishedEnd(_ end: UnfinishedEnd?) {
+        if let end, let data = try? encoder.encode(end) { write(Account.unfinishedEnd, data) } else { delete(Account.unfinishedEnd) }
+    }
     func loadFreshLogin() -> Bool { read(Account.freshLogin) != nil }
     func saveFreshLogin(_ needed: Bool) { if needed { write(Account.freshLogin, Data("1".utf8)) } else { delete(Account.freshLogin) } }
 
