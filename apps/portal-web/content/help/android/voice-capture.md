@@ -103,7 +103,8 @@ that is not a command shows for a moment as "You said, not a command", with a
 reminder to say "point" again, and then goes. The form opens tall during a
 session, the question you just answered is highlighted and scrolled into view, and
 the next unanswered question is outlined with a dashed line. After a save the bar
-says "Saved. Point 4", and adds that the point is waiting to send only when it is.
+says "Saved. Point 4", counting every point saved in this session, by voice or
+by the button.
 Nothing you say that is not a command is stored or logged.
 
 A weak GPS fix is kept and flagged, as it is everywhere else in the app, and
