@@ -230,7 +230,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
 
   async putSecret(orgId: string, alias: string, ciphertext: string, iv: string): Promise<void> {
     await this.prisma.providerCheckSecret.upsert({
-      where: { orgId, alias },
+      where: { orgId_alias: { orgId, alias } },
       create: { orgId, alias, ciphertext, iv },
       update: { ciphertext, iv },
     });
