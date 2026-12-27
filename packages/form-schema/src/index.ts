@@ -9,6 +9,7 @@ export {
   MAX_RECORD_GEOMETRY_CHARS,
   SERVER_OWNED_ANSWER_KEYS,
   geometryChars,
+  isLegacyPointList,
   isMapQuestionType,
   lineStringProblem,
   normalizeMapAnswer,
@@ -3005,6 +3006,14 @@ export function collectIds(form: FormSchema): Set<string> {
 /** Ensure a candidate id is unique; appends `_2`, `_3`, ... as needed. */
 export function uniqueQuestionId(form: FormSchema, candidate: string): string {
   const existing = collectIds(form);
+  // Ids of questions this form once had (kept by the server, which also
+  // keeps answers saved under them) are not handed out again, so a new
+  // question never inherits answers meant for a removed one. A form from
+  // before the list existed has none, so nothing is avoided there.
+  const retired = (form as unknown as { retiredQuestionIds?: unknown }).retiredQuestionIds;
+  if (Array.isArray(retired)) {
+    for (const id of retired) if (typeof id === 'string') existing.add(id);
+  }
   if (!existing.has(candidate)) return candidate;
   let i = 2;
   while (existing.has(`${candidate}_${i}`)) i += 1;

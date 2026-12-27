@@ -55,7 +55,7 @@ export class WmtsHandler {
     const layers = ctx.user ? await this.service.listSignedIn(ctx.user, ctx.itemId) : await this.service.listPublic(ctx.itemId, ctx.orgSlug);
     setOgcSecurityHeaders(res);
     res.setHeader('Cache-Control', ctx.user ? 'private, no-cache' : 'public, max-age=60');
-    res.type('text/xml; charset=utf-8').send(buildCapabilities({ endpoint: ctx.endpoint, title: ctx.title, layers }));
+    res.type('text/xml; charset=utf-8').send(buildCapabilities({ endpoint: ctx.endpoint, title: ctx.title, layers, ...((layers as { truncated?: boolean }).truncated ? { truncated: true } : {}) }));
   }
 
   private async tile(req: Request, res: Response, ctx: WmtsContext, r: GetTileRequest): Promise<void> {

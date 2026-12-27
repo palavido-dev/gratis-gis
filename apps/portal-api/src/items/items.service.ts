@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clearMapRulesCache } from '../data-layer/map-answer-write.js';
 import { withMapDefaultsForReader } from './map-defaults.js';
 import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
@@ -57,6 +58,15 @@ import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
 import { savePins } from '../data-layer/layer-rule-pins-save.js';
+import {
+  assertNoReservedQuestionIds,
+  nextRetiredIds,
+  nextRetiredTypes,
+  assertRetiredIdsKeepType,
+  RETIRED_TYPES_KEY,
+  RETIRED_IDS_KEY,
+  withoutRetiredIds,
+} from '../forms/submission-orphans.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -245,10 +255,14 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import {
+  CollectorSettingsConfirmRequired,
+  confirmedCollectorLayers,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
+import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import {
   layerDataHasRules,
   withoutRulesSetBy,
@@ -1735,6 +1749,11 @@ export class ItemsService {
       ...r,
       data: redactItemData(r.type, r.data, {
         canEdit,
+        canConfigure: this.sharing.canConfigure(
+          user,
+          r as unknown as Item,
+          r.shares ?? [],
+        ),
         readsAllFeatures: (policy) =>
           this.sharing.readsAllFeatures(
             user,
@@ -2093,6 +2112,10 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+    // Record who ticked each layer's "Editable in field deployments" switch.
+    if (input.type === 'map') {
+      resolvedData = stampEditableSetBy(null, resolvedData, user.id) as Prisma.InputJsonValue;
+    }
 
     // A new data collection starts with the default collector access
     // (add and edit everyone's records). One that already exists has no
@@ -2104,9 +2127,14 @@ export class ItemsService {
       !Array.isArray(resolvedData) &&
       !('collectorAccess' in resolvedData)
     ) {
+      // A collection that uses a map lends nothing by default: people edit a layer through their own
+      // access, and the owner chooses to lend. A form-first collection keeps the default.
+      const hasMap =
+        typeof (resolvedData as { mapId?: unknown }).mapId === 'string' &&
+        (resolvedData as { mapId: string }).mapId.length > 0;
       resolvedData = {
         ...(resolvedData as Record<string, Prisma.InputJsonValue>),
-        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+        collectorAccess: hasMap ? { actions: 'none', rows: 'all' } : { ...DEFAULT_COLLECTOR_ACCESS },
       } as Prisma.InputJsonValue;
     }
 
@@ -2152,7 +2180,9 @@ export class ItemsService {
           && formData.linkedLayerId.length > 0;
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
+      assertNoReservedQuestionIds(formData);
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
       assertFormNotifyLimits(formChecked);
       if (alreadyLinked) {
@@ -2178,7 +2208,10 @@ export class ItemsService {
       // Same server-state rule as the link above: the engine version
       // a form needs is derived from its content on every write and
       // never taken from the client.
-      resolvedData = stampFormEngineVersion(resolvedData) as Prisma.InputJsonValue;
+      resolvedData = stampFormEngineVersion(
+        withoutRetiredIds(resolvedData),
+      ) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(resolvedData);
       assertFormNotifyLimits(resolvedData);
     }
@@ -3963,13 +3996,35 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      nextData = stampCollectorAccessProvenance({
+      const confirmedLayers = confirmedCollectorLayers(input.data);
+      try {
+        nextData = stampCollectorAccessProvenance({
+          ownerId: item.ownerId,
+          editorId: user.id,
+          prevData: item.data ?? {},
+          nextData: input.data,
+        }) as Prisma.InputJsonValue;
+      } catch (e) {
+        if (e instanceof CollectorSettingsConfirmRequired) {
+          throw new ConflictException({ code: 'collector_settings_confirm', message: e.message });
+        }
+        throw e;
+      }
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
-        nextData: input.data,
+        nextData,
+        mapData: mapRow ? mapRow.data : null,
+        confirmedLayers,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({
@@ -4041,10 +4096,18 @@ export class ItemsService {
           merged.linkedLayerKey = prevData.linkedLayerKey;
         }
       }
+      assertNoReservedQuestionIds(merged);
+      assertRetiredIdsKeepType(prevData, merged);
+      // Question ids the form used to have, so a response still queued
+      // on a device is kept when its question was removed. Server
+      // state: a client-supplied value is replaced.
+      merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
+      merged[RETIRED_TYPES_KEY] = nextRetiredTypes(prevData, merged);
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
       nextData = stampFormEngineVersion(merged) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(nextData);
       assertFormNotifyLimits(nextData);
     }
@@ -4224,6 +4287,8 @@ export class ItemsService {
       // the browser never sees) instead of the browser's copy.
       if (item.type === 'map' && nextData !== undefined) {
         nextData = carryMapDrawingsFrom(locked.data, nextData);
+        // Layers newly marked editable are credited to this person; the others keep what the stored map says.
+        nextData = stampEditableSetBy(locked.data, nextData, user.id) as Prisma.InputJsonValue;
       }
       return writeItem(tx);
     });

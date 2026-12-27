@@ -20,6 +20,7 @@ for one item.
 | WMS 1.3.0 and 1.1.1 | `/api/ogc/wms` | `/api/ogc/items/<id>/wms` |
 
 - WMTS also serves RESTful tiles at `.../wmts/tile/<layer>/<style>/WebMercatorQuad/<z>/<row>/<col>.png` and a capabilities document at `.../wmts/1.0.0/WMTSCapabilities.xml`. One tile matrix set is published, WebMercatorQuad (EPSG:3857, 256 px, zoom 0 to 22).
+- The WMTS capabilities list shows at most the 1,000 most recently updated data layers, and says so in its description when it is cut. Tiles of the other layers still work: use the per-item address.
 - WFS answers GML 3.2 or GeoJSON, reads by GET, and takes WFS-T transactions by POST on the signed-in route only. The public route is GET only.
 - WMS offers GetCapabilities, GetMap, GetFeatureInfo (`text/plain`, `text/html`, `application/json`) and GetLegendGraphic. An item id that is a map is served as a WMS of that map's data layers.
 - Layer names are `gg:L<item id>__<layer key>`. The plain collection id is accepted on input.

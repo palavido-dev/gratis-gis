@@ -49,7 +49,11 @@ extensions above before the first step, or `CREATE EXTENSION` is refused.
 
    It creates the owner login, the app database, the `keycloak` login and
    database, installs the extensions and gives the owner what it needs.
-   It is safe to run again.
+   It is safe to run again. On a database it creates, only the owner login
+   and the administrator running the script can connect; a login of your own
+   (reporting, monitoring) needs `GRANT CONNECT ON DATABASE <database> TO <login>;`.
+   A database that already existed is not changed and stays open to every
+   login on the server until you run the two lines the script prints.
 
 2. In `infra/.env.prod` set the same `POSTGRES_USER`, `POSTGRES_DB`,
    `POSTGRES_PASSWORD` and `KEYCLOAK_DB_PASSWORD`, and add:
@@ -445,6 +449,14 @@ real load, or settings you changed outside this guide.
 
 ## Limits (this part)
 
+- PostGIS Live connections cannot be pointed at the portal's own database
+  (the same server, port and database name as `DATABASE_URL`,
+  `SYSTEM_DATABASE_URL`, `MIGRATE_DATABASE_URL` or `OWNER_DATABASE_URL`;
+  another name or address of the same server counts too). Other databases
+  on that server keep working, and saved connections to them are not
+  affected by an upgrade. The refusal says "This is the portal's own
+  database." To refuse more hosts, list them in `POSTGIS_LIVE_DENY_HOSTS`
+  (comma separated names, addresses and IPv4 ranges).
 - On installs with separate app and system logins, `deploy.sh` refuses and
   `doctor.sh` fails if either login can write `feature_current` or read one of
   its partitions directly (run `infra/postgres/create-db-roles.sh` again).

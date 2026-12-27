@@ -28,6 +28,8 @@ interface QuestionLike {
   children?: unknown;
   rows?: unknown;
   columns?: unknown;
+  /** Removed rows past the column cap, exported together as one JSON column (see withStrayRows). */
+  strayJson?: unknown;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -119,7 +121,24 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
     case 'matrix-multi':
     case 'matrix-dropdown': {
       const cols = columnLabels(q);
-      return rowsOf(q).map((row) => ({
+      const more = Array.isArray(q.strayJson) ? q.strayJson.filter((r): r is string => typeof r === 'string') : [];
+      const stray: Built[] =
+        more.length === 0
+          ? []
+          : [
+              {
+                // The removed rows past the cap: only their own answers, as JSON text, so nothing is lost.
+                header: `${label} / ${more.length} more removed rows`,
+                get: (p) => {
+                  const grid = p[id];
+                  if (!isObject(grid)) return null;
+                  const kept: Record<string, unknown> = {};
+                  for (const r of more) if (grid[r] !== null && grid[r] !== undefined) kept[r] = grid[r];
+                  return Object.keys(kept).length > 0 ? JSON.stringify(kept) : null;
+                },
+              },
+            ];
+      return rowsOf(q).map((row): Built => ({
         header: `${label} / ${row.label}`,
         ...(q.type === 'matrix-rating' ? { type: 'number' as const } : {}),
         get: (p) => {
@@ -142,7 +161,7 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
           }
           return null;
         },
-      }));
+      })).concat(stray);
     }
     case 'image-hotspot':
       return [
@@ -323,16 +342,34 @@ export function matrixRowsOf(questions: unknown): Map<string, Set<string>> {
   return out;
 }
 
-/** The questions with the stray rows of each matrix added after its own rows, labelled by their row id. */
-export function withStrayRows(questions: unknown, strays: ReadonlyMap<string, string[]>): unknown {
+/** The most removed-row columns one export adds; the rest of a matrix's removed rows go in one JSON column. */
+export const MAX_STRAY_COLUMNS = 50;
+
+/**
+ * The questions with the stray rows of each matrix added after its own rows, labelled by their row id. At most
+ * `budget` such columns are added across the whole export, in form order (a form that was edited for years could
+ * otherwise grow the file by hundreds of columns); a matrix's removed rows past that are exported together as one
+ * JSON column holding only their answers.
+ */
+export function withStrayRows(questions: unknown, strays: ReadonlyMap<string, string[]>, budget = MAX_STRAY_COLUMNS): unknown {
   if (strays.size === 0 || !Array.isArray(questions)) return questions;
-  return questions.map((raw) => {
-    if (!isObject(raw)) return raw;
-    if (raw.type === 'group') return raw.repeat ? raw : { ...raw, children: withStrayRows(raw.children, strays) };
-    const extra = typeof raw.id === 'string' ? strays.get(raw.id) : undefined;
-    if (!extra || !Array.isArray(raw.rows)) return raw;
-    return { ...raw, rows: [...(raw.rows as unknown[]), ...extra.map((id) => ({ id, label: id }))] };
-  });
+  let left = budget;
+  const walk = (list: unknown[]): unknown[] =>
+    list.map((raw) => {
+      if (!isObject(raw)) return raw;
+      if (raw.type === 'group') return raw.repeat ? raw : { ...raw, children: Array.isArray(raw.children) ? walk(raw.children) : raw.children };
+      const extra = typeof raw.id === 'string' ? strays.get(raw.id) : undefined;
+      if (!extra || !Array.isArray(raw.rows)) return raw;
+      const take = extra.slice(0, Math.max(0, left));
+      left -= take.length;
+      const rest = extra.slice(take.length);
+      return {
+        ...raw,
+        rows: [...(raw.rows as unknown[]), ...take.map((id) => ({ id, label: id }))],
+        ...(rest.length > 0 ? { strayJson: rest } : {}),
+      };
+    });
+  return walk(questions);
 }
 
 /** Every page of `batches` scanned for orphaned answers (see {@link OrphanScanner}). */

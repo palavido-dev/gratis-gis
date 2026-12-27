@@ -14389,6 +14389,41 @@
         }
       }
     },
+    "edit_long_not_restored": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unsaved edit to this record could not be brought back. Photos you took for it are still kept on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre modification non enregistrée de cet enregistrement n'a pas pu être récupérée. Les photos prises pour elle sont toujours conservées sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo recuperar su edición sin guardar de este registro. Las fotos que tomó para ella siguen guardadas en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre nicht gespeicherte Änderung an diesem Datensatz konnte nicht wiederhergestellt werden. Die dafür aufgenommenen Fotos sind weiterhin auf diesem Telefon gespeichert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível recuperar sua edição não salva deste registro. As fotos que você tirou para ela continuam guardadas neste telefone."
+          }
+        }
+      }
+    },
     "edit_no_changes": {
       "extractionState": "manual",
       "localizations": {
@@ -18659,6 +18694,41 @@
         }
       }
     },
+    "form_repeat_picture_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This section holds a drawing that is too large for this phone. It stays as it is; change it on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette section contient un dessin trop volumineux pour ce téléphone. Elle reste telle quelle ; modifiez-la sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta sección contiene un dibujo demasiado grande para este teléfono. Se queda como está; cámbiela en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Abschnitt enthält eine Zeichnung, die für dieses Telefon zu groß ist. Er bleibt unverändert; ändern Sie ihn im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta seção contém um desenho grande demais para este telefone. Ela continua como está; altere-a na web."
+          }
+        }
+      }
+    },
     "form_required": {
       "extractionState": "manual",
       "localizations": {
@@ -19114,6 +19184,811 @@
         }
       }
     },
+    "form_sketch_background_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture behind this drawing is not available, so you are drawing on a blank page."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'image derrière ce dessin n'est pas disponible : vous dessinez sur une page blanche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen de fondo de este dibujo no está disponible, así que dibuja sobre una página en blanco."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Bild hinter dieser Zeichnung ist nicht verfügbar, Sie zeichnen auf einer leeren Seite."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A imagem de fundo deste desenho não está disponível, então você desenha em uma página em branco."
+          }
+        }
+      }
+    },
+    "form_sketch_cannot_edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved drawing can't be edited on this phone. You can clear it and draw again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dessin enregistré ne peut pas être modifié sur ce téléphone. Vous pouvez l'effacer et dessiner à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El dibujo guardado no se puede editar en este teléfono. Puede borrarlo y dibujar de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die gespeicherte Zeichnung lässt sich auf diesem Telefon nicht bearbeiten. Sie können sie löschen und neu zeichnen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O desenho guardado não pode ser editado neste telefone. Você pode limpá-lo e desenhar de novo."
+          }
+        }
+      }
+    },
+    "form_sketch_canvas": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drawing area. Draw with a finger or a stylus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zone de dessin. Dessinez avec un doigt ou un stylet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Área de dibujo. Dibuje con un dedo o un lápiz óptico."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichenfläche. Zeichnen Sie mit dem Finger oder einem Stift."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Área de desenho. Desenhe com o dedo ou uma caneta."
+          }
+        }
+      }
+    },
+    "form_sketch_clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar"
+          }
+        }
+      }
+    },
+    "form_sketch_clear_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved drawing is removed from this answer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dessin enregistré est retiré de cette réponse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El dibujo guardado se quita de esta respuesta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die gespeicherte Zeichnung wird aus dieser Antwort entfernt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O desenho guardado é removido desta resposta."
+          }
+        }
+      }
+    },
+    "form_sketch_clear_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear this drawing?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer ce dessin ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Borrar este dibujo?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Zeichnung löschen?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar este desenho?"
+          }
+        }
+      }
+    },
+    "form_sketch_clear_too_large_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This deletes the drawing on the portal. This phone can't show it, so you can't see what you are deleting."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela supprime le dessin sur le portail. Ce téléphone ne peut pas l'afficher, vous ne voyez donc pas ce que vous supprimez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto elimina el dibujo del portal. Este teléfono no puede mostrarlo, así que no puede ver lo que elimina."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dadurch wird die Zeichnung im Portal gelöscht. Dieses Telefon kann sie nicht anzeigen, Sie sehen also nicht, was Sie löschen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso exclui o desenho no portal. Este telefone não consegue exibi-lo, então você não vê o que está excluindo."
+          }
+        }
+      }
+    },
+    "form_sketch_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drawing"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessin"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibujo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnung"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desenho"
+          }
+        }
+      }
+    },
+    "form_sketch_discard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwerfen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        }
+      }
+    },
+    "form_sketch_discard_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A drawing that is not finished is not kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un dessin non terminé n'est pas conservé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un dibujo sin terminar no se guarda."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine unfertige Zeichnung wird nicht gespeichert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um desenho não concluído não é guardado."
+          }
+        }
+      }
+    },
+    "form_sketch_discard_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard this drawing?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonner ce dessin ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descartar este dibujo?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Zeichnung verwerfen?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar este desenho?"
+          }
+        }
+      }
+    },
+    "form_sketch_done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir"
+          }
+        }
+      }
+    },
+    "form_sketch_draw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draw"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessiner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibujar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desenhar"
+          }
+        }
+      }
+    },
+    "form_sketch_edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit drawing"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier le dessin"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar el dibujo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnung bearbeiten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar o desenho"
+          }
+        }
+      }
+    },
+    "form_sketch_empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No drawing yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dessin pour l'instant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay dibujo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Zeichnung"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há desenho"
+          }
+        }
+      }
+    },
+    "form_sketch_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drawing could not be saved. Your strokes are still here, so try Done again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dessin n'a pas pu être enregistré. Vos traits sont toujours là, appuyez à nouveau sur Terminé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el dibujo. Sus trazos siguen aquí, así que vuelva a pulsar Listo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zeichnung konnte nicht gespeichert werden. Ihre Striche sind noch da, tippen Sie erneut auf Fertig."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar o desenho. Seus traços continuam aqui, então toque em Concluir de novo."
+          }
+        }
+      }
+    },
+    "form_sketch_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep drawing"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer à dessiner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir dibujando"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiterzeichnen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar desenhando"
+          }
+        }
+      }
+    },
+    "form_sketch_keep_it": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep it"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le garder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservarlo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter"
+          }
+        }
+      }
+    },
+    "form_sketch_lost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unfinished drawing could not be kept after the app was closed. Please draw it again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre dessin inachevé n'a pas pu être conservé après la fermeture de l'application. Veuillez le dessiner à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conservar su dibujo sin terminar después de cerrar la aplicación. Dibújelo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre unfertige Zeichnung konnte nach dem Schließen der App nicht behalten werden. Bitte zeichnen Sie sie erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível manter seu desenho inacabado depois que o aplicativo foi fechado. Desenhe de novo."
+          }
+        }
+      }
+    },
+    "form_sketch_record_full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This form already holds as many drawings as fit on the phone. Clear another drawing first."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce formulaire contient déjà autant de dessins que le téléphone peut en garder. Effacez d'abord un autre dessin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este formulario ya tiene todos los dibujos que caben en el teléfono. Borre primero otro dibujo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Formular enthält bereits so viele Zeichnungen, wie auf das Telefon passen. Löschen Sie zuerst eine andere Zeichnung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este formulário já tem todos os desenhos que cabem no telefone. Limpe outro desenho primeiro."
+          }
+        }
+      }
+    },
+    "form_sketch_too_detailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This drawing is too detailed to keep on the phone. Clear it and draw it simpler, or remove the picture behind it."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dessin est trop détaillé pour être conservé sur le téléphone. Effacez-le et dessinez plus simplement, ou retirez l'image en arrière-plan."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dibujo es demasiado detallado para guardarlo en el teléfono. Bórrelo y dibuje algo más simple, o quite la imagen de fondo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Zeichnung ist zu detailliert, um auf dem Telefon gespeichert zu werden. Löschen Sie sie und zeichnen Sie einfacher, oder entfernen Sie das Bild dahinter."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este desenho é detalhado demais para ficar no telefone. Limpe-o e desenhe de forma mais simples, ou remova a imagem de fundo."
+          }
+        }
+      }
+    },
+    "form_sketch_too_large_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sketch too large to show here"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Croquis trop volumineux pour être affiché ici"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boceto demasiado grande para mostrarlo aquí"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skizze zu groß für die Anzeige hier"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esboço grande demais para ser exibido aqui"
+          }
+        }
+      }
+    },
+    "form_sketch_undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo last stroke"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler le dernier trait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer el último trazo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzten Strich rückgängig machen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer o último traço"
+          }
+        }
+      }
+    },
     "form_slider_unanswered": {
       "extractionState": "manual",
       "localizations": {
@@ -19425,6 +20300,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usar minha localização"
+          }
+        }
+      }
+    },
+    "form_value_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large for this phone. Change it on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop volumineux pour ce téléphone. Modifiez-le sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para este teléfono. Cámbielo en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu groß für dieses Telefon. Ändern Sie es im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grande demais para este telefone. Altere-o na web."
           }
         }
       }
@@ -31729,6 +32639,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu login expirou. Entre de novo e o envio continua."
+          }
+        }
+      }
+    },
+    "outbox_reason_sketch_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This edit holds a drawing that is too large for this phone to show. It was not sent, so the picture on the portal is safe. Discard this edit and change that record on the web."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette modification contient un dessin trop volumineux pour ce téléphone. Elle n'a pas été envoyée, l'image du portail est donc intacte. Abandonnez cette modification et changez cet enregistrement sur le web."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta edición contiene un dibujo demasiado grande para este teléfono. No se envió, así que la imagen del portal está a salvo. Descarte esta edición y cambie ese registro en la web."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Änderung enthält eine Zeichnung, die für dieses Telefon zu groß ist. Sie wurde nicht gesendet, das Bild im Portal ist also sicher. Verwerfen Sie diese Änderung und ändern Sie den Datensatz im Web."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta edição contém um desenho grande demais para este telefone. Ela não foi enviada, então a imagem do portal está segura. Descarte esta edição e altere esse registro na web."
           }
         }
       }
