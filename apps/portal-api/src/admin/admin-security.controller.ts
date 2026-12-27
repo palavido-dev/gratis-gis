@@ -9,6 +9,7 @@ import {
   Param,
   HttpCode,
   Post,
+  Query,
   Optional,
   Put,
   UseGuards,
@@ -50,9 +51,8 @@ import {
   MAX_MAPPINGS,
   parseIdpGroupMapping,
   readIdpGroupMappings,
-  type IdpGroupMapping,
 } from '../auth/idp-group-roles.js';
-import { adminStatuses } from './group-mapping-impact.js';
+import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
@@ -84,8 +84,8 @@ class GroupMappingDto {
   mappings!: Array<{ group: string; role: string }>;
   /** Must be true to save a mapping that gives admin. */
   @IsOptional() @IsBoolean() confirmAdmin?: boolean;
-  /** Must be true when saving would take admin from anyone, or when their groups are not known yet. */
-  @IsOptional() @IsBoolean() confirmLoseAdmin?: boolean;
+  /** Must be true when saving would take admin from anyone, give it to anyone, or when groups are not known yet. */
+  @IsOptional() @IsBoolean() confirmAdminChanges?: boolean;
 }
 
 class ProviderOnlyDto {
@@ -411,21 +411,11 @@ export class AdminSecurityController {
     if (!known.some((p) => p.alias === target)) {
       throw new BadRequestException('That sign-in method does not exist.');
     }
-    // Admins the new mapping would not confirm through the admin group.
-    // Shown on every save. Saving needs a confirmation whenever anyone
-    // would lose admin, including people whose groups are not known yet.
-    const adminImpact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
-    if (adminImpact.length > 0 && dto.confirmLoseAdmin !== true) {
-      const names = adminImpact.map((a) => a.fullName || a.username).slice(0, 10).join(', ');
-      throw new ConflictException({
-        message:
-          `${adminImpact.length} admin(s) are not confirmed through the group mapped to admin: ${names}. ` +
-          'They lose admin the next time they sign in through this provider, unless they are the last working admin. Confirm to save.',
-        code: 'admin_loss_needs_confirm',
-        includesYou: adminImpact.some((a) => a.id === user.id),
-        adminImpact: adminImpact.map(({ id: _id, ...rest }) => rest),
-      });
-    }
+    // What this does to admin roles at the next sign-in. Shown on every
+    // save; changes need a confirmation, and an organization is never
+    // left without an admin who can run it.
+    const impact = await mappingImpact(this.prisma, this.keycloak, user.orgId, mapping);
+    this.assertAdminChangesAllowed(user.id, impact, dto.confirmAdminChanges === true);
     await this.keycloak.ensureGroupClaim(target, mapping.claim);
     const org = await this.prisma.organization.findFirst({
       where: { id: user.orgId },
@@ -448,27 +438,43 @@ export class AdminSecurityController {
         groups: mapping.mappings.length,
         mapsAdmin: mapping.adminConfirmed,
         defaultRole: mapping.defaultRole,
-        adminsOutsideGroup: adminImpact.length,
+        adminsLosing: impact.admins.filter((a) => a.status !== 'keeps').length,
+        adminsGaining: impact.gains.length,
       },
     });
-    return {
-      groupMapping: mapping,
-      adminImpact: adminImpact.map(({ id: _id, ...rest }) => rest),
-    };
-  }
-
-  /** Active admins the mapping would not confirm through its admin group. */
-  private async adminsOutsideAdminGroup(
-    orgId: string,
-    mapping: IdpGroupMapping,
-  ): Promise<Array<{ id: string; username: string; fullName: string }>> {
-    const all = await adminStatuses(this.prisma, this.keycloak, orgId, mapping);
-    return all.filter((a) => a.status !== 'keeps').map(({ id, username, fullName }) => ({ id, username, fullName }));
+    return { groupMapping: mapping, ...impactBody(impact) };
   }
 
   /**
-   * Who would lose admin if this mapping were saved: active admins not in
-   * an admin-mapped group. Writes nothing. The same check the save runs.
+   * The rule for a change to admin roles. Never leaves the organization
+   * without an admin who can run it (not overridable). Asks for a
+   * confirmation when anyone would lose admin, including people whose
+   * groups are not known yet, or when anyone would gain it.
+   */
+  private assertAdminChangesAllowed(actorId: string, impact: MappingImpact, confirmed: boolean): void {
+    if (impact.noWorkingAdmin) {
+      throw new ConflictException({
+        message:
+          'This would leave the organization without an admin who can run it. Give someone admin by hand in Admin > Users first, or add yourself to the group mapped to admin.',
+        code: 'no_working_admin',
+        ...impactBody(impact, actorId),
+      });
+    }
+    const losing = impact.admins.some((a) => a.status !== 'keeps');
+    if ((losing || impact.gains.length > 0) && !confirmed) {
+      throw new ConflictException({
+        message:
+          'This changes who is an admin the next time people sign in through this provider. Review the lists and confirm to save.',
+        code: 'admin_change_needs_confirm',
+        ...impactBody(impact, actorId),
+      });
+    }
+  }
+
+  /**
+   * What admin roles would do if this mapping were saved: who loses admin,
+   * who gains it, and whether the organization would be left without an
+   * admin. Writes nothing. The same check the save runs.
    */
   @Post('oidc/:alias/group-mapping/preview')
   @HttpCode(200)
@@ -484,20 +490,29 @@ export class AdminSecurityController {
     } catch (e) {
       throw new BadRequestException(e instanceof Error ? e.message : 'Invalid mapping.');
     }
-    const impact = await this.adminsOutsideAdminGroup(user.orgId, mapping);
-    const statuses = await adminStatuses(this.prisma, this.keycloak, user.orgId, mapping);
-    return {
-      adminImpact: impact.map(({ id: _id, ...rest }) => rest),
-      includesYou: impact.some((a) => a.id === user.id),
-      admins: statuses.map(({ id: _id, ...rest }) => rest),
-    };
+    return impactBody(await mappingImpact(this.prisma, this.keycloak, user.orgId, mapping), user.id);
+  }
+
+  /** The same, for turning the mapping off. */
+  @Post('oidc/:alias/group-mapping/preview-off')
+  @HttpCode(200)
+  async previewGroupMappingOff(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    assertAlias(alias);
+    return impactBody(await mappingImpact(this.prisma, this.keycloak, user.orgId, null), user.id);
   }
 
   /** Turn the mapping off: that method goes back to one role for everyone. */
   @Delete('oidc/:alias/group-mapping')
-  async removeGroupMapping(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+  async removeGroupMapping(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Query('confirmAdminChanges') confirm?: string,
+  ) {
     assertNotLocked();
     const target = assertAlias(alias);
+    // Turning it off puts everyone back on the role their account carries.
+    const impact = await mappingImpact(this.prisma, this.keycloak, user.orgId, null);
+    this.assertAdminChangesAllowed(user.id, impact, confirm === 'true');
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({
       orgId: user.orgId,
@@ -506,7 +521,11 @@ export class AdminSecurityController {
       targetType: 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'group-mapping-off' },
+      detail: {
+        op: 'group-mapping-off',
+        adminsLosing: impact.admins.filter((a) => a.status !== 'keeps').length,
+        adminsGaining: impact.gains.length,
+      },
     });
     return { ok: true };
   }
@@ -655,4 +674,15 @@ function assertNotLocked(): void {
       'This portal is in public-testing mode; sign-in settings cannot be changed.',
     );
   }
+}
+
+/** The impact as the API and the page read it: no internal ids. */
+function impactBody(impact: MappingImpact, actorId?: string) {
+  return {
+    admins: impact.admins.map(({ id: _id, ...rest }) => rest),
+    adminImpact: impact.admins.filter((a) => a.status !== 'keeps').map(({ username, fullName }) => ({ username, fullName })),
+    gains: impact.gains,
+    noWorkingAdmin: impact.noWorkingAdmin,
+    ...(actorId !== undefined ? { includesYou: impact.admins.some((a) => a.id === actorId && a.status !== 'keeps') } : {}),
+  };
 }

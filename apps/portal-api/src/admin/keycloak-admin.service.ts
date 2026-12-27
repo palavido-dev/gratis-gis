@@ -430,6 +430,35 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return `${this.keycloakUrl}/admin/realms/${this.realm}${path}`;
   }
 
+  /**
+   * People whose account carries a user attribute with this exact value, for
+   * a few pages at most. Used to find hand-given admins whose portal role was
+   * lowered by a group mapping.
+   */
+  async findUsersByAttribute(name: string, value: string, limit = 1000): Promise<KeycloakUserRep[]> {
+    const token = await this.getAccessToken();
+    const out: KeycloakUserRep[] = [];
+    const PAGE = 200;
+    for (let first = 0; out.length < limit; first += PAGE) {
+      const qs = new URLSearchParams({
+        q: `${name}:${value}`,
+        first: String(first),
+        max: String(PAGE),
+        briefRepresentation: 'false',
+      });
+      const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new BadGatewayException(`Keycloak user search failed: ${res.status} ${res.statusText}`);
+      }
+      const rows = (await res.json()) as KeycloakUserRep[];
+      out.push(...rows);
+      if (rows.length < PAGE) break;
+    }
+    return out;
+  }
+
   /** GET /users or /users?search=... */
   async listUsers(opts: {
     search?: string;

@@ -891,7 +891,11 @@ describe('AuthSyncService group mapping and admins', () => {
       breakGlassUserId: 'bg-1',
       idpGroupMappings: mapping(adminGroup),
     })) as never;
-    (prisma.user as unknown as { count: jest.Mock }).count = jest.fn(async () => otherAdmins);
+    const user_ = prisma.user as unknown as { count: jest.Mock; update: jest.Mock };
+    user_.count = jest.fn(async () => otherAdmins);
+    user_.update = jest.fn(async () => ({}));
+    (prisma as unknown as { $transaction: unknown }).$transaction = async (fn: (tx: unknown) => unknown) =>
+      fn({ $queryRaw: async () => [], user: prisma.user });
     return prisma;
   };
 

@@ -4,24 +4,35 @@ import { ConflictException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminSecurityController } from './admin-security.controller.js';
 
-describe('group mapping: admins outside the admin group', () => {
-  const rows = [
-    { id: 'me', subject: 'kc-me', username: 'matt', fullName: 'Matt P', isProtected: false },
-    { id: 'ann', subject: 'kc-ann', username: 'ann', fullName: 'Ann Lee', isProtected: false },
-    { id: 'bg', subject: 'kc-bg', username: 'rescue', fullName: 'Rescue', isProtected: false },
-  ];
-  const groupsOf: Record<string, string[]> = { 'kc-me': [], 'kc-ann': ['gis-admins'], 'kc-bg': [] };
+type Acct = { groups: string[]; role: string };
+
+describe('group mapping: who gains and who loses admin', () => {
+  // Portal rows (what the portal stores now) and Keycloak accounts (the role the account carries, and the groups on record).
+  let rows: Array<{ id: string; subject: string; username: string; fullName: string; isProtected: boolean; orgRole: string }>;
+  let accts: Record<string, Acct>;
   const kc = {
     listIdentityProviders: jest.fn(async () => [{ alias: 'entra' }]),
     ensureGroupClaim: jest.fn(async () => undefined),
-    getUser: jest.fn(async (id: string) => ({ id, attributes: { idp_groups: groupsOf[id] ?? [] } })),
+    getUser: jest.fn(async (id: string) => ({
+      id,
+      attributes: { idp_groups: accts[id]!.groups, org_role: [accts[id]!.role] },
+    })),
+    findUsersByAttribute: jest.fn(async (_n: string, v: string) =>
+      rows.filter((r) => accts[r.subject]!.role === v).map((r) => ({ id: r.subject, username: r.username, attributes: { idp_groups: accts[r.subject]!.groups, org_role: [accts[r.subject]!.role] } })),
+    ),
   };
   const prisma = {
     organization: {
       findFirst: jest.fn(async () => ({ breakGlassUserId: 'bg', idpGroupMappings: null })),
       update: jest.fn(),
     },
-    user: { findMany: jest.fn(async () => rows) },
+    user: {
+      findMany: jest.fn(async ({ where }: { where: { orgRole?: unknown; username?: { in: string[] } } }) =>
+        where.username
+          ? rows.filter((r) => where.username!.in.includes(r.username) && r.orgRole !== 'admin')
+          : rows.filter((r) => r.orgRole === 'admin'),
+      ),
+    },
   };
   const ctrl = new AdminSecurityController(kc as never, prisma as never, { invalidate: jest.fn(), policyFor: jest.fn() } as never, { record: jest.fn() } as never);
   const me = { id: 'me', orgId: 'o', orgSlug: 'o' } as unknown as AuthUser;
@@ -31,49 +42,80 @@ describe('group mapping: admins outside the admin group', () => {
     mappings: [{ group: 'gis-admins', role: 'admin' }],
     confirmAdmin: true,
   };
+  const noAdminMap = { ...adminMap, mappings: [{ group: 'editors', role: 'contributor' }], confirmAdmin: false };
+  const row = (id: string, orgRole = 'admin', isProtected = false) => ({ id, subject: `kc-${id}`, username: id, fullName: id.toUpperCase(), isProtected, orgRole });
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    rows = [row('me'), row('ann'), row('bg')];
+    accts = {
+      'kc-me': { groups: [], role: 'admin' },
+      'kc-ann': { groups: ['gis-admins'], role: 'viewer' },
+      'kc-bg': { groups: [], role: 'admin' },
+    };
+  });
 
-  it('lists admins not in the admin group, not the emergency admin', async () => {
+  it('lists admins not in the admin group and not the emergency admin', async () => {
     const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
-    expect(out.adminImpact).toEqual([{ username: 'matt', fullName: 'Matt P' }]);
+    expect(out.admins).toEqual([
+      { username: 'me', fullName: 'ME', status: 'unknown', groups: [] },
+      { username: 'ann', fullName: 'ANN', status: 'keeps', groups: ['gis-admins'] },
+      { username: 'bg', fullName: 'BG', status: 'keeps', groups: [] },
+    ]);
+    expect(out.adminImpact).toEqual([{ username: 'me', fullName: 'ME' }]);
     expect(out.includesYou).toBe(true);
   });
 
-  it('gives every admin a status and the groups known for them', async () => {
-    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
-    expect(out.admins).toEqual([
-      { username: 'matt', fullName: 'Matt P', status: 'unknown', groups: [] },
-      { username: 'ann', fullName: 'Ann Lee', status: 'keeps', groups: ['gis-admins'] },
-      { username: 'rescue', fullName: 'Rescue', status: 'keeps', groups: [] },
-    ]);
-  });
-
-  it('lists nobody when no group maps to admin', async () => {
-    const out = await ctrl.previewGroupMapping(me, 'entra', { ...adminMap, mappings: [{ group: 'x', role: 'viewer' }] } as never);
-    expect(out.adminImpact).toEqual([]);
-  });
-
-  it('asks the person who would lose admin to confirm, and writes nothing until they do', async () => {
-    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toBeInstanceOf(ConflictException);
+  it('asks for confirmation when anyone would lose admin, and writes nothing until given', async () => {
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
     expect(prisma.organization.update).not.toHaveBeenCalled();
-    const saved = await ctrl.putGroupMapping(me, 'entra', { ...adminMap, confirmLoseAdmin: true } as never);
-    expect(saved.adminImpact).toEqual([{ username: 'matt', fullName: 'Matt P' }]);
+    const saved = await ctrl.putGroupMapping(me, 'entra', { ...adminMap, confirmAdminChanges: true } as never);
+    expect(saved.adminImpact).toEqual([{ username: 'me', fullName: 'ME' }]);
     expect(prisma.organization.update).toHaveBeenCalled();
   });
 
-  it('asks for confirmation when someone else would lose admin, even if the person saving stays', async () => {
-    groupsOf['kc-me'] = ['gis-admins'];
-    groupsOf['kc-ann'] = [];
-    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toBeInstanceOf(ConflictException);
-    groupsOf['kc-ann'] = ['gis-admins'];
-    groupsOf['kc-me'] = [];
-  });
-
-  it('saves without a confirmation when every admin is in the admin group', async () => {
-    groupsOf['kc-me'] = ['gis-admins'];
+  it('saves without a confirmation when every admin is confirmed', async () => {
+    accts['kc-me']!.groups = ['gis-admins'];
     const saved = await ctrl.putGroupMapping(me, 'entra', adminMap as never);
     expect(saved.adminImpact).toEqual([]);
-    groupsOf['kc-me'] = [];
+  });
+
+  it('a group-made admin is lost when the admin group is dropped, and needs a confirmation', async () => {
+    // ann is admin in the portal only through the group; her account says viewer.
+    const out = await ctrl.previewGroupMapping(me, 'entra', noAdminMap as never);
+    expect(out.admins.find((a) => a.username === 'ann')).toMatchObject({ status: 'loses' });
+    await expect(ctrl.putGroupMapping(me, 'entra', noAdminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
+  });
+
+  it('turning the mapping off lowers a group-made admin: listed, needs confirmation', async () => {
+    const out = await ctrl.previewGroupMappingOff(me, 'entra');
+    expect(out.adminImpact).toEqual([{ username: 'ann', fullName: 'ANN' }]);
+    await expect(ctrl.removeGroupMapping(me, 'entra')).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
+    await expect(ctrl.removeGroupMapping(me, 'entra', 'true')).resolves.toEqual({ ok: true });
+  });
+
+  it('refuses, with no override, to leave the organization without a working admin', async () => {
+    // The only real admin got admin through the group; the others are the emergency admin.
+    rows = [row('ann'), row('bg')];
+    await expect(ctrl.removeGroupMapping(me, 'entra', 'true')).rejects.toMatchObject({ response: { code: 'no_working_admin' } });
+    await expect(ctrl.putGroupMapping(me, 'entra', { ...noAdminMap, confirmAdminChanges: true } as never)).rejects.toMatchObject({
+      response: { code: 'no_working_admin' },
+    });
+    expect(prisma.organization.update).not.toHaveBeenCalled();
+  });
+
+  it('lists a hand-given admin that groups had lowered as gaining admin when the mapping goes', async () => {
+    // matt: account says admin, the portal says viewer (lowered by the mapping earlier).
+    rows.push(row('matt', 'viewer'));
+    accts['kc-matt'] = { groups: [], role: 'admin' };
+    const out = await ctrl.previewGroupMappingOff(me, 'entra');
+    expect(out.gains).toEqual([{ username: 'matt', fullName: 'MATT' }]);
+    await expect(ctrl.removeGroupMapping(me, 'entra')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('a gain also counts as a working admin, so the save is not refused', async () => {
+    rows = [row('ann'), row('bg'), row('matt', 'viewer')];
+    accts['kc-matt'] = { groups: [], role: 'admin' };
+    await expect(ctrl.removeGroupMapping(me, 'entra', 'true')).resolves.toEqual({ ok: true });
   });
 });

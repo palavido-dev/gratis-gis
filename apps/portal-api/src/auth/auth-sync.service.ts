@@ -13,6 +13,7 @@ import {
   readIdpGroupMappings,
   resolveSignInRole,
 } from './idp-group-roles.js';
+import { lowerAdminUnlessLast } from './last-admin.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
@@ -531,11 +532,9 @@ export class AuthSyncService {
     // Taken before the groups decide, because it is the role that was
     // given by hand or by the installer (groups never write it).
     const tokenRole = normalisedRole;
-    let groupsLowerAdmin = false;
     if (mapping !== undefined) {
       const decided = resolveSignInRole(mapping, groupsFromClaim(claims.idp_groups), tokenRole);
       normalisedRole = decided.role;
-      groupsLowerAdmin = decided.groupsLowerAdmin;
     }
     // A role the portal does not know is refused with a plain sentence, before anything is
     // written for it (a group mapping above always yields a known role).
@@ -621,25 +620,27 @@ export class AuthSyncService {
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
       normalisedRole = existing.orgRole;
-    } else if (groupsLowerAdmin) {
-      // Groups never lower the last working admin. The emergency admin
+    } else if (
+      existing !== null &&
+      existing.orgRole === 'admin' &&
+      normalisedRole !== 'admin' &&
+      typeof claims.idp_alias === 'string'
+    ) {
+      // A move away from admin at a provider sign-in, whatever caused it
+      // (a group mapping, one that was removed, or the account's own
+      // role). Never lowers the last working admin. The emergency admin
       // signs in with a password and does not count as that one.
-      const emergencyName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
-      const others = await this.prisma.user.count({
-        where: {
-          orgId: org.id,
-          orgRole: 'admin',
-          deletedAt: null,
-          disabledAt: null,
-          id: { not: existing?.id ?? claims.sub },
-          ...(org.breakGlassUserId ? { NOT: { id: org.breakGlassUserId } } : {}),
-          ...(emergencyName ? { username: { not: emergencyName } } : {}),
-        },
+      const outcome = await lowerAdminUnlessLast(this.prisma, {
+        orgId: org.id,
+        userId: existing.id,
+        newRole: normalisedRole,
+        emergencyUserId: org.breakGlassUserId ?? null,
+        emergencyUsername: process.env.GRATIS_BREAK_GLASS_USER?.trim() || undefined,
       });
-      if (others === 0) {
+      if (outcome === 'kept') {
         normalisedRole = 'admin';
         this.log.warn(
-          `Group mapping would remove admin from ${JSON.stringify(claims.preferred_username)}, the last working admin. Role kept; add the admin group to someone first.`,
+          `Sign-in would remove admin from ${JSON.stringify(claims.preferred_username)}, the last working admin. Role kept; give someone else admin first.`,
         );
       }
     }
