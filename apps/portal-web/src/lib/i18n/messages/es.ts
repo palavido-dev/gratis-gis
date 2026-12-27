@@ -8511,7 +8511,7 @@ export const es: Partial<CatalogShape> = {
     stateRetick: "Vuelve a marcar esta capa en el mapa para que los equipos puedan editarla aquí.",
     stateWaiting: "En espera. Los equipos podrán usarla cuando el propietario guarde la configuración de abajo.",
     stateOwn: "No se presta nada. Solo las personas con acceso de edición propio pueden recopilar aquí.",
-    ownEditors: "{count} personas o grupos también pueden editar esta capa con su propio acceso.",
+    ownEditors: "Personas o grupos con acceso de edición propio: {count}.",
     summaryHidden: "No se muestran {count} capa(s) más que no puedes abrir.",
     summaryColumnLayer: "Capa",
     summaryColumnCrews: "Equipos",

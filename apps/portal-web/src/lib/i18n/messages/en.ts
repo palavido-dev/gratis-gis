@@ -4006,7 +4006,7 @@ export const en = {
     stateRetick: "Tick this layer again on the map to let crews edit it here.",
     stateWaiting: "Waiting. Crews can use it once the owner saves the settings below.",
     stateOwn: "Nothing is lent. Only people with their own edit access can collect here.",
-    ownEditors: "{count} people or groups can also edit this layer with their own access.",
+    ownEditors: "People or groups with their own edit access: {count}.",
     summaryHidden: "{count} more layer(s) you cannot open are not shown.",
     summaryColumnLayer: "Layer",
     summaryColumnCrews: "Crews",

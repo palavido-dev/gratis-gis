@@ -8453,7 +8453,7 @@ export const de: Partial<CatalogShape> = {
     stateRetick: "Aktivieren Sie diese Ebene auf der Karte erneut, damit Teams sie hier bearbeiten können.",
     stateWaiting: "Wartet. Teams können sie nutzen, sobald der Eigentümer die Einstellungen unten speichert.",
     stateOwn: "Es wird nichts weitergegeben. Nur Personen mit eigenem Bearbeitungszugriff können hier erfassen.",
-    ownEditors: "{count} Personen oder Gruppen können diese Ebene außerdem mit eigenem Zugriff bearbeiten.",
+    ownEditors: "Personen oder Gruppen mit eigenem Bearbeitungszugriff: {count}.",
     summaryHidden: "{count} weitere Ebene(n), die Sie nicht öffnen können, werden nicht angezeigt.",
     summaryColumnLayer: "Ebene",
     summaryColumnCrews: "Teams",
