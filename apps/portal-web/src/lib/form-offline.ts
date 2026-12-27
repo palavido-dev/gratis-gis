@@ -293,6 +293,12 @@ export async function removeForeignSubmissions(
   return foreign.filter((r) => r.status !== 'sent').length;
 }
 
+/** Remove one stored response, once its corrected copy is safely queued. */
+export async function removeQueuedRow(clientId: string): Promise<void> {
+  const db = await openDb();
+  await del(db, clientId);
+}
+
 export async function markSent(clientId: string): Promise<void> {
   const db = await openDb();
   await update(db, clientId, (row) => {

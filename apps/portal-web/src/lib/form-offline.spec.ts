@@ -19,6 +19,7 @@ import {
   markSent,
   outcomeOfRow,
   pruneSent,
+  removeQueuedRow,
   sendableOffset,
   withoutLocalBytes,
   queueSubmission,
@@ -212,5 +213,17 @@ describe('the capture offset (S1 follow-up)', () => {
       expect(sendableOffset({ utcOffsetMinutes: bad })).toEqual({});
     }
     expect(sendableOffset({})).toEqual({});
+  });
+});
+
+describe('correcting a refused response', () => {
+  it('keeps the refused copy until the corrected one is queued, then removes it', async () => {
+    const old = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { color: 'gone' }, ownerUserId: 'alice' });
+    await markFailed(old.clientId, 'color: not one of the choices');
+    const fixed = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { color: 'red' }, ownerUserId: 'alice' });
+    expect((await listQueued('alice')).map((r) => r.clientId).sort()).toEqual([old.clientId, fixed.clientId].sort());
+    await removeQueuedRow(old.clientId);
+    expect((await listQueued('alice')).map((r) => r.clientId)).toEqual([fixed.clientId]);
+    expect((await getQueuedRow(old.clientId))).toBeNull();
   });
 });
