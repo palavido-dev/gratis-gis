@@ -867,7 +867,7 @@ export class AssistantEditService {
                 globalId: id,
                 principal: principal(),
                 source: source(src),
-                properties: this.features.cleanMaps(mapRules, byId.get(id)!.properties),
+                properties: this.features.cleanMaps(mapRules, byId.get(id)!.properties) ?? byId.get(id)!.properties,
                 geometry: (access.isTable ? null : (byId.get(id)!.geometry ?? null)) as never,
               })),
               tx,
