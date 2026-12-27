@@ -761,6 +761,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
        ON CONFLICT (item_id) DO NOTHING`,
       [layer, id, `seed-${id}`],
     ],
+    [
+      `INSERT INTO provider_group_seen (org_id, alias, provider_group_id, label) VALUES ($1, 'seed', 'seed-group', 'Seed')
+       ON CONFLICT DO NOTHING`,
+      [id],
+    ],
     [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
     [
       `INSERT INTO notification_template (org_id, type, channel, subject, body_text, body_html)

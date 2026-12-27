@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Prisma } from '@prisma/client';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { SharingService } from '../items/sharing.service.js';
@@ -528,6 +533,33 @@ describe('FormsService access by organization', () => {
     await expect(m.service.count('form-1', makeUser())).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('FormsService.submissionPdf', () => {
+  const owner = () => ({ ...makeUser(), id: 'owner-1' }) as AuthUser;
+  const make = (response: unknown) => {
+    const m = makeMocks();
+    m.prisma.formSubmission.findFirst.mockImplementation(
+      (async () => ({ id: 'sub-1', response, capturedAt: new Date(0) })) as never,
+    );
+    return m;
+  };
+
+  it('returns a PDF for text the font can draw', async () => {
+    const out = await make({ name: 'Café' }).service.submissionPdf('form-1', 'sub-1', owner());
+    expect(out.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  });
+
+  it('answers 422 with the characters it cannot draw, not a receipt with question marks', async () => {
+    const err = await make({ name: '東京' })
+      .service.submissionPdf('form-1', 'sub-1', owner())
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(UnprocessableEntityException);
+    expect(err.getResponse()).toMatchObject({
+      code: 'receipt_text_unsupported',
+      characters: ['東 U+6771', '京 U+4EAC'],
+    });
   });
 });
 

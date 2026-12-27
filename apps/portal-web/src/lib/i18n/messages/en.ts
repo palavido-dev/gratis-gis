@@ -2435,6 +2435,8 @@ export const en = {
     downloadFailed: 'The receipt could not be downloaded.',
     downloadPdf: 'Download PDF',
     preparing: 'Preparing…',
+    unsupportedText:
+      'This receipt cannot show some characters in the answers ({chars}). The answers are saved unchanged. Read them on the Responses page.',
     keptAnswers:
       '{count, plural, one {# answer to a question removed from this form was kept.} other {# answers to questions removed from this form were kept.}}',
     keptCut: 'Some were too many or too long to keep in full.',
@@ -5390,6 +5392,12 @@ export const en = {
     poUnlinked: '{count} of {checked} people have not signed in through this method yet: {names}. Once you turn this on they are refused. Ask each of them to sign in once through it first, and to confirm their password if asked, which links it to their existing account.',
     poUnlinkedNone: 'Everyone has already signed in through this method.',
     poUnlinkedMore: 'Only the first accounts were checked.',
+    poBreakGlassNone: 'No emergency admin',
+    poUnlinkedKept: '{name} is the emergency admin and keeps signing in with a password, so it is not counted here.',
+    poBreakGlassStale: 'The emergency admin you chose earlier ({name}) can no longer be used: the account is no longer an admin, or has no portal password. Pick another.',
+    poBreakGlassNobody: 'No admin has a portal password, so none can be the emergency admin.',
+    poBreakGlassNoneWarn: 'With no emergency admin, nobody can sign in if the provider is down until the server operator turns this off.',
+    poBreakGlassCheckFailed: 'Could not check which admins have a password. Try again in a moment. Your saved choice is kept.',
     offlineTitle: "Phone and plugin sign-ins",
     offlineIntro: "The field apps and the QGIS and ArcGIS Pro plugins stay signed in without asking for a password. This sets how long. A shorter limit means people sign in again more often, and also limits how long someone stays signed in after they leave. Turning a person off in Admin > Users ends their sign-ins right away.",
     offlineIdle: "Sign out after this many days unused",

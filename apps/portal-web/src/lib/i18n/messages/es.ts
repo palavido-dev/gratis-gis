@@ -2268,6 +2268,8 @@ export const es: Partial<CatalogShape> = {
     downloadFailed: 'No se pudo descargar el recibo.',
     downloadPdf: 'Descargar PDF',
     preparing: 'Preparando…',
+    unsupportedText:
+      'Este recibo no puede mostrar algunos caracteres de las respuestas ({chars}). Las respuestas se guardan sin cambios. Léelas en la página de Respuestas.',
     keptAnswers:
       '{count, plural, one {Se conservó # respuesta a una pregunta eliminada de este formulario.} other {Se conservaron # respuestas a preguntas eliminadas de este formulario.}}',
     keptCut: 'Algunas eran demasiadas o demasiado largas para conservarlas completas.',
@@ -5051,6 +5053,12 @@ export const es: Partial<CatalogShape> = {
     poUnlinked: '{count} de {checked} personas aún no han iniciado sesión con este método: {names}. Cuando lo active, se les rechazará. Pida a cada una que inicie sesión con él una vez antes y que confirme su contraseña si se la piden, lo que lo vincula a su cuenta existente.',
     poUnlinkedNone: 'Todos ya han iniciado sesión con este método.',
     poUnlinkedMore: 'Solo se comprobaron las primeras cuentas.',
+    poBreakGlassNone: 'Sin administrador de emergencia',
+    poUnlinkedKept: '{name} es el administrador de emergencia y sigue iniciando sesión con contraseña, por lo que no se cuenta aquí.',
+    poBreakGlassStale: 'El administrador de emergencia elegido antes ({name}) ya no se puede usar: la cuenta ya no es administradora o no tiene contraseña del portal. Elija otro.',
+    poBreakGlassNobody: 'Ningún administrador tiene contraseña del portal, así que ninguno puede ser el administrador de emergencia.',
+    poBreakGlassNoneWarn: 'Sin administrador de emergencia, nadie podrá iniciar sesión si el proveedor deja de funcionar hasta que el operador del servidor lo desactive.',
+    poBreakGlassCheckFailed: 'No se pudo comprobar qué administradores tienen contraseña. Inténtelo de nuevo en un momento. Se conserva su elección guardada.',
     offlineTitle: "Inicios de sesión del teléfono y de los complementos",
     offlineIntro: "Las aplicaciones de campo y los complementos de QGIS y ArcGIS Pro siguen con la sesión iniciada sin pedir la contraseña. Aquí se fija cuánto tiempo. Un límite más corto hace que la gente inicie sesión con más frecuencia y también limita cuánto sigue con acceso alguien que se va. Desactivar a una persona en Administración > Usuarios termina sus sesiones de inmediato.",
     offlineIdle: "Cerrar la sesión tras esta cantidad de días sin uso",
