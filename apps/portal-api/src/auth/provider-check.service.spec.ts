@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { decryptCredential } from '../items/credential-cipher.js';
 import {
