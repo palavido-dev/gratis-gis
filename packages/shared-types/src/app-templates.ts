@@ -846,7 +846,7 @@ export const APP_TEMPLATES: readonly AppTemplate[] = [
     id: 'kpi-dashboard',
     label: 'KPI Dashboard',
     description:
-      'A row of big-number indicators over a bar and pie chart, with a map underneath. Starts with one count and three tiles for you to point at a measure. Refreshes on its own once a minute.',
+      'A row of big-number indicators over a bar and pie chart, with a map underneath. Starts with one count, and you choose what the other three tiles show. Refreshes on its own once a minute.',
     use: 'Program summaries, permit counts, wall displays, "how are we doing" views that someone checks each morning.',
     tags: ['dashboard', 'indicators', 'charts'],
     seed: kpiDashboardSeed,
@@ -979,7 +979,7 @@ export const STARTERS: readonly StarterTemplate[] = [
     kind: 'kpi-dashboard',
     label: 'KPI Dashboard',
     description:
-      'Indicator row over a bar chart and a pie chart, with a map underneath. Starts with one count and three tiles to point at a measure. Auto-refreshes once a minute.',
+      'Indicator row over a bar chart and a pie chart, with a map underneath. Starts with one count, and you choose what the other three tiles show. Auto-refreshes once a minute.',
     use: 'Program summaries, permit counts, wall displays, morning "how are we doing" checks.',
     tags: ['dashboard', 'indicators', 'charts'],
     seed: kpiDashboardSeed,
