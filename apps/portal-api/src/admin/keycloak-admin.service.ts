@@ -1613,6 +1613,25 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Whether a person's Keycloak account is already linked to a sign-in
+   * method, so they can sign in through it even if the portal has not seen
+   * them do so. Null when it could not be read.
+   */
+  async isLinkedToProvider(userId: string, alias: string): Promise<boolean | null> {
+    try {
+      const token = await this.getAccessToken();
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(userId)}/federated-identity`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const links = (await res.json()) as Array<{ identityProvider?: string }>;
+      return links.some((l) => l.identityProvider === alias);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Close the two ways to put a provider identity on someone else's
    * portal account, which would give a token that carries the required
    * method without the account's own provider sign-in:
