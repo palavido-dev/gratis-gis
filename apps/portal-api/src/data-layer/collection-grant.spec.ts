@@ -395,9 +395,14 @@ describe('a collection that follows the map\'s marks', () => {
     expect((await run(twoAreas, 'update'))?.geoLimit).toEqual(CLOSED_GEO_LIMIT);
   });
 
-  it('does not narrow an older collection by who set it', async () => {
-    const d = deps({ data: { collectorAccessSetBy: 'setter' }, scopeBy: { setter: { rowScope: 'own', geoLimit: null } } });
-    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  it('narrows an older collection by who set it, as it does a marked one', async () => {
+    const own = deps({ data: { collectorAccessSetBy: 'setter' }, scopeBy: { setter: { rowScope: 'own', geoLimit: null } } });
+    await expect(run(own, 'update')).resolves.toMatchObject({ rowScope: 'own' });
+    const county = { type: 'Polygon', coordinates: [] };
+    const area = deps({ data: { collectorAccessSetBy: 'setter' }, scopeBy: { setter: { rowScope: 'all', geoLimit: county } } });
+    expect((await run(area, 'update'))?.geoLimit).toEqual(county);
+    // A collection the owner set is not narrowed by anyone else.
+    await expect(run(deps({ scopeBy: { setter: { rowScope: 'own', geoLimit: null } } }), 'update')).resolves.toMatchObject({ rowScope: 'all' });
   });
 
   it('an older collection without the marker still follows its recorded layers', async () => {

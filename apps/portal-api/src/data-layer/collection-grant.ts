@@ -200,7 +200,7 @@ export async function collectionWriteGrant(
   if (typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data)) {
     // The map marks which layers crews may edit. A layer counts while it is marked, the person who
     // marked it can edit the layer now (as the owner can), and the collection lends something.
-    if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+    if (!access.canAdd) return null;
     const layers = (map?.data as { layers?: unknown } | null)?.layers;
     const marked: unknown[] = [];
     // Who ticked the layers that count, for the narrowing below (the owner's own right is checked above).
@@ -300,15 +300,15 @@ export async function collectionWriteGrant(
     action: 'edit',
     layerPolicy: policy,
   });
-  // A collection that follows the map's marks also lends no more than the person who set it and the people
-  // who ticked the layer hold: their own edit scope narrows the grant like the owner's.
+  // A collection lends no more than the person who set it holds, and, when it follows the map's marks, the
+  // people who ticked the layer: their own edit scope narrows the grant like the owner's.
   const lenders: AuthUser[] = [];
+  const setBy = collectorAccessSetBy(dc.item.data);
+  if (setBy && setBy !== dc.ownerId) {
+    const setter = await deps.principalFor(setBy);
+    if (setter) lenders.push(setter);
+  }
   if (followsMarks) {
-    const setBy = collectorAccessSetBy(dc.item.data);
-    if (setBy && setBy !== dc.ownerId) {
-      const setter = await deps.principalFor(setBy);
-      if (setter) lenders.push(setter);
-    }
     for (const t of markedTickers) if (t.id !== dc.ownerId && !lenders.some((x) => x.id === t.id)) lenders.push(t);
   }
   const lenderScopes = await Promise.all(
