@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.sync
+
+import java.time.Instant
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.EditDraftKeys
+import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.FiledElsewhere
+import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.database.QueuedNeed
+import org.gratisgis.field.core.network.FieldAccessCheck
+
+/**
+ * Unsent work is filed under the portal address it was made on. When the same portal later answers at another address, the
+ * work stays on the phone but is hidden and cannot send. This finds it and, only when the person agrees and the new address
+ * has shown it knows the collection and lets this account do what the work needs, files it under the new address.
+ *
+ * Never automatic: the same sign-in server can sit behind several organizations, so being the same person says nothing about
+ * where work belongs. The new address is asked, per collection, before anything moves.
+ */
+object AddressMove {
+  /** `form` rows that remember "keep it where it is" for work filed under an old address. */
+  const val KEPT_ROOT = "address-kept/"
+
+  /** What one collection's waiting work needs the portal to allow. */
+  data class Needs(val writes: List<QueuedNeed>, val anyWrite: Boolean)
+
+  /** Collections that passed, to move from [from] to [to]. [access] is what the new address answered for each. */
+  data class Offer(val from: String, val to: String, val collectionIds: List<String>, val items: Int, val access: Map<String, String>)
+
+  sealed interface Found {
+    data object NoWork : Found
+
+    /** Something may be filed elsewhere but the new address could not be asked (no connection, a fault). Look again later. */
+    data object Unverified : Found
+    data class Ask(val offer: Offer) : Found
+  }
+
+  /** Work left filed under [from] because the person chose to keep it there. */
+  data class Waiting(val from: String, val items: Int)
+
+  /** Whether [access] lets this account do everything in [needs]. A layer the new address does not list fails it. */
+  fun permits(access: CollectionFieldAccess, needs: Needs): Boolean {
+    for (need in needs.writes) {
+      val entry = access.entry(need.dataLayerId, need.layerKey) ?: return false
+      val ok = when (need.op) {
+        "insert" -> entry.canAdd
+        "update" -> entry.canEdit
+        "delete" -> entry.canDelete
+        else -> false
+      }
+      if (!ok) return false
+    }
+    if (needs.anyWrite && access.layers.none { it.canAdd || it.canEdit }) return false
+    return true
+  }
+
+  /** The collection and old address of every kept edit of [userId] that is not filed under [portal]. */
+  internal fun keptEditPairs(keys: List<String>, userId: String, portal: String): List<FiledElsewhere> =
+    keys.mapNotNull { key ->
+      val rest = key.removePrefix(EditDraftKeys.ROOT)
+      val at = rest.indexOf("/$userId/")
+      if (at <= 0) return@mapNotNull null
+      val from = rest.substring(0, at)
+      val collectionId = rest.substring(at + userId.length + 2).substringBefore('/')
+      if (collectionId.isEmpty() || from == portal) null else FiledElsewhere(collectionId, from)
+    }.distinct()
+
+  private fun keptPrefix(scope: AccountScope) = "$KEPT_ROOT${scope.userId}/${scope.portal}|"
+
+  suspend fun keptOld(db: FieldDatabase, scope: AccountScope): Set<String> =
+    db.forms().withPrefix(keptPrefix(scope)).map { it.id.removePrefix(keptPrefix(scope)) }.toSet()
+
+  /** Remember that the person chose to leave work filed under [from], so they are not asked again at each sign-in. */
+  suspend fun keep(db: FieldDatabase, scope: AccountScope, from: String) {
+    db.forms().upsert(FormEntity(id = keptPrefix(scope) + from, schemaJson = "1", requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+  }
+
+  private suspend fun needsOf(db: FieldDatabase, scope: AccountScope, from: String, collectionId: String): Needs {
+    val dao = db.addressMoves()
+    val writes = dao.queuedNeeds(scope.userId, from, collectionId) + dao.attachmentDeleteNeeds(scope.userId, from, collectionId)
+    val anyWrite = dao.draftCount(scope.userId, from, collectionId) > 0 || dao.blobCount(scope.userId, from, collectionId) > 0 ||
+      db.forms().countWithPrefix(EditDraftKeys.prefix(AccountScope(scope.userId, from), collectionId)) > 0
+    return Needs(writes, anyWrite)
+  }
+
+  private suspend fun itemsOf(db: FieldDatabase, scope: AccountScope, from: String, collectionId: String): Int {
+    val dao = db.addressMoves()
+    return dao.queuedNeeds(scope.userId, from, collectionId).size + dao.attachmentDeleteNeeds(scope.userId, from, collectionId).size +
+      dao.draftCount(scope.userId, from, collectionId) + dao.blobCount(scope.userId, from, collectionId) +
+      db.forms().countWithPrefix(EditDraftKeys.prefix(AccountScope(scope.userId, from), collectionId))
+  }
+
+  private suspend fun filed(db: FieldDatabase, scope: AccountScope): List<FiledElsewhere> =
+    (db.addressMoves().filedElsewhere(scope.userId, scope.portal) +
+      keptEditPairs(db.addressMoves().keptEditKeys(EditDraftKeys.ROOT), scope.userId, scope.portal)).distinct()
+
+  /**
+   * Looks for work of this account filed under another address and asks the new address ([check]) about each collection.
+   * Only collections it answers for, and that let this account do what the work needs, can be offered. A refusal hides the
+   * collection as before; no answer changes nothing. [includeKept] looks again at work the person chose to leave.
+   */
+  suspend fun find(
+    db: FieldDatabase,
+    scope: AccountScope,
+    includeKept: Boolean = false,
+    check: suspend (collectionId: String) -> FieldAccessCheck,
+  ): Found {
+    val kept = if (includeKept) emptySet() else keptOld(db, scope)
+    val groups = filed(db, scope).filter { it.portal !in kept }.groupBy { it.portal }
+    var unverified = false
+    for ((from, pairs) in groups) {
+      val passed = mutableListOf<String>()
+      val access = mutableMapOf<String, String>()
+      var items = 0
+      for (pair in pairs) {
+        // A write being sent now may already have reached the old address: leave this collection for the next look.
+        if (db.addressMoves().sendingCount(scope.userId, from, pair.collectionId) > 0) { unverified = true; continue }
+        when (val answer = check(pair.collectionId)) {
+          is FieldAccessCheck.Answered -> {
+            val decoded = CollectionFieldAccess.decode(answer.json)
+            if (decoded == null) unverified = true
+            else if (permits(decoded, needsOf(db, scope, from, pair.collectionId))) {
+              passed += pair.collectionId
+              access[pair.collectionId] = answer.json
+              items += itemsOf(db, scope, from, pair.collectionId)
+            }
+          }
+          FieldAccessCheck.Refused -> Unit
+          FieldAccessCheck.NoAnswer -> unverified = true
+        }
+      }
+      if (passed.isNotEmpty()) return Found.Ask(Offer(from, scope.portal, passed, items, access))
+    }
+    return if (unverified) Found.Unverified else Found.NoWork
+  }
+
+  /** Files the offered collections' work under the new address, keeping every id. Safe to repeat. */
+  suspend fun apply(db: FieldDatabase, scope: AccountScope, offer: Offer) {
+    val old = AccountScope(scope.userId, offer.from)
+    for (id in offer.collectionIds) {
+      db.addressMoves().move(scope.userId, offer.from, offer.to, id)
+      offer.access[id]?.let {
+        db.forms().upsert(FormEntity(id = CollectionFieldAccess.keyFor(id, scope), schemaJson = it, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+      }
+      db.forms().delete(CollectionFieldAccess.keyFor(id, old))
+    }
+  }
+
+  /** What the person chose to leave under an old address and that is still there, for a quiet line in the Outbox. */
+  suspend fun waiting(db: FieldDatabase, scope: AccountScope): Waiting? {
+    val kept = keptOld(db, scope)
+    if (kept.isEmpty()) return null
+    val mine = filed(db, scope).filter { it.portal in kept }
+    val from = mine.firstOrNull()?.portal ?: return null
+    return Waiting(from, mine.filter { it.portal == from }.sumOf { itemsOf(db, scope, from, it.collectionId) })
+  }
+}
