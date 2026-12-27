@@ -34,6 +34,13 @@ class AuthSessionTest {
   private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
 
   /** An unsigned JWT with the claims the app reads. */
+  /**
+   * [AuthSession.prepareSignIn] on real time. It limits the ask with withTimeout, and under runTest that limit counts virtual time,
+   * which jumps ahead while the mock engine answers on its own thread, so the ask would be cut off at once.
+   */
+  private suspend fun AuthSession.prepare(): Boolean =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { prepareSignIn() }
+
   private fun jwt(sub: String = "u1", iss: String = issuer, expSec: Long = 9_999_999_999): String {
     val enc = Base64.getUrlEncoder().withoutPadding()
     val header = enc.encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
@@ -461,7 +468,7 @@ class AuthSessionTest {
     assertEquals("r1", store.loadUnfinishedEnd()?.refreshToken)
 
     reachable = true
-    assertTrue(session.prepareSignIn())
+    assertTrue(session.prepare())
     assertEquals("r1", revoked?.get("token"))
     assertNull("forgotten once the server has taken it", store.loadUnfinishedEnd())
   }
@@ -474,8 +481,8 @@ class AuthSessionTest {
     val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
     session.signOut()
     session.endSessionJob?.join()
-    assertFalse("the earlier session is still not ended, every time", session.prepareSignIn())
-    assertFalse(session.prepareSignIn())
+    assertFalse("the earlier session is still not ended, every time", session.prepare())
+    assertFalse(session.prepare())
     assertEquals("the token is still kept for later", "r1", store.loadUnfinishedEnd()?.refreshToken)
     // The path taken then: the server's sign-out page first, asking to come back to the app.
     val config = Json { ignoreUnknownKeys = true }.decodeFromString(OidcConfig.serializer(), discovery)
@@ -514,7 +521,7 @@ class AuthSessionTest {
       session.signOut()
       session.endSessionJob?.join()
       mode = "up"
-      assertEquals("status $status", ended, session.prepareSignIn())
+      assertEquals("status $status", ended, session.prepare())
       assertEquals("status $status", !ended, store.loadUnfinishedEnd() != null)
     }
   }
@@ -525,7 +532,7 @@ class AuthSessionTest {
     store.save(TokenSet(jwt(), null, null, expiresAtMs = 0, scope = null))
     val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing })
     session.signOut()
-    assertFalse("the browser may still hold the sign-in", session.prepareSignIn())
+    assertFalse("the browser may still hold the sign-in", session.prepare())
   }
 
   @Test
@@ -534,7 +541,7 @@ class AuthSessionTest {
     store.saveUnfinishedEnd(UnfinishedEnd(issuer, jwt(expSec = 1_000)))
     val engine = MockEngine { fail("nothing to send for an expired token") as Nothing }
     val session = AuthSession(store, engine = engine, clock = { 5_000_000L })
-    assertTrue(session.prepareSignIn())
+    assertTrue(session.prepare())
     assertNull(store.loadUnfinishedEnd())
   }
 
