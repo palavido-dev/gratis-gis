@@ -2435,6 +2435,8 @@ export const en = {
     downloadFailed: 'The receipt could not be downloaded.',
     downloadPdf: 'Download PDF',
     preparing: 'Preparing…',
+    unsupportedText:
+      'This receipt cannot show some characters in the answers ({chars}). The answers are saved unchanged. Read them on the Responses page.',
     keptAnswers:
       '{count, plural, one {# answer to a question removed from this form was kept.} other {# answers to questions removed from this form were kept.}}',
     keptCut: 'Some were too many or too long to keep in full.',

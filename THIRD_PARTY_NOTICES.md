@@ -21,6 +21,16 @@ outside of npm, with their licenses and provenance.
   release tag (currently `v7.0.1`) and records repo, ref, license,
   and generation time in the file's `source` block.
 
+## DejaVu fonts (receipt PDFs)
+
+- Source: [dejavu-fonts/dejavu-fonts](https://github.com/dejavu-fonts/dejavu-fonts), release 2.37
+- License: Bitstream Vera Fonts license and the Arev Fonts license
+  (both permissive; DejaVu's own changes are public domain). The full
+  upstream text is in `apps/portal-api/content/fonts/LICENSE-DejaVu.txt`.
+- What we ship: `apps/portal-api/content/fonts/DejaVuSans.ttf` and
+  `DejaVuSans-Bold.ttf`, unmodified. Receipt PDFs embed only the glyphs
+  they use, as subsets.
+
 ## MobileSAM ONNX decoder weights
 
 - Source: the [MobileSAM](https://github.com/ChaoningZhang/MobileSAM)
