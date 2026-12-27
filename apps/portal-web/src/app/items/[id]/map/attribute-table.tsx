@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { showLayerTotal } from './row-total';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1467,14 +1468,16 @@ export function AttributeTable({
           <span className="whitespace-nowrap text-2xs text-muted">
             {serverLoading
               ? t('mapAttributeTable.loading')
-              : serverMode &&
-                  extentOnly &&
-                  layerTotal !== null &&
-                  !serverPage?.truncated &&
-                  layerTotal > visibleIndexes.length
+              : showLayerTotal({
+                    serverMode,
+                    extentOnly,
+                    layerTotal,
+                    truncated: serverPage?.truncated === true,
+                    shown: visibleIndexes.length,
+                  })
                 ? t('mapAttributeTable.rowsOfLayer', {
                     count: visibleIndexes.length,
-                    total: layerTotal,
+                    total: layerTotal ?? 0,
                   })
                 : t('mapAttributeTable.rows', {
                     count: visibleIndexes.length,
