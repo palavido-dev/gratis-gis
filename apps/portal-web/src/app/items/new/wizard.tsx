@@ -1710,12 +1710,16 @@ export function NewItemWizard({
       // arcgis_service no longer needs #configure-arcgis because we baked
       // the probed config into dataJson above.
       const anchor = type === 'data_layer' ? '#add-data' : '';
+      // A new app opens straight in the builder: the name and the
+      // starting template are already chosen, so the detail page
+      // would only be a stop on the way.
+      const query = type === 'custom' ? '?view=configure' : '';
       // From inside a folder, land back on the parent so the new
       // item is visible in its contents.
       const targetUrl =
         parentFolderId && !parentError
           ? `/items/${parentFolderId}`
-          : `/items/${saved.id}${anchor}`;
+          : `/items/${saved.id}${query}${anchor}`;
 
       const problems: string[] = [];
       const omitted = Array.isArray(saved.omittedItemIds)
@@ -1870,169 +1874,11 @@ export function NewItemWizard({
   const typeIconTileClass =
     typeGroup?.iconTileClass ?? 'bg-accent/10 text-accent';
 
-  return (
-    <div className="space-y-8">
-      {/* Selected-type header with back link. Keeps the user oriented
-          without forcing a full page nav. */}
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <span
-            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
-          >
-            <TypeIcon className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
-              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
-            </p>
-            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={backToPicker}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('newItem.changeType')}
-        </button>
-      </div>
-
-      {/* #190: identity fields first. Naming is what people reach for
-          on create; thumbnail / template / type-specific builders
-          come after so the form reads "I'm creating a <thing> called
-          <name>" before the decorative or type-specific detail. */}
-      <MetadataXmlImporter
-        onApply={({ title: t, description: d, tags: ts }) => {
-          if (t) {
-            setTitle(t);
-            userEditedTitleRef.current = true;
-          }
-          if (d) {
-            setDescription(d);
-            userEditedDescRef.current = true;
-          }
-          if (ts && ts.length > 0) setTagsText(ts.join(', '));
-        }}
-      />
-
-      <section className="space-y-4">
-        <div>
-          <label
-            htmlFor="title"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.titleLabel')}
-          </label>
-          <input
-            id="title"
-            type="text"
-            value={title}
-            onChange={(e) => {
-              userEditedTitleRef.current = true;
-              setTitle(e.target.value);
-            }}
-            placeholder={t('newItem.titlePlaceholder')}
-            maxLength={200}
-            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="description"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.descriptionLabel')}
-          </label>
-          <textarea
-            id="description"
-            value={description}
-            onChange={(e) => {
-              userEditedDescRef.current = true;
-              setDescription(e.target.value);
-            }}
-            placeholder={t('newItem.descriptionPlaceholder')}
-            maxLength={5000}
-            rows={4}
-            className="w-full rounded-md border border-border bg-surface-1 px-3 py-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="tags"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.tagsLabel')}
-          </label>
-          <input
-            id="tags"
-            type="text"
-            value={tagsText}
-            onChange={(e) => setTagsText(e.target.value)}
-            placeholder={t('newItem.tagsPlaceholder')}
-            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-          <p className="mt-1 text-xs text-muted">
-            {t('newItem.tagsHint')}
-          </p>
-        </div>
-      </section>
-
-      <section>
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
-          {t('newItem.visibilityLabel')}
-        </label>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup">
-          {ACCESS_OPTIONS.map(({ value, labelKey, descKey, Icon }) => {
-            const selected = access === value;
-            const label = t(labelKey);
-            const desc = t(descKey);
-            return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setAccess(value)}
-                className={`flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors ${
-                  selected
-                    ? 'border-accent bg-accent/5 ring-2 ring-accent/30'
-                    : 'border-border bg-surface-1 hover:bg-surface-2'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Icon
-                    className={`h-4 w-4 ${selected ? 'text-accent' : 'text-muted'}`}
-                  />
-                  <span className="text-sm font-medium text-ink-1">
-                    {label}
-                  </span>
-                </div>
-                <span className="text-xs text-muted">{desc}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          You can change this later and add explicit shares from the item
-          detail page.
-        </p>
-      </section>
-
-      <section>
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
-          Thumbnail
-        </label>
-        <ThumbnailDesigner
-          type={resolvedTypeForThumbnail}
-          title={title}
-          value={thumbnailDesign}
-          onChange={setThumbnailDesign}
-        />
-      </section>
-
+  // Custom apps: pick the starting template and map right after the name,
+  // ahead of the optional details, so the screen reads in the order the
+  // person decides things.
+  const customStart = (
+    <>
       {/* Custom Web App template gallery. After identity so the author
           names the app before picking a starting template. Templates
           are pre-configured CustomAppData instances (theme, containers,
@@ -2191,6 +2037,176 @@ export function NewItemWizard({
           ) : null}
         </section>
       ) : null}
+    </>
+  );
+
+  return (
+    <div className="space-y-8">
+      {/* Selected-type header with back link. Keeps the user oriented
+          without forcing a full page nav. */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
+          >
+            <TypeIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
+              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
+            </p>
+            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={backToPicker}
+          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('newItem.changeType')}
+        </button>
+      </div>
+
+      {/* #190: identity fields first. Naming is what people reach for
+          on create; thumbnail / template / type-specific builders
+          come after so the form reads "I'm creating a <thing> called
+          <name>" before the decorative or type-specific detail. */}
+      <MetadataXmlImporter
+        onApply={({ title: t, description: d, tags: ts }) => {
+          if (t) {
+            setTitle(t);
+            userEditedTitleRef.current = true;
+          }
+          if (d) {
+            setDescription(d);
+            userEditedDescRef.current = true;
+          }
+          if (ts && ts.length > 0) setTagsText(ts.join(', '));
+        }}
+      />
+
+      <section className="space-y-4">
+        <div>
+          <label
+            htmlFor="title"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.titleLabel')}
+          </label>
+          <input
+            id="title"
+            type="text"
+            value={title}
+            onChange={(e) => {
+              userEditedTitleRef.current = true;
+              setTitle(e.target.value);
+            }}
+            placeholder={t('newItem.titlePlaceholder')}
+            maxLength={200}
+            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+        </div>
+
+      </section>
+
+      {customStart}
+
+      <section className="space-y-4">
+        <div>
+          <label
+            htmlFor="description"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.descriptionLabel')}
+          </label>
+          <textarea
+            id="description"
+            value={description}
+            onChange={(e) => {
+              userEditedDescRef.current = true;
+              setDescription(e.target.value);
+            }}
+            placeholder={t('newItem.descriptionPlaceholder')}
+            maxLength={5000}
+            rows={4}
+            className="w-full rounded-md border border-border bg-surface-1 px-3 py-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="tags"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.tagsLabel')}
+          </label>
+          <input
+            id="tags"
+            type="text"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+            placeholder={t('newItem.tagsPlaceholder')}
+            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+          <p className="mt-1 text-xs text-muted">
+            {t('newItem.tagsHint')}
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
+          {t('newItem.visibilityLabel')}
+        </label>
+        <div className="grid grid-cols-3 gap-2" role="radiogroup">
+          {ACCESS_OPTIONS.map(({ value, labelKey, descKey, Icon }) => {
+            const selected = access === value;
+            const label = t(labelKey);
+            const desc = t(descKey);
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => setAccess(value)}
+                className={`flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors ${
+                  selected
+                    ? 'border-accent bg-accent/5 ring-2 ring-accent/30'
+                    : 'border-border bg-surface-1 hover:bg-surface-2'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon
+                    className={`h-4 w-4 ${selected ? 'text-accent' : 'text-muted'}`}
+                  />
+                  <span className="text-sm font-medium text-ink-1">
+                    {label}
+                  </span>
+                </div>
+                <span className="text-xs text-muted">{desc}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          You can change this later and add explicit shares from the item
+          detail page.
+        </p>
+      </section>
+
+      <section>
+        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
+          Thumbnail
+        </label>
+        <ThumbnailDesigner
+          type={resolvedTypeForThumbnail}
+          title={title}
+          value={thumbnailDesign}
+          onChange={setThumbnailDesign}
+        />
+      </section>
 
       {/* Type-specific builder / probe / etc. goes at the end of the
           form, closest to the Create button, so the user's last
