@@ -80,7 +80,7 @@ export class CollectionLayerSwitchReportService {
       const mapId = data?.mapId;
       if (typeof mapId !== 'string' || mapId.length === 0) continue;
       const access = resolveCollectorAccess(data);
-      const lends = access.canAdd || access.canEdit || access.canDelete;
+      const lends = access.canAdd;
       const map = await this.prisma.item.findFirst({
         where: { id: mapId, orgId, type: 'map' },
         select: { data: true, deletedAt: true },

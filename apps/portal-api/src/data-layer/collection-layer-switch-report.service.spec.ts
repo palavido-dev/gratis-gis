@@ -31,6 +31,7 @@ describe('layer switch report', () => {
     { id: 'c1', title: 'Lends', ownerId: 'u1', data: { mapId: 'm1', collectorAccess: { actions: 'add-edit' }, collectorMapLayers: ['a|'] } },
     { id: 'c2', title: 'Own rights', ownerId: 'u1', data: { mapId: 'm1' } },
     { id: 'c3', title: 'Form first', ownerId: 'u1', data: { targets: [] } },
+    { id: 'c5', title: 'Lends nothing', ownerId: 'u1', data: { mapId: 'm1', collectorAccess: { actions: 'none' }, collectorMapLayers: ['a|'] } },
     { id: 'c4', title: 'Map gone', ownerId: 'u2', data: { mapId: 'gone' } },
   ];
   const maps: Record<string, unknown> = {
@@ -48,7 +49,7 @@ describe('layer switch report', () => {
 
   it('reports, per layer, the map switch, whether the collection lends on it and the edit shares', async () => {
     const rows = await service.report('o');
-    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c2', 'c4']);
+    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c2', 'c5', 'c4']);
     expect(rows[0]).toMatchObject({
       lends: true,
       layers: [
@@ -64,18 +65,21 @@ describe('layer switch report', () => {
       [false, true],
       [false, true],
     ]);
-    expect(rows[2]).toMatchObject({ mapReadable: false, layers: [] });
+    // Collector access "none" lends nothing, like no setting.
+    expect(rows[2]).toMatchObject({ lends: false });
+    expect(rows[2]!.layers.map((l) => l.recorded)).toEqual([false, false, false]);
+    expect(rows[3]).toMatchObject({ mapReadable: false, layers: [] });
   });
 
   it('counts layers crews edit today that the map does not mark editable, false and missing apart', async () => {
     const sum = summarizeLayerSwitchReport(await service.report('o'));
     expect(sum).toEqual({
-      collections: 3,
+      collections: 4,
       lending: 1,
-      editableLayers: 5,
+      editableLayers: 7,
       editableSwitchFalse: 1,
-      editableSwitchMissing: 2,
-      collectionsWithSwitchOff: 2,
+      editableSwitchMissing: 3,
+      collectionsWithSwitchOff: 3,
     });
   });
 });
