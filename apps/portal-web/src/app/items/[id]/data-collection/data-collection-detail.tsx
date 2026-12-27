@@ -16,6 +16,7 @@ import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
 import { CollectorAccessPanel } from './collector-access-panel';
 import { EntryPanel } from './entry-panel';
+import { FormsPanel } from './forms-panel';
 import { GpsAccuracyPanel } from './gps-accuracy-panel';
 import { NetworkPanel } from './network-panel';
 import { TapButtonsPanel } from './tap-buttons-panel';
@@ -95,6 +96,8 @@ export function DataCollectionDetail({
   }, [hasMap, initial.mapId]);
 
   const bindings = Object.entries(initial.formBindings ?? {});
+  // A collection with no layer that draws shapes has nothing to place on a map: no location settings or Tap buttons.
+  const showLocation = !layerSummary || layerSummary.hasShape;
 
   const mapSection = !hasMap ? (
     <section className="rounded-md border border-border bg-surface-1 p-4">
@@ -103,13 +106,21 @@ export function DataCollectionDetail({
         Collects into
       </h3>
       <ul className="space-y-1 text-sm">
-        {targets.map((tg) => (
-          <li key={`${tg.dataLayerId}:${tg.layerKey ?? ''}`}>
-            <Link href={`/items/${tg.dataLayerId}`} className="text-accent hover:underline">
-              {tg.layerKey ?? tg.dataLayerId}
-            </Link>
-          </li>
-        ))}
+        {layerSummary
+          ? layerSummary.rows.map((r) => (
+              <li key={r.ref}>
+                <Link href={`/items/${r.ref.split('|')[0]}`} className="text-accent hover:underline">
+                  {r.title}
+                </Link>
+              </li>
+            ))
+          : targets.map((tg) => (
+              <li key={`${tg.dataLayerId}:${tg.layerKey ?? ''}`}>
+                <Link href={`/items/${tg.dataLayerId}`} className="text-accent hover:underline">
+                  {tg.layerKey ?? tg.dataLayerId}
+                </Link>
+              </li>
+            ))}
       </ul>
     </section>
   ) : (
@@ -216,33 +227,30 @@ export function DataCollectionDetail({
         }
       />
 
-      {bindings.length > 0 ? (
-        <section className="rounded-md border border-border bg-surface-1 p-4">
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Custom form bindings</h3>
-          <ul className="space-y-1 text-sm">
-            {bindings.map(([layerKey, binding]) => (
-              <li key={layerKey} className="text-ink-1">
-                <span className="font-mono text-xs text-muted">{layerKey}</span>
-                <span className="mx-2 text-muted">&rarr;</span>
-                <Link href={`/items/${binding.formItemId}`} className="text-accent hover:underline">
-                  {binding.formItemId}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-2xs text-muted">
-            Layers without a binding fall through to a form drawn from the layer&apos;s field schema.
-          </p>
-        </section>
+      {layerSummary || bindings.length > 0 ? (
+        <FormsPanel
+          itemId={itemId}
+          data={initial}
+          canEdit={canEdit}
+          layers={
+            layerSummary
+              ? layerSummary.rows.map((r) => ({ ref: r.ref, title: r.title }))
+              : bindings.map(([key]) => ({ ref: `|${key}`, title: key }))
+          }
+        />
       ) : null}
 
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
+      {showLocation ? (
+        <>
+          <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />
+          <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
+          <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
+        </>
+      ) : null}
 
       {mapSection}
 

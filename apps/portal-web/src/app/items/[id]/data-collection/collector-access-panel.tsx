@@ -16,6 +16,7 @@ import {
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { SavedMark, useSavedFlash } from './saved-mark';
 
 /** The stored value for "never": a collector cannot edit after submitting. */
 const NEVER = 'none';
@@ -106,6 +107,7 @@ export function CollectorAccessPanel({
     stored === undefined ? UNLIMITED : stored === null ? NEVER : stored,
   );
   const [saving, setSaving] = useState(false);
+  const [savedName, flash] = useSavedFlash();
   const [checked, setChecked] = useState(false);
   const [approved, setApproved] = useState(false);
   const needsCheck = inherited && !checked;
@@ -117,7 +119,7 @@ export function CollectorAccessPanel({
   // The two lower settings only matter when collectors can edit.
   const editOff = actions === 'add' || actions === 'none';
 
-  async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
+  async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void, field = 'saved') {
     setSaving(true);
     try {
       const res = await patchCollectionData(itemId, patch, { confirmed: inherited && checked, layers: shownRefs });
@@ -126,7 +128,7 @@ export function CollectorAccessPanel({
         toast.error(t('collectorAccess.saveFailed'));
         return;
       }
-      toast.success(t('collectorAccess.saved'));
+      flash(field);
       if (inherited && checked) router.refresh();
     } finally {
       setSaving(false);
@@ -159,10 +161,14 @@ export function CollectorAccessPanel({
     setActions(a);
     setRows(r);
     // Send only the setting that changed, so a change someone else made to the other one is kept.
-    void save({ collectorAccess: next.actions !== undefined ? { actions: a } : { rows: r } }, () => {
-      setActions(prevActions);
-      setRows(prevRows);
-    });
+    void save(
+      { collectorAccess: next.actions !== undefined ? { actions: a } : { rows: r } },
+      () => {
+        setActions(prevActions);
+        setRows(prevRows);
+      },
+      next.actions !== undefined ? 'actions' : 'rows',
+    );
   }
 
   function changeWindow(next: string) {
@@ -174,6 +180,7 @@ export function CollectorAccessPanel({
           next === UNLIMITED ? undefined : next === NEVER ? null : next,
       },
       () => setWindowValue(prev),
+      'window',
     );
   }
 
@@ -230,6 +237,7 @@ export function CollectorAccessPanel({
         <div>
           <label htmlFor="collector-actions" className={LABEL_CLASS}>
             {t('collectorAccess.actionsLabel')}
+            <SavedMark show={savedName === 'actions'} />
           </label>
           <select
             id="collector-actions"
@@ -249,6 +257,7 @@ export function CollectorAccessPanel({
         <div>
           <label htmlFor="collector-rows" className={LABEL_CLASS}>
             {t('collectorAccess.rowsLabel')}
+            <SavedMark show={savedName === 'rows'} />
           </label>
           <select
             id="collector-rows"
@@ -275,6 +284,7 @@ export function CollectorAccessPanel({
         <div>
           <label htmlFor="own-edit-window" className={LABEL_CLASS}>
             {t('collectorAccess.windowLabel')}
+            <SavedMark show={savedName === 'window'} />
           </label>
           <select
             id="own-edit-window"
