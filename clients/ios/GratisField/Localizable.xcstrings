@@ -32363,6 +32363,76 @@
         }
       }
     },
+    "outbox_other_version": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another version of %1$lld unfinished edits is kept from the earlier address %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre version de %1$lld modifications non terminées est conservée de l'ancienne adresse %2$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conserva otra versión de %1$lld ediciones sin terminar de la dirección anterior %2$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Fassung von %1$lld unfertigen Änderungen bleibt von der früheren Adresse %2$@ erhalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra versão de %1$lld edições não concluídas foi mantida do endereço anterior %2$@."
+          }
+        }
+      }
+    },
+    "outbox_other_version_switch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to that version"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer à cette version"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar a esa versión"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu dieser Fassung wechseln"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar para essa versão"
+          }
+        }
+      }
+    },
     "outbox_pass_timed_out": {
       "extractionState": "manual",
       "localizations": {

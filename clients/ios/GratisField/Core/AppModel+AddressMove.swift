@@ -32,13 +32,22 @@ extension AppModel {
     }
 
     func refreshAddressWaiting() async {
-        guard let scope = await accountScope() else { addressWaiting = nil; return }
+        guard let scope = await accountScope() else { addressWaiting = nil; addressOtherVersion = nil; return }
         addressWaiting = await AddressMove.waiting(db: database, scope: scope)
+        addressOtherVersion = await AddressMove.otherVersions(db: database, scope: scope)
+    }
+
+    /// Open the other version of those records instead (the two trade places; doing it again trades back).
+    func switchToOtherVersion() async {
+        guard let scope = await accountScope(), let other = await AddressMove.otherVersions(db: database, scope: scope) else { return }
+        _ = await AddressMove.switchVersions(db: database, scope: scope, from: other.from)
+        await refreshAddressWaiting()
     }
 
     /// Signing out takes any question about it away, so the next person never sees it.
     func clearAddressQuestion() {
         addressOffer = nil
         addressWaiting = nil
+        addressOtherVersion = nil
     }
 }

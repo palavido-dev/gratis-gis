@@ -106,19 +106,66 @@ final class AddressMoveTests: XCTestCase {
         XCTAssertEqual(after.first?.syncStatus, "syncing")
     }
 
-    func testAKeptEditAlreadyUnderTheNewNameWinsAndTheOldCopyIsDropped() async throws {
+    private func keys() -> (old: String, new: String) {
+        (EditDraft.prefix(scope: AccountScope(userId: "u1", portal: old), collectionId: "c1") + "dl/pts/g1",
+         EditDraft.prefix(scope: AccountScope(userId: "u1", portal: new), collectionId: "c1") + "dl/pts/g1")
+    }
+
+    func testAnIdenticalKeptEditUnderTheNewNameIsAPlainCopyAndIsDropped() async throws {
         let db = try FieldDatabase()
-        let oldKey = EditDraft.prefix(scope: AccountScope(userId: "u1", portal: old), collectionId: "c1") + "dl/pts/g1"
-        let newKey = EditDraft.prefix(scope: AccountScope(userId: "u1", portal: new), collectionId: "c1") + "dl/pts/g1"
-        try await db.upsert(FormRecord(id: oldKey, schemaJson: "old", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
-        try await db.upsert(FormRecord(id: newKey, schemaJson: "new", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        let (oldKey, newKey) = keys()
+        try await db.upsert(FormRecord(id: oldKey, schemaJson: "same", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.upsert(FormRecord(id: newKey, schemaJson: "same", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:05:00.000Z"))
         try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old))
         let moved = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
         XCTAssertTrue(moved)
         let kept = try await db.form(id: newKey)
-        XCTAssertEqual(kept?.schemaJson, "new")
+        XCTAssertEqual(kept?.schemaJson, "same")
         let dropped = try await db.form(id: oldKey)
         XCTAssertNil(dropped, "not offered again at every sign-in")
+    }
+
+    func testADifferentKeptEditUnderTheNewNameKeepsBothAndNothingIsDeleted() async throws {
+        let db = try FieldDatabase()
+        let (oldKey, newKey) = keys()
+        try await db.upsert(FormRecord(id: oldKey, schemaJson: "earlier", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.upsert(FormRecord(id: newKey, schemaJson: "later", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:05:00.000Z"))
+        try await db.saveQueueRow(queued("q1", "c1", user: "u1", portal: old))
+        let moved = try await db.moveWork(userId: "u1", from: old, to: new, collectionId: "c1", nowMs: now)
+        XCTAssertTrue(moved)
+        let current = try await db.form(id: newKey)
+        let earlier = try await db.form(id: oldKey)
+        XCTAssertEqual(current?.schemaJson, "later")
+        XCTAssertEqual(earlier?.schemaJson, "earlier", "the earlier edit stays where it is")
+        let versions = try await db.otherVersions(userId: "u1", from: old, to: new)
+        XCTAssertEqual(versions, [FieldDatabase.OtherVersion(oldKey: oldKey, newKey: newKey)])
+    }
+
+    func testSwitchingVersionsTradesThemAndTradingAgainTradesBack() async throws {
+        let db = try FieldDatabase()
+        let (oldKey, newKey) = keys()
+        try await db.upsert(FormRecord(id: oldKey, schemaJson: "earlier", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:00:00.000Z"))
+        try await db.upsert(FormRecord(id: newKey, schemaJson: "later", requiredEngineVersion: nil, cachedAt: "2026-12-25T10:05:00.000Z"))
+        let first = try await db.swapOtherVersions(userId: "u1", from: old, to: new, at: "2026-12-26T00:00:00.000Z")
+        XCTAssertEqual(first, 1)
+        var current = try await db.form(id: newKey)
+        var earlier = try await db.form(id: oldKey)
+        XCTAssertEqual(current?.schemaJson, "earlier")
+        XCTAssertEqual(earlier?.schemaJson, "later")
+        _ = try await db.swapOtherVersions(userId: "u1", from: old, to: new, at: "2026-12-26T00:01:00.000Z")
+        current = try await db.form(id: newKey)
+        earlier = try await db.form(id: oldKey)
+        XCTAssertEqual(current?.schemaJson, "later")
+        XCTAssertEqual(earlier?.schemaJson, "earlier")
+    }
+
+    func testAKeptEditsCounterpartIsTheSameRecordUnderTheCurrentAddress() {
+        let scope = AccountScope(userId: "u1", portal: new)
+        let (oldKey, newKey) = keys()
+        XCTAssertEqual(AddressMove.counterpart(of: oldKey, scope: scope), newKey)
+        XCTAssertNil(AddressMove.counterpart(of: newKey, scope: scope), "already under the current address")
+        let other = EditDraft.prefix(scope: AccountScope(userId: "u2", portal: old), collectionId: "c1") + "dl/pts/g1"
+        XCTAssertNil(AddressMove.counterpart(of: other, scope: scope), "another person's")
     }
 
     func testAnOfferIsOnlyForThePersonAndAddressItWasMadeFor() {

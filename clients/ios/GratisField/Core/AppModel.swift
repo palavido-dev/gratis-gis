@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published var addressOffer: AddressMove.Offer?
     /// Work the person left under an earlier address, for the quiet line in the Outbox.
     @Published var addressWaiting: AddressMove.Waiting?
+    /// Records whose unfinished edit exists in two versions, one made at an earlier address. Both are kept.
+    @Published var addressOtherVersion: AddressMove.OtherVersions?
     var addressLooking = false
     struct PendingSwitch: Equatable {
         let newHost: String
