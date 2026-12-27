@@ -68,7 +68,9 @@
 # now. A login of your own (reporting, monitoring, a BI tool) is on that
 # list; it needs one line, run as the administrator:
 #   GRANT CONNECT ON DATABASE <database> TO <login>;
-# KEEP_PUBLIC_CONNECT=1 leaves the PUBLIC right as it is.
+# KEEP_PUBLIC_CONNECT=1 leaves the PUBLIC right as it is. The Keycloak
+# login (KEYCLOAK_DB_USER, default keycloak) uses its own database and is
+# not listed.
 #
 # ROLES_ONLY=1 creates the two logins and stops (see the note in the script).
 # Optional: DB_NAME (default: the database in OWNER_DATABASE_URL),
@@ -101,7 +103,7 @@ gg_pg_env_from_url OWNER_DATABASE_URL
 unset OWNER_DATABASE_URL
 export APP_DB_PASSWORD SYSTEM_DB_PASSWORD
 
-psql -v ON_ERROR_STOP=1 -q -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" <<'SQL'
+psql -v ON_ERROR_STOP=1 -q -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" -v kc="${KEYCLOAK_DB_USER:-keycloak}" <<'SQL'
 \getenv app_pw APP_DB_PASSWORD
 \getenv sys_pw SYSTEM_DB_PASSWORD
 SELECT current_database() AS db,
@@ -240,20 +242,25 @@ SELECT (rolsuper OR pg_has_role(current_user, (SELECT pg_get_userbyid(datdba) FR
 \if :keep_public_connect
   \echo 'create-db-roles: KEEP_PUBLIC_CONNECT=1, every login on this server can still connect to the database.'
 \elif :can_revoke
-  SELECT count(*) > 0 AS has_others
-    FROM pg_roles r
-   WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname !~ '^pg_'
-     AND r.rolname NOT IN (:'app', :'sys', :'owner', current_user)
-     AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
-     AND has_database_privilege(r.oid, :'db', 'CONNECT') \gset
+  -- Only logins that can connect through the default right alone: one with an explicit
+  -- grant (itself or through a role it belongs to) keeps it, so it is not listed. A login with
+  -- the replication attribute does not use a database, so it is left out too.
+  CREATE TEMP TABLE gg_connect_losers AS
+    SELECT r.rolname
+      FROM pg_roles r
+     WHERE r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolreplication AND r.rolname !~ '^pg_'
+       AND r.rolname NOT IN (:'app', :'sys', :'owner', :'kc', current_user)
+       AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
+       AND has_database_privilege(r.oid, :'db', 'CONNECT')
+       AND NOT EXISTS (
+         SELECT 1
+           FROM aclexplode(coalesce((SELECT datacl FROM pg_database WHERE datname = :'db'),
+                                    acldefault('d', (SELECT datdba FROM pg_database WHERE datname = :'db')))) a
+          WHERE a.grantee <> 0 AND a.privilege_type = 'CONNECT' AND pg_has_role(r.oid, a.grantee, 'MEMBER'));
+  SELECT count(*) > 0 AS has_others FROM gg_connect_losers \gset
   \if :has_others
     SELECT format('create-db-roles: these logins can connect to %s now and will not after this run: %s. To give one back, run as the administrator:  GRANT CONNECT ON DATABASE %I TO <login>;',
-                  :'db', string_agg(r.rolname, ', ' ORDER BY r.rolname), :'db') AS others_msg
-      FROM pg_roles r
-     WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname !~ '^pg_'
-       AND r.rolname NOT IN (:'app', :'sys', :'owner', current_user)
-       AND NOT pg_has_role(r.oid, (SELECT datdba FROM pg_database WHERE datname = :'db'), 'MEMBER')
-       AND has_database_privilege(r.oid, :'db', 'CONNECT') \gset
+                  :'db', string_agg(rolname, ', ' ORDER BY rolname), :'db') AS others_msg FROM gg_connect_losers \gset
     \echo :others_msg
   \endif
   REVOKE CONNECT ON DATABASE :"db" FROM PUBLIC;

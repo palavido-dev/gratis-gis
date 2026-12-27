@@ -26,6 +26,9 @@ owner_url="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${hostpart}/${POST
 admin_db() { psql "${server}/postgres${query}" -v ON_ERROR_STOP=1 -At "$@"; }
 
 ADMIN2=gg_admin_ns_test
+REPORTER=gg_reporter_test GRANTED=gg_granted_test
+REPORTER_URL="postgresql://${REPORTER}:rep-test-pw@${hostpart}/${POSTGRES_DB}${query}"
+GRANTED_URL="postgresql://${GRANTED}:gr-test-pw@${hostpart}/${POSTGRES_DB}${query}"
 APP_ROLE=gg_test_app SYSTEM_ROLE=gg_test_sys
 export APP_ROLE SYSTEM_ROLE
 AZ_GROUP=gg_az_group_test
@@ -39,9 +42,9 @@ restore_template1() {
 }
 cleanup() {
   restore_template1
-  admin_db -c "DROP DATABASE IF EXISTS gg_noext_test" -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
+  admin_db -c "DROP DATABASE IF EXISTS gg_noext_test" -c "DROP DATABASE IF EXISTS gg_keep_test" -c "DROP DATABASE IF EXISTS ${POSTGRES_DB}" -c "DROP DATABASE IF EXISTS keycloak" \
            -c "DROP ROLE IF EXISTS ${APP_ROLE}" -c "DROP ROLE IF EXISTS ${SYSTEM_ROLE}" \
-           -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
+           -c "DROP ROLE IF EXISTS ${REPORTER}" -c "DROP ROLE IF EXISTS ${GRANTED}" -c "DROP ROLE IF EXISTS ${ADMIN2}" -c "DROP ROLE IF EXISTS ${AZ_GROUP}" \
            -c "DROP ROLE IF EXISTS ${POSTGRES_USER}" -c "DROP ROLE IF EXISTS keycloak" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -60,8 +63,25 @@ psql "${server}/template1${query}" -v ON_ERROR_STOP=1 -At -q \
   -c "REVOKE ALL ON SCHEMA public FROM PUBLIC" \
   -c "GRANT USAGE ON SCHEMA public TO PUBLIC" >/dev/null
 
+# A login of someone else on the same server, which relied on the default right to connect.
+admin_db -c "CREATE ROLE ${REPORTER} LOGIN PASSWORD 'rep-test-pw'" >/dev/null
 "$here/init-external-db.sh" >/dev/null
-"$here/init-external-db.sh" >/dev/null || fail "second run is not idempotent"
+out="$("$here/init-external-db.sh")" || fail "second run is not idempotent"
+can_connect() { psql "$1" -At -c 'select 1' >/dev/null 2>&1; }
+# A new database lets only the portal's logins connect.
+can_connect "$owner_url" || fail "the owner login cannot connect to the new database"
+can_connect "$REPORTER_URL" && fail "another login can connect to a database the script created"
+grep -q "every login on this server can connect" <<<"$out" && fail "the second run gave advice for a database that is already limited"
+# KEEP_PUBLIC_CONNECT=1 leaves the default right alone, and a database that exists is only advised about.
+POSTGRES_DB=gg_keep_test KEEP_PUBLIC_CONNECT=1 "$here/init-external-db.sh" >/dev/null
+psql "postgresql://${REPORTER}:rep-test-pw@${hostpart}/gg_keep_test${query}" -At -c 'select 1' >/dev/null 2>&1 \
+  || fail "KEEP_PUBLIC_CONNECT=1 did not leave the default right in place"
+out="$(POSTGRES_DB=gg_keep_test "$here/init-external-db.sh")"
+grep -q "every login on this server can connect to gg_keep_test. Nothing was changed" <<<"$out" \
+  || fail "no advice for an existing database that every login can connect to: $out"
+psql "postgresql://${REPORTER}:rep-test-pw@${hostpart}/gg_keep_test${query}" -At -c 'select 1' >/dev/null 2>&1 \
+  || fail "the advice run changed who can connect to an existing database"
+admin_db -c "DROP DATABASE gg_keep_test" >/dev/null
 
 [[ "$(psql "${server}/${POSTGRES_DB}${query}" -At -c "select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'public'")" == "${AZ_GROUP}" ]] \
   || fail "the test database does not have Azure's public schema, so the test proves nothing"
@@ -195,9 +215,23 @@ refuses_ownership() {  # $1 = script URL, $2 = login
 }
 
 export APP_DB_PASSWORD=app-test-pw SYSTEM_DB_PASSWORD=sys-test-pw
-# 1. A superuser (as before).
-OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" >/dev/null \
-  || fail "create-db-roles.sh fails as a superuser"
+# 1. A superuser (as before). The database is open to every login again first, as on an
+# install that was set up before init-external-db.sh limited it.
+admin_db -c "CREATE ROLE ${GRANTED} LOGIN PASSWORD 'gr-test-pw'" -c "GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${GRANTED}" \
+         -c "GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO PUBLIC" >/dev/null
+OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" KEEP_PUBLIC_CONNECT=1 "$here/postgres/create-db-roles.sh" >/dev/null \
+  || fail "create-db-roles.sh fails with KEEP_PUBLIC_CONNECT=1"
+can_connect "$REPORTER_URL" || fail "KEEP_PUBLIC_CONNECT=1 took the default right away"
+out="$(OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" 2>&1)" \
+  || fail "create-db-roles.sh fails as a superuser: $out"
+grep -qE "will not after this run: ${REPORTER}\. " <<<"$out" || fail "the login that relied on the default right is not named: $out"
+grep -q "${GRANTED}" <<<"$out" && fail "a login with its own grant is named as losing access: $out"
+can_connect "$REPORTER_URL" && fail "a login without a grant can still connect"
+can_connect "$GRANTED_URL" || fail "a login with its own grant lost access"
+can_connect "$owner_url" || fail "the owner lost access"
+out="$(OWNER_DATABASE_URL="${server}/${POSTGRES_DB}${query}" "$here/postgres/create-db-roles.sh" 2>&1)" || fail "second run fails: $out"
+grep -q "will not after this run" <<<"$out" && fail "the second run names logins that already lost access: $out"
+can_connect "$GRANTED_URL" || fail "a login with its own grant lost access on the second run"
 check_roles
 refuses_membership "${server}/${POSTGRES_DB}${query}" "$POSTGRES_USER" "$APP_ROLE"
 refuses_membership "${server}/${POSTGRES_DB}${query}" "$SYSTEM_ROLE" "$APP_ROLE"

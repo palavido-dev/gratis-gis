@@ -25,6 +25,16 @@
 #   - the app database, owned by it, with the extensions the migrations
 #     need already installed, so the owner never has to create one.
 #   - the keycloak login and database.
+#   - on a new app database, who may connect: a new database lets every login
+#     on the server connect to it. The script removes that right and grants
+#     CONNECT to the owner login and to the administrator running it. The
+#     Keycloak login connects to its own database; replication connections
+#     use no database; a superuser can always connect. A login of your own
+#     (reporting, monitoring, a BI tool) needs one line, run as the
+#     administrator:  GRANT CONNECT ON DATABASE <database> TO <login>;
+#     KEEP_PUBLIC_CONNECT=1 leaves the default right in place. A database
+#     that already exists is not changed: if every login can still connect,
+#     the script prints how to limit it.
 #
 # Not done here: allow-listing extensions on Azure. Set the server
 # parameter azure.extensions first (see docs/cloud/external-database.md);
@@ -95,9 +105,33 @@ GRANT :"owner" TO CURRENT_USER;
 GRANT :"kc_user" TO CURRENT_USER;
 
 SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') AS db_exists \gset
+\set keep_public 0
+\getenv keep_public KEEP_PUBLIC_CONNECT
+SELECT (:'keep_public' = '1') AS keep_public_connect \gset
 \if :db_exists
+  -- An existing database is left as it is. If every login on the server can still
+  -- connect to it, say how to limit that.
+  SELECT EXISTS (
+    SELECT 1 FROM pg_database d,
+      LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+     WHERE d.datname = :'db' AND a.grantee = 0 AND a.privilege_type = 'CONNECT'
+  ) AS public_connect \gset
+  \if :public_connect
+    SELECT format('init-external-db: every login on this server can connect to %I. Nothing was changed. To limit it to the logins the portal uses, run as the administrator:  REVOKE CONNECT ON DATABASE %I FROM PUBLIC;  GRANT CONNECT ON DATABASE %I TO %I;  and the same GRANT for any login of your own (reporting, monitoring) that connects to it.',
+                  :'db', :'db', :'db', :'owner') AS advice \gset
+    \echo :advice
+  \endif
 \else
   CREATE DATABASE :"db" OWNER :"owner";
+  -- A new database lets every login on the server connect to it. Limit that to the
+  -- portal's login and the administrator running this script (the Keycloak login uses
+  -- its own database). KEEP_PUBLIC_CONNECT=1 leaves it open.
+  \if :keep_public_connect
+  \else
+    REVOKE CONNECT ON DATABASE :"db" FROM PUBLIC;
+    GRANT CONNECT ON DATABASE :"db" TO :"owner";
+    SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', current_user) \gexec
+  \endif
 \endif
 
 SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'kc_db') AS kc_db_exists \gset
