@@ -4,6 +4,8 @@ import {
   collectorAccessSetBy,
   collectorMapLayers,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
+  CollectorSettingsConfirmRequired,
   stampCollectorAccessProvenance,
 } from './collection-provenance.js';
 
@@ -42,13 +44,13 @@ describe('collector access provenance', () => {
     expect(collectorAccessSetBy(out)).toBe('bob');
   });
 
-  it('lets the owner take over by saving', () => {
+  it('lets the owner take over by changing the settings and confirming', () => {
     const prev = { collectorAccess: access, collectorAccessSetBy: 'bob' };
     const out = stampCollectorAccessProvenance({
       ownerId: 'alice',
       editorId: 'alice',
       prevData: prev,
-      nextData: { collectorAccess: access },
+      nextData: { collectorAccess: { ...access, actions: 'add' }, confirmCollectorAccess: true },
     });
     expect(collectorAccessSetBy(out)).toBe('alice');
   });
@@ -81,5 +83,93 @@ describe('collector map layers', () => {
     expect(collectorMapLayers({ collectorMapLayers: ['a|'] })).toEqual(['a|']);
     expect(collectorMapLayers({ collectorMapLayers: [1] })).toBeNull();
     expect(collectorMapLayers({})).toBeNull();
+  });
+});
+
+describe('saving a collection with the map record', () => {
+  const mapWith = (...ids: string[]) => ({
+    layers: ids.map((itemId) => ({ source: { kind: 'data-layer', itemId } })),
+  });
+  const saved = {
+    mapId: 'm',
+    collectorAccess: access,
+    targets: { b: 1, a: { y: 1, x: 2 } },
+    collectorAccessSetBy: 'alice',
+    collectorMapLayers: ['a|', 'b|'],
+  };
+  /** The whole save, as the update path runs it. */
+  const save = (editorId: string, data: Record<string, unknown>, map: unknown, prevData: Record<string, unknown> = saved) =>
+    stampCollectorMapLayersOnSave({
+      ownerId: 'alice',
+      editorId,
+      prevData,
+      nextData: stampCollectorAccessProvenance({ ownerId: 'alice', editorId, prevData, nextData: data }),
+      mapData: map,
+    });
+  const same = { mapId: 'm', collectorAccess: access, targets: { a: { x: 2, y: 1 }, b: 1 } };
+
+  it('keeps approved layers and the setter when a co-manager saves and the map is unchanged', () => {
+    const out = save('bob', { ...same, title: 'New' }, mapWith('a', 'b'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+
+  it('does not take key order for a change of settings', () => {
+    const out = save('bob', same, mapWith('a', 'b'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+  });
+
+  it('does not record a layer that is new on the map when a co-manager saves', () => {
+    const out = save('bob', same, mapWith('a', 'b', 'l'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+
+  it('drops a layer no longer on the map and keeps the setter', () => {
+    const out = save('bob', same, mapWith('a'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|']);
+  });
+
+  it('records the whole map when the owner saves', () => {
+    const out = save('alice', same, mapWith('a', 'b', 'l'));
+    expect(collectorAccessSetBy(out)).toBe('alice');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|', 'l|']);
+  });
+
+  it('credits a co-manager who changes the targets, access or map choice, and records the whole map', () => {
+    const out = save('bob', { ...same, targets: { a: 1 } }, mapWith('a', 'b', 'l'));
+    expect(collectorAccessSetBy(out)).toBe('bob');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|', 'l|']);
+    expect(collectorAccessSetBy(save('bob', { ...same, mapId: 'm2' }, mapWith('a'))) ).toBe('bob');
+    expect(collectorAccessSetBy(save('bob', { ...same, collectorAccess: { actions: 'add', rows: 'all' } }, mapWith('a')))).toBe('bob');
+  });
+
+  it('credits a co-manager who saves a collection that had no record, and records the whole map', () => {
+    const { collectorMapLayers: _gone, ...noRecord } = saved;
+    const out = save('bob', same, mapWith('a', 'b'), noRecord);
+    expect(collectorAccessSetBy(out)).toBe('bob');
+    expect(collectorMapLayers(out)).toEqual(['a|', 'b|']);
+  });
+});
+
+describe('owner saving a collection whose settings someone else chose', () => {
+  const prev = { collectorAccess: { actions: 'edit' }, targets: [{ id: 't' }], mapId: 'm', collectorAccessSetBy: 'carol' };
+  const run = (nextData: Record<string, unknown>) =>
+    stampCollectorAccessProvenance({ ownerId: 'alice', editorId: 'alice', prevData: prev, nextData });
+
+  it('keeps the previous setter when the owner saves a title or another panel', () => {
+    const out = run({ ...prev, collectorAccessSetBy: undefined, title: 'x' });
+    expect(out.collectorAccessSetBy).toBe('carol');
+  });
+
+  it('refuses a change to the settings without the confirm field', () => {
+    expect(() => run({ ...prev, collectorAccess: { actions: 'add' } })).toThrow(CollectorSettingsConfirmRequired);
+  });
+
+  it('credits the owner for a confirmed change and does not store the confirm field', () => {
+    const out = run({ ...prev, collectorAccess: { actions: 'add' }, confirmCollectorAccess: true });
+    expect(out.collectorAccessSetBy).toBe('alice');
+    expect('confirmCollectorAccess' in out).toBe(false);
   });
 });

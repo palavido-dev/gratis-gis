@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { collectingSwitchedOff } from '../data-layer/collecting-status.js';
+import { collectingSwitchedOff, collectorLayersWaiting } from '../data-layer/collecting-status.js';
+import { collectorAccessSetBy } from '../data-layer/collection-provenance.js';
 import { isUuidShape, UuidPathPipe } from '../common/uuid-shape.js';
 import {
   BadRequestException,
@@ -294,6 +295,12 @@ class ShareDto {
    * share that grants nothing -- handy for testing the filter.
    */
   @IsOptional() @IsDateString() expiresAt?: string | null;
+}
+
+/** True when the collector settings were last chosen by someone other than `ownerId`. */
+function collectorSettingsChosenByAnother(data: unknown, ownerId: string): boolean {
+  const setBy = collectorAccessSetBy(data);
+  return setBy !== null && setBy !== ownerId;
 }
 
 @ApiTags('items')
@@ -703,17 +710,27 @@ export class ItemsController {
     // they know to save its settings again.
     const switchedOff =
       item.type === 'data_collection' && canFix && (await collectingSwitchedOff(this.prisma, item));
+    // Tell the owner when the collector settings were last chosen by someone else (the previous owner, or
+    // a co-manager), so the settings page can ask them to check the settings before changing them.
+    const inherited =
+      item.type === 'data_collection' &&
+      item.ownerId === user.id &&
+      collectorSettingsChosenByAnother(item.data, item.ownerId);
+    // Map layers added since the settings were last saved are closed to collectors until the owner saves.
+    const waiting =
+      item.type === 'data_collection' && canFix && !switchedOff ? await collectorLayersWaiting(this.prisma, item) : 0;
+    const flags = {
+      ...(switchedOff ? { collectingSwitchedOff: true } : {}),
+      ...(inherited ? { collectorAccessInherited: true } : {}),
+      ...(waiting > 0 ? { collectorLayersWaiting: waiting } : {}),
+    };
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
-        return {
-          ...item,
-          publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING,
-          ...(switchedOff ? { collectingSwitchedOff: true } : {}),
-        };
+        return { ...item, publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING, ...flags };
       }
     }
-    return switchedOff ? { ...item, collectingSwitchedOff: true } : item;
+    return Object.keys(flags).length > 0 ? { ...item, ...flags } : item;
   }
 
   /**

@@ -246,9 +246,11 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import {
+  CollectorSettingsConfirmRequired,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
@@ -3966,13 +3968,33 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      nextData = stampCollectorAccessProvenance({
+      try {
+        nextData = stampCollectorAccessProvenance({
+          ownerId: item.ownerId,
+          editorId: user.id,
+          prevData: item.data ?? {},
+          nextData: input.data,
+        }) as Prisma.InputJsonValue;
+      } catch (e) {
+        if (e instanceof CollectorSettingsConfirmRequired) {
+          throw new ConflictException({ code: 'collector_settings_confirm', message: e.message });
+        }
+        throw e;
+      }
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
-        nextData: input.data,
+        nextData,
+        mapData: mapRow ? mapRow.data : null,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({

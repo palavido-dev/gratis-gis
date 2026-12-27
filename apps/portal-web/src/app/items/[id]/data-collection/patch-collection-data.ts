@@ -13,12 +13,16 @@ const SAVE_ATTEMPTS = 3;
  * panel changed a minute ago. This reads the current data first and
  * applies only the keys given. Returns false when the save failed, with
  * the status for the caller's message.
+ *
+ * `confirmed` is sent by the collector settings panel after the owner has checked settings that
+ * someone else chose; the server refuses a change to them without it.
  */
 export async function patchCollectionData(
   itemId: string,
   // A key given as undefined is removed from the saved data.
   // `collectorAccess` may name just one of its settings; the other keeps what is saved now.
   patch: { [K in keyof DataCollectionData]?: DataCollectionData[K] | undefined },
+  options: { confirmed?: boolean } = {},
 ): Promise<{ ok: true } | { ok: false; status: number }> {
   try {
     // The save names the version it was built on. If two panels or tabs save close together, the
@@ -34,7 +38,10 @@ export async function patchCollectionData(
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(
-          withExpectedUpdatedAt({ data: merged }, item.updatedAt),
+          withExpectedUpdatedAt(
+            { data: options.confirmed ? { ...merged, confirmCollectorAccess: true } : merged },
+            item.updatedAt,
+          ),
         ),
       });
       if (res.ok) return { ok: true };

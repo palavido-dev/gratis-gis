@@ -98,12 +98,14 @@ export class MoveStateController {
     return { layer };
   }
 
-  /** Who did what is for people who can change the layer; everyone else sees the steps without names. */
+  /** Who did what, and the free-text notes and source points, are for people who can change the layer; everyone else sees the steps without them. */
   private forReader(state: DataLayerMoveState | undefined, canSeeNames: boolean): DataLayerMoveState | undefined {
     if (!state || canSeeNames) return state;
     return {
       ...state,
-      history: state.history.map(({ by: _by, byName: _byName, ...rest }) => ({ ...rest, by: '' })),
+      history: state.history.map(
+        ({ by: _by, byName: _byName, note: _note, sourcePoint: _sourcePoint, ...rest }) => ({ ...rest, by: '' }),
+      ),
     };
   }
 
@@ -164,7 +166,7 @@ export class MoveStateController {
       // WMTS, STAC, open data) never look at the move state, so this is what keeps them from serving a
       // half-made copy. Checked in this transaction, under the item row lock.
       if (dto.state === 'copying') {
-        const row = await tx.item.findFirst({ where: { id: itemId }, select: { id: true, orgId: true, access: true } });
+        const row = await tx.item.findFirst({ where: { id: itemId, orgId: user.orgId }, select: { id: true, orgId: true, access: true } });
         if (!row) throw new NotFoundException('Item not found');
         if (await isOpenToOthers(tx, row)) throw new ConflictException(MOVE_START_SHARED_MESSAGE);
       }
