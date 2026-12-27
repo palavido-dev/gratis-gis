@@ -161,6 +161,7 @@ class FieldApplication : Application() {
       override val location: LocationSource get() = this@FieldApplication.locationSource
       override val receiver: ExternalGnssSource get() = gnssReceiver
       override val tracks: TrackDao get() = db.tracks()
+      override fun trackOwner() = accountScope()?.let { org.gratisgis.field.device.gnss.TrackOwner(it.userId, it.portal) }
     }
   }
 
@@ -538,7 +539,12 @@ class FieldApplication : Application() {
     // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
     // the person signed out or the session was found dead.
     appScope.launch {
-      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect {
+        clearSessionCaches()
+        // A recording belongs to the person who started it. It ends and is saved under them when they sign out, so the
+        // next person's movements are never added to it.
+        if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this@FieldApplication) }
+      }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.

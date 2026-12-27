@@ -386,7 +386,15 @@ interface TrackDao {
   @Query("UPDATE track SET endedAt = :endedAt, pointCount = :pointCount, distanceM = :distanceM WHERE id = :id")
   suspend fun finish(id: String, endedAt: String, pointCount: Int, distanceM: Double)
   @Query("SELECT * FROM track WHERE id = :id") suspend fun get(id: String): TrackEntity?
-  @Query("SELECT * FROM track ORDER BY startedAt DESC") fun observeAll(): Flow<List<TrackEntity>>
+  /** One person's tracks on one portal. A track with no recorded owner belongs to nobody here, so it is listed for no one. */
+  @Query("SELECT * FROM track WHERE ownerUserId = :userId AND portal = :portal ORDER BY startedAt DESC")
+  fun observeFor(userId: String, portal: String): Flow<List<TrackEntity>>
+
+  /** How many tracks have no recorded owner (made before tracks were stamped). They are kept, and listed for no one. */
+  @Query("SELECT COUNT(*) FROM track WHERE ownerUserId IS NULL OR portal IS NULL") suspend fun countUnowned(): Int
+
+  /** Delete one person's tracks on one portal (their points go with them). Used only when an organization clears a removed account. */
+  @Query("DELETE FROM track WHERE ownerUserId = :userId AND portal = :portal") suspend fun deleteFor(userId: String, portal: String): Int
   @Query("SELECT * FROM track WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1") suspend fun unfinished(): TrackEntity?
   @Query("SELECT * FROM track_point WHERE trackId = :trackId ORDER BY fixAtMs, id")
   suspend fun points(trackId: String): List<TrackPointEntity>
