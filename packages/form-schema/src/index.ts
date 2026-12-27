@@ -9,6 +9,7 @@ export {
   MAX_RECORD_GEOMETRY_CHARS,
   SERVER_OWNED_ANSWER_KEYS,
   geometryChars,
+  isLegacyPointList,
   isMapQuestionType,
   lineStringProblem,
   normalizeMapAnswer,

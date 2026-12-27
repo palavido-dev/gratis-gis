@@ -42,6 +42,8 @@ export interface RestampResult {
   changed: number;
   /** Forms left for the next try: one that failed to write, or that was saved while the pass was reading it. */
   failed: number;
+  /** The ids of the forms counted in `failed` (at most 50), so an operator can look at them. */
+  failedIds: string[];
   /** Forms rewritten, by organization. */
   perOrg: Record<string, number>;
 }
@@ -51,7 +53,7 @@ export interface RestampResult {
  * stopping the pass, and only the one key is written, so nothing else about a form (its content, its edit time) moves.
  */
 export async function restampForms(db: RestampDb): Promise<RestampResult> {
-  const result: RestampResult = { changed: 0, failed: 0, perOrg: {} };
+  const result: RestampResult = { changed: 0, failed: 0, failedIds: [], perOrg: {} };
   let after: string | undefined;
   for (;;) {
     const page = await db.item.findMany({
@@ -72,12 +74,14 @@ export async function restampForms(db: RestampDb): Promise<RestampResult> {
         if (rows === 0) {
           // Saved by someone while this pass read it: that save stamped it, or the next pass will.
           result.failed += 1;
+          if (result.failedIds.length < 50) result.failedIds.push(form.id);
           continue;
         }
         result.changed += 1;
         result.perOrg[form.orgId] = (result.perOrg[form.orgId] ?? 0) + 1;
       } catch {
         result.failed += 1;
+        if (result.failedIds.length < 50) result.failedIds.push(form.id);
       }
     }
     after = page[page.length - 1]?.id;
