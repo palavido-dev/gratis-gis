@@ -13,11 +13,12 @@ export interface LayerSwitchRow {
   ref: string;
   /** `true` or `false` as stored, `missing` when no entry of the layer on the map has the key. Any entry set to true wins. */
   mapSwitch: MapSwitchValue;
-  /**
-   * How crews can edit it through the collection today: `lent` (the collection lends the owner's right on
-   * a recorded layer) or `own-rights` (a collection that lends nothing: people with their own edit right).
-   */
-  editableToday: 'lent' | 'own-rights' | 'no';
+  /** The collection lends the owner's right on this layer (it is on the collection's recorded list and the collection lends). */
+  recorded: boolean;
+  /** How many edit shares (not expired) the layer's data layer item has: people who can edit it with their own right. */
+  editShares: number;
+  /** Crews can edit the layer today: through the collection (`recorded`) or through their own edit share. */
+  editableToday: boolean;
 }
 
 export interface LayerSwitchReportRow {
@@ -66,7 +67,14 @@ export class CollectionLayerSwitchReportService {
       select: { id: true, title: true, ownerId: true, data: true },
       orderBy: { updatedAt: 'desc' },
     });
-    const rows: LayerSwitchReportRow[] = [];
+    const parsed: Array<{
+      c: (typeof collections)[number];
+      mapId: string;
+      lends: boolean;
+      readable: boolean;
+      switches: Map<string, MapSwitchValue>;
+      recorded: Set<string>;
+    }> = [];
     for (const c of collections) {
       const data = (c.data ?? null) as { mapId?: unknown; collectorAccess?: unknown } | null;
       const mapId = data?.mapId;
@@ -79,11 +87,29 @@ export class CollectionLayerSwitchReportService {
       });
       const readable = !!map && map.deletedAt === null;
       const switches = readable ? mapSwitchByRef(map!.data) : new Map<string, MapSwitchValue>();
-      const recorded = new Set(collectorMapLayers(data) ?? []);
+      parsed.push({ c, mapId, lends, readable, switches, recorded: new Set(collectorMapLayers(data) ?? []) });
+    }
+    // One query for the edit shares of every data layer item the maps draw.
+    const itemIds = [...new Set(parsed.flatMap((p) => [...p.switches.keys()].map((ref) => ref.split('|')[0]!)))];
+    const shareCounts = new Map<string, number>();
+    if (itemIds.length > 0) {
+      const shares = await this.prisma.itemShare.findMany({
+        where: {
+          itemId: { in: itemIds },
+          permission: { in: ['edit', 'admin'] },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        select: { itemId: true },
+      });
+      for (const sh of shares) shareCounts.set(sh.itemId, (shareCounts.get(sh.itemId) ?? 0) + 1);
+    }
+    const rows: LayerSwitchReportRow[] = [];
+    for (const { c, mapId, lends, readable, switches, recorded } of parsed) {
       const layers: LayerSwitchRow[] = [];
       for (const [ref, mapSwitch] of switches) {
-        const editableToday = lends ? (recorded.has(ref) ? 'lent' : 'no') : 'own-rights';
-        layers.push({ ref, mapSwitch, editableToday });
+        const isRecorded = lends && recorded.has(ref);
+        const editShares = shareCounts.get(ref.split('|')[0]!) ?? 0;
+        layers.push({ ref, mapSwitch, recorded: isRecorded, editShares, editableToday: isRecorded || editShares > 0 });
       }
       layers.sort((a, b) => a.ref.localeCompare(b.ref));
       rows.push({ collectionId: c.id, title: c.title, ownerId: c.ownerId, lends, mapId, mapReadable: readable, layers });
@@ -97,17 +123,30 @@ export function summarizeLayerSwitchReport(rows: LayerSwitchReportRow[]): {
   collections: number;
   lending: number;
   editableLayers: number;
-  editableLayersSwitchOff: number;
+  /** Editable today, and the map's switch is stored as false (the apps hide Add). */
+  editableSwitchFalse: number;
+  /** Editable today, and the map has no switch value for the layer (the apps show Add). */
+  editableSwitchMissing: number;
   collectionsWithSwitchOff: number;
 } {
   let editableLayers = 0;
-  let editableLayersSwitchOff = 0;
+  let editableSwitchFalse = 0;
+  let editableSwitchMissing = 0;
   let collectionsWithSwitchOff = 0;
   for (const r of rows) {
-    const off = r.layers.filter((l) => l.editableToday !== 'no' && l.mapSwitch !== 'true');
-    editableLayers += r.layers.filter((l) => l.editableToday !== 'no').length;
-    editableLayersSwitchOff += off.length;
+    const editable = r.layers.filter((l) => l.editableToday);
+    const off = editable.filter((l) => l.mapSwitch !== 'true');
+    editableLayers += editable.length;
+    editableSwitchFalse += off.filter((l) => l.mapSwitch === 'false').length;
+    editableSwitchMissing += off.filter((l) => l.mapSwitch === 'missing').length;
     if (off.length > 0) collectionsWithSwitchOff += 1;
   }
-  return { collections: rows.length, lending: rows.filter((r) => r.lends).length, editableLayers, editableLayersSwitchOff, collectionsWithSwitchOff };
+  return {
+    collections: rows.length,
+    lending: rows.filter((r) => r.lends).length,
+    editableLayers,
+    editableSwitchFalse,
+    editableSwitchMissing,
+    collectionsWithSwitchOff,
+  };
 }

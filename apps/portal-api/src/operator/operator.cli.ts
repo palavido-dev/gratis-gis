@@ -75,8 +75,9 @@ organization; a hosted install needs --org. Works on any install. It reads who s
 and its map from the audit, which keeps a limited time; the command says how far back it can see.
 
 collections:layer-switch-report lists, for each map collection, the layers crews can edit today and what the
-map's "Editable in field deployments" switch says for each (true, false, or missing). It only reads and
-prints JSON, then a count. A single-org install uses its only organization; a hosted install needs --org.
+map's "Editable in field deployments" switch says for each (true, false, or missing), whether the collection
+lends on it (recorded) and how many edit shares its data layer has. It only reads and prints JSON, then a
+count. A single-org install uses its only organization; a hosted install needs --org.
 Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
@@ -269,7 +270,7 @@ async function main(): Promise<number> {
       console.log(JSON.stringify(rows, null, 2));
       console.error(
         `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
-          `${sum.editableLayersSwitchOff} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map, in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
+          `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
       );
       return 0;
     }

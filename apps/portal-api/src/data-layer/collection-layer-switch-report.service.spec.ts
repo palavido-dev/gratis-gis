@@ -34,33 +34,48 @@ describe('layer switch report', () => {
     { id: 'c4', title: 'Map gone', ownerId: 'u2', data: { mapId: 'gone' } },
   ];
   const maps: Record<string, unknown> = {
-    m1: { data: { layers: [layer('a', false), layer('b', true)] }, deletedAt: null },
+    m1: { data: { layers: [layer('a', false), layer('b', true), layer('d')] }, deletedAt: null },
   };
+  const shares = [{ itemId: 'b' }, { itemId: 'b' }, { itemId: 'd' }];
   const prisma = {
     item: {
       findMany: jest.fn(async () => collections),
       findFirst: jest.fn(async (args: { where: { id: string } }) => maps[args.where.id] ?? null),
     },
+    itemShare: { findMany: jest.fn(async () => shares) },
   };
   const service = new CollectionLayerSwitchReportService(prisma as never);
 
-  it('reports how crews can edit each layer today, with the map switch', async () => {
+  it('reports, per layer, the map switch, whether the collection lends on it and the edit shares', async () => {
     const rows = await service.report('o');
     expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c2', 'c4']);
     expect(rows[0]).toMatchObject({
       lends: true,
       layers: [
-        { ref: 'a|', mapSwitch: 'false', editableToday: 'lent' },
-        { ref: 'b|', mapSwitch: 'true', editableToday: 'no' },
+        { ref: 'a|', mapSwitch: 'false', recorded: true, editShares: 0, editableToday: true },
+        { ref: 'b|', mapSwitch: 'true', recorded: false, editShares: 2, editableToday: true },
+        { ref: 'd|', mapSwitch: 'missing', recorded: false, editShares: 1, editableToday: true },
       ],
     });
+    // A collection that lends nothing: only layers with an edit share count.
     expect(rows[1]!.lends).toBe(false);
-    expect(rows[1]!.layers.map((l) => l.editableToday)).toEqual(['own-rights', 'own-rights']);
+    expect(rows[1]!.layers.map((l) => [l.recorded, l.editableToday])).toEqual([
+      [false, false],
+      [false, true],
+      [false, true],
+    ]);
     expect(rows[2]).toMatchObject({ mapReadable: false, layers: [] });
   });
 
-  it('counts layers crews edit today that the map does not mark editable', async () => {
+  it('counts layers crews edit today that the map does not mark editable, false and missing apart', async () => {
     const sum = summarizeLayerSwitchReport(await service.report('o'));
-    expect(sum).toEqual({ collections: 3, lending: 1, editableLayers: 3, editableLayersSwitchOff: 2, collectionsWithSwitchOff: 2 });
+    expect(sum).toEqual({
+      collections: 3,
+      lending: 1,
+      editableLayers: 5,
+      editableSwitchFalse: 1,
+      editableSwitchMissing: 2,
+      collectionsWithSwitchOff: 2,
+    });
   });
 });
