@@ -2276,6 +2276,8 @@ export const de: Partial<CatalogShape> = {
     downloadFailed: 'Der Beleg konnte nicht heruntergeladen werden.',
     downloadPdf: 'PDF herunterladen',
     preparing: 'Wird vorbereitet…',
+    unsupportedText:
+      'Dieser Beleg kann einige Zeichen der Antworten nicht darstellen ({chars}). Die Antworten sind unverändert gespeichert. Lies sie auf der Seite „Antworten“.',
   },
   errorReason: {
     unknown: 'unbekannter Fehler',

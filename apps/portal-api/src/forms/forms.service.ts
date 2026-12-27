@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  UnprocessableEntityException,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
@@ -29,6 +30,8 @@ import {
   formatSubmissionReceipt,
   receiptFilename,
   renderSubmissionPdf,
+  ReceiptTextUnsupportedError,
+  type SubmissionReceipt,
 } from './submission-pdf.js';
 import { cleanSubmission } from './submission-clean.js';
 import { isPlainEmailAddress } from '../notifications/email-address.js';
@@ -1185,8 +1188,27 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     return {
       filename: receiptFilename(form.title, row.id),
-      bytes: renderSubmissionPdf(receipt),
+      bytes: await this.renderReceipt(receipt),
     };
+  }
+
+  /** The PDF, or a 422 that names the characters it could not draw faithfully. */
+  private async renderReceipt(receipt: SubmissionReceipt): Promise<Buffer> {
+    try {
+      return await renderSubmissionPdf(receipt);
+    } catch (err) {
+      if (err instanceof ReceiptTextUnsupportedError) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'receipt_text_unsupported',
+          characters: err.characters,
+          message:
+            'This receipt cannot show some characters in the answers. ' +
+            'The answers are saved unchanged; read them on the Responses page.',
+        });
+      }
+      throw err;
+    }
   }
 
   async count(formId: string, user: AuthUser): Promise<number> {

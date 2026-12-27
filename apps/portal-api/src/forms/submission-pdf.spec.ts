@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { PDFDocument } from 'pdf-lib';
+
 import {
   formatSubmissionReceipt,
-  pdfText,
   receiptFilename,
+  ReceiptTextUnsupportedError,
   renderSubmissionPdf,
 } from './submission-pdf';
 
-describe('submission pdf', () => {
-  it('escapes parentheses and keeps Latin-1 as octal', () => {
-    expect(pdfText('a (b) \\ c')).toBe('a \\(b\\) \\\\ c');
-    expect(pdfText('café')).toBe('caf\\351');
-    expect(pdfText('雪')).toBe('?');
-  });
+/** Text a viewer would copy out of the PDF (poppler's pdftotext). */
+function extractText(bytes: Buffer): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'receipt-'));
+  const file = path.join(dir, 'r.pdf');
+  writeFileSync(file, bytes);
+  const out = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+  if (out.error) throw out.error;
+  return out.stdout;
+}
 
+describe('submission pdf', () => {
   it('names the file from the title and a short id', () => {
     expect(receiptFilename('Park Bench Report!', 'abcd-1234-zzzz')).toBe(
       'park-bench-report-abcd1234.pdf',
@@ -48,34 +59,58 @@ describe('submission pdf', () => {
     expect(receipt.lines[2]?.value).toBe('38.9, -79.8');
   });
 
-  it('writes a PDF whose xref matches the file', () => {
-    const bytes = renderSubmissionPdf({
-      title: 'Bench (report)',
-      capturedAt: '2026-10-03T00:00:00.000Z',
-      lines: [{ label: 'Note', value: 'Broken (slat)' }],
-    });
-    const text = bytes.toString('latin1');
-    expect(text.startsWith('%PDF-1.4')).toBe(true);
-    expect(text).toContain('Bench \\(report\\)');
-    expect(text).toContain('Broken \\(slat\\)');
-    expect(text).toContain('/Count 1');
-    // Both fonts declare WinAnsi so Latin-1 bytes print as accents.
-    expect(text.match(/\/Encoding \/WinAnsiEncoding/g)).toHaveLength(2);
-    const start = Number(/startxref\n(\d+)/.exec(text)?.[1]);
-    expect(text.slice(start, start + 4)).toBe('xref');
+  const receipt = (value: string, title = 'Bench report') => ({
+    title,
+    capturedAt: '2026-10-03T00:00:00.000Z',
+    lines: [{ label: 'Note', value }],
   });
 
-  it('splits a long receipt across pages', () => {
-    const bytes = renderSubmissionPdf({
+  it('writes a PDF that reads back as the same text', async () => {
+    const bytes = await renderSubmissionPdf(receipt('Broken (slat) café Ωμέγα Привет', 'Bench (report)'));
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBe(1);
+    const text = extractText(bytes);
+    expect(text).toContain('Bench (report)');
+    expect(text).toContain('Broken (slat) café Ωμέγα Привет');
+  });
+
+  it('keeps the minus sign, degree sign and typographic punctuation', async () => {
+    const text = extractText(await renderSubmissionPdf(receipt('−12 °C, “quoted” – 5 € · ½')));
+    expect(text).toContain('−12 °C, “quoted” – 5 € · ½');
+  });
+
+  it('refuses text it cannot draw instead of printing question marks', async () => {
+    for (const value of ['東京', 'Café 京都', 'مرحبا', 'שלום', 'ไทย', '😀']) {
+      await expect(renderSubmissionPdf(receipt(value))).rejects.toBeInstanceOf(
+        ReceiptTextUnsupportedError,
+      );
+    }
+    await expect(renderSubmissionPdf(receipt('ok', '東京の報告'))).rejects.toBeInstanceOf(
+      ReceiptTextUnsupportedError,
+    );
+    const err = await renderSubmissionPdf(receipt('Site 東京 and 京都')).catch((e) => e);
+    expect(err.characters).toEqual(['東', '京', '都']);
+  });
+
+  it('splits a long receipt across pages and wraps a long word', async () => {
+    const bytes = await renderSubmissionPdf({
       title: 'Long report',
       capturedAt: '2026-10-03T00:00:00.000Z',
-      lines: Array.from({ length: 80 }, (_, i) => ({
-        label: `Question ${i + 1}`,
-        value: `Answer ${i + 1} with enough words to occupy a line of the receipt.`,
-      })),
+      lines: [
+        ...Array.from({ length: 80 }, (_, i) => ({
+          label: `Question ${i + 1}`,
+          value: `Answer ${i + 1} with enough words to occupy a line of the receipt.`,
+        })),
+        { label: 'Long word', value: 'W'.repeat(300) },
+      ],
     });
-    const text = bytes.toString('latin1');
-    const count = Number(/\/Count (\d+)/.exec(text)?.[1]);
-    expect(count).toBeGreaterThan(1);
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBeGreaterThan(1);
+    expect(extractText(bytes).replace(/\s+/g, '')).toContain('W'.repeat(300));
+  });
+
+  it('stays small: the font is subset', async () => {
+    const bytes = await renderSubmissionPdf(receipt('hello'));
+    expect(bytes.length).toBeLessThan(60_000);
   });
 });

@@ -2273,6 +2273,8 @@ export const fr: Partial<CatalogShape> = {
     downloadFailed: 'Impossible de télécharger le reçu.',
     downloadPdf: 'Télécharger le PDF',
     preparing: 'Préparation…',
+    unsupportedText:
+      'Ce reçu ne peut pas afficher certains caractères des réponses ({chars}). Les réponses sont enregistrées sans changement. Lisez-les sur la page Réponses.',
   },
   errorReason: {
     unknown: 'erreur inconnue',

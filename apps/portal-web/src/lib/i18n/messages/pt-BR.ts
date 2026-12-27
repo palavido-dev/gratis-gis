@@ -2268,6 +2268,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadFailed: 'Não foi possível baixar o recibo.',
     downloadPdf: 'Baixar PDF',
     preparing: 'Preparando…',
+    unsupportedText:
+      'Este recibo não consegue mostrar alguns caracteres das respostas ({chars}). As respostas estão salvas sem alterações. Leia-as na página Respostas.',
   },
   errorReason: {
     unknown: 'erro desconhecido',

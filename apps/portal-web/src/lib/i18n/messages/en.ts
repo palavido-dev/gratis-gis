@@ -2435,6 +2435,8 @@ export const en = {
     downloadFailed: 'The receipt could not be downloaded.',
     downloadPdf: 'Download PDF',
     preparing: 'Preparing…',
+    unsupportedText:
+      'This receipt cannot show some characters in the answers ({chars}). The answers are saved unchanged. Read them on the Responses page.',
   },
   // Lower case: interpolated as the {reason} of another sentence when
   // a thrown value carries no message of its own.

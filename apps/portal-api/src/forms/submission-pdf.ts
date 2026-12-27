@@ -4,9 +4,17 @@
  * Plain-text PDF receipt for one form submission.
  *
  * This is not the map print path and not a report template. It
- * writes a small PDF 1.4 file with Helvetica so a form owner can
- * download the answers without a Chromium sidecar.
+ * draws the answers with an embedded font (DejaVu Sans, subset per
+ * receipt) so a form owner can download them without a Chromium
+ * sidecar. Text the font cannot draw faithfully makes the render
+ * throw ReceiptTextUnsupportedError instead of printing stand-ins.
  */
+
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument } from 'pdf-lib';
 
 const PAGE_W = 612;
 const PAGE_H = 792;
@@ -78,35 +86,124 @@ export function receiptFilename(title: string, submissionId: string): string {
   return `${stem}-${suffix}.pdf`;
 }
 
-export function renderSubmissionPdf(receipt: SubmissionReceipt): Buffer {
-  const rows: Drawn[] = [
-    ...wrap(receipt.title, 42).map((text, i) => ({
-      text,
-      font: 'F1' as const,
-      size: 16,
-      leading: i === 0 ? 22 : 20,
-    })),
-    {
-      text: `Submitted ${receipt.capturedAt}`,
-      font: 'F2',
-      size: 10,
-      leading: 22,
-    },
-  ];
+/**
+ * Thrown when the receipt holds characters that cannot be drawn
+ * faithfully. The PDF is refused, never drawn with stand-ins, so a
+ * receipt is either right or absent. The stored answers are untouched.
+ */
+export class ReceiptTextUnsupportedError extends Error {
+  constructor(readonly characters: string[]) {
+    super(`Receipt text has characters the font cannot draw: ${characters.join(' ')}`);
+  }
+}
+
+let fontBytes: Promise<{ regular: Buffer; bold: Buffer }> | null = null;
+
+/** The bundled DejaVu Sans fonts (content/fonts, see LICENSE-DejaVu.txt). */
+function loadFonts(): Promise<{ regular: Buffer; bold: Buffer }> {
+  fontBytes ??= (async () => {
+    const dirs = [
+      process.env.GRATIS_GIS_RECEIPT_FONT_DIR ?? '',
+      path.resolve(process.cwd(), 'content', 'fonts'),
+      path.resolve(process.cwd(), 'apps', 'portal-api', 'content', 'fonts'),
+    ].filter(Boolean);
+    for (const dir of dirs) {
+      try {
+        const [regular, bold] = await Promise.all([
+          readFile(path.join(dir, 'DejaVuSans.ttf')),
+          readFile(path.join(dir, 'DejaVuSans-Bold.ttf')),
+        ]);
+        return { regular, bold };
+      } catch {
+        /* try the next folder */
+      }
+    }
+    throw new Error('Receipt fonts not found (content/fonts/DejaVuSans.ttf).');
+  })();
+  fontBytes.catch(() => {
+    fontBytes = null;
+  });
+  return fontBytes;
+}
+
+/**
+ * Code points the receipt draws: Latin, Greek, Cyrillic, symbols and
+ * punctuation. Scripts that need shaping or right to left layout
+ * (Hebrew, Arabic, Indic, Thai and others) are left out even where the
+ * font has glyphs, because drawing them letter by letter would give
+ * the wrong text.
+ */
+function drawable(cp: number): boolean {
+  return (
+    (cp >= 0x20 && cp <= 0x058f && cp !== 0x7f && !(cp >= 0x80 && cp <= 0x9f)) ||
+    (cp >= 0x1e00 && cp <= 0x1fff) ||
+    (cp >= 0x2000 && cp <= 0x2bff) ||
+    (cp >= 0xfb00 && cp <= 0xfb06)
+  );
+}
+
+function normalise(text: string): string {
+  return text.replace(/[\t\r\n\u00a0]+/g, ' ').replace(/[\u200b\u200c\u200d\ufeff]/g, '');
+}
+
+export async function renderSubmissionPdf(receipt: SubmissionReceipt): Promise<Buffer> {
+  const bytes = await loadFonts();
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const regular = await doc.embedFont(bytes.regular, { subset: true });
+  const bold = await doc.embedFont(bytes.bold, { subset: true });
+  const has = new Set(regular.getCharacterSet());
+  const lacks = new Set<string>();
+  const check = (text: string): string => {
+    const clean = normalise(text);
+    for (const ch of clean) {
+      const cp = ch.codePointAt(0)!;
+      if (!drawable(cp) || !has.has(cp)) lacks.add(ch);
+    }
+    return clean;
+  };
+
+  const fonts = { F1: bold, F2: regular } as const;
+  // Line breaking measures a character at a time and remembers each
+  // width; measuring whole growing lines through the font's layout
+  // engine made long receipts take seconds.
+  const advance = new Map<string, number>();
+  const widthAt = (text: string, font: Drawn['font'], size: number) => {
+    let w = 0;
+    for (const ch of text) {
+      const key = `${font}${size}${ch}`;
+      let a = advance.get(key);
+      if (a === undefined) {
+        a = fonts[font].widthOfTextAtSize(ch, size);
+        advance.set(key, a);
+      }
+      w += a;
+    }
+    return w;
+  };
+  const rows: Drawn[] = [];
+  const add = (text: string, font: Drawn['font'], size: number, leading: number, first = leading) => {
+    wrapToWidth(check(text) || ' ', (t) => widthAt(t, font, size), PAGE_W - 2 * MARGIN).forEach(
+      (line, i) => rows.push({ text: line, font, size, leading: i === 0 ? first : leading }),
+    );
+  };
+  add(receipt.title, 'F1', 16, 20, 22);
+  add(`Submitted ${receipt.capturedAt}`, 'F2', 10, 22);
   for (const line of receipt.lines) {
-    rows.push({
-      text: line.label,
-      font: 'F1',
-      size: 11,
-      leading: 18,
-    });
-    const value = line.value.trim() || '(blank)';
-    for (const text of wrap(value, 90)) {
-      rows.push({ text, font: 'F2', size: 10, leading: 14 });
+    add(line.label, 'F1', 11, 18);
+    add(line.value.trim() || '(blank)', 'F2', 10, 14);
+  }
+  if (lacks.size > 0) throw new ReceiptTextUnsupportedError([...lacks].slice(0, 12));
+
+  for (const pageRows of paginate(rows)) {
+    const page = doc.addPage([PAGE_W, PAGE_H]);
+    let y = TOP;
+    for (const row of pageRows) {
+      y -= row.leading;
+      page.drawText(row.text, { x: MARGIN, y, size: row.size, font: fonts[row.font] });
     }
   }
-  const pages = paginate(rows);
-  return buildPdf(pages.map(paint));
+  return Buffer.from(await doc.save());
 }
 
 function collectLabels(questions: unknown, into: Map<string, string>): void {
@@ -164,19 +261,32 @@ function clip(text: string): string {
   return flat.length > 400 ? `${flat.slice(0, 397)}...` : flat;
 }
 
-function wrap(text: string, maxChars: number): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return [''];
+/** Break text at spaces so each line fits `maxWidth`; a word wider than a line is cut by characters. */
+function wrapToWidth(text: string, width: (t: string) => number, maxWidth: number): string[] {
   const out: string[] = [];
-  let rest = clean;
-  while (rest.length > maxChars) {
-    let cut = rest.lastIndexOf(' ', maxChars);
-    if (cut < 12) cut = maxChars;
-    out.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
+  let line = '';
+  const push = () => {
+    out.push(line);
+    line = '';
+  };
+  for (const word of text.split(' ')) {
+    const trial = line ? `${line} ${word}` : word;
+    if (width(trial) <= maxWidth) {
+      line = trial;
+      continue;
+    }
+    if (line) push();
+    let rest = word;
+    while (width(rest) > maxWidth) {
+      let n = rest.length;
+      while (n > 1 && width(rest.slice(0, n)) > maxWidth) n -= 1;
+      out.push(rest.slice(0, n));
+      rest = rest.slice(n);
+    }
+    line = rest;
   }
-  if (rest) out.push(rest);
-  return out.length > 0 ? out : [''];
+  if (line || out.length === 0) push();
+  return out;
 }
 
 function paginate(rows: Drawn[]): Drawn[][] {
@@ -194,84 +304,4 @@ function paginate(rows: Drawn[]): Drawn[][] {
   }
   if (page.length > 0) pages.push(page);
   return pages.length > 0 ? pages : [[]];
-}
-
-function paint(rows: Drawn[]): string {
-  let y = TOP;
-  const cmds = ['BT'];
-  for (const row of rows) {
-    y -= row.leading;
-    cmds.push(`/${row.font} ${row.size} Tf`);
-    cmds.push(`1 0 0 1 ${MARGIN} ${y.toFixed(1)} Tm`);
-    cmds.push(`(${pdfText(row.text)}) Tj`);
-  }
-  cmds.push('ET');
-  return cmds.join('\n');
-}
-
-/** WinAnsi-ish literal string. Bytes outside Latin-1 become "?". */
-export function pdfText(raw: string): string {
-  let out = '';
-  for (const ch of raw) {
-    const code = ch.codePointAt(0) ?? 63;
-    if (ch === '\\' || ch === '(' || ch === ')') {
-      out += `\\${ch}`;
-    } else if (code >= 32 && code <= 126) {
-      out += ch;
-    } else if (code >= 160 && code <= 255) {
-      out += `\\${code.toString(8).padStart(3, '0')}`;
-    } else if (ch === '\t') {
-      out += ' ';
-    } else {
-      out += '?';
-    }
-  }
-  return out;
-}
-
-function buildPdf(contents: string[]): Buffer {
-  const objects: string[] = [];
-  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
-  const kids = contents.map((_, i) => `${5 + i * 2} 0 R`).join(' ');
-  objects.push(
-    `2 0 obj\n<< /Type /Pages /Count ${contents.length} /Kids [${kids}] >>\nendobj\n`,
-  );
-  // WinAnsiEncoding so the Latin-1 bytes pdfText writes (accents,
-  // degree sign) show as those characters. Without it a Type1 font
-  // falls back to StandardEncoding, where 160-255 are other glyphs.
-  objects.push(
-    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
-  );
-  objects.push(
-    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
-  );
-  contents.forEach((stream, i) => {
-    const pageId = 5 + i * 2;
-    const streamId = pageId + 1;
-    objects.push(
-      `${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Contents ${streamId} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\nendobj\n`,
-    );
-    objects.push(
-      `${streamId} 0 obj\n<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream\nendobj\n`,
-    );
-  });
-
-  const header = Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1');
-  let offset = header.length;
-  const offsets = [0];
-  const parts: Buffer[] = [header];
-  for (const obj of objects) {
-    offsets.push(offset);
-    const buf = Buffer.from(obj, 'latin1');
-    parts.push(buf);
-    offset += buf.length;
-  }
-  let xref = `xref\n0 ${offsets.length}\n`;
-  xref += '0000000000 65535 f \n';
-  for (let i = 1; i < offsets.length; i += 1) {
-    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-  }
-  xref += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`;
-  parts.push(Buffer.from(xref, 'latin1'));
-  return Buffer.concat(parts);
 }
