@@ -62,7 +62,7 @@ describe('removing an attachment and the own-edit window', () => {
   beforeEach(() => link.linkedDataCollection.mockReset());
 
   it('refuses an own-rows collector once the window has closed', async () => {
-    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT10M' });
+    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT10M', item: { data: {} } });
     const { controller, attachments } = make({ ownRows: true, createdAt: hourAgo });
     await expect(
       controller.remove(user, 'item', 'poles', FID, 'a1', 'dc1'),
@@ -71,25 +71,25 @@ describe('removing an attachment and the own-edit window', () => {
   });
 
   it('allows it inside the window', async () => {
-    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT2H' });
+    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT2H', item: { data: {} } });
     const { controller, attachments } = make({ ownRows: true, createdAt: hourAgo });
     await controller.remove(user, 'item', 'poles', FID, 'a1', 'dc1');
     expect(attachments.remove).toHaveBeenCalledWith('item', 'poles', FID, 'a1', { userId: 'u' });
   });
 
   it('allows it when the collection sets no window', async () => {
-    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: undefined });
+    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: undefined, item: { data: {} } });
     const { controller, attachments } = make({ ownRows: true, createdAt: hourAgo });
     await controller.remove(user, 'item', 'poles', FID, 'a1', 'dc1');
     expect(attachments.remove).toHaveBeenCalled();
   });
 
   it('does not limit an all-rows editor', async () => {
-    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT10M' });
+    link.linkedDataCollection.mockResolvedValue({ ownEditWindow: 'PT10M', item: { data: {} } });
     const { controller, attachments } = make({ ownRows: false, createdAt: hourAgo });
     await controller.remove(user, 'item', 'poles', FID, 'a1', 'dc1');
     expect(attachments.remove).toHaveBeenCalled();
-    expect(link.linkedDataCollection).not.toHaveBeenCalled();
+    // The collection is read for the view-only check, but the window is not applied to an all-rows editor.
   });
 
   it('ignores the window without a collection header', async () => {
