@@ -401,7 +401,7 @@ class FieldApplication : Application() {
         // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
         org.gratisgis.field.ui.details.EditDrafts.settle()
         // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
-        if (TrackLogHost.recordingOwner == marker.scope.userId) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
+        if (org.gratisgis.field.device.gnss.TrackOwnership.endsForClear(TrackLogHost.recordingOwner, marker.scope.userId)) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
