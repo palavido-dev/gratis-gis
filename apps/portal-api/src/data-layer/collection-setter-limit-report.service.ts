@@ -17,12 +17,13 @@ export interface SetterLimitRow {
   layers: Array<{ ref: string; limit: 'own-records' | 'area' | 'both' }>;
   /** Crews cannot write at all: the setter's area differs from another area that applies. The owner should hear first. */
   closes: boolean;
+  closesSome: boolean;
 }
 
 /**
  * Lists the collections a lend now narrows for: the collection lends, its settings were last chosen by someone
  * other than the owner, and that person's edit right on a recorded layer is limited to their own records or to
- * an area. Nothing is switched off, except where two different areas meet (`closes`): the owner gets the whole
+ * an area. Nothing is switched off, except where two different areas meet (`closes` for everyone, `closesSome` for some people): the owner gets the whole
  * lend back by confirming the collection settings once. It only reads.
  */
 @Injectable()
@@ -43,6 +44,8 @@ export class CollectionSetterLimitReportService {
         title: true,
         ownerId: true,
         data: true,
+        access: true,
+        orgGeoBoundaryId: true,
         shares: { select: { geoLimit: true, geoBoundaryId: true } },
       },
       orderBy: { updatedAt: 'desc' },
@@ -60,10 +63,10 @@ export class CollectionSetterLimitReportService {
     for (const c of collections) {
       const limits = await setterLimitsOf(
         { items: this.items, sharing: this.sharing, prisma: this.prisma, principalFor },
-        { data: c.data, ownerId: c.ownerId, orgId, shares: c.shares },
+        { data: c.data, ownerId: c.ownerId, orgId, access: c.access, orgGeoBoundaryId: c.orgGeoBoundaryId, shares: c.shares },
       );
       if (limits) {
-        out.push({ collectionId: c.id, title: c.title, ownerId: c.ownerId, setterId: limits.setterId, layers: limits.layers, closes: limits.closes });
+        out.push({ collectionId: c.id, title: c.title, ownerId: c.ownerId, setterId: limits.setterId, layers: limits.layers, closes: limits.closes, closesSome: limits.closesSome });
       }
     }
     return out;

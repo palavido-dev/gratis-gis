@@ -60,7 +60,7 @@ export function DataCollectionDetail({
   hiddenLayers?: number;
   viewerIsOwner?: boolean;
   /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
-  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean } | null;
+  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -103,8 +103,8 @@ export function DataCollectionDetail({
       )}
       {lendNarrowed && (
         <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
-          {lendNarrowed.closed
-            ? t('collectorAccess.narrowedClosedBanner', {
+          {lendNarrowed.closed || lendNarrowed.closedSome
+            ? t(lendNarrowed.closed ? 'collectorAccess.narrowedClosedBanner' : 'collectorAccess.narrowedClosedSomeBanner', {
                 name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
               })
             : t('collectorAccess.narrowedBanner', {

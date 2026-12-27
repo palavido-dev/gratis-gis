@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import { CollectionSetterLimitReportService } from './collection-setter-limit-report.service.js';
 
 const ORG = 'org-1';
@@ -41,6 +42,56 @@ describe('collections that lend less because of who set them', () => {
       shares: [{ geoLimit: null, geoBoundaryId: 'gone' }],
     },
     {
+      id: 'c11',
+      title: 'One crew in the same county, one elsewhere',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [
+        { geoLimit: { type: 'Polygon' }, geoBoundaryId: null },
+        { geoLimit: { type: 'Polygon', coordinates: [[[9, 9]]] }, geoBoundaryId: null },
+      ],
+    },
+    {
+      id: 'c12',
+      title: 'One crew with no area, one elsewhere',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [
+        { geoLimit: null, geoBoundaryId: null },
+        { geoLimit: { type: 'Polygon', coordinates: [[[9, 9]]] }, geoBoundaryId: null },
+      ],
+    },
+    {
+      id: 'c13',
+      title: 'Shared with the organization, and a crew elsewhere',
+      ownerId: 'owner',
+      access: 'org',
+      orgGeoBoundaryId: null,
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: { type: 'Polygon', coordinates: [[[9, 9]]] }, geoBoundaryId: null }],
+    },
+    {
+      id: 'c14',
+      title: 'A share with a boundary and an area',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+      shares: [{ geoLimit: { type: 'Polygon', coordinates: [[[9, 9]]] }, geoBoundaryId: 'b1' }],
+    },
+    {
+      id: 'c15',
+      title: 'The setter own boundary is gone',
+      ownerId: 'owner',
+      data: { ...lend, collectorAccessSetBy: 'gone' },
+    },
+    {
+      id: 'c16',
+      title: 'Shared with the organization through a boundary elsewhere',
+      ownerId: 'owner',
+      access: 'org',
+      orgGeoBoundaryId: 'far',
+      data: { ...lend, collectorAccessSetBy: 'county' },
+    },
+    {
       id: 'c9',
       title: 'Form first',
       ownerId: 'owner',
@@ -52,6 +103,7 @@ describe('collections that lend less because of who set them', () => {
     limited: { id: 'limited', orgId: ORG },
     full: { id: 'full', orgId: ORG },
     county: { id: 'county', orgId: ORG },
+    gone: { id: 'gone', orgId: ORG },
   };
   const service = new CollectionSetterLimitReportService(
     {
@@ -65,7 +117,7 @@ describe('collections that lend less because of who set them', () => {
     {
       featureScopeFor: jest.fn(async (who: { id: string }) => ({
         rowScope: who.id === 'limited' ? 'own' : 'all',
-        geoLimit: who.id === 'county' ? { type: 'Polygon' } : null,
+        geoLimit: who.id === 'county' ? { type: 'Polygon' } : who.id === 'gone' ? CLOSED_GEO_LIMIT : null,
       })),
     } as never,
     { principalForUserId: jest.fn(async (id: string) => people[id] ?? null) } as never,
@@ -73,7 +125,7 @@ describe('collections that lend less because of who set them', () => {
 
   it('lists only lending collections whose setter is not the owner and holds a limited edit right', async () => {
     const rows = await service.report(ORG);
-    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5', 'c6', 'c7', 'c8', 'c10', 'c9']);
+    expect(rows.map((r) => r.collectionId)).toEqual(['c1', 'c5', 'c6', 'c7', 'c8', 'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16', 'c9']);
     expect(rows[0]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
     expect(rows[1]!.layers).toEqual([{ ref: `${L}|sites`, limit: 'area' }]);
   });
@@ -89,6 +141,18 @@ describe('collections that lend less because of who set them', () => {
     // a boundary that is gone does.
     expect(rows.c8).toMatchObject({ closes: false });
     expect(rows.c10).toMatchObject({ closes: true });
+    // Only some of the ways in are closed: some people can write, others cannot.
+    expect(rows.c11).toMatchObject({ closes: false, closesSome: true });
+    expect(rows.c12).toMatchObject({ closes: false, closesSome: true });
+    // Shared with the organization with no area: the organization path is open, so the crew elsewhere is only some.
+    expect(rows.c13).toMatchObject({ closes: false, closesSome: true });
+    // The boundary wins over an inline area, as when a feature is written.
+    expect(rows.c14).toMatchObject({ closes: false, closesSome: false });
+    // The setter's own area is gone: nothing can be written.
+    expect(rows.c15).toMatchObject({ closes: true });
+    // The organization tier's boundary is a way in too, and it is missing.
+    expect(rows.c16).toMatchObject({ closes: true });
+    expect(rows.c6).toMatchObject({ closes: true, closesSome: false });
     expect(rows.c9!.layers).toEqual([{ ref: `${L}|sites`, limit: 'own-records' }]);
   });
 });

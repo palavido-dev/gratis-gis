@@ -771,7 +771,9 @@ export class ItemsController {
     data: unknown;
     ownerId: string;
     orgId: string;
-  }): Promise<{ setterName: string; ownRecords: boolean; area: boolean; closed: boolean } | null> {
+    access?: string | null;
+    orgGeoBoundaryId?: string | null;
+  }): Promise<{ setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null> {
     const authSync = this.authSync!;
     const shares = await this.prisma.itemShare.findMany({
       where: { itemId: item.id },
@@ -791,6 +793,7 @@ export class ItemsController {
       ownRecords: limits.layers.some((l) => l.limit !== 'area'),
       area: limits.layers.some((l) => l.limit !== 'own-records'),
       closed: limits.closes,
+      closedSome: limits.closesSome,
     };
   }
 

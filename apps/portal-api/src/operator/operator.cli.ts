@@ -85,7 +85,10 @@ Works on any install.
 collections:setter-limit-report lists the collections that lend less than before: their settings were last
 chosen by someone other than the owner, and that person's edit right on a layer the collection uses is limited
 to their own records or to an area. Nothing is switched off, except where that person's area differs from
-another area that applies (closes: true): crews cannot write there at all. The owner gets the whole lend back
+another area that applies: closes: true means nobody can write on any recorded layer (the area differs from
+the owner's, or from the area of every way crews reach the collection: each share, and the organization
+tier when the collection is shared with the organization), and closesSome: true means some crew members
+cannot write. The owner gets the whole lend back
 by opening the collection settings and confirming them once. It only reads. A single-org install uses its
 only organization; a hosted install needs --org. Works on any install.
 
@@ -288,7 +291,7 @@ async function main(): Promise<number> {
       const rows = await runAsOrg(target, () => reporter.report(target));
       console.log(JSON.stringify(rows, null, 2));
       console.error(
-        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely. Nothing was changed.`,
+        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely and ${rows.filter((r) => r.closesSome).length} would close for some people. Nothing was changed.`,
       );
       return 0;
     }
