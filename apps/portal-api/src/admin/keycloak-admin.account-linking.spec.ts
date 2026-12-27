@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, ConflictException } from '@nestjs/common';
 import type { LeaderElectionService } from '../cron/leader-election.service.js';
 import type { SystemSettingsService } from '../notifications/system-settings.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
@@ -97,81 +97,58 @@ describe('KeycloakAdminService account linking lock', () => {
     globalThis.fetch = realFetch;
   });
 
-  it('takes both roles off and puts both back when both were there', async () => {
-    const kc = fakeKeycloak({ links: true, manage: true });
+  it('refuses to turn on while manage-account is still on the default role', async () => {
+    const kc = fakeKeycloak({ links: false, manage: true });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp');
-    expect(kc.state.composites['role-manage']).toEqual([]);
-    expect(kc.state.composites['role-default']).toEqual([]);
-    expect(kc.state.idps.corp).toBe('gratis provider-only first login');
-    await svc.releaseAccountLinking();
-    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
-    expect(kc.state.composites['role-default']).toEqual(['role-manage']);
+    await expect(svc.setAccountLinking('corp')).rejects.toThrow(/deploy\.sh/);
     expect(kc.state.idps.corp).toBe('first broker login');
-    // The note is gone and the other realm attributes are untouched.
-    expect(kc.state.attributes).toEqual({ other: 'kept' });
   });
 
-  it('puts back only what the lock took off', async () => {
-    // An admin had already taken manage-account off the default role.
+  it('refuses to turn on while manage-account-links is still on manage-account', async () => {
     const kc = fakeKeycloak({ links: true, manage: false });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp');
-    await svc.releaseAccountLinking();
-    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
-    expect(kc.state.composites['role-default']).toEqual([]);
-  });
-
-  it('keeps the note when the lock is applied again', async () => {
-    const kc = fakeKeycloak({ links: true, manage: true });
-    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp');
-    await svc.setAccountLinking('corp');
-    await svc.releaseAccountLinking();
-    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
-    expect(kc.state.composites['role-default']).toEqual(['role-manage']);
-  });
-
-  it('puts back both for a lock from before the note existed', async () => {
-    // Roles off, one method on the create-only flow, and no note.
-    const kc = fakeKeycloak({ links: false, manage: false, idps: { corp: 'gratis provider-only first login' } });
-    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.releaseAccountLinking();
-    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
-    expect(kc.state.composites['role-default']).toEqual(['role-manage']);
+    await expect(svc.setAccountLinking('corp')).rejects.toBeInstanceOf(ConflictException);
     expect(kc.state.idps.corp).toBe('first broker login');
   });
 
-  it('with two methods, one release restores once and a second changes nothing', async () => {
-    const kc = fakeKeycloak({ links: true, manage: true, idps: { corp: 'first broker login', other: 'first broker login' } });
+  it('turns on once the install step has switched the account page off, and never writes a role', async () => {
+    const kc = fakeKeycloak({ links: false, manage: false });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
     await svc.setAccountLinking('corp');
-    await svc.setAccountLinking('other');
+    expect(kc.state.idps.corp).toBe('gratis provider-only first login');
     await svc.releaseAccountLinking();
-    expect(kc.state.idps).toEqual({ corp: 'first broker login', other: 'first broker login' });
-    expect(kc.state.composites['role-default']).toEqual(['role-manage']);
-    // An admin then takes manage-account off the default role on purpose.
-    kc.state.composites['role-default'] = [];
+    expect(kc.state.idps.corp).toBe('first broker login');
+    const roleWrites = kc.fetchMock.mock.calls.filter(
+      ([url, init]) => /\/roles-by-id\//.test(String(url)) && ['POST', 'DELETE'].includes(String(init?.method ?? 'GET')),
+    );
+    expect(roleWrites).toEqual([]);
+  });
+
+  it('turning off leaves the roles alone, even where an older release recorded a removal', async () => {
+    const kc = fakeKeycloak({
+      links: false,
+      manage: false,
+      attributes: { 'gratis.providerOnly.removedRoles': '{"links":true,"manage":true}' },
+    });
+    globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
+    await svc.setAccountLinking('corp');
     await svc.releaseAccountLinking();
+    expect(kc.state.composites['role-manage']).toEqual([]);
     expect(kc.state.composites['role-default']).toEqual([]);
-    expect(kc.state.composites['role-manage']).toEqual(['role-links']);
   });
 
   it('turning off when it was never on changes nothing', async () => {
-    const kc = fakeKeycloak({ links: false, manage: false, idps: { corp: 'first broker login', custom: 'my own flow' } });
+    const kc = fakeKeycloak({ links: false, manage: false });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
     await svc.releaseAccountLinking();
-    expect(kc.state.composites['role-manage']).toEqual([]);
-    expect(kc.state.composites['role-default']).toEqual([]);
-    expect(kc.state.idps).toEqual({ corp: 'first broker login', custom: 'my own flow' });
+    expect(kc.state.idps.corp).toBe('first broker login');
   });
 
   it('leaves a method on its own flow alone when turning off', async () => {
-    const kc = fakeKeycloak({ links: true, manage: true, idps: { corp: 'first broker login', custom: 'my own flow' } });
+    const kc = fakeKeycloak({ links: false, manage: false, idps: { corp: 'gratis provider-only first login', other: 'custom flow' } });
     globalThis.fetch = kc.fetchMock as unknown as typeof fetch;
-    await svc.setAccountLinking('corp');
     await svc.releaseAccountLinking();
-    expect(kc.state.idps).toEqual({ corp: 'first broker login', custom: 'my own flow' });
+    expect(kc.state.idps).toEqual({ corp: 'first broker login', other: 'custom flow' });
   });
 });
 

@@ -7361,6 +7361,10 @@ export const ptBR: Partial<CatalogShape> = {
     pageIntro:
       'Sua identidade em {org}. Edite seu nome, e-mail ou foto de perfil aqui. Seu usuário e função são gerenciados por um administrador.',
     thisOrganization: 'esta organização',
+    passwordSection: 'Senha e segurança do login',
+    passwordHelp: 'Altere a senha do portal ou configure um aplicativo autenticador como segunda etapa do login. Você será solicitado a entrar novamente para confirmar.',
+    changePassword: 'Alterar senha',
+    setUpAuthenticator: 'Configurar um aplicativo autenticador',
     profilePhoto: 'Foto de perfil',
     adminManaged: 'Gerenciado pelo administrador',
     fieldUsername: 'Usuário',

@@ -724,3 +724,59 @@ describe('DataLayerFeaturesController frozen layer', () => {
     expect(base.items.assertLayerEditingEnabled).not.toHaveBeenCalled();
   });
 });
+
+describe('DataLayerFeaturesController write through a collection that follows the map\'s marks', () => {
+  const DC_ID = '22222222-2222-7222-8222-222222222222';
+  const MAP_ID = '33333333-3333-7333-8333-333333333333';
+  const setup = (ticked: boolean) => {
+    const base = makeController({ canDownload: true });
+    const layerItem = (base.items.get as jest.Mock)();
+    const dc = {
+      id: DC_ID,
+      type: 'data_collection',
+      ownerId: 'user-owner',
+      orgId: 'org-1',
+      title: 'Crew',
+      data: { mapId: MAP_ID, layerMarks: 'map', collectorAccess: { actions: 'add-edit', rows: 'all' } },
+      shares: [],
+    };
+    const items = {
+      ...base.items,
+      get: jest.fn(async (_u: unknown, id: string) => (id === DC_ID ? dc : await layerItem)),
+    };
+    const map = {
+      type: 'map',
+      deletedAt: null,
+      data: {
+        layers: [
+          {
+            id: 'l1',
+            source: { kind: 'data-layer', itemId: ITEM_ID, layerKey: LAYER_ID },
+            interactions: ticked ? { editingEnabled: true } : {},
+          },
+        ],
+      },
+    };
+    const prisma = { item: { findFirst: jest.fn(async () => map) } };
+    const updateFeature = jest.fn();
+    const C = DataLayerFeaturesController as unknown as new (...args: unknown[]) => DataLayerFeaturesController;
+    const controller = new C(items, base.sharing, { updateFeature }, prisma, { assertAllows: jest.fn() }, {});
+    return { controller, updateFeature };
+  };
+  const edit = (c: DataLayerFeaturesController) =>
+    c.update(makeUser({ orgRole: 'admin' }), ITEM_ID, LAYER_ID, '44444444-4444-4444-8444-444444444444', { properties: { name: 'x' } } as never, undefined, DC_ID);
+
+  it('refuses an edit on a layer the map does not mark editable, even for someone who can edit the layer', async () => {
+    const { controller, updateFeature } = setup(false);
+    const err = await edit(controller).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect((err as ForbiddenException).getResponse()).toMatchObject({ code: 'layer_view_only' });
+    expect(updateFeature).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse an edit on a layer the map marks editable for that reason', async () => {
+    const { controller } = setup(true);
+    const err = await edit(controller).catch((e) => e);
+    expect((err as { getResponse?: () => unknown } | undefined)?.getResponse?.() ?? {}).not.toMatchObject({ code: 'layer_view_only' });
+  });
+});
