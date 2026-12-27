@@ -1156,6 +1156,9 @@ export const ptBR: Partial<CatalogShape> = {
     useLayers: 'Usar uma camada sem formulário',
     noAnswersTable: 'Este formulário ainda não tem tabela de respostas, então uma coleta não pode registrar nele. Abra o formulário e salve uma vez.',
     loadFormFailed: 'Não foi possível carregar esse formulário.',
+    noEditAnswers: 'Você pode usar este formulário, mas não pode adicionar às respostas dele. Peça acesso de edição ao proprietário ou escolha outro formulário.',
+    noEditAnswersNamed: 'Você pode usar este formulário, mas não pode adicionar às respostas dele. Peça acesso de edição a {owner} ou escolha outro formulário.',
+    checkFailed: 'Não foi possível verificar se você pode adicionar às respostas deste formulário. Tente novamente.',
   },
   dataCollectionMode: {
     label: 'Como os dados serão coletados?',

@@ -1160,6 +1160,9 @@ export const es: Partial<CatalogShape> = {
     useLayers: 'Usar una capa sin formulario',
     noAnswersTable: 'Este formulario aún no tiene tabla de respuestas, así que una colección no puede recopilar en él. Abre el formulario y guárdalo una vez.',
     loadFormFailed: 'No se pudo cargar ese formulario.',
+    noEditAnswers: 'Puede usar este formulario, pero no puede añadir a sus respuestas. Pida acceso de edición a su propietario o elija otro formulario.',
+    noEditAnswersNamed: 'Puede usar este formulario, pero no puede añadir a sus respuestas. Pida acceso de edición a {owner} o elija otro formulario.',
+    checkFailed: 'No se pudo comprobar si puede añadir a las respuestas de este formulario. Inténtelo de nuevo.',
   },
   dataCollectionMode: {
     label: '¿Cómo se recopilarán los datos?',

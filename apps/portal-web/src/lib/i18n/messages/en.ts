@@ -1325,6 +1325,9 @@ export const en = {
     useLayers: 'Use a layer without a form',
     noAnswersTable: 'This form has no answers table yet, so a collection cannot collect into it. Open the form and save it once.',
     loadFormFailed: 'Could not load that form.',
+    noEditAnswers: 'You can use this form, but you can\'t add to its answers. Ask its owner for edit access, or pick another form.',
+    noEditAnswersNamed: 'You can use this form, but you can\'t add to its answers. Ask {owner} for edit access, or pick another form.',
+    checkFailed: 'Could not check whether you can add to this form\'s answers. Try again.',
   },
   dataCollectionMode: {
     label: 'How will people collect data?',

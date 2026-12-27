@@ -608,7 +608,7 @@ export function NewItemWizard({
   // bindings, offline config) is purely additive on the detail page.
   // Field Maps Slice 1 (#141).
   const [dataCollectionMapId, setDataCollectionMapId] = useState<string | null>(
-    null,
+    searchParams?.get('map') ?? null,
   );
   // Map-first (pick a map) or form-first (pick tables and layers).
   // Starts on a form unless the person arrived with a map in hand.

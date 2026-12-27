@@ -1158,6 +1158,9 @@ export const de: Partial<CatalogShape> = {
     useLayers: 'Eine Ebene ohne Formular verwenden',
     noAnswersTable: 'Dieses Formular hat noch keine Antworttabelle, daher kann eine Sammlung nicht darin erfassen. Öffnen Sie das Formular und speichern Sie es einmal.',
     loadFormFailed: 'Das Formular konnte nicht geladen werden.',
+    noEditAnswers: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie den Eigentümer um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    noEditAnswersNamed: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie {owner} um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    checkFailed: 'Es konnte nicht geprüft werden, ob Sie Antworten zu diesem Formular hinzufügen können. Bitte versuchen Sie es erneut.',
   },
   dataCollectionMode: {
     label: 'Wie sollen Daten erfasst werden?',

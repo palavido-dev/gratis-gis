@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { FileText, Loader2, Search } from 'lucide-react';
 import type { Item } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
+import { peekCachedUserName } from '@/lib/user-name-cache';
+import { checkAnswersEditable, loadAllForms } from './data-collection-form-check';
 
 /** A form chosen to start a collection from, and where its answers are kept. */
 export interface ChosenCollectionForm {
@@ -14,6 +16,23 @@ export interface ChosenCollectionForm {
   /** The form's own Submissions layer. */
   dataLayerId: string;
   layerKey: string;
+}
+
+/** The refusal, naming the owner of the answers table when that can be read. */
+function NoEditMessage({ ownerId }: { ownerId: string | null }) {
+  const t = useT();
+  const [, tick] = useState(0);
+  const name = ownerId ? peekCachedUserName(ownerId) : null;
+  useEffect(() => {
+    if (!ownerId || name) return;
+    const timer = setInterval(() => tick((n) => n + 1), 400);
+    const stop = setTimeout(() => clearInterval(timer), 4000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [ownerId, name]);
+  return <>{name ? t('dataCollectionForm.noEditAnswersNamed', { owner: name }) : t('dataCollectionForm.noEditAnswers')}</>;
 }
 
 /**
@@ -37,24 +56,15 @@ export function DataCollectionFormPicker({
   const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
+  const [pickError, setPickError] = useState<React.ReactNode>(null);
   const [changing, setChanging] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
-        const res = await fetch('/api/portal/items?type=form&lite=1&limit=1000', {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(String(res.status));
-        const body = (await res.json()) as Item[] | { items?: Item[] };
-        const list = Array.isArray(body) ? body : (body.items ?? []);
-        setForms(
-          list
-            .map((i) => ({ id: i.id, title: i.title }))
-            .sort((a, b) => a.title.localeCompare(b.title)),
-        );
+        const list = await loadAllForms(fetch, controller.signal);
+        setForms(list.sort((x, y) => x.title.localeCompare(y.title)));
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
         setLoadError(true);
@@ -81,6 +91,21 @@ export function DataCollectionFormPicker({
         setPickError(t('dataCollectionForm.noAnswersTable'));
         return;
       }
+      // The collection can lend only what its owner may edit, and that is
+      // the person making it. A form they can open but whose answers they
+      // cannot edit would make a collection that refuses every record.
+      const access = await checkAnswersEditable(fetch, data.linkedLayerId);
+      if (access.status !== 'ok') {
+        onChange(null);
+        setPickError(
+          access.status === 'error' ? (
+            t('dataCollectionForm.checkFailed')
+          ) : (
+            <NoEditMessage ownerId={access.ownerId} />
+          ),
+        );
+        return;
+      }
       onChange({
         formId: form.id,
         title: form.title,
@@ -89,6 +114,7 @@ export function DataCollectionFormPicker({
       });
       setChanging(false);
     } catch {
+      onChange(null);
       setPickError(t('dataCollectionForm.loadFormFailed'));
     } finally {
       setBusyId(null);

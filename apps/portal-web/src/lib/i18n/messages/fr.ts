@@ -1158,6 +1158,9 @@ export const fr: Partial<CatalogShape> = {
     useLayers: 'Utiliser une couche sans formulaire',
     noAnswersTable: 'Ce formulaire n’a pas encore de table de réponses, une collecte ne peut donc pas y enregistrer. Ouvrez le formulaire et enregistrez-le une fois.',
     loadFormFailed: 'Impossible de charger ce formulaire.',
+    noEditAnswers: 'Vous pouvez utiliser ce formulaire, mais vous ne pouvez pas ajouter à ses réponses. Demandez un accès en modification à son propriétaire ou choisissez un autre formulaire.',
+    noEditAnswersNamed: 'Vous pouvez utiliser ce formulaire, mais vous ne pouvez pas ajouter à ses réponses. Demandez un accès en modification à {owner} ou choisissez un autre formulaire.',
+    checkFailed: 'Impossible de vérifier si vous pouvez ajouter aux réponses de ce formulaire. Réessayez.',
   },
   dataCollectionMode: {
     label: 'Comment les données seront-elles collectées ?',
