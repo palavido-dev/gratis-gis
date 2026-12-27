@@ -58,6 +58,11 @@ actor AuthSession {
     var currentTokens: TokenSet? { tokens }
     var isSignedIn: Bool { tokens != nil }
 
+    /// Called with the new person's user id after a sign-in is verified and before its tokens are stored.
+    private var beforeSignIn: (@Sendable (String?) async -> Void)?
+
+    func setBeforeSignIn(_ hook: (@Sendable (String?) async -> Void)?) { beforeSignIn = hook }
+
     /// Fetch and cache the issuer's discovery document. Only a successful read is cached.
     func discover(issuer: String) async throws -> OidcConfig {
         let key = issuer.trimmingTrailingSlashes()
@@ -142,6 +147,8 @@ actor AuthSession {
             throw SignInError.failed(String(localized: "msg_signin_mismatch"))
         }
         revocation?.clear()
+        // Whatever the previous person had running (a track) ends before the new tokens are stored, not after.
+        await beforeSignIn?(set.subject)
         store.save(set)
         tokens = set
         changeContinuation.yield(true)

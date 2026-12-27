@@ -22,6 +22,8 @@ final class TrackLog: ObservableObject {
     @Published private(set) var tracks: [TrackRecord] = []
     /// The person asked for a recording but precise location is not allowed.
     @Published private(set) var needsLocation = false
+    /// Whether anyone is signed in, as of the last refresh. A track needs a person, so the switch says why it does nothing without one.
+    @Published private(set) var hasOwner = true
 
     /// Whether the portal and the organization allow track logging (see `FieldPolicy`). True until told otherwise, which is
     /// how the app behaved before the setting existed.
@@ -179,7 +181,9 @@ final class TrackLog: ObservableObject {
     }
 
     func refresh() async {
-        guard let owner = await scope() else { tracks = []; return }
+        let owner = await scope()
+        hasOwner = owner != nil
+        guard let owner else { tracks = []; return }
         tracks = (try? await database.tracks(userId: owner.userId, portal: owner.portal)) ?? []
     }
 
