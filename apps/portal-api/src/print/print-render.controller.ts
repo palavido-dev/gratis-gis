@@ -22,7 +22,11 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { PrintRenderService } from './print-render.service.js';
+import {
+  PrintRenderService,
+  setIncompleteHeaders,
+  type PrintRenderNotes,
+} from './print-render.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class RenderDto {
@@ -62,14 +66,16 @@ export class PrintRenderController {
     @Body() dto: RenderDto,
     @Res() res: Response,
   ): Promise<void> {
+    const notes: PrintRenderNotes = {};
     const pdf = await this.svc.render(user, {
       templateId: dto.templateId,
       mapId: dto.mapId,
       ...(dto.parameterValues ? { parameterValues: dto.parameterValues } : {}),
       ...(dto.timeZone ? { timeZone: dto.timeZone } : {}),
       ...(dto.locale ? { locale: dto.locale } : {}),
-    });
+    }, notes);
     res.setHeader('content-type', 'application/pdf');
+    setIncompleteHeaders(res, notes);
     res.setHeader('content-length', String(pdf.byteLength));
     res.setHeader(
       'content-disposition',

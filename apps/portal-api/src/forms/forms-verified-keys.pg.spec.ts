@@ -60,7 +60,8 @@ d('form_submission.verified_attachment_keys', () => {
         response jsonb NOT NULL,
         submitted_by uuid,
         captured_at timestamptz NOT NULL,
-        created_at timestamptz NOT NULL DEFAULT now()
+        created_at timestamptz NOT NULL DEFAULT now(),
+        mirrored_at timestamptz
       );
     `);
     // A row stored before the column existed.

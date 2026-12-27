@@ -69,6 +69,22 @@ class CreateOidcDto {
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
 
+class UpdateOidcDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(80) displayName?: string;
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(200) clientId?: string;
+  /** A new secret replaces the old one. Left out, the stored one stays. */
+  @IsOptional() @IsString() @MaxLength(2048) clientSecret?: string;
+  @IsOptional() @IsString() @MaxLength(2048) authorizationUrl?: string;
+  @IsOptional() @IsString() @MaxLength(2048) tokenUrl?: string;
+  @IsOptional() @IsString() @MaxLength(253) domain?: string | null;
+  @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+}
+
+class GroupLabelDto {
+  /** The name shown for a provider group id. Empty clears it. */
+  @IsString() @MaxLength(120) label!: string;
+}
+
 class DiscoverOidcDto {
   @IsString() @MinLength(1) @MaxLength(2048) url!: string;
 }
@@ -543,6 +559,113 @@ export class AdminSecurityController {
    * Read a provider's discovery document so the form can fill in the
    * authorize and token addresses. Changes nothing.
    */
+  /** One sign-in method with its settings, for the edit page. Never the secret. */
+  @Get('oidc/:alias')
+  async getOne(@Param('alias') alias: string) {
+    const target = assertAlias(alias);
+    return this.keycloak.getOidcProvider(target);
+  }
+
+  /**
+   * Change a sign-in method. The alias cannot change. While everyone is
+   * required to use the method, its client ID and addresses are locked:
+   * a different app registration gives people a different identity at the
+   * provider, so the links that let them in would stop matching and nobody
+   * could be re-linked while account linking is closed. The name, the
+   * secret and the role for new people can still change.
+   */
+  @Put('oidc/:alias')
+  async update(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: UpdateOidcDto) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    const changesIdentity =
+      dto.clientId !== undefined || dto.authorizationUrl !== undefined || dto.tokenUrl !== undefined;
+    if (policy !== null && policy.alias === target && changesIdentity) {
+      const current = await this.keycloak.getOidcProvider(target);
+      // Compare the way they are stored: trimmed and normalized by the same check that saves them,
+      // so a spelling that normalizes to a different stored value cannot slip past the lock.
+      const same =
+        (dto.clientId === undefined || dto.clientId.trim() === current.clientId) &&
+        (dto.authorizationUrl === undefined ||
+          (await assertPublicHttps(dto.authorizationUrl)) === current.authorizationUrl) &&
+        (dto.tokenUrl === undefined || (await assertPublicHttps(dto.tokenUrl)) === current.tokenUrl);
+      if (!same) {
+        throw new ConflictException(
+          'Everyone is required to sign in through this method, so its client ID and addresses are locked. ' +
+            'Turn the requirement off first, change them, have people sign in once, then turn it back on.',
+        );
+      }
+    }
+    let domain: string | null | undefined;
+    if (dto.domain !== undefined) {
+      domain = dto.domain?.trim().toLowerCase() || null;
+      if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+        throw new BadRequestException('Enter a domain such as example.org.');
+      }
+    }
+    await this.keycloak.updateOidcProvider(target, {
+      ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() } : {}),
+      ...(dto.clientId !== undefined ? { clientId: dto.clientId.trim() } : {}),
+      ...(dto.clientSecret !== undefined ? { clientSecret: dto.clientSecret } : {}),
+      ...(dto.authorizationUrl !== undefined
+        ? { authorizationUrl: await assertPublicHttps(dto.authorizationUrl) }
+        : {}),
+      ...(dto.tokenUrl !== undefined ? { tokenUrl: await assertPublicHttps(dto.tokenUrl) } : {}),
+      ...(domain !== undefined ? { domain } : {}),
+      ...(dto.defaultRole !== undefined ? { defaultRole: dto.defaultRole } : {}),
+    });
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'oidc',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: {
+        op: 'update',
+        // Names only, never values: the secret is not written anywhere.
+        changed: Object.entries(dto)
+          .filter(([, v]) => v !== undefined)
+          .map(([k]) => k),
+      },
+    });
+    return this.keycloak.getOidcProvider(target);
+  }
+
+  /** Groups the provider reported at sign-in, newest first, with any name an admin gave them. */
+  @Get('oidc/:alias/groups-seen')
+  async groupsSeen(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    const target = assertAlias(alias);
+    const rows = await this.prisma.providerGroupSeen.findMany({
+      where: { orgId: user.orgId, alias: target },
+      orderBy: { lastSeen: 'desc' },
+      take: 500,
+    });
+    return {
+      groups: rows.map((r) => ({ id: r.groupId, label: r.label, lastSeen: r.lastSeen.toISOString() })),
+    };
+  }
+
+  /** Give a provider group id a friendly name. An empty name clears it. */
+  @Put('oidc/:alias/groups-seen/:groupId')
+  async nameGroup(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Param('groupId') groupId: string,
+    @Body() dto: GroupLabelDto,
+  ) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    const label = dto.label.trim();
+    const res = await this.prisma.providerGroupSeen.updateMany({
+      where: { orgId: user.orgId, alias: target, groupId },
+      data: { label: label === '' ? null : label },
+    });
+    if (res.count === 0) throw new BadRequestException('That group has not been seen in a sign-in yet.');
+    return { id: groupId, label: label === '' ? null : label };
+  }
+
   @Post('oidc/discover')
   async discover(@Body() dto: DiscoverOidcDto) {
     return discoverOidc(dto.url);

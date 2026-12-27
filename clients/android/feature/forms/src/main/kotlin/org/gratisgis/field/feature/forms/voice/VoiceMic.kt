@@ -2,6 +2,8 @@
 package org.gratisgis.field.feature.forms.voice
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -23,6 +25,28 @@ class VoiceMic(private val context: Context) {
 
   /** The last few things heard and what was done with them, newest first. */
   val lines = mutableStateListOf<String>()
+
+  /**
+   * What is being said right now, as the recognizer hears it. For the screen only: it is never acted on, never stored
+   * and never logged, and it is cleared the moment the phrase is final.
+   */
+  var partial by mutableStateOf<String?>(null)
+    private set
+
+  /**
+   * A phrase that was not a command, shown for a moment so the person sees what the phone heard and then cleared.
+   * Like [partial] it is never stored or logged: people talk near their phones.
+   */
+  var notCommand by mutableStateOf<String?>(null)
+    private set
+  private val main = Handler(Looper.getMainLooper())
+  private val clearNotCommand = Runnable { notCommand = null }
+
+  fun showNotCommand(text: String?) {
+    main.removeCallbacks(clearNotCommand)
+    notCommand = text?.takeIf { it.isNotBlank() }
+    if (notCommand != null) main.postDelayed(clearNotCommand, NOT_COMMAND_MS)
+  }
 
   /** Who gets what is heard. Null: nobody is in front, so it is dropped. */
   @Volatile var handler: ((Heard) -> Unit)? = null
@@ -53,10 +77,12 @@ class VoiceMic(private val context: Context) {
     if (released || loop != null) return active
     val l = SpeechLoop(
       context = context,
-      hints = hints,
+      hints = { hints },
+      onPartial = { partial = it },
       onHeard = { heard -> handler?.invoke(heard) },
       onStatus = { s ->
         status = s
+        if (s != SpeechStatus.Hearing) partial = null
         if (s == SpeechStatus.Unavailable || s == SpeechStatus.NoPermission || s == SpeechStatus.NoLanguagePack || s == SpeechStatus.NeedsSignal) {
           loop?.stop()
           loop = null
@@ -76,16 +102,16 @@ class VoiceMic(private val context: Context) {
     loop = null
     active = false
     status = null
+    partial = null
+    showNotCommand(null)
   }
 
   /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */
   fun setHints(next: List<String>) {
     if (next == hints) return
     hints = next
-    if (loop != null) {
-      stop()
-      start()
-    }
+    // The recognizer is not rebuilt: the next listen reads the new words, and an open one is started again now.
+    loop?.refresh()
   }
 
   fun addLine(text: String) {
@@ -137,3 +163,6 @@ class CarriedWords {
     if (ready) text = null
   }
 }
+
+/** How long a phrase that was not a command stays on screen. */
+private const val NOT_COMMAND_MS = 3_000L

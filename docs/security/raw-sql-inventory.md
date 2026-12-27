@@ -16,7 +16,7 @@ builds on it.
 
 ## Totals
 
-**459 sites** in 92 files. The guard counts the same 459.
+**460 sites** in 92 files. The guard counts the same 460.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
@@ -27,7 +27,7 @@ builds on it.
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 228 |
-| system | 137 |
+| system | 138 |
 | external | 9 |
 | org-scoped | 30 |
 | user-scoped | 0 |
@@ -480,7 +480,8 @@ the statement they set up.
 | 153 | `featureserver/featureserver-query.service.ts:333` | raw | `distinct` | none (column alias) | none | **system** | ORDER BY of the fixed `d<n>` aliases. |
 | 154 | `featureserver/featureserver-query.service.ts:334` | prisma | `distinct` | feature_oid, observation | as row 137 | **item-scoped** | As row 137. |
 | 155 | `feedback/feedback.service.ts:122` | prisma | `submit` | none (advisory lock) | hash of the client IP | **system** | Anonymous feedback rate limit lock. Reads no table. |
-| 156 | `forms/forms.service.ts:405` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
+| 156 | `forms/forms.service.ts:454` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
+| 156a | `forms/forms.service.ts:859` | prisma | `idsWithHistory` | observation | scope from the linked layer id and sublayer key of a live form; entity ids derived from a submission id | **system** | Repair pass only (leader cron). Reads which repeat entry rows the layer has ever recorded, a delete included, so the repair writes only rows that never existed. No data returned beyond the ids. |
 | 157 | `geocoding/geocoder-indexes.ts:46` | prisma | `dropGeocoderIndexes` | pg_indexes (catalog); the drops go through gg_drop_observation_index (row 298) | `itemId` prefix | **item-scoped** | ItemsService.tearDownItemBackingStorage: user purge (items.get + canAdmin) or TrashPurgeService (system). |
 | 159 | `geocoding/geocoding.service.ts:343` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |
 | 160 | `geocoding/geocoding.service.ts:344` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |

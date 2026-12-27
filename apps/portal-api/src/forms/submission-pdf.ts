@@ -16,6 +16,8 @@ import path from 'node:path';
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument } from 'pdf-lib';
 
+import { RETAINED_KEY } from './submission-orphans';
+
 const PAGE_W = 612;
 const PAGE_H = 792;
 const MARGIN = 54;
@@ -64,7 +66,10 @@ export function formatSubmissionReceipt(args: {
       lines.push({ label, value: formatValue(response[id]) });
     }
     for (const [key, value] of Object.entries(response)) {
-      if (used.has(key) || key.startsWith('_')) continue;
+      // The answers kept from removed questions are for the form owner on
+      // the Responses page, never printed: skipped by name here, so the
+      // underscore rule below is not the only thing keeping them out.
+      if (used.has(key) || key === RETAINED_KEY || key.startsWith('_')) continue;
       lines.push({ label: key, value: formatValue(value) });
     }
   }

@@ -474,7 +474,7 @@ jobs:
   recovery-integration:
     name: Keycloak reset and maintenance gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -520,6 +520,16 @@ jobs:
 
       - name: Disabled user refresh text against a real Keycloak
         run: bash infra/user-disabled.kc.test.sh
+
+      - name: Set up pnpm for the portal account check
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Portal account and install step against a real Keycloak
+        run: |
+          pnpm install --frozen-lockfile --filter @gratis-gis/portal-api...
+          pnpm --filter "@gratis-gis/portal-api^..." build
+          pnpm --filter @gratis-gis/portal-api exec prisma generate
+          bash infra/portal-account.kc.test.sh
 
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This

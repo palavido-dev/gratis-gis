@@ -6,6 +6,7 @@ import { SignOutButton } from '@/components/user-menu';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { AvatarEditor } from './avatar-editor';
+import { PasswordActions } from './password-actions';
 import { ProfileIdentityForm } from './profile-identity-form';
 
 interface Me {
@@ -18,6 +19,8 @@ interface Me {
   orgName: string | null;
   orgRole: string;
   avatarUrl: string | null;
+  /** Alias of the provider this session signed in through; none for a portal password. */
+  signedInVia?: string | null;
 }
 
 export async function generateMetadata() {
@@ -71,6 +74,8 @@ export default async function ProfilePage() {
           email: me.email,
         }}
       />
+
+      {me.signedInVia ? null : <PasswordActions />}
 
       <section className="mt-8 space-y-3 rounded-lg border border-border bg-surface-1 p-4 shadow-card">
         <p className="text-xs font-medium uppercase tracking-wide text-muted">

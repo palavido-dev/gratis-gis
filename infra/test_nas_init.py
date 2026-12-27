@@ -26,6 +26,27 @@ class NasInitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load()
 
+    def test_sign_in_claims_are_the_same_in_every_copy(self):
+        """nas-init, reconcile-sign-in.py and the portal's own ensureClientClaim must agree."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        mine = {m["name"]: m for m in self.mod.sign_in_claim_mappers()}
+        self.assertEqual(mine, rec.CLAIMS)
+        ts = (
+            Path(__file__).resolve().parent.parent
+            / "apps/portal-api/src/admin/keycloak-admin.service.ts"
+        ).read_text()
+        for body in rec.CLAIMS.values():
+            self.assertIn(body["protocolMapper"], ts)
+            for key, value in body["config"].items():
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] == "idp_groups":
+                    continue  # the TS fills these in from the attribute name
+                self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
+
+
     def test_password_is_printed_only_on_first_boot(self):
         values = {
             "PUBLIC_URL": "http://192.168.1.20:8080",
@@ -456,10 +477,33 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertTrue(groups["multivalued"])
 
     def test_reports_nothing_to_do(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
         result = self.run_filter(
-            {"attributes": [{"name": "org"}, {"name": "org_role"}, {"name": "idp_groups"}]}
+            {
+                "attributes": [
+                    {"name": "org", "permissions": admin_only},
+                    {"name": "org_role", "permissions": admin_only},
+                    {"name": "idp_groups", "permissions": admin_only},
+                ]
+            }
         )
         self.assertEqual(result.returncode, 3)
+
+    def test_puts_open_permissions_right(self):
+        # Organization and role are shown to administrators only.
+        result = self.run_filter(
+            {
+                "attributes": [
+                    {"name": "org", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}},
+                    {"name": "org_role", "permissions": {"view": ["admin", "user"], "edit": ["admin"]}},
+                    {"name": "idp_groups"},
+                ]
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
+        for name in ("org", "org_role", "idp_groups"):
+            self.assertEqual(attrs[name]["permissions"], {"view": ["admin"], "edit": ["admin"]}, name)
 
     def test_deploy_and_restore_patch_the_schema(self):
         for name in ("deploy.sh", "restore-golden.sh"):

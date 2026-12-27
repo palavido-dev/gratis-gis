@@ -3,6 +3,7 @@
     <!-- A hands-free voice session keeps listening when the app is not on screen: a foreground service of type microphone, started from the visible app. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Voice answers: lets the app see the phone's speech recognition service (Android 11 and later). -->
     <queries>

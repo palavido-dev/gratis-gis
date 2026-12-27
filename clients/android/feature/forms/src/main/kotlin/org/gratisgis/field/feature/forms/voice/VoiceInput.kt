@@ -50,6 +50,9 @@ class VoiceInputState internal constructor(private val mic: VoiceMic, private va
   /** The last few things heard and what was done with them, newest first. */
   val lines: List<String> get() = mic.lines
 
+  /** What is being said right now (screen only, never stored or logged), or null. */
+  val partial: String? get() = mic.partial
+
   fun toggle() = toggle.invoke()
 }
 
@@ -236,6 +239,7 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
         modifier = Modifier.testTag("form.voice.status"),
       )
     }
+    state.partial?.let { Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.voice.heard")) }
     state.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
   }
 }

@@ -7,7 +7,12 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
-import { collectionWriteGrant, type CollectionGrantDeps, type CollectionWriteGrant } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  type CollectionGrantDeps,
+  type CollectionWriteGrant,
+} from './collection-grant.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 
 /** What the caller may do on one layer through a data collection. */
@@ -21,6 +26,11 @@ export interface LayerFieldAccess {
   editRows: 'all' | 'own';
   /** Where the right comes from: the layer's own sharing or the collection's. */
   via: 'layer' | 'collection' | 'none';
+  /**
+   * The collection's map shows the layer as view only, so nothing can be written to it through the
+   * collection, whatever the caller's own access to the layer is. Absent otherwise.
+   */
+  viewOnly?: true;
 }
 
 export interface CollectionFieldAccess {
@@ -208,6 +218,12 @@ export async function collectionFieldAccess(
         continue;
       }
       const policy = l.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows';
+      // A collection that follows the map's marks writes only to layers its map marks editable, for
+      // everyone, including people who could edit the layer on their own.
+      if (!collectorView && (await collectionLayerViewOnly(deps, user, collectionId, id, l.id).catch(() => false))) {
+        layers.push({ dataLayerId: id, layerKey: l.id, ...NONE, via: layerEdit ? 'layer' : 'none', viewOnly: true });
+        continue;
+      }
       if (layerEdit) {
         const scope = await deps.sharing.featureScopeFor(user, item, shares, { action: 'edit', layerPolicy: policy });
         layers.push({
