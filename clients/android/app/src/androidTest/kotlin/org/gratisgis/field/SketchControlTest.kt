@@ -68,6 +68,9 @@ class SketchControlTest {
   private fun openAndDraw() {
     compose.onNodeWithTag("form.sketch.open.s").performClick()
     waitFor("form.sketch.canvas.s")
+    // The canvas ignores touches until the picture behind it has loaded, and Done stays off until then: a slow runner
+    // would otherwise lose the stroke, and Done would have nothing to save.
+    compose.waitUntil(15_000) { runCatching { compose.onNodeWithTag("form.sketch.done.s").assertIsEnabled() }.isSuccess }
     compose.onNodeWithTag("form.sketch.canvas.s").performTouchInput {
       down(Offset(width * 0.1f, height * 0.1f))
       moveTo(Offset(width * 0.5f, height * 0.5f))
