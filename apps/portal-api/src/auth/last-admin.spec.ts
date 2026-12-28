@@ -68,30 +68,39 @@ describe('lowerAdminUnlessLast', () => {
 });
 
 describe('withAdminFloor', () => {
-  // The count here sees active admins, as the real query does.
-  const floorDb = (roles: Record<string, string>) => {
+  // The count sees active admins other than the one named, as the real query does.
+  const floorDb = (roles: Record<string, string>, org: Record<string, unknown> = {}) => {
     let chain: Promise<unknown> = Promise.resolve();
     const user = {
-      count: jest.fn(async () => Object.values(roles).filter((r) => r === 'admin').length),
+      count: jest.fn(async ({ where }: { where: { id: { not: string } } }) =>
+        Object.entries(roles).filter(([id, r]) => r === 'admin' && id !== where.id.not).length,
+      ),
       update: jest.fn(async ({ where, data }: { where: { id: string }; data: { orgRole: string } }) => {
         await new Promise((r) => setTimeout(r, 5));
         roles[where.id] = data.orgRole;
         return {};
       }),
     };
+    const organization = { findFirst: jest.fn(async () => ({ signInProviderOnly: null, breakGlassUserId: null, ...org })) };
     return {
       user,
+      organization,
       $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
-        const run = chain.then(() => fn({ $queryRaw: async () => [], user }));
+        const run = chain.then(() => fn({ $queryRaw: async () => [], user, organization }));
         chain = run.catch(() => undefined);
         return run;
       },
     };
   };
-  const lowerTo = (db: ReturnType<typeof floorDb>, id: string) =>
-    withAdminFloor(db as never, { orgId: 'o', guard: true }, (tx) =>
+  const lowerTo = (db: ReturnType<typeof floorDb>, id: string, username = id) =>
+    withAdminFloor(db as never, { orgId: 'o', guard: true, target: { id, username }, protectEmergency: true }, (tx) =>
       tx.user.update({ where: { id }, data: { orgRole: 'viewer' } }),
     );
+  const saved = process.env.GRATIS_BREAK_GLASS_USER;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.GRATIS_BREAK_GLASS_USER;
+    else process.env.GRATIS_BREAK_GLASS_USER = saved;
+  });
 
   it('lets one of two admins be lowered and refuses the other, even at the same moment', async () => {
     const roles: Record<string, string> = { a: 'admin', b: 'admin' };
@@ -108,7 +117,42 @@ describe('withAdminFloor', () => {
 
   it('counts nothing and still writes when the guard is off', async () => {
     const db = floorDb({ a: 'viewer' });
-    await withAdminFloor(db as never, { orgId: 'o', guard: false }, async () => undefined);
+    await withAdminFloor(db as never, { orgId: 'o', guard: false, target: { id: 'a' } }, async () => undefined);
     expect(db.user.count).not.toHaveBeenCalled();
+    expect(db.organization.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('with the provider required, counts only admins who signed in through it and leaves the emergency admin out', async () => {
+    const db = floorDb({ a: 'admin', b: 'admin', e: 'admin' }, { signInProviderOnly: 'entra', breakGlassUserId: 'e' });
+    await lowerTo(db, 'a');
+    expect(db.user.count.mock.calls[0]![0]).toMatchObject({
+      where: { orgId: 'o', lastProviderAlias: 'entra', NOT: { id: 'e' } },
+    });
+  });
+
+  it('with the provider required, refuses when the only other admin has not signed in through it', async () => {
+    const db = floorDb({ a: 'admin' }, { signInProviderOnly: 'entra', breakGlassUserId: 'e' });
+    await expect(lowerTo(db, 'a')).rejects.toThrow('last admin who can sign in through the provider');
+  });
+
+  it('refuses to take the emergency admin away while the provider is required', async () => {
+    const roles: Record<string, string> = { a: 'admin', b: 'admin', e: 'admin' };
+    const db = floorDb(roles, { signInProviderOnly: 'entra', breakGlassUserId: 'e' });
+    await expect(lowerTo(db, 'e')).rejects.toThrow('Pick another emergency admin first, or turn off the requirement.');
+    expect(roles.e).toBe('admin');
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it('protects the emergency admin named by the operator the same way', async () => {
+    process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
+    const db = floorDb({ a: 'admin', r: 'admin' }, { signInProviderOnly: 'entra' });
+    await expect(lowerTo(db, 'r', 'rescue')).rejects.toThrow('Pick another emergency admin first');
+  });
+
+  it('lets the emergency admin be changed when the provider is not required', async () => {
+    const roles: Record<string, string> = { a: 'admin', e: 'admin' };
+    const db = floorDb(roles, { signInProviderOnly: null, breakGlassUserId: 'e' });
+    await lowerTo(db, 'e');
+    expect(roles.e).toBe('viewer');
   });
 });

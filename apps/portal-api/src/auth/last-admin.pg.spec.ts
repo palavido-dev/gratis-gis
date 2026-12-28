@@ -106,7 +106,7 @@ d('last-admin guard on Postgres with the lock on', () => {
     await reset([[ids(1), ORG, 'admin'], [ids(2), ORG, 'admin']]);
     const demote = (id: string) =>
       runAsSystem('auth-sync', () =>
-        withAdminFloor(prisma, { orgId: ORG, guard: true }, (tx) =>
+        withAdminFloor(prisma, { orgId: ORG, guard: true, target: { id } }, (tx) =>
           tx.user.update({ where: { id }, data: { orgRole: 'viewer' } }),
         ),
       );
