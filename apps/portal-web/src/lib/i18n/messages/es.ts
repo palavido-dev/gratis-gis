@@ -5374,6 +5374,7 @@ export const es: Partial<CatalogShape> = {
     rcMisconfigured: 'La comprobación no funciona: a las personas se les responde "no se puede consultar al proveedor". Introduzca el secreto de cliente actual de la aplicación de inicio de sesión. Nadie queda bloqueado, y volver a iniciar sesión siempre funciona.',
     rcPhoneWarn: 'Las apps de teléfono antiguas pueden mostrar solo "sesión caducada" cuando alguien debe volver a iniciar sesión, y necesitan que cierre e inicie sesión a mano hasta que se actualicen.',
     rcReenable: 'Volver a activar a alguien en el proveedor no reactiva su cuenta del portal. Un administrador lo hace en Usuarios.',
+    rcClearTokens: "Eliminar también los tokens del proveedor que el portal guarda para este método",
     poTitle: 'Exigir su proveedor de identidad',
     poIntro: 'Actívelo para que todos inicien sesión con un único método, por ejemplo el Microsoft Entra ID de su empresa. Una contraseña del portal deja de funcionar, así que no se pueden saltar la verificación en dos pasos ni las reglas de acceso de su proveedor.',
     poChoose: 'Método de inicio de sesión obligatorio',

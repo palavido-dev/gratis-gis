@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Optional, Param, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Logger, Optional, Param, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
@@ -27,6 +27,8 @@ class ProviderCheckDto {
   @IsOptional() @IsInt() @Min(LIMIT_MIN_HOURS) @Max(LIMIT_MAX_HOURS) limitHours?: number | null;
   /** The sign-in app's client secret, entered once so the portal can ask the provider. Never returned. */
   @IsOptional() @IsString() @MinLength(1) @MaxLength(2048) clientSecret?: string;
+  /** Only with `enabled: false`: also delete the provider tokens the portal holds for this method. */
+  @IsOptional() @IsBoolean() clearStoredTokens?: boolean;
 }
 
 /**
@@ -38,6 +40,8 @@ class ProviderCheckDto {
 @UseGuards(AdminGuard, OperatorOrgGuard)
 @Controller('admin/security/oidc/:alias/recheck')
 export class AdminProviderCheckController {
+  private readonly log = new Logger(AdminProviderCheckController.name);
+
   constructor(
     private readonly keycloak: KeycloakAdminService,
     private readonly prisma: PrismaService,
@@ -136,6 +140,15 @@ export class AdminProviderCheckController {
           `Could not set up the sign-in method to be checked (${e instanceof Error ? e.message : 'unknown'}).`,
         );
       }
+    }
+    // Switching off: Keycloak stops keeping this provider's tokens, and the admin may also drop the portal's copies.
+    // A failure here never blocks turning the check off.
+    const wasOn = (await this.settings.forAlias(user.orgId, target)).enabled;
+    if (!dto.enabled && wasOn) {
+      await this.check.releaseProvider(target).catch((e) => this.log.warn(`Could not stop Keycloak storing tokens: ${String(e)}`));
+    }
+    if (!dto.enabled && dto.clearStoredTokens === true) {
+      await this.check.deleteTokens(user.orgId, target);
     }
     // Leaving the limit out keeps what was saved (or keeps "not chosen"); null means no limit.
     const before = await this.settings.forAlias(user.orgId, target);

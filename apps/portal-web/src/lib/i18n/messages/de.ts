@@ -5400,6 +5400,7 @@ export const de: Partial<CatalogShape> = {
     rcMisconfigured: 'Die Prüfung funktioniert nicht: Personen erhalten die Antwort "Anbieter nicht erreichbar". Geben Sie das aktuelle Client-Geheimnis der Anmelde-App ein. Niemand wird ausgesperrt, und erneutes Anmelden funktioniert immer.',
     rcPhoneWarn: 'Ältere Handy-Apps zeigen bei einer nötigen erneuten Anmeldung evtl. nur "Sitzung abgelaufen" und verlangen, dass sich die Person von Hand ab- und anmeldet, bis die Apps aktualisiert sind.',
     rcReenable: 'Wenn Sie jemanden beim Anbieter wieder einschalten, wird das Portalkonto nicht wieder eingeschaltet. Das erledigt ein Admin unter Benutzer.',
+    rcClearTokens: "Auch die Anbieter-Token löschen, die das Portal für diese Methode speichert",
     poTitle: 'Ihren Identitätsanbieter vorschreiben',
     poIntro: 'Schalten Sie dies ein, damit sich alle über eine Anmeldemethode anmelden, zum Beispiel über Microsoft Entra ID Ihres Unternehmens. Ein Portal-Passwort funktioniert dann nicht mehr, sodass die Zwei-Faktor-Anmeldung und die Zugriffsregeln Ihres Anbieters nicht umgangen werden können.',
     poChoose: 'Anmeldemethode, die alle nutzen müssen',

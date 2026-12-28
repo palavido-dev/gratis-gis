@@ -54,6 +54,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [noLimit, setNoLimit] = useState(initial ? initial.limitHours === null : false);
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
   const [limitTouched, setLimitTouched] = useState(false);
+  const [clearTokens, setClearTokens] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -92,6 +93,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     const body: Record<string, unknown> = { enabled };
     if (limitTouched || state?.limitSaved === true) body.limitHours = noLimit ? null : Number.parseInt(hours, 10);
     if (secret.trim() !== '') body.clientSecret = secret.trim();
+    if (!enabled && state?.enabled === true && clearTokens) body.clearStoredTokens = true;
     const res = await fetch(base, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -102,6 +104,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       adopt((await res.json()) as ProviderRecheckState);
       setSecret('');
       setChangeSecret(false);
+      setClearTokens(false);
       setMessage({ ok: true, text: t('adminSecurity.rcSaved') });
       return;
     }
@@ -149,6 +152,12 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
         </p>
       )}
       <p className="mt-2 text-xs text-muted">{t('adminSecurity.rcStoredNote')}</p>
+      {state.enabled && !enabled ? (
+        <label className="mt-2 flex items-center gap-2 text-sm text-ink-0">
+          <input type="checkbox" checked={clearTokens} onChange={(e) => setClearTokens(e.target.checked)} />
+          {t('adminSecurity.rcClearTokens')}
+        </label>
+      ) : null}
 
       <details className="mt-3">
         <summary className="cursor-pointer text-sm text-ink-0">{t('adminSecurity.rcAdvanced')}</summary>

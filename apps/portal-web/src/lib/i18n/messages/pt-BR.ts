@@ -5377,6 +5377,7 @@ export const ptBR: Partial<CatalogShape> = {
     rcMisconfigured: 'A verificação não está funcionando: as pessoas recebem a resposta "não foi possível consultar o provedor". Informe o segredo do cliente atual do aplicativo de login. Ninguém fica bloqueado, e entrar de novo sempre funciona.',
     rcPhoneWarn: 'Apps de celular antigos podem mostrar apenas "sessão expirada" quando alguém precisa entrar de novo, e a pessoa precisa sair e entrar à mão até os apps serem atualizados.',
     rcReenable: 'Reativar alguém no provedor não reativa a conta do portal. Um administrador faz isso em Usuários.',
+    rcClearTokens: "Excluir também os tokens do provedor que o portal guarda para este método",
     poTitle: 'Exigir seu provedor de identidade',
     poIntro: 'Ative para que todos entrem por um único método, por exemplo o Microsoft Entra ID da sua empresa. Uma senha do portal deixa de funcionar, então a verificação em duas etapas e as regras de acesso do seu provedor não podem ser contornadas.',
     poChoose: 'Método de entrada obrigatório',

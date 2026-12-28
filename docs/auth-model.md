@@ -286,8 +286,11 @@ supported.
   `provider_check_secret`, both covered by key rotation. Turning the check on
   also means Keycloak's own database holds the providers' tokens for the people
   who sign in (stored tokens must be on for the portal to capture them), so
-  encrypt Keycloak's disk and its backups. Switching the check off does not
-  clear the tokens Keycloak already stored.
+  encrypt Keycloak's disk and its backups. Switching the check off turns Keycloak's
+  token storage off for the method and can delete the portal's own copies; tokens
+  Keycloak already stored are not deleted by the portal. Keep the method's scopes
+  minimal (openid, email, profile and offline_access): any extra scope, such as
+  mail access, would end up in a token every signed-in person can read.
 - People who own an API key but have no captured token cannot be checked; the
   panel counts them. Reaching one of them needs the person to sign in once
   through the provider after the check is on.

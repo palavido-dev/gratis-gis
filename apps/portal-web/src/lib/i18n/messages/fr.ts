@@ -5389,6 +5389,7 @@ export const fr: Partial<CatalogShape> = {
     rcMisconfigured: 'La vérification ne fonctionne pas : les personnes reçoivent la réponse « fournisseur injoignable ». Saisissez le secret client actuel de l\'application de connexion. Personne n\'est bloqué, et se reconnecter fonctionne toujours.',
     rcPhoneWarn: 'Les anciennes applications mobiles peuvent n\'afficher que « session expirée » quand quelqu\'un doit se reconnecter, et il faut se déconnecter puis se reconnecter à la main jusqu\'à leur mise à jour.',
     rcReenable: 'Réactiver quelqu\'un chez le fournisseur ne réactive pas son compte du portail. Un administrateur le fait dans Utilisateurs.',
+    rcClearTokens: "Supprimer aussi les jetons du fournisseur que le portail conserve pour cette méthode",
     poTitle: 'Exiger votre fournisseur d\'identité',
     poIntro: 'Activez cette option pour que tout le monde se connecte par une seule méthode, par exemple le Microsoft Entra ID de votre entreprise. Un mot de passe du portail ne fonctionne alors plus, et la double authentification et les règles d\'accès de votre fournisseur ne peuvent pas être contournées.',
     poChoose: 'Méthode de connexion obligatoire',

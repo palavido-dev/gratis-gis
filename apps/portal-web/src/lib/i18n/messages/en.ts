@@ -5769,6 +5769,7 @@ export const en = {
     rcMisconfigured: 'The check is not working: people are being answered "cannot ask the provider". Enter the sign-in app\'s current client secret. Nobody is locked out, and signing in again always works.',
     rcPhoneWarn: 'Older phone apps may show a plain "session expired" when someone must sign in again, and need them to sign out and in by hand until the apps are updated.',
     rcReenable: 'Turning someone back on at the provider does not turn their portal account back on. An admin does that in Users.',
+    rcClearTokens: "Also delete the provider tokens the portal holds for this method",
     poTitle: 'Require your identity provider',
     poIntro: 'Turn this on so everyone signs in through one sign-in method, such as your company\'s Microsoft Entra ID. A portal password then stops working, so your provider\'s two-step sign-in and access rules cannot be skipped.',
     poChoose: 'Sign-in method everyone must use',
