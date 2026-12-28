@@ -390,3 +390,25 @@ a.portal-next:hover,
   background: var(--portal-surface-0) !important;
   border-color: var(--portal-accent) !important;
 }
+
+/* Language selector (shown once the realm has languages): sits under the
+ * page title with room around it and looks like the other fields. */
+.pf-v5-c-login__main-header-utilities {
+  margin: 0.5rem 0 1rem;
+}
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderColor: var(--portal-border);
+  background: var(--portal-surface-1);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pf-v5-c-login__main-header-utilities select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 0.75rem;
+  color: var(--portal-ink-0);
+  background-color: transparent;
+  border: 1px solid var(--portal-border);
+  border-radius: 8px;
+  font: inherit;
+}

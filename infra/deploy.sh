@@ -974,14 +974,15 @@ if rows:
   echo "Reconciling sign-in claims and the account page..."
   if python3 infra/keycloak/reconcile-sign-in.py \
       --kcadm "docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh"; then
-    echo "  sign-in claims and account page are in order."
+    echo "  sign-in claims, account page and languages are in order."
   else
     # A warning, not a stop: the portal itself works, and stopping would block
     # an upgrade for a feature most installs do not use. Admin > Sign-in
     # refuses with a message naming this command until it has run, and
     # doctor.sh reports it.
-    echo "WARN: the sign-in claims and the account page are NOT in order (see above). Admin > Sign-in group roles and" >&2
-    echo "      'Require your identity provider' will not work until this runs:" >&2
+    echo "WARN: a sign-in step did not finish (see above): the sign-in claims, the account page or the languages." >&2
+    echo "      Until the claims and the account page are done, Admin > Sign-in group roles and" >&2
+    echo "      'Require your identity provider' will not work. To run the steps again:" >&2
     echo "      python3 infra/keycloak/reconcile-sign-in.py --kcadm \"docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh\"" >&2
   fi
 fi

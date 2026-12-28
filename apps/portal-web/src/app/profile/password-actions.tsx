@@ -2,7 +2,7 @@
 'use client';
 
 import { signIn } from 'next-auth/react';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 
 /**
  * Change password and authenticator app, for people who sign in with a
@@ -12,8 +12,9 @@ import { useT } from '@/lib/i18n/locale-context';
  */
 export function PasswordActions() {
   const t = useT();
+  const locale = useLocale();
   const start = (action: 'UPDATE_PASSWORD' | 'CONFIGURE_TOTP') => {
-    void signIn('keycloak', { callbackUrl: '/profile' }, { kc_action: action });
+    void signIn('keycloak', { callbackUrl: '/profile' }, { kc_action: action, ui_locales: locale });
   };
   const button =
     'inline-flex h-9 items-center rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 shadow-card hover:bg-surface-2';
