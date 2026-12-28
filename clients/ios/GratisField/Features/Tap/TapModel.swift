@@ -37,6 +37,8 @@ struct TapConfirm: Equatable {
 final class TapModel: ObservableObject {
     @Published private(set) var buttons: [TapButton] = []
     @Published private(set) var loaded = false
+    /// Buttons on a layer this person may not add to: shown as unavailable, never tapped into a refused record.
+    @Published private(set) var noAdd: Set<String> = []
     @Published private(set) var busy = false
     /// Why a tap did not save, or that a coarse fix was saved with a warning.
     @Published private(set) var message: String?
@@ -77,8 +79,20 @@ final class TapModel: ObservableObject {
     }
 
     func load() async {
-        buttons = TapBoard.buttons(dataJson: await ownCollection()?.dataJson)
+        let board = TapBoard.buttons(dataJson: await ownCollection()?.dataJson)
+        var refused = Set<String>()
+        for b in board where !(await mayAdd(b)) { refused.insert(b.id) }
+        buttons = board
+        noAdd = refused
         loaded = true
+    }
+
+    /// The layer's own Add setting with this person's stored answer laid over it, the same as every other Add control.
+    private func mayAdd(_ button: TapButton) async -> Bool {
+        guard let layer = try? await db.layers(collectionId: collectionId)
+            .first(where: { $0.dataLayerId == button.dataLayerId && $0.layerKey == button.layerKey }) else { return true }
+        let lowered = await CollectionFieldAccess.lowerAdd(db: db, collectionId: collectionId, scope: await scope(), layers: [layer])
+        return lowered.first?.addable ?? true
     }
 
     /// The collection's copy on this phone when it belongs to the signed-in account on this portal, else nil.
@@ -123,6 +137,7 @@ final class TapModel: ObservableObject {
             .first(where: { $0.dataLayerId == button.dataLayerId && $0.layerKey == button.layerKey }) else {
             return String(format: String(localized: "tap_layer_gone"), button.label)
         }
+        guard await mayAdd(button) else { return String(localized: "tap_no_add") }
         guard let fix = location.fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else {
             return String(localized: "tap_need_fix")
         }
