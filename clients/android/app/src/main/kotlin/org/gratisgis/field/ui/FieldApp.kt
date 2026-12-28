@@ -933,7 +933,7 @@ private fun MapTab(
   val shownDownloadJob = app.offlineJobs.jobs.collectAsStateWithLifecycle().value.let { m -> shownCollection?.let { m[it] } }
   // Moves only when a download of the shown collection ends well. A start, a failure or a dismissed card must not
   // re-read the portal's list: a failed fetch would drop the collection and move the map under a drawing.
-  var downloadFinished by remember(shownCollection) { mutableStateOf(0L) }
+  var downloadFinished by remember { mutableStateOf(0L) }
   LaunchedEffect(shownDownloadJob) { shownDownloadJob?.finishedSerial()?.let { downloadFinished = it + 1 } }
   CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
