@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { roundCoord } from '@gratis-gis/form-schema';
+import { MAX_BUFFER_DISTANCE_M, roundCoord } from '@gratis-gis/form-schema';
 
 /**
  * What the server works out from a map answer (and the only place that does): today the polygon of an area buffer. The
@@ -9,30 +9,34 @@ import { roundCoord } from '@gratis-gis/form-schema';
 
 const EARTH_RADIUS_M = 6_371_008.8;
 const SIDES = 64;
-/** A buffer larger than this is not a buffer (it is wider than the planet); the answer is kept without a polygon. */
-const MAX_BUFFER_M = 20_000_000;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * The ring of an area buffer: a circle of `meters` around a point on the sphere, `SIDES` corners, counter-clockwise,
- * closed, to 7 decimal places. Null when the point or the distance cannot make one.
+ * closed, to 7 decimal places. Null when the point or the distance cannot make one: a distance of 0 or below or over the
+ * hard cap, a circle that reaches a pole, or one that crosses the antimeridian (a ring cannot be drawn across it, so
+ * such a buffer is refused rather than stored as a ring that jumps across the map).
  */
 export function bufferRing(lon: number, lat: number, meters: number): Array<[number, number]> | null {
   if (![lon, lat, meters].every(Number.isFinite)) return null;
   if (lon < -180 || lon > 180 || lat < -90 || lat > 90) return null;
-  if (meters <= 0 || meters > MAX_BUFFER_M) return null;
+  if (meters <= 0 || meters > MAX_BUFFER_DISTANCE_M) return null;
   const rad = Math.PI / 180;
   const lat1 = lat * rad;
   const lon1 = lon * rad;
   const d = meters / EARTH_RADIUS_M;
+  // A circle that holds or touches a pole has no ring around it.
+  if (Math.abs(lat) + (d * 180) / Math.PI >= 90) return null;
   const ring: Array<[number, number]> = [];
   for (let i = 0; i < SIDES; i++) {
     const bearing = (2 * Math.PI * i) / SIDES;
     const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(bearing));
     const lon2 =
       lon1 + Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
-    const lonDeg = ((((lon2 / rad + 180) % 360) + 360) % 360) - 180;
+    // Not wrapped: the point is far from a pole, so every corner is within a few degrees of the centre's longitude.
+    const lonDeg = lon2 / rad;
+    if (lonDeg < -180 || lonDeg > 180) return null;
     ring.push([roundCoord(lonDeg), roundCoord(lat2 / rad)]);
   }
   const first = ring[0];

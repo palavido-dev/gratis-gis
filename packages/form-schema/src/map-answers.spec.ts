@@ -41,13 +41,19 @@ describe('map answers are checked against their stored shapes', () => {
     expect(validate(form({ type: 'geoshape' }), { q: old }).ok).toBe(true);
     expect(validate(form({ type: 'geotrace' }), { q: [{ lat: 'x' }] }).ok).toBe(false);
     const buffer = form({ type: 'area-buffer' });
-    expect(validate(buffer, { q: { input: line, distanceMeters: 100 } }).ok).toBe(true);
+    // A line is not a buffer input any more: nothing captured one and no polygon was ever drawn for it.
+    expect(validate(buffer, { q: { input: line, distanceMeters: 100 } }).ok).toBe(false);
   });
 
   it('takes a buffer around a point and a pick as a reference', () => {
     const buffer = form({ type: 'area-buffer', maxDistanceMeters: 500 });
     expect(validate(buffer, { q: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 100 } }).ok).toBe(true);
     expect(validate(buffer, { q: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 900 } }).ok).toBe(false);
+    const at = (distanceMeters: number) => ({ q: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters } });
+    expect(validate(buffer, at(0)).ok).toBe(false);
+    expect(validate(buffer, at(-5)).ok).toBe(false);
+    expect(validate(form({ type: 'area-buffer' }), at(100_001)).ok).toBe(false);
+    expect(validate(form({ type: 'area-buffer' }), at(100_000)).ok).toBe(true);
     const pick = form({ type: 'pick-feature', sourceItemId: 'i' });
     expect(validate(pick, { q: { itemId: 'i', layerKey: 'l', featureId: 'f1' } }).ok).toBe(true);
     expect(validate(pick, { q: { itemId: 'i' } }).ok).toBe(false);

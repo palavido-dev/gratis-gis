@@ -20,15 +20,6 @@ describe('bufferRing', () => {
     }
   });
 
-  it('wraps around the date line and stays within the valid range', () => {
-    const ring = bufferRing(179.9999, 0, 50_000)!;
-    for (const [lon, lat] of ring) {
-      expect(lon).toBeGreaterThanOrEqual(-180);
-      expect(lon).toBeLessThanOrEqual(180);
-      expect(Math.abs(lat)).toBeLessThanOrEqual(90);
-    }
-  });
-
   it('makes nothing from a point or a distance that is not usable', () => {
     expect(bufferRing(200, 0, 10)).toBeNull();
     expect(bufferRing(0, 95, 10)).toBeNull();
@@ -36,6 +27,17 @@ describe('bufferRing', () => {
     expect(bufferRing(0, 0, -5)).toBeNull();
     expect(bufferRing(0, 0, Number.NaN)).toBeNull();
     expect(bufferRing(0, 0, 40_000_000)).toBeNull();
+    expect(bufferRing(0, 0, 100_001)).toBeNull();
+    expect(bufferRing(0, 0, 100_000)).not.toBeNull();
+  });
+
+  it('refuses a circle that crosses the antimeridian or reaches a pole instead of drawing a ring across the map', () => {
+    expect(bufferRing(179.99, 0, 10_000)).toBeNull();
+    expect(bufferRing(-179.99, 10, 10_000)).toBeNull();
+    expect(bufferRing(179, 0, 10_000)).not.toBeNull();
+    expect(bufferRing(0, 89.95, 10_000)).toBeNull();
+    expect(bufferRing(0, 90, 100)).toBeNull();
+    expect(bufferRing(0, 80, 10_000)).not.toBeNull();
   });
 });
 

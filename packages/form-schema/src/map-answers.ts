@@ -181,8 +181,21 @@ export function isLegacyPointList(value: unknown): boolean {
   );
 }
 
-/** A point or a line, the inputs an area buffer has accepted. v1 captures a point; a stored line stays valid. */
+/** The widest buffer the server will draw, in meters (a question's own `maxDistanceMeters` can only lower it). */
+export const MAX_BUFFER_DISTANCE_M = 100_000;
+
+/**
+ * The input of an area buffer: one point. (A line was accepted in the first draft of the shape; nothing captured one and
+ * the server never drew a polygon for it, so it is refused now rather than kept without an area.)
+ */
 export function bufferInputProblem(value: unknown): string | null {
-  if (isObject(value) && value.type === 'LineString') return lineStringProblem(value);
   return pointProblem(value);
+}
+
+/** Why a buffer distance is not usable, or null: a number above 0, at most the hard cap and the question's own limit. */
+export function bufferDistanceProblem(meters: unknown, questionMax?: number): string | null {
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters <= 0) return 'The buffer distance must be more than 0.';
+  const cap = Math.min(MAX_BUFFER_DISTANCE_M, questionMax !== undefined && questionMax > 0 ? questionMax : Infinity);
+  if (meters > cap) return `The buffer distance can be at most ${cap} meters.`;
+  return null;
 }

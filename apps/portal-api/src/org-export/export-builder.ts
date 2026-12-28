@@ -408,6 +408,9 @@ export function readmeText(args: {
     `  layers/shapefile/field-name-mapping.csv lists each short name and the original.`,
     `  A text value that was cut ends in "[cut]"; layers/shapefile/field-values-cut.csv holds`,
     `  its full text (layer, global_id, column). Use GeoPackage or GeoJSON for full names and text.`,
+    `  A path, area, buffer or route question's shape (written as WKT text in the other formats) is`,
+    `  left out of the shapefile, and the export's warnings name the questions. Use GeoPackage,`,
+    `  GeoJSON or CSV to keep it.`,
     `- The File Geodatabase is one export.gdb folder holding every layer (open it in QGIS,`,
     `  ArcGIS Pro or any GDAL tool).`,
     `- A feature layer is exported as its current state: edit history is not included.`,
@@ -583,12 +586,24 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
           files: {},
           skipped: {},
         };
+        // A shapefile column holds 254 characters and a path or an area is longer, so a shapefile leaves the shape
+        // columns out and the export says which questions it left out (the other formats keep them as text).
+        const wktHeaders = new Set(extra.filter((c) => c.kind === 'wkt').map((c) => c.header));
         const writers = new Map<FormatSink, LayerWriter>();
         for (const sink of sinks) {
           try {
+            const sinkFields =
+              sink.format === 'shapefile' && wktHeaders.size > 0
+                ? fields.filter((f) => !wktHeaders.has(f.name))
+                : fields;
+            if (sinkFields !== fields) {
+              warn(
+                `${item.title} / ${def.name}: the shapefile leaves out the shape of ${[...wktHeaders].map((h) => `"${h.replace(/ \(WKT\)$/, '')}"`).join(', ')} (too long for a shapefile column). GeoPackage, GeoJSON and CSV hold it.`,
+              );
+            }
             writers.set(
               sink,
-              await sink.open({ name: stem, geometryType: def.geometryType, fields }),
+              await sink.open({ name: stem, geometryType: def.geometryType, fields: sinkFields }),
             );
           } catch (err) {
             if (!(err instanceof LayerFormatError)) throw err;

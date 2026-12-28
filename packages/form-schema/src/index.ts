@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
+import { bufferDistanceProblem, bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
   COORD_DECIMALS,
+  MAX_BUFFER_DISTANCE_M,
   MAX_GEOMETRY_VERTICES,
   MAX_RECORD_GEOMETRY_CHARS,
   SERVER_OWNED_ANSWER_KEYS,
+  bufferDistanceProblem,
+  bufferInputProblem,
   geometryChars,
   isLegacyPointList,
   isMapQuestionType,
@@ -865,7 +868,7 @@ interface RouteQuestion extends QuestionBase {
  * polygon is derivable from a simpler input.
  *
  * Response shape:
- *   { input: GeoJSON Point | LineString; distanceMeters: number; geometry: GeoJSON Polygon }
+ *   { input: GeoJSON Point; distanceMeters: number; geometry: GeoJSON Polygon }
  *
  * Calling out the parallel to the derived_layer buffer tool: this is
  * the *form-time* version (the polygon lives in a single submission)
@@ -2440,21 +2443,17 @@ function validateType(q: Question, value: unknown): string | null {
       ) {
         return 'Capture a location and a buffer distance.';
       }
-      // v1 captures a point; a stored line stays valid.
+      // The input is one point.
       if (bufferInputProblem((value as { input: unknown }).input)) {
         return 'Capture a location and a buffer distance.';
       }
       if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
-      if (
-        q.maxDistanceMeters !== undefined &&
-        (value as { distanceMeters: number }).distanceMeters >
-          q.maxDistanceMeters
-      ) {
-        return `Buffer must be ${q.maxDistanceMeters} meters or less.`;
-      }
-      return null;
+      return bufferDistanceProblem(
+        (value as { distanceMeters: number }).distanceMeters,
+        q.maxDistanceMeters,
+      );
     }
     case 'likert': {
       if (typeof value !== 'number' || !Number.isInteger(value)) {

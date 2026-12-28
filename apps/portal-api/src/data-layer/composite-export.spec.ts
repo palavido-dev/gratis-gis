@@ -2,6 +2,7 @@
 import type { FeatureField, FeatureRecord } from '@gratis-gis/shared-types';
 import {
   compositeExportColumns,
+  mapAnswerWkt,
   formatAddress,
   formatName,
   linkedFormQuestions,
@@ -286,7 +287,7 @@ describe('composite answer export columns', () => {
       const extra = await resolve([grid], [[{ properties: props }]]);
       // The form's own row, 50 removed rows, then one column for the other 20.
       expect(extra).toHaveLength(1 + 50 + 1);
-      expect(extra[51]!.header).toBe('Grid / 20 more removed rows');
+      expect(extra[51]!.header).toBe('Grid / 20 removed rows (as JSON)');
       const json = JSON.parse(String(extra[51]!.get(props)));
       expect(Object.keys(json)).toEqual(removed.slice(50));
       expect(extra[50]!.header).toBe('Grid / old_49');
@@ -332,5 +333,50 @@ describe('composite answer export columns', () => {
       expect(found.strays.get('grid')).toEqual(['late']);
       expect(found.orphans).toEqual([]);
     });
+  });
+});
+
+describe('map answers as WKT columns', () => {
+  const line = { type: 'LineString', coordinates: [[-122.1, 47.6], [-122.2, 47.7]] };
+  const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+  it('writes a path, an area, a buffer and a route as WKT, and a buffer\'s distance as a number', () => {
+    const cols = compositeExportColumns(
+      [
+        { id: 'p', type: 'geotrace', label: 'Path' },
+        { id: 'a', type: 'geoshape', label: 'Area' },
+        { id: 'b', type: 'area-buffer', label: 'Buffer' },
+        { id: 'r', type: 'route', label: 'Route' },
+      ],
+      [],
+    );
+    expect(cols.map((c) => c.header)).toEqual(['Path (WKT)', 'Area (WKT)', 'Buffer (WKT)', 'Buffer (distance, m)', 'Route (WKT)']);
+    expect(cols.filter((c) => c.kind === 'wkt')).toHaveLength(4);
+    const props = {
+      p: line,
+      a: poly,
+      b: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 250, geometry: poly },
+      r: { waypoints: [[0, 0], [1, 1]] },
+    };
+    const get = (h: string) => cols.find((c) => c.header === h)!.get(props);
+    expect(get('Path (WKT)')).toBe('LINESTRING (-122.1 47.6, -122.2 47.7)');
+    expect(get('Area (WKT)')).toBe('POLYGON ((0 0, 1 0, 1 1, 0 0))');
+    expect(get('Buffer (WKT)')).toBe('POLYGON ((0 0, 1 0, 1 1, 0 0))');
+    expect(get('Buffer (distance, m)')).toBe(250);
+    expect(get('Route (WKT)')).toBeNull();
+  });
+
+  it('keeps the WKT column when the layer also declares a field for the question', () => {
+    const cols = compositeExportColumns([{ id: 'p', type: 'geotrace', label: 'Path' }], ['p']);
+    expect(cols.map((c) => c.header)).toEqual(['Path (WKT)']);
+  });
+
+  it('writes an old list of points as a line or a closed polygon, and nothing for no answer', () => {
+    const old = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, { lat: 5, lng: 6 }];
+    expect(mapAnswerWkt('geotrace', old)).toBe('LINESTRING (2 1, 4 3, 6 5)');
+    expect(mapAnswerWkt('geoshape', old)).toBe('POLYGON ((2 1, 4 3, 6 5, 2 1))');
+    expect(mapAnswerWkt('geoshape', old.slice(0, 2))).toBeNull();
+    expect(mapAnswerWkt('geotrace', null)).toBeNull();
+    expect(mapAnswerWkt('geotrace', 'text')).toBeNull();
   });
 });
