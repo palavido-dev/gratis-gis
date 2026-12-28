@@ -162,4 +162,7 @@
     <string name="form_record_video">Grabar vídeo</string>
     <string name="form_record_video_again">Grabar otro vídeo</string>
     <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Dijiste</string>
+    <string name="voice_not_command">Dijiste, no es un comando</string>
+    <string name="voice_just_set">recién puesto</string>
 </resources>

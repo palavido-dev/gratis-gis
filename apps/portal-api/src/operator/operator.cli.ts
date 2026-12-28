@@ -23,6 +23,10 @@ import { ArchiveImportService } from '../org-archive/archive-importer.js';
 import { runAsOrg } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { CollectionGrantReportService } from '../data-layer/collection-grant-report.service.js';
+import {
+  CollectionLayerSwitchReportService,
+  summarizeLayerSwitchReport,
+} from '../data-layer/collection-layer-switch-report.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
@@ -49,6 +53,7 @@ const USAGE = `Usage:
   operator photos:register [--apply] [--again] [--max-items <n>]
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
   operator collections:grant-report [--org <org id>]
+  operator collections:layer-switch-report [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
 
@@ -68,6 +73,12 @@ collections:grant-report lists map collections whose approved map layers the own
 reads. Open each one, check its layers and save it as the owner. A single-org install uses its only
 organization; a hosted install needs --org. Works on any install. It reads who shared the collection
 and its map from the audit, which keeps a limited time; the command says how far back it can see.
+
+collections:layer-switch-report lists, for each map collection, the layers crews can edit today and what the
+map's "Editable in field deployments" switch says for each (true, false, or missing), whether the collection
+lends on it (recorded) and how many edit shares its data layer has. It only reads and prints JSON, then a
+count. A single-org install uses its only organization; a hosted install needs --org.
+Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -120,7 +131,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -234,6 +245,32 @@ async function main(): Promise<number> {
         window.oldest
           ? `Sharing changes can be seen back to ${window.oldest.toISOString().slice(0, 10)}. The audit keeps ${window.retentionDays} days, so shares removed before that are not seen. This can miss access given in ways the log does not record.`
           : `No sharing history is recorded. The audit keeps ${window.retentionDays} days. This can miss access given in ways the log does not record.`,
+      );
+      return 0;
+    }
+    if (command === 'collections:layer-switch-report') {
+      const { values } = parseArgs({ args: rest, options: { org: { type: 'string' } } });
+      let orgId = values.org;
+      if (!orgId) {
+        if (isMultiTenant()) {
+          console.error('This install serves many organizations. Name one with --org <org id>.');
+          return 2;
+        }
+        const orgs = await app.get(PrismaService).organization.findMany({ select: { id: true }, take: 2 });
+        if (orgs.length !== 1) {
+          console.error('Could not tell which organization to report on. Name one with --org <org id>.');
+          return 2;
+        }
+        orgId = orgs[0]!.id;
+      }
+      const target = orgId;
+      const reporter = app.get(CollectionLayerSwitchReportService);
+      const rows = await runAsOrg(target, () => reporter.report(target));
+      const sum = summarizeLayerSwitchReport(rows);
+      console.log(JSON.stringify(rows, null, 2));
+      console.error(
+        `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
+          `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
       );
       return 0;
     }

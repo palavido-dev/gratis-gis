@@ -4,6 +4,8 @@ import type { FormSchema } from '@gratis-gis/form-schema';
 
 import { cleanSubmission } from './submission-clean.js';
 import {
+  assertRetiredIdsKeepType,
+  nextRetiredTypes,
   assertNoReservedQuestionIds,
   collectRetainedAnswers,
   MAX_REMOVED_BYTES,
@@ -160,9 +162,72 @@ describe('limits and reserved ids', () => {
   });
 
   it('starts a new form with no retired ids, whatever was sent', () => {
-    expect(withoutRetiredIds({ questions: [], retiredQuestionIds: ['a'] })).toEqual({
+    expect(withoutRetiredIds({ questions: [], retiredQuestionIds: ['a'], retiredQuestionTypes: { a: 'text' } })).toEqual({
       questions: [],
       retiredQuestionIds: [],
+      retiredQuestionTypes: {},
     });
+  });
+});
+
+describe('a removed question id is not given to another kind of question', () => {
+  const form = (questions: Array<{ id: string; type: string }>, extra: Record<string, unknown> = {}) => ({
+    id: 'f',
+    schemaVersion: 1,
+    title: 'F',
+    questions,
+    ...extra,
+  });
+  const before = form([{ id: 'color', type: 'select_one' }, { id: 'name', type: 'text' }]);
+  const afterRemoval = form([{ id: 'name', type: 'text' }]);
+  const saved = {
+    ...afterRemoval,
+    retiredQuestionIds: nextRetiredIds(before, afterRemoval),
+    retiredQuestionTypes: nextRetiredTypes(before, afterRemoval),
+  };
+
+  it('records the type a removed question had', () => {
+    expect(saved.retiredQuestionTypes).toEqual({ color: 'select_one' });
+  });
+
+  it('refuses a new question of another type under that id', () => {
+    const reuse = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'number' }]);
+    expect(() => assertRetiredIdsKeepType(saved, reuse)).toThrow(/Choose another id/);
+  });
+
+  it('allows the same type back, so undo and putting the question back work', () => {
+    const back = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'select_one' }]);
+    expect(() => assertRetiredIdsKeepType(saved, back)).not.toThrow();
+  });
+
+  it('refuses nothing on a form saved before the list existed', () => {
+    const old = form([{ id: 'name', type: 'text' }]);
+    expect(() => assertRetiredIdsKeepType(old, form([{ id: 'color', type: 'number' }]))).not.toThrow();
+  });
+
+  it('finds a reused id inside a group too', () => {
+    const grouped = {
+      ...form([{ id: 'name', type: 'text' }]),
+      questions: [{ id: 'g', type: 'group', children: [{ id: 'color', type: 'number' }] }],
+    };
+    expect(() => assertRetiredIdsKeepType(saved, grouped)).toThrow(/color/);
+  });
+
+  it('forgets an id once it is back in use, so its type can change later, and records it again if removed again', () => {
+    const putBack = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'select_one' }]);
+    const afterPutBack = {
+      ...putBack,
+      retiredQuestionIds: nextRetiredIds(saved, putBack),
+      retiredQuestionTypes: nextRetiredTypes(saved, putBack),
+    };
+    expect(afterPutBack.retiredQuestionIds).toEqual([]);
+    expect(afterPutBack.retiredQuestionTypes).toEqual({});
+    // Changing the type of a question that is in use is not a reuse of a removed id.
+    const changed = form([{ id: 'name', type: 'text' }, { id: 'color', type: 'number' }]);
+    expect(() => assertRetiredIdsKeepType(afterPutBack, changed)).not.toThrow();
+    // Removing it again records it again, with the type it had then.
+    const removedAgain = form([{ id: 'name', type: 'text' }]);
+    expect(nextRetiredIds(afterPutBack, removedAgain)).toEqual(['color']);
+    expect(nextRetiredTypes(afterPutBack, removedAgain)).toEqual({ color: 'select_one' });
   });
 });

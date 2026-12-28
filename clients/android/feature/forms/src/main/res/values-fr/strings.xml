@@ -162,4 +162,7 @@
     <string name="form_record_video">Enregistrer une vidéo</string>
     <string name="form_record_video_again">Enregistrer une autre vidéo</string>
     <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Vous avez dit</string>
+    <string name="voice_not_command">Vous avez dit, pas une commande</string>
+    <string name="voice_just_set">à l’instant</string>
 </resources>

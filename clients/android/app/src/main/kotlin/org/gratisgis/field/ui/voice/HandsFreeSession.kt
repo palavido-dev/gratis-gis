@@ -5,7 +5,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +52,7 @@ import org.gratisgis.field.feature.forms.voice.SpeechStatus
 import org.gratisgis.field.feature.forms.voice.VoiceCommand
 import org.gratisgis.field.feature.forms.voice.VoiceKeepAliveHost
 import org.gratisgis.field.feature.forms.voice.VoiceMic
+import org.gratisgis.field.feature.forms.voice.isProblem
 import org.gratisgis.field.feature.forms.voice.VoiceParser
 import org.gratisgis.field.feature.forms.voice.VoiceResult
 import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
@@ -171,6 +180,7 @@ class HandsFreeState(val mic: VoiceMic) {
     awaitingPick = false
     mic.paused = false
     mic.carry = null
+    mic.resetSavedPoints()
     on = true
   }
 
@@ -203,8 +213,11 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   val parser = remember { VoiceParser(VoiceVocabulary(emptyList())) }
 
   // The microphone is allowed first: Android refuses a microphone service for an app without it.
+  // The notification the microphone service shows needs its own permission (Android 13 and up): asked once,
+  // here, and listening starts whatever the answer.
+  val askNotice = rememberVoiceNoticeAsk()
   fun startListening() {
-    state.mic.start()
+    askNotice { startWhenStillOn({ state.on }) { state.mic.start() } }
   }
   // The service runs while the session is listening: it goes when listening stops by itself (no signal, no
   // speech pack, no permission) and comes back when it restarts.
@@ -287,6 +300,8 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     val handler: (org.gratisgis.field.feature.forms.voice.Heard) -> Unit = { heard ->
       val split = heard.alternatives.map { parser.parseSplit(it, stopAtPoint = true) }
         .firstOrNull { sp -> sp.commands.any { it !is VoiceCommand.Unrecognized } }
+      // Not a command: shown for a moment so the person sees what the phone heard (a misheard "point"), never kept.
+      if (split == null) state.mic.showNotCommand(heard.alternatives.firstOrNull())
       for (c in split?.commands.orEmpty()) {
         when {
           c == VoiceCommand.Resume -> {
@@ -401,15 +416,21 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   }
 }
 
-/** The strip on the map while a session is on: what to say, whether it is listening, and the way out. */
+/**
+ * The strip on the map while a session is on: one status (a dot and the words), what is being said as it is said,
+ * the last result, and the way out. Hidden while a point's form is up, because the form has the same strip.
+ */
 @Composable
-fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
-  if (!state.on) return
+fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modifier = Modifier) {
+  if (!state.on || hidden) return
+  val status = state.mic.status
+  val dot = if (status == SpeechStatus.Hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
   Surface(
     color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     shape = MaterialTheme.shapes.medium,
-    modifier = modifier.fillMaxWidth().testTag("voice.points.bar"),
+    modifier = Modifier.fillMaxWidth().testTag("voice.points.bar"),
   ) {
     Row(
       Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
@@ -417,32 +438,73 @@ fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
       Column(Modifier.weight(1f)) {
-        Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodyMedium)
-        val status = state.mic.status
-        if (status != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+          if (status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
           Text(
-            stringResource(
-              when (status) {
-                SpeechStatus.Listening -> FormsR.string.voice_status_listening
-                SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
-                SpeechStatus.Working -> FormsR.string.voice_status_working
-                SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
-                SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
-                SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
-                SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
-              },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("voice.points.status"),
+            if (status != null) {
+              stringResource(
+                when (status) {
+                  SpeechStatus.Listening -> FormsR.string.voice_status_listening
+                  SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
+                  SpeechStatus.Working -> FormsR.string.voice_status_working
+                  SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
+                  SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
+                  SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
+                  SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
+                },
+              )
+            } else {
+              ""
+            },
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+              .testTag("voice.points.status")
+              // Only a problem that ends listening is announced by itself; "Listening" and "Hearing you" change on every
+              // phrase, and a screen reader speaking them would be heard by the microphone.
+              .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
           )
         }
-        state.mic.lines.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
+        val partial = state.mic.partial
+        val notCommand = state.mic.notCommand
+        if (partial != null || notCommand != null) {
+          Text(
+            stringResource(if (partial != null) FormsR.string.voice_you_said else FormsR.string.voice_not_command),
+            style = MaterialTheme.typography.labelSmall,
+          )
+          Text("\u201C${partial ?: notCommand}\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
+          if (partial == null) Text(stringResource(R.string.voice_say_point_again), style = MaterialTheme.typography.bodySmall)
+        }
+        val last = state.mic.lines.firstOrNull()
+        if (partial != null || notCommand != null) {
+          Unit
+        } else if (last != null) {
+          Text(last, style = MaterialTheme.typography.bodySmall)
+        } else {
+          Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodySmall)
+        }
       }
       OutlinedButton(
         onClick = state::end,
         modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
       ) { Text(stringResource(R.string.voice_points_stop)) }
     }
+  }
+  // After a save: which point of this session it was, whether it was saved by voice or by the button.
+  state.mic.savedNotice?.let { n ->
+    Surface(
+      color = MaterialTheme.colorScheme.tertiaryContainer,
+      contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+      shape = MaterialTheme.shapes.medium,
+      modifier = Modifier.fillMaxWidth().testTag("voice.points.saved"),
+    ) {
+      Text(
+        stringResource(R.string.voice_saved_point, n),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+      )
+    }
+  }
   }
 }
 

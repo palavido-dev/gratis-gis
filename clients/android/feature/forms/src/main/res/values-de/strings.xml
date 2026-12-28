@@ -162,4 +162,7 @@
     <string name="form_record_video">Video aufnehmen</string>
     <string name="form_record_video_again">Weiteres Video aufnehmen</string>
     <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Sie sagten</string>
+    <string name="voice_not_command">Sie sagten, kein Befehl</string>
+    <string name="voice_just_set">gerade gesetzt</string>
 </resources>

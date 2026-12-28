@@ -19,6 +19,19 @@ function asData(v: unknown): Data {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Data) : {};
 }
 
+/**
+ * Server-owned marker on a data collection created after layers carry the map's "Editable in field
+ * deployments" switch: `'map'` means a collection lends the owner's right only on layers the map marks
+ * editable. A collection without it keeps the rule it had (the layers recorded when its settings were saved).
+ * Whatever a client sends for it is discarded.
+ */
+export const LAYER_MARKS = 'layerMarks';
+
+/** Whether the collection lends only on layers its map marks editable. */
+export function collectionUsesLayerMarks(data: unknown): boolean {
+  return asData(data)[LAYER_MARKS] === 'map';
+}
+
 const GRANT_KEYS = ['collectorAccess', 'targets', 'mapId'] as const;
 
 /** JSON text with object keys in sorted order, so stored key order never counts as a change. */
@@ -111,6 +124,10 @@ export function stampCollectorAccessProvenance(input: {
   const prev = asData(input.prevData);
   const next: Data = { ...asData(input.nextData) };
   delete next[COLLECTOR_ACCESS_SET_BY];
+  // The marker is set on create and carried on every later save, never taken from the client.
+  delete next[LAYER_MARKS];
+  if (input.prevData === null) next[LAYER_MARKS] = 'map';
+  else if (collectionUsesLayerMarks(prev)) next[LAYER_MARKS] = 'map';
   const confirmed = confirmsSettings(next);
   delete next[CONFIRM_COLLECTOR_ACCESS];
   delete next[COLLECTOR_LAYERS_SHOWN];

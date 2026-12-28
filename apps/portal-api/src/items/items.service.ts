@@ -61,6 +61,9 @@ import { savePins } from '../data-layer/layer-rule-pins-save.js';
 import {
   assertNoReservedQuestionIds,
   nextRetiredIds,
+  nextRetiredTypes,
+  assertRetiredIdsKeepType,
+  RETIRED_TYPES_KEY,
   RETIRED_IDS_KEY,
   withoutRetiredIds,
 } from '../forms/submission-orphans.js';
@@ -259,6 +262,7 @@ import {
   stampCollectorMapLayers,
   stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
+import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import {
   layerDataHasRules,
   withoutRulesSetBy,
@@ -1745,6 +1749,11 @@ export class ItemsService {
       ...r,
       data: redactItemData(r.type, r.data, {
         canEdit,
+        canConfigure: this.sharing.canConfigure(
+          user,
+          r as unknown as Item,
+          r.shares ?? [],
+        ),
         readsAllFeatures: (policy) =>
           this.sharing.readsAllFeatures(
             user,
@@ -2103,6 +2112,10 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+    // Record who ticked each layer's "Editable in field deployments" switch.
+    if (input.type === 'map') {
+      resolvedData = stampEditableSetBy(null, resolvedData, user.id) as Prisma.InputJsonValue;
+    }
 
     // A new data collection starts with the default collector access
     // (add and edit everyone's records). One that already exists has no
@@ -2114,9 +2127,14 @@ export class ItemsService {
       !Array.isArray(resolvedData) &&
       !('collectorAccess' in resolvedData)
     ) {
+      // A collection that uses a map lends nothing by default: people edit a layer through their own
+      // access, and the owner chooses to lend. A form-first collection keeps the default.
+      const hasMap =
+        typeof (resolvedData as { mapId?: unknown }).mapId === 'string' &&
+        (resolvedData as { mapId: string }).mapId.length > 0;
       resolvedData = {
         ...(resolvedData as Record<string, Prisma.InputJsonValue>),
-        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+        collectorAccess: hasMap ? { actions: 'none', rows: 'all' } : { ...DEFAULT_COLLECTOR_ACCESS },
       } as Prisma.InputJsonValue;
     }
 
@@ -4079,10 +4097,12 @@ export class ItemsService {
         }
       }
       assertNoReservedQuestionIds(merged);
+      assertRetiredIdsKeepType(prevData, merged);
       // Question ids the form used to have, so a response still queued
       // on a device is kept when its question was removed. Server
       // state: a client-supplied value is replaced.
       merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
+      merged[RETIRED_TYPES_KEY] = nextRetiredTypes(prevData, merged);
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
@@ -4267,6 +4287,8 @@ export class ItemsService {
       // the browser never sees) instead of the browser's copy.
       if (item.type === 'map' && nextData !== undefined) {
         nextData = carryMapDrawingsFrom(locked.data, nextData);
+        // Layers newly marked editable are credited to this person; the others keep what the stored map says.
+        nextData = stampEditableSetBy(locked.data, nextData, user.id) as Prisma.InputJsonValue;
       }
       return writeItem(tx);
     });
