@@ -154,14 +154,39 @@ describe('group mapping: who gains and who loses admin', () => {
     await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
   });
 
-  it('an admin already linked to the provider in Keycloak counts as working', async () => {
+  it('an admin linked to the provider in Keycloak but never signed in is named, and does not count as working', async () => {
     required = 'entra';
     rows = [row('me'), row('bg')];
     accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
     linked = new Set(['kc-me']);
     const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.admins.find((a) => a.username === 'me')).toMatchObject({ status: 'keeps', provider: 'linked' });
+    // Only the emergency admin is known to get in: a confirmation that says so, not a refusal.
     expect(out.noWorkingAdmin).toBe(false);
-    expect(out.unprovenOnly).toBe(false);
+    expect(out.unprovenOnly).toBe(true);
+    expect(out.onlyEmergency).toBe(true);
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).rejects.toMatchObject({
+      response: { code: 'admin_change_needs_confirm', message: expect.stringContaining('nobody except the emergency admin') },
+    });
+  });
+
+  it('an admin with no link and no sign-in is listed as never signed in', async () => {
+    required = 'entra';
+    rows = [row('me'), row('bg')];
+    accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.admins.find((a) => a.username === 'me')).toMatchObject({ provider: 'never' });
+  });
+
+  it('refuses, with no override, when the provider is required and there is no emergency admin', async () => {
+    required = 'entra';
+    rows = [row('me')];
+    accts['kc-me'] = { groups: ['gis-admins'], role: 'admin' };
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.noWorkingAdmin).toBe(true);
+    await expect(ctrl.putGroupMapping(me, 'entra', { ...adminMap, confirmAdminChanges: true } as never)).rejects.toMatchObject({
+      response: { code: 'no_working_admin' },
+    });
   });
 
   it('only unknown groups ask for a confirmation, they do not refuse', async () => {

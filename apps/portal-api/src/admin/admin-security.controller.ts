@@ -534,7 +534,7 @@ export class AdminSecurityController {
     if (impact.noWorkingAdmin) {
       throw new ConflictException({
         message:
-          'This would leave the organization without an admin who can run it. Sign in once through this provider with an account that stays an admin first, give someone admin by hand in Admin > Users, or add yourself to the group mapped to admin.',
+          'This would leave the organization without an admin who can run it, and there is no emergency admin to fall back on. Choose an emergency admin first, sign in once through this provider with an account that stays an admin, give someone admin by hand in Admin > Users, or add yourself to the group mapped to admin.',
         code: 'no_working_admin',
         ...impactBody(impact, actorId),
       });
@@ -542,8 +542,9 @@ export class AdminSecurityController {
     const losing = impact.admins.some((a) => a.status !== 'keeps');
     if ((losing || impact.gains.length > 0 || impact.gainsUnknown || impact.unprovenOnly) && !confirmed) {
       throw new ConflictException({
-        message:
-          'This changes who is an admin the next time people sign in through this provider. Review the lists and confirm to save.',
+        message: impact.onlyEmergency
+          ? 'After this, nobody except the emergency admin would be known to be able to sign in as an admin through the provider. If the provider is then down or the groups are wrong, only the emergency admin can run the organization. Review the lists and confirm to save.'
+          : 'This changes who is an admin the next time people sign in through this provider. Review the lists and confirm to save.',
         code: 'admin_change_needs_confirm',
         ...impactBody(impact, actorId),
       });
@@ -870,6 +871,7 @@ function impactBody(impact: MappingImpact, actorId?: string) {
     gains: impact.gains,
     gainsUnknown: impact.gainsUnknown,
     unprovenOnly: impact.unprovenOnly,
+    onlyEmergency: impact.onlyEmergency,
     noWorkingAdmin: impact.noWorkingAdmin,
     ...(actorId !== undefined ? { includesYou: impact.admins.some((a) => a.id === actorId && a.status !== 'keeps') } : {}),
   };
