@@ -12,12 +12,17 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** [v2.6.0](./CHANGELOG.md). The public surface follows
-[semantic versioning](./docs/VERSIONING.md), with a new release on the
-second Tuesday of each month. For what ships today, see
+**Status:** [v2.6.0](./CHANGELOG.md) (see the
+[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
+The public surface follows [semantic versioning](./docs/VERSIONING.md).
+Releases are moving to a monthly schedule on the second Tuesday of each
+month, starting in January 2027. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
-[changelog](./CHANGELOG.md). Store-listed native mobile apps are not
-part of 1.0; the field PWA is the supported field client.
+[changelog](./CHANGELOG.md). The field PWA works on any phone. There is
+also a native iPhone app on the
+[App Store](https://apps.apple.com/app/id6843453653), and a native
+Android app in beta (a Google Play closed test; the APK is on the
+[releases page](https://github.com/palavido-dev/gratis-gis/releases)).
 
 **Try it:** [demo.gratisgis.org](https://demo.gratisgis.org) is a public demo
 (test credentials and a daily reset on the landing page). Same sample
@@ -27,7 +32,7 @@ workspace as in-app "Load sample data." Bugs and chat:
 
 **Contribute:** Issues and PRs welcome. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for branch naming, Conventional
-Commits, and how reviews work (the maintainer is the final reviewer).
+Commits, and how pull requests are handled.
 Students and new contributors, including GIS students who do not code,
 should start with [docs/STUDENTS.md](./docs/STUDENTS.md).
 
