@@ -42,6 +42,7 @@ export const es: Partial<CatalogShape> = {
     feet: 'pies',
     unreadable: 'El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios.',
     tooFar: 'Como máximo {max}. La distancia se fijó en ese valor.',
+    tooNear: 'Como mínimo {min}. La distancia se fijó en ese valor.',
     badDistance: 'Escriba una distancia mayor que 0.',
     accuracy: 'Ubicación precisa a unos {accuracy}.',
     lockedChanged: 'La distancia ahora es {distance}, que es la que fija esta pregunta.',

@@ -571,6 +571,7 @@
     <string name="buffer_unit_ft">pies</string>
     <string name="buffer_changed_locked">La distancia ahora es %1$s, que es la que fija esta pregunta.</string>
     <string name="buffer_at_most">Como máximo %1$s. La distancia se fijó en ese valor.</string>
+    <string name="buffer_at_least">Como mínimo %1$s. La distancia se fijó en ese valor.</string>
     <string name="buffer_bad_distance">Escriba una distancia mayor que 0.</string>
     <string name="buffer_unreadable">El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios.</string>
     <string name="buffer_accuracy">Ubicación precisa a unos %1$s.</string>

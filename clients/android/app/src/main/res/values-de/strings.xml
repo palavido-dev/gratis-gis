@@ -567,6 +567,7 @@
     <string name="buffer_unit_ft">Fuß</string>
     <string name="buffer_changed_locked">Die Entfernung ist jetzt %1$s, was diese Frage vorgibt.</string>
     <string name="buffer_at_most">Höchstens %1$s. Die Entfernung wurde darauf gesetzt.</string>
+    <string name="buffer_at_least">Mindestens %1$s. Die Entfernung wurde darauf gesetzt.</string>
     <string name="buffer_bad_distance">Geben Sie eine Entfernung über 0 ein.</string>
     <string name="buffer_unreadable">Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern.</string>
     <string name="buffer_accuracy">Standort auf etwa %1$s genau.</string>

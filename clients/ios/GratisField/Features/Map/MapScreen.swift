@@ -364,7 +364,9 @@ struct MapScreen: View {
                     tracePanel
                     if let picker {
                         if let buffer = picker.buffer {
-                            BufferDrawPanel(draw: buffer, placed: $bufferPlaced, center: model.center, moveTo: { model.send(.center($0)) })
+                            BufferDrawPanel(draw: buffer, placed: $bufferPlaced, center: model.center,
+                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                            snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
                         } else if let shape = picker.shape {
                             ShapeDrawPanel(draw: shape, vertices: $shapePoints, center: model.center,
                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },

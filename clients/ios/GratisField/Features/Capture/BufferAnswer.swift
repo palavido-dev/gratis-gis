@@ -39,7 +39,7 @@ enum BufferAnswer {
     /// The answer for `buffer`: coordinates to seven decimals, the distance to a tenth of a metre. Nothing the portal owns.
     static func answer(_ buffer: Buffer) -> JSONValue {
         .object([
-            "input": .object(["type": .string("Point"), "coordinates": .array([.number(round7(buffer.point.lon)), .number(round7(buffer.point.lat))])]),
+            "input": .object(["type": .string("Point"), "coordinates": .array([.number(round7(ShapeAnswer.wrapLon(buffer.point.lon))), .number(round7(buffer.point.lat))])]),
             "distanceMeters": .number((buffer.meters * 10).rounded() / 10),
         ])
     }

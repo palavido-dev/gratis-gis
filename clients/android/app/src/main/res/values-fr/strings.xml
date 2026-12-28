@@ -571,6 +571,7 @@
     <string name="buffer_unit_ft">pieds</string>
     <string name="buffer_changed_locked">La distance est maintenant de %1$s, comme le fixe cette question.</string>
     <string name="buffer_at_most">Au plus %1$s. La distance a été fixée à cette valeur.</string>
+    <string name="buffer_at_least">Au moins %1$s. La distance a été fixée à cette valeur.</string>
     <string name="buffer_bad_distance">Saisissez une distance supérieure à 0.</string>
     <string name="buffer_unreadable">La zone enregistrée ne peut pas être affichée ici. Elle est conservée telle quelle si vous enregistrez d’autres modifications.</string>
     <string name="buffer_accuracy">Position précise à environ %1$s.</string>

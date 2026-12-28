@@ -3281,6 +3281,41 @@
         }
       }
     },
+    "buffer_at_least": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least %1$@. The distance was set to that."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au moins %1$@. La distance a été fixée à cette valeur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como mínimo %1$@. La distancia se fijó en ese valor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens %1$@. Die Entfernung wurde darauf gesetzt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No mínimo %1$@. A distância foi definida para esse valor."
+          }
+        }
+      }
+    },
     "buffer_at_most": {
       "extractionState": "manual",
       "localizations": {

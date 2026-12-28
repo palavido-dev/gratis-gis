@@ -27,6 +27,10 @@ struct BufferDrawPanel: View {
     let draw: BufferDraw
     @Binding var placed: BufferAnswer.Buffer?
     let center: LatLon?
+    /// The point under the cross, snapped onto a nearby feature when the person has snapping on (nil leaves it as it is).
+    let snap: (LatLon?) -> LatLon?
+    /// True while the cross is on a feature it would snap to.
+    let snapped: Bool
     let moveTo: (LatLon) -> Void
 
     /// The distance kept while no point is placed, so placing one uses it.
@@ -40,10 +44,13 @@ struct BufferDrawPanel: View {
 
     private let imperial = Measure.isImperial(.current)
 
-    init(draw: BufferDraw, placed: Binding<BufferAnswer.Buffer?>, center: LatLon?, moveTo: @escaping (LatLon) -> Void) {
+    init(draw: BufferDraw, placed: Binding<BufferAnswer.Buffer?>, center: LatLon?, snap: @escaping (LatLon?) -> LatLon? = { $0 }, snapped: Bool = false,
+         moveTo: @escaping (LatLon) -> Void) {
         self.draw = draw
         _placed = placed
         self.center = center
+        self.snap = snap
+        self.snapped = snapped
         self.moveTo = moveTo
         let start = draw.start?.meters ?? draw.startMeters
         _meters = State(initialValue: start)
@@ -54,7 +61,7 @@ struct BufferDrawPanel: View {
 
     var body: some View {
         ZStack {
-            Reticle(snapped: false).frame(width: 72, height: 72).allowsHitTesting(false)
+            Reticle(snapped: snapped).frame(width: 72, height: 72).allowsHitTesting(false)
             VStack(spacing: Spacing.s8) {
                 Text(verbatim: readout).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +114,7 @@ struct BufferDrawPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: Spacing.s8) {
-                    Button { fixNote = nil; noFix = false; if let center { place(center) } } label: { Text("buffer_set_point").frame(maxWidth: .infinity) }
+                    Button { fixNote = nil; noFix = false; if let center { place(snap(center) ?? center) } } label: { Text("buffer_set_point").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                         .disabled(center == nil)
                         .accessibilityIdentifier("form.buffer.set")
@@ -157,7 +164,7 @@ struct BufferDrawPanel: View {
         }
         meters = result.meters
         text = BufferAnswer.shown(result.meters, imperial: imperial)
-        placed = BufferAnswer.Buffer(point: at, meters: result.meters)
+        placed = BufferAnswer.Buffer(point: LatLon(lat: at.lat, lon: ShapeAnswer.wrapLon(at.lon)), meters: result.meters)
     }
 
     /// The box is read when the person leaves it (or presses return), never on each key.
@@ -170,7 +177,13 @@ struct BufferDrawPanel: View {
             return
         }
         setMeters(typed.meters)
-        note = typed.clamped && typed.meters >= draw.limit ? String(format: String(localized: "buffer_at_most"), BufferAnswer.about(draw.limit)) : nil
+        if !typed.clamped {
+            note = nil
+        } else if typed.meters >= draw.limit {
+            note = String(format: String(localized: "buffer_at_most"), BufferAnswer.about(draw.limit))
+        } else {
+            note = String(format: String(localized: "buffer_at_least"), BufferAnswer.about(typed.meters))
+        }
     }
 
     private func useMyLocation() {

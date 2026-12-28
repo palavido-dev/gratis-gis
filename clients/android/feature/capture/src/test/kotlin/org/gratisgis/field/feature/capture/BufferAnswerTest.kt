@@ -4,6 +4,10 @@ package org.gratisgis.field.feature.capture
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.feature.map.LatLon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,5 +107,17 @@ class BufferAnswerTest {
     assertEquals("328", BufferAnswer.shown(100.0, true))
     assertEquals("100", BufferAnswer.shown(100.0, false))
     assertEquals("2.5", BufferAnswer.shown(2.5, false))
+  }
+
+  @Test
+  fun aLongitudeOutsideTheWorldIsBroughtBackIn() {
+    assertEquals(-170.0, ShapeAnswer.wrapLon(190.0), 1e-9)
+    assertEquals(170.0, ShapeAnswer.wrapLon(-190.0), 1e-9)
+    assertEquals(180.0, ShapeAnswer.wrapLon(180.0), 0.0)
+    assertEquals(45.0, ShapeAnswer.wrapLon(45.0), 0.0)
+    assertEquals(-170.0, ShapeAnswer.wrapLon(550.0), 1e-9)
+    val answer = BufferAnswer.toAnswer(BufferAnswer.Buffer(LatLon(10.0, 190.0), 50.0))
+    val coords = answer["input"]!!.jsonObject["coordinates"]!!.jsonArray
+    assertEquals(-170.0, coords[0].jsonPrimitive.double, 1e-9)
   }
 }

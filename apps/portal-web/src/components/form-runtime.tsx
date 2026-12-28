@@ -2852,6 +2852,7 @@ function BufferInput({
     mapFailed: t('shapeInput.mapFailed'),
     unreadable: t('bufferInput.unreadable'),
     tooFar: (maxText: string) => t('bufferInput.tooFar', { max: maxText }),
+    tooNear: (minText: string) => t('bufferInput.tooNear', { min: minText }),
     badDistance: t('bufferInput.badDistance'),
     lockedChanged: (d: string) => t('bufferInput.lockedChanged', { distance: d }),
     accuracy: (a: string) => t('bufferInput.accuracy', { accuracy: a }),

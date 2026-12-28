@@ -61,7 +61,7 @@ object BufferAnswer {
     put("input", buildJsonObject {
       put("type", "Point")
       put("coordinates", buildJsonArray {
-        add(JsonPrimitive(round7(buffer.point.lon)))
+        add(JsonPrimitive(round7(ShapeAnswer.wrapLon(buffer.point.lon))))
         add(JsonPrimitive(round7(buffer.point.lat)))
       })
     })

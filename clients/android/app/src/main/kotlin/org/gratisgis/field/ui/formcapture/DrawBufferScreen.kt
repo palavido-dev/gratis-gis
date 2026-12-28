@@ -115,7 +115,7 @@ fun DrawBufferScreen(
     }
     setMeters(placed.meters)
     lat = p.lat
-    lon = p.lon
+    lon = ShapeAnswer.wrapLon(p.lon)
   }
 
   fun settleText() {
@@ -128,7 +128,11 @@ fun DrawBufferScreen(
       return
     }
     setMeters(typed.meters)
-    note = if (typed.clamped && typed.meters >= limit) context.getString(R.string.buffer_at_most, say(limit)) else null
+    note = when {
+      !typed.clamped -> null
+      typed.meters >= limit -> context.getString(R.string.buffer_at_most, say(limit))
+      else -> context.getString(R.string.buffer_at_least, say(typed.meters))
+    }
   }
 
   // Frame the collection, then go to the area or where the person is.
