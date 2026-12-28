@@ -767,6 +767,9 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(DownloadRules.clipChanged(storedFingerprint: "abc123", serverFingerprint: nil))
         XCTAssertFalse(DownloadRules.clipChanged(storedFingerprint: nil, serverFingerprint: nil))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "")))
+        // The portal's own answer that the layer is gone or not readable: a whole read would only meet it again.
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "", code: "layer_not_found")))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 403, message: "", code: "layer_not_readable")))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.validation(status: 400, message: "")))
         XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 401, message: "", code: nil)))
         XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.rateLimit(status: 429, message: "", retryAfterSeconds: nil)))
