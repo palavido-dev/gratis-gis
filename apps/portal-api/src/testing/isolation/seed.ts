@@ -653,6 +653,17 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       [id, map, admin.id],
     );
   }
+  // The provider account check keeps a person's provider token and the sign-in app's secret, both encrypted.
+  await ins(
+    `INSERT INTO provider_token (user_id, org_id, alias, ciphertext, iv) VALUES ($1, $2, 'seed-idp', 'v2.0000000000000000.AAAA', 'AAAAAAAAAAAAAAAA')
+     RETURNING user_id AS id`,
+    [admin.id, id],
+  );
+  await ins(
+    `INSERT INTO provider_check_secret (org_id, alias, ciphertext, iv) VALUES ($1, 'seed-idp', 'v2.0000000000000000.AAAA', 'AAAAAAAAAAAAAAAA')
+     RETURNING alias AS id`,
+    [id],
+  );
   fx.jobs.export = await ins(
     `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,

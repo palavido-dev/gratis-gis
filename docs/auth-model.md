@@ -220,6 +220,16 @@ automatic sync of provider-side disables yet; it would need group or
 user events from the provider (SCIM or a periodic check) and is not
 built.
 
+### Provider account check (in progress, off by default)
+
+The planned fix for the gap above: when a person uses the portal, redeem the
+refresh token their own provider gave at sign-in, and end their access when the
+provider says the account is off. The core is merged but switched off
+(`GRATIS_PROVIDER_CHECK=on` turns on the pieces that exist; nothing in the
+request path calls it yet). It keeps each person's provider refresh token and
+the sign-in app's client secret encrypted with the credential key, in
+`provider_token` and `provider_check_secret`, both covered by key rotation. Turning the check on means Keycloak's own database holds the providers' tokens for the people who sign in (stored tokens must be on for the portal to capture them), so encrypt Keycloak's disk and its backups.
+
 ## Offline Auth (field app)
 
 The field app holds its access and offline refresh tokens in
