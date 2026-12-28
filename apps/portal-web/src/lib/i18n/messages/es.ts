@@ -178,6 +178,7 @@ export const es: Partial<CatalogShape> = {
       timeZone: { title: 'Zona horaria', desc: 'Qué día significa «hoy» en filtros, vistas previas y las apps de campo.' },
       defaultBasemap: { title: 'Mapa base predeterminado para mapas nuevos', desc: 'El mapa base con el que empiezan los mapas nuevos.' },
       embedSites: { title: 'Sitios que tus apps pueden incrustar', desc: 'Qué sitios web puede mostrar el widget Incrustar dentro de tus apps.' },
+      customAddress: { title: 'Dirección web propia', desc: 'Una dirección web propia para la organización, por ejemplo mapas.ejemplo.org.' },
     },
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',
@@ -198,7 +199,8 @@ export const es: Partial<CatalogShape> = {
       users: { title: 'Usuarios', desc: 'Invitar personas, cambiar roles, restablecer contraseñas y retirar el acceso.' },
       sharing: { title: 'Revisión de uso compartido', desc: 'Quién puede abrir cada elemento ahora, incluido el acceso de personas o grupos que ya no existen.' },
       audit: { title: 'Registro de auditoría', desc: 'Cambios con privilegios: usuarios, roles, uso compartido, propiedad, copias y ajustes.' },
-      signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que tus apps pueden incrustar.' },
+      signIn: { title: 'Inicio de sesión', desc: 'Cuentas de inicio de sesión y cómo las personas demuestran quiénes son.' },
+      addresses: { title: 'Direcciones', desc: 'Una dirección web propia y los sitios que tus apps pueden incrustar.' },
       organization: { title: 'Ajustes de la organización', desc: 'Nombre, zona horaria y mapa base predeterminado para mapas nuevos.' },
       landing: { title: 'Página de inicio', desc: 'Lo que ven los visitantes en la portada antes de iniciar sesión.' },
       ai: { title: 'Asistente de IA', desc: 'Conectar un proveedor de IA para redactar y crear. Desactivado hasta que añada uno.' },
@@ -244,6 +246,7 @@ export const es: Partial<CatalogShape> = {
     build: 'Crear',
     buildHint: 'Describe una capa, un mapa, un formulario o una app',
     security: 'Acceso',
+    addresses: 'Direcciones',
     fieldQueues: 'Colas de campo',
     migrations: 'Migraciones',
     feedback: 'Comentarios',
@@ -5036,6 +5039,11 @@ export const es: Partial<CatalogShape> = {
     findSignIn: '¿Ya tiene una cuenta? Iniciar sesión',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'La dirección web propia de tu organización y los sitios que tus apps pueden incrustar.',
+    pageIntroSitesOnly: 'Los sitios que tus apps pueden incrustar.',
+    domainsLoadFailed: 'No se pudieron cargar las direcciones web.',
+  },
   adminSignIn: {
     pageIntro: "Elija cómo inician sesión las personas en esta organización. Siga los cuatro pasos en orden. Solo el paso 4 cambia quién puede entrar.",
     stepsLabel: "Pasos",

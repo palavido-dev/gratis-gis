@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation';
 /**
  * Admin forms load their values after the page opens, so the browser's
  * own scroll to `#anchor` runs before the control exists. This waits
- * for the element (up to three seconds), scrolls to it and focuses it,
+ * for the element (up to three seconds), scrolls to it and focuses it (a section's heading, for a section),
  * so a search result that names a setting lands on the setting.
  */
 export function ScrollToHash() {
@@ -24,6 +24,13 @@ export function ScrollToHash() {
         el.scrollIntoView({ block: 'center' });
         if (el instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) {
           el.focus({ preventScroll: true });
+        } else {
+          // A whole section: focus its heading, so a screen reader starts reading there.
+          const heading = el.querySelector<HTMLElement>('h1, h2, h3');
+          if (heading) {
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+          }
         }
       } else if (tries >= 30) {
         window.clearInterval(timer);

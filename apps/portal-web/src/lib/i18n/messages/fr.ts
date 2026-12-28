@@ -176,6 +176,7 @@ export const fr: Partial<CatalogShape> = {
       timeZone: { title: 'Fuseau horaire', desc: 'Quel jour signifie « aujourd\'hui » dans les filtres, les aperçus et les apps de terrain.' },
       defaultBasemap: { title: 'Fond de carte par défaut pour les nouvelles cartes', desc: 'Le fond de carte des nouvelles cartes.' },
       embedSites: { title: 'Sites que vos applications peuvent intégrer', desc: 'Les sites web que le widget Intégrer peut afficher dans vos applications.' },
+      customAddress: { title: 'Adresse web propre', desc: 'Une adresse web propre à l\'organisation, par exemple cartes.exemple.org.' },
     },
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',
@@ -196,7 +197,8 @@ export const fr: Partial<CatalogShape> = {
       users: { title: 'Utilisateurs', desc: 'Inviter des personnes, changer les rôles, réinitialiser les mots de passe et couper l’accès.' },
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
-      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites que vos applications peuvent intégrer.' },
+      signIn: { title: 'Connexion', desc: 'Comptes de connexion et façon dont les personnes prouvent leur identité.' },
+      addresses: { title: 'Adresses', desc: 'Une adresse web propre et les sites que vos applications peuvent intégrer.' },
       organization: { title: 'Paramètres de l’organisation', desc: 'Nom, fuseau horaire et fond de carte par défaut des nouvelles cartes.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
@@ -242,6 +244,7 @@ export const fr: Partial<CatalogShape> = {
     build: 'Créer',
     buildHint: 'Décrire une couche, une carte, un formulaire ou une app',
     security: 'Connexion',
+    addresses: 'Adresses',
     fieldQueues: 'Files de terrain',
     migrations: 'Migrations',
     feedback: 'Commentaires',
@@ -5051,6 +5054,11 @@ export const fr: Partial<CatalogShape> = {
     findSignIn: 'Vous avez déjà un compte ? Se connecter',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'L\'adresse web propre à votre organisation et les sites que vos applications peuvent intégrer.',
+    pageIntroSitesOnly: 'Les sites que vos applications peuvent intégrer.',
+    domainsLoadFailed: 'Les adresses web n\'ont pas pu être chargées.',
+  },
   adminSignIn: {
     pageIntro: "Choisissez comment les personnes se connectent à cette organisation. Suivez les quatre étapes dans l’ordre. Seule l’étape 4 change qui peut entrer.",
     stepsLabel: "Étapes",

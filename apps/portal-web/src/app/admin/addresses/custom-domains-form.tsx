@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirm } from '@/components/dialog-provider';
 import { useT } from '@/lib/i18n/locale-context';
@@ -153,7 +154,7 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
 
   const mono = 'break-all rounded bg-surface-0 px-2 py-1 font-mono text-xs text-ink-0';
   return (
-    <section className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
+    <section id="custom-domains" className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
       <h2 className="text-sm font-semibold text-ink-0">{t('adminSecurity.domainsTitle')}</h2>
       <p className="text-sm text-ink-1">{t('adminSecurity.domainsIntro')}</p>
       {domains.length === 0 ? (
@@ -302,5 +303,24 @@ function RecordRows({
         <CopyButton value={value} />
       </div>
     </div>
+  );
+}
+
+/** Shown in place of the form when the addresses could not be loaded, so the section does not simply vanish. */
+export function CustomDomainsLoadError() {
+  const t = useT();
+  const router = useRouter();
+  return (
+    <section id="custom-domains" className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
+      <h2 className="text-sm font-semibold text-ink-0">{t('adminSecurity.domainsTitle')}</h2>
+      <p role="alert" className="text-sm text-ink-1">{t('adminAddresses.domainsLoadFailed')}</p>
+      <button
+        type="button"
+        onClick={() => router.refresh()}
+        className="inline-flex h-9 items-center rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+      >
+        {t('adminSecurity.embedRetry')}
+      </button>
+    </section>
   );
 }

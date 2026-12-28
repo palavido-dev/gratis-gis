@@ -8,8 +8,7 @@
  * the operator organization (OperatorOrgGuard on the controller).
  * Those cards are hidden from other admins, who would only get a
  * refusal. A page where only some actions are operator-only (email
- * delivery, cleanup, the ArcGIS Online tools, and sign-in settings, whose
- * page also holds each org's own address) stays visible to all.
+ * delivery, cleanup and the ArcGIS Online tools) stays visible to all.
  */
 
 export type AdminGroupId = 'people' | 'portal' | 'data' | 'system';
@@ -31,7 +30,8 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'users', href: '/admin/users', group: 'people', keywords: 'invite role password disable account member people' },
   { id: 'sharing', href: '/admin/permissions', group: 'people', keywords: 'permissions access share public organization orphaned' },
   { id: 'audit', href: '/admin/audit', group: 'people', keywords: 'history log events changes who' },
-  { id: 'signIn', href: '/admin/security', group: 'people', keywords: 'security sso identity provider authenticator mfa 2fa login domain address dns cname custom web address own url embed iframe embedding' },
+  { id: 'signIn', href: '/admin/security', group: 'people', operatorOnly: true, keywords: 'security sso identity provider authenticator mfa 2fa login microsoft entra emergency admin' },
+  { id: 'addresses', href: '/admin/addresses', group: 'portal', keywords: 'domain address dns cname txt custom web address own url embed embedding iframe sites allow list website' },
   { id: 'organization', href: '/admin/organization', group: 'portal', keywords: 'organization organisation name time zone timezone default basemap defaults settings' },
   { id: 'landing', href: '/admin/branding', group: 'portal', keywords: 'branding logo colors home front page theme' },
   { id: 'ai', href: '/admin/ai', group: 'portal', keywords: 'llm openai claude ollama provider key model' },
@@ -102,7 +102,8 @@ export const ADMIN_SETTINGS: readonly AdminSetting[] = [
   { id: 'orgName', sectionId: 'organization', href: '/admin/organization#org-name', keywords: 'organization organisation name company display' },
   { id: 'timeZone', sectionId: 'organization', href: '/admin/organization#org-time-zone', keywords: 'time zone timezone clock date today utc' },
   { id: 'defaultBasemap', sectionId: 'organization', href: '/admin/organization#org-default-basemap', keywords: 'default basemap base map background new maps' },
-  { id: 'embedSites', sectionId: 'signIn', href: '/admin/security#embed-sites', keywords: 'embed embedding iframe frame sites allow list allowlist origin csp' },
+  { id: 'customAddress', sectionId: 'addresses', href: '/admin/addresses#custom-domains', keywords: 'domain dns cname txt custom web address own url hostname' },
+  { id: 'embedSites', sectionId: 'addresses', href: '/admin/addresses#embed-sites', keywords: 'embed embedding iframe frame sites allow list allowlist origin csp' },
 ];
 
 /** The settings this admin can reach whose page they can see, matching every word of the query. */

@@ -174,6 +174,7 @@ export const ptBR: Partial<CatalogShape> = {
       timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
       defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
       embedSites: { title: 'Sites que seus apps podem incorporar', desc: 'Quais sites o widget Incorporar pode mostrar dentro dos seus apps.' },
+      customAddress: { title: 'Endereço web próprio', desc: 'Um endereço web próprio para a organização, por exemplo mapas.exemplo.org.' },
     },
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
@@ -194,7 +195,8 @@ export const ptBR: Partial<CatalogShape> = {
       users: { title: 'Usuários', desc: 'Convidar pessoas, mudar funções, redefinir senhas e bloquear o acesso.' },
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
-      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que seus apps podem incorporar.' },
+      signIn: { title: 'Login', desc: 'Contas de login e como as pessoas provam quem são.' },
+      addresses: { title: 'Endereços', desc: 'Um endereço web próprio e os sites que seus apps podem incorporar.' },
       organization: { title: 'Configurações da organização', desc: 'Nome, fuso horário e mapa base padrão para novos mapas.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
@@ -240,6 +242,7 @@ export const ptBR: Partial<CatalogShape> = {
     build: 'Criar',
     buildHint: 'Descreva uma camada, um mapa, um formulário ou um app',
     security: 'Acesso',
+    addresses: 'Endereços',
     fieldQueues: 'Filas de campo',
     migrations: 'Migrações',
     feedback: 'Feedback',
@@ -5039,6 +5042,11 @@ export const ptBR: Partial<CatalogShape> = {
     findSignIn: 'Já tem uma conta? Entrar',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'O endereço web próprio da sua organização e os sites que seus apps podem incorporar.',
+    pageIntroSitesOnly: 'Os sites que seus apps podem incorporar.',
+    domainsLoadFailed: 'Não foi possível carregar os endereços web.',
+  },
   adminSignIn: {
     pageIntro: "Escolha como as pessoas entram nesta organização. Siga as quatro etapas em ordem. Somente a etapa 4 altera quem pode entrar.",
     stepsLabel: "Etapas",

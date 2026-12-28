@@ -237,6 +237,7 @@ export const en = {
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
       embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
+      customAddress: { title: 'Your own web address', desc: 'A web address of your own for the organization, such as maps.example.org.' },
     },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
@@ -257,7 +258,8 @@ export const en = {
       users: { title: 'Users', desc: 'Invite people, change roles, reset passwords and turn off access.' },
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
-      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites your apps may embed.' },
+      signIn: { title: 'Sign-in', desc: 'Sign-in accounts and how people prove who they are.' },
+      addresses: { title: 'Addresses', desc: 'Your own web address and the sites your apps may embed.' },
       organization: { title: 'Organization settings', desc: 'Name, time zone and the default basemap for new maps.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
@@ -304,6 +306,7 @@ export const en = {
     build: 'Build',
     buildHint: 'Describe a layer, map, form, or app',
     security: 'Sign-in',
+    addresses: 'Addresses',
     fieldQueues: 'Field queues',
     migrations: 'Migrations',
     feedback: 'Feedback',
@@ -5426,6 +5429,11 @@ export const en = {
     findSignIn: 'Already have an account? Sign in',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'Your organization\'s own web address, and the sites your apps may show inside them.',
+    pageIntroSitesOnly: 'The sites your apps may show inside them.',
+    domainsLoadFailed: 'The web addresses could not be loaded.',
+  },
   adminSignIn: {
     pageIntro: "Choose how people sign in to this organization. Work through the four steps in order. Only step 4 changes who can get in.",
     stepsLabel: "Steps",
