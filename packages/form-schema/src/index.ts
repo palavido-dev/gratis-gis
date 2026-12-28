@@ -162,7 +162,6 @@ export const UNCAPTURABLE_QUESTION_TYPES: ReadonlySet<QuestionType> =
   new Set<QuestionType>([
     'pick-feature',
     'route',
-    'area-buffer',
   ]);
 
 /** True when no runtime can collect an answer for this question. */
@@ -3288,6 +3287,7 @@ export {
   BUILTIN_ENGINE_VERSION,
   FORM_SCHEMA_ENGINE_VERSION,
   BEHAVIOUR_ENGINE_VERSION,
+  REQUIRED_MAP_CAPTURE_BY_TYPE,
   REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   engineRequirement,
   requiredEngineVersion,
