@@ -22,7 +22,7 @@ import {
   updateQueuedResponse,
 } from '@/lib/form-offline';
 import { getOfflineIdentity } from '@/lib/offline-store';
-import { uploadQueuedAttachments } from '@/lib/form-attachment-upload';
+import { permanentUploadRefusal, uploadQueuedAttachments } from '@/lib/form-attachment-upload';
 import { requestBackgroundSync } from '@/lib/offline-store';
 import { useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
@@ -112,6 +112,8 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
   // an endless loop. The state copy exists purely for the UI.
   const drainingRef = useRef(false);
   const rerunRef = useRef(false);
+  // Set by "Try again": the next round also sends responses the server refused.
+  const refusedAgainRef = useRef(false);
   // Read out by screen readers when the outbox changes (a polite live region).
   const [announcement, setAnnouncement] = useState('');
   // A response the server refused, opened in the form to be corrected.
@@ -142,7 +144,11 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
     }
   }, [formId, currentIdentity, t]);
 
-  const drainOnce = useCallback(async () => {
+  // `retryRefused` is true only for the "Try again" button. Opening the page,
+  // coming back online and submitting leave a real refusal (and its photos)
+  // alone; the person corrects it or asks for another try.
+  const drainOnce = useCallback(async (retryRefused = false) => {
+    if (retryRefused) refusedAgainRef.current = true;
     if (drainingRef.current) {
       // drain works from a snapshot taken when it starts, so a row
       // queued now would wait for some later trigger. Ask the running
@@ -155,6 +161,8 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
     try {
       do {
         rerunRef.current = false;
+        const includeRefused = refusedAgainRef.current;
+        refusedAgainRef.current = false;
         await drain(formId, await currentIdentity(), async (row) => {
           // Upload any offline-captured attachments before posting (#280).
           // Each upload is written back to the stored row, so a retry
@@ -163,9 +171,20 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
           // POST succeeds (see uploadQueuedAttachments). A failure
           // throws; the drain keeps the row waiting for a network or
           // server problem and marks it failed only for a refusal.
-          const answers = await uploadQueuedAttachments(row.response, (stored) =>
-            updateQueuedResponse(row.clientId, stored),
-          );
+          let answers: Record<string, unknown>;
+          try {
+            answers = await uploadQueuedAttachments(row.response, (stored) =>
+              updateQueuedResponse(row.clientId, stored),
+            );
+          } catch (err) {
+            // A photo that storage refuses for good (too large, a type it
+            // will not take) would fail the same way on every drain. Mark
+            // the row as needing attention, with the reason; the person
+            // takes the photo out from Edit and resend. It is never dropped.
+            const refusal = permanentUploadRefusal(err);
+            if (refusal) throw new SendRefused(refusal);
+            throw err;
+          }
           let res: globalThis.Response;
           try {
             res = await fetch(`/api/portal/forms/${formId}/submissions`, {
@@ -194,7 +213,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
           // stored id); anything else must not free the photo bytes.
           const accepted = (await res.json().catch(() => null)) as { id?: unknown } | null;
           if (typeof accepted?.id !== 'string') throw new SendRetry('Unexpected answer');
-        });
+        }, { retryRefused: includeRefused });
       } while (rerunRef.current);
     } finally {
       drainingRef.current = false;
@@ -288,7 +307,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
               </p>
               <button
                 type="button"
-                onClick={() => void drainOnce()}
+                onClick={() => void drainOnce(true)}
                 disabled={draining || !online}
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-2xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
               >
