@@ -1491,6 +1491,8 @@ export const ptBR: Partial<CatalogShape> = {
       'Adicione uma camada e escolha um campo para o índice, ou desative o índice.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoom em {title}',
+    zoomedToFirstLayerUndo: 'Desfazer',
     legendButton: 'Legenda',
     tableButton: 'Tabela de atributos',
     markupButton: 'Anotações',
