@@ -120,6 +120,27 @@ class FormModelParserTest {
   }
 
   @Test
+  fun aGridNeedsItsRowsAndASingleChoiceGridItsColumnsToo() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"s","type":"matrix-single","label":"S","rows":[{"id":"r1","label":"Row 1"}],"columns":[{"value":"a","label":"A"}],"perRowRequired":true},
+        {"id":"s2","type":"matrix-single","label":"S2","rows":[{"id":"r1","label":"Row 1"}]},
+        {"id":"r","type":"matrix-rating","label":"R","rows":[{"id":"r1","label":"Row 1"},{"id":"r2"}],"max":4,"shape":"heart"},
+        {"id":"r2","type":"matrix-rating","label":"R2"}
+      ]}""",
+    )
+    val by = m.questions.associateBy { it.id }
+    assertEquals(QuestionKind.MATRIX_SINGLE, by.getValue("s").kind)
+    assertEquals(true, by.getValue("s").perRowRequired)
+    assertEquals("A", by.getValue("s").columns.single().label)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("s2").kind)
+    assertEquals(QuestionKind.MATRIX_RATING, by.getValue("r").kind)
+    assertEquals(listOf("Row 1", "r2"), by.getValue("r").rows.map { it.label })
+    assertEquals(false, by.getValue("r").perRowRequired)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("r2").kind)
+  }
+
+  @Test
   fun choicesNeedChoicesAndAPickListWithNoneYetStaysAWebRow() {
     val m = parse(
       """{"title":"T","questions":[

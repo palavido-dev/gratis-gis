@@ -15,7 +15,7 @@ class WebOnlyQuestionsTest {
       """{"title":"T","questions":[
         {"id":"a","type":"text","label":"A"},
         {"id":"v","type":"matrix-multi","label":"Clip"},
-        {"id":"m","type":"matrix-single","label":"Grid"},
+        {"id":"m","type":"matrix-dropdown","label":"Grid"},
         {"id":"t","type":"geotrace","label":"Route walked"},
         {"id":"h","type":"matrix-multi","label":"Hidden clip"}
       ]}""",

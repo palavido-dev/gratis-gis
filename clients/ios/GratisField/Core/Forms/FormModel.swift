@@ -17,6 +17,9 @@ enum QuestionKind: Hashable {
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
     case ranking
+    /// A grid with one choice per row (the answer is row id to the chosen column's value) and one with a rating per row
+    /// (row id to a whole number).
+    case matrixSingle, matrixRating
     /// A consent box with long text, a name in parts and an address in parts.
     case acknowledge, name, address
     /// Choices drawn as pictures with their labels: the answer is the chosen value, or a list of values when `multi`.
@@ -33,6 +36,18 @@ enum QuestionKind: Hashable {
     case unsupported
     /// Never drawn: hidden values.
     case skipped
+}
+
+/// A row of a grid question; the id is the key in the answer, so the label can change.
+struct MatrixRow: Equatable {
+    var id: String
+    var label: String
+}
+
+/// A column of a single-choice grid; the value is what the answer holds.
+struct MatrixColumn: Equatable {
+    var value: String
+    var label: String
 }
 
 struct FormChoice: Equatable {
@@ -76,6 +91,10 @@ struct FormQuestion: Equatable {
     var pickListId: String?
     /// A ranking's cap on how many choices can be ranked; nil means all of them.
     var maxRanked: Int?
+    /// A grid's rows and (single-choice grids) columns, and whether every row must be answered.
+    var rows: [MatrixRow] = []
+    var columns: [MatrixColumn] = []
+    var perRowRequired = false
     /// An image choice's multiple selection, and its bounds on how many may be picked.
     var multi = false
     var minSelected: Int?
@@ -191,7 +210,18 @@ enum FormModelParser {
         // A pick list's entries are put into `choices` before the form is parsed (see PickListResolver).
         // Choices still empty here means the list is not on this device, and the question stays a web row.
         let calculated: Bool = { if let c = q["calculate"], c != .null { return true } else { return false } }()
-        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat)
+        // A grid's rows and columns are inline in the form. The web reads no pick list for its rows (rowsPickListId is in
+        // the schema but the web runtime never uses it), so the phone does not either.
+        var rows: [MatrixRow] = []
+        if case .array(let raw)? = q["rows"] {
+            for r in raw { if case .object(let o) = r, let rid = str(o["id"]) { rows.append(MatrixRow(id: rid, label: str(o["label"]) ?? rid)) } }
+        }
+        var columns: [MatrixColumn] = []
+        if case .array(let raw)? = q["columns"] {
+            for c in raw { if case .object(let o) = c, let v = str(o["value"]) { columns.append(MatrixColumn(value: v, label: str(o["label"]) ?? v)) } }
+        }
+        let hasGrid = !rows.isEmpty && (type != "matrix-single" || !columns.isEmpty)
+        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat, hasGrid: hasGrid)
         var repeatObj: JSONObject?
         if case .object(let o)? = q["repeat"] { repeatObj = o }
         var question = FormQuestion(id: id, type: type, kind: kind, label: str(q["label"]) ?? id)
@@ -224,6 +254,9 @@ enum FormModelParser {
         if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
         question.maxRanked = int(q["maxRanked"])
+        question.rows = rows
+        question.columns = columns
+        if case .bool(true)? = q["perRowRequired"] { question.perRowRequired = true }
         if case .bool(true)? = q["multi"] { question.multi = true }
         question.minSelected = int(q["minSelected"])
         question.maxSelected = int(q["maxSelected"])
@@ -236,7 +269,7 @@ enum FormModelParser {
         return question
     }
 
-    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false) -> QuestionKind {
+    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false, hasGrid: Bool = false) -> QuestionKind {
         switch type {
         case "text", "regex": return .text
         case "multiline": return .multiline
@@ -267,6 +300,8 @@ enum FormModelParser {
         case "name": return .name
         case "address": return .address
         case "ranking": return hasInlineChoices ? .ranking : .unsupported
+        case "matrix-single": return hasGrid ? .matrixSingle : .unsupported
+        case "matrix-rating": return hasGrid ? .matrixRating : .unsupported
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert

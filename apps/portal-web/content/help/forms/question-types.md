@@ -168,7 +168,8 @@ apps. Today a few do not:
 | Question type | Web | Android and iPhone |
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
-| Matrix (all four kinds) | yes | not yet |
+| Matrix with a choice per row, matrix with a rating per row | yes | yes |
+| Matrix with several choices per row, matrix with a dropdown per cell | yes | not yet |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 
