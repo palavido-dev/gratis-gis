@@ -36,6 +36,7 @@ final class BackupExclusionTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("a")), "old-only")
         XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("b")), "new-shared")
         XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("b.moved-1")), "old-shared", "a different old file is kept beside it")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
         try Data("same".utf8).write(to: old.appendingPathComponent("c"))
         try Data("same".utf8).write(to: target.appendingPathComponent("c"))
         try Data("again".utf8).write(to: old.appendingPathComponent("c2"))
