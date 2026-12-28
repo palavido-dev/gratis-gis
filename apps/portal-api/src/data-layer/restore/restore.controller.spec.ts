@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import type { ItemsService } from '../../items/items.service.js';
 import type { SharingService } from '../../items/sharing.service.js';
-import { RestoreController } from './restore.controller.js';
+import { RestoreController, tileFilters } from './restore.controller.js';
 import type { RestoreDiffService } from './restore-diff.service.js';
 import type { RestoreSearchService } from './restore-search.service.js';
 import type { RestoreApplyService } from './restore-apply.service.js';
@@ -123,5 +123,28 @@ describe('RestoreController access', () => {
     await expect(c.summary(userIn(ORG_A), ITEM, 'nope', body)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe('tile filters', () => {
+  it('accepts the values the POST routes accept', () => {
+    expect(
+      tileFilters({
+        editor: ITEM,
+        bbox: '-1,-2,3,4',
+        area: '{"type":"Polygon","coordinates":[]}',
+      }),
+    ).toEqual({
+      editor: ITEM,
+      bbox: [-1, -2, 3, 4],
+      area: { type: 'Polygon', coordinates: [] },
+    });
+  });
+
+  it('refuses a person id, box or area the POST routes would refuse', () => {
+    expect(() => tileFilters({ editor: 'someone' })).toThrow(BadRequestException);
+    expect(() => tileFilters({ bbox: '1,2,x,4' })).toThrow(BadRequestException);
+    expect(() => tileFilters({ area: '[1,2]' })).toThrow(BadRequestException);
+    expect(() => tileFilters({ area: 'null' })).toThrow(BadRequestException);
   });
 });

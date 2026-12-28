@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
+import { assertNoReservedQuestionIds, withoutRetiredIds } from '../forms/submission-orphans.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
 import {
@@ -17,7 +18,8 @@ import {
   assertPostgisLayersOnSave,
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
-import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
+import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS, LAYER_MARKS } from '../data-layer/collection-provenance.js';
+import { withoutEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
 import { RULE_PINS_KEY } from '../data-layer/layer-rule-pins.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
@@ -73,6 +75,7 @@ export async function checkImportedItem(item: {
     assertItemAssetKey(type, data);
     assertRenderSafeData(type, data);
     if (type === 'form') {
+      assertNoReservedQuestionIds(data);
       const stamped = stampFormEngineVersion(data as Json);
       assertFormPatternsCompile(stamped);
       assertFormNotifyLimits(stamped);
@@ -165,7 +168,7 @@ export function cleanImportedItemData(
     data = dropCopyPoints(rec);
   }
   data = sanitizeAttributionInData(data);
-  if (item.type === 'form') data = stampFormEngineVersion(data as Json);
+  if (item.type === 'form') data = stampFormEngineVersion(withoutRetiredIds(data) as Json);
   if (item.type === 'script') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[SOURCE_EDITED_BY];
@@ -174,9 +177,13 @@ export function cleanImportedItemData(
   // The record of who set a collection's access names a user of the
   // source install and is server state: drop it, so the importing owner's
   // own right on each layer is what the collection can lend.
+  // On a map, who ticked each layer's field switch names a user of the source install: drop it.
+  if (item.type === 'map') data = withoutEditableSetBy(data) as typeof data;
   if (item.type === 'data_collection') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[COLLECTOR_ACCESS_SET_BY];
+    // An imported collection keeps the rule it was exported with, so it never arrives marked.
+    delete rec[LAYER_MARKS];
     delete rec[COLLECTOR_MAP_LAYERS];
     data = rec;
   }

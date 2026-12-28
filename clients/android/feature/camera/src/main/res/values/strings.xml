@@ -32,6 +32,7 @@
     <string name="camera_saved">Saved</string>
     <string name="camera_stamp_no_fix">No location yet</string>
     <string name="camera_limit_reached">This question is full. Delete a photo to take another.</string>
+    <string name="audio_limit_reached">This question is full. Delete a recording to record another.</string>
     <string name="video_permission_body">Allow the camera to record video for this form.</string>
     <string name="video_permission_allow">Allow camera</string>
     <string name="video_no_sound">The microphone is not allowed, so this video will have no sound.</string>

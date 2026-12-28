@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Prisma } from '@prisma/client';
 import { cleanEntryProperties } from './entry-ids.js';
+import {
+  MapAnswerError,
+  cachedMapRules,
+  cleanMapAnswers,
+  cleanMapAnswersBatch,
+  hasMapRules,
+  mapFieldRefusal,
+  mapRulesFor,
+  type MapRules,
+} from './map-answer-write.js';
 import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -302,6 +313,65 @@ export class DataLayerFeaturesService {
     @Optional() private readonly expressions?: ExpressionsService,
     @Optional() private readonly formPhotos?: DataLayerAttachmentsService,
   ) {}
+
+  /**
+   * The map rules (path, area, buffer, pick, route questions, also inside repeating groups) of the forms linked to this
+   * layer. One containment query (served by the item GIN index), kept a few seconds per layer and emptied when a form
+   * is saved. Public so the assistant's writes can use it too.
+   */
+  mapRulesFor(itemId: string, layerId: string): Promise<MapRules> {
+    return cachedMapRules(itemId, layerId, async () => {
+      const limit = 200;
+      const rows = await this.prisma.$queryRaw<Array<{ data: unknown }>>(
+        Prisma.sql`SELECT data_json AS data FROM item WHERE type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb ORDER BY id LIMIT ${limit + 1}`,
+      );
+      if (rows.length > limit) {
+        this.log.warn(`More than ${limit} forms are linked to data_layer:${itemId}; map answers of the rest are not cleaned.`);
+      }
+      return mapRulesFor(rows.slice(0, limit).map((r) => r.data), layerId);
+    });
+  }
+
+  /**
+   * A calculation or a rename must not write into a map question's field (path, area, buffer, pick, route) or into a
+   * repeating group that holds one: a string or a number there would never be a valid answer, and the phones could not
+   * read the record. Refused with a message that says why, before anything is read or written.
+   */
+  private async refuseMapField(itemId: string, layerId: string, names: readonly string[], what: string): Promise<void> {
+    const refusal = mapFieldRefusal(await this.mapRulesFor(itemId, layerId), names, what);
+    if (refusal !== null) throw new BadRequestException(refusal);
+  }
+
+  /**
+   * Server-owned map answer keys dropped, coordinates rounded, size budget kept (see map-answer-write.ts). A bad answer
+   * is a 400 the phones treat as final.
+   */
+  cleanMaps(
+    rules: MapRules,
+    props: Record<string, unknown> | undefined,
+    existing?: Record<string, unknown>,
+  ): Record<string, unknown> | undefined {
+    try {
+      return cleanMapAnswers(rules, props, existing);
+    } catch (e) {
+      if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
+
+  /** The same for a batch of rows, a bad one named by its row. */
+  cleanMapsBatch(
+    rules: MapRules,
+    rows: ReadonlyArray<Record<string, unknown> | undefined>,
+    rowOffset = 0,
+  ): Array<Record<string, unknown> | undefined> {
+    try {
+      return cleanMapAnswersBatch(rules, rows, rowOffset);
+    } catch (e) {
+      if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
 
   /**
    * Fire-and-forget bbox refresh after a feature mutation (#85).
@@ -1349,6 +1419,11 @@ export class DataLayerFeaturesService {
 
     // The field apps' entry ids never reach storage (and an entry file key is never a property).
     for (const f of inputs) f.properties = cleanEntryProperties(f.properties);
+    const mapRules = await this.mapRulesFor(itemId, layerId);
+    if (hasMapRules(mapRules)) {
+      const cleaned = this.cleanMapsBatch(mapRules, inputs.map((f) => f.properties));
+      inputs.forEach((f, i) => (f.properties = cleaned[i]));
+    }
 
     const principal = { sub: user.id, displayName: user.username ?? '' };
     // Schema check before anything is written, in 'create' mode so a
@@ -1633,6 +1708,13 @@ export class DataLayerFeaturesService {
     // numeric osm_id in a text-declared column came in this way), so
     // exempting it would leave the hole open at the widest point.
     const layerSchema = schema ?? (await this.loadLayerSchema(itemId, layerId));
+    // Map answers get the same clean-up as every other write (the rules are cached for a few seconds, so a job's
+    // batches load them once). A bad row is named by its row in the file.
+    const bulkMapRules = await this.mapRulesFor(itemId, layerId);
+    if (hasMapRules(bulkMapRules)) {
+      const cleaned = this.cleanMapsBatch(bulkMapRules, inputs.map((f) => f.properties), rowOffset);
+      inputs = inputs.map((f, i) => ({ ...f, properties: cleaned[i] }));
+    }
     const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
       schema: layerSchema,
       rowOffset,
@@ -2124,6 +2206,7 @@ export class DataLayerFeaturesService {
       const cleaned = cleanEntryProperties(patch.properties);
       patch = cleaned === undefined ? { ...patch } : { ...patch, properties: cleaned };
     }
+    const mapRules = patch.properties !== undefined ? await this.mapRulesFor(itemId, layerId) : undefined;
 
     const implicitBase = opts.baseObservationId === undefined;
     for (let attempt = 1; ; attempt += 1) {
@@ -2171,11 +2254,15 @@ export class DataLayerFeaturesService {
           : existing.geometry;
 
       const base = stripUnderscoreKeys(existing.properties);
+      const mapCleaned =
+        patch.properties !== undefined && mapRules !== undefined && hasMapRules(mapRules)
+          ? this.cleanMaps(mapRules, patch.properties, base)
+          : patch.properties;
       const patchProps =
-        patch.properties !== undefined
+        mapCleaned !== undefined
           ? dropGpsReviewFieldsOnPeerRow(
               opts.ownRowOnlyFields,
-              patch.properties,
+              mapCleaned,
               existing.properties['_created_by'],
               user.id,
             )
@@ -2419,6 +2506,7 @@ export class DataLayerFeaturesService {
           : String(err);
 
     const schema = await this.loadLayerSchema(itemId, layerId);
+    const mapRules = await this.mapRulesFor(itemId, layerId);
 
     const addProps: Array<Record<string, unknown> | undefined> = [];
     for (let i = 0; i < batch.adds.length; i++) {
@@ -2429,7 +2517,7 @@ export class DataLayerFeaturesService {
         continue;
       }
       try {
-        const [v] = await this.validateAll(itemId, layerId, [{ properties: a.properties, geometry: a.geometry }], 'create', user, { schema });
+        const [v] = await this.validateAll(itemId, layerId, [{ properties: this.cleanMaps(mapRules, a.properties), geometry: a.geometry }], 'create', user, { schema });
         addProps.push(v);
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
@@ -2495,7 +2583,12 @@ export class DataLayerFeaturesService {
       try {
         const given =
           u.properties !== undefined
-            ? dropGpsReviewFieldsOnPeerRow(opts.ownRowOnlyFields, u.properties, cur.properties._created_by, user.id)
+            ? dropGpsReviewFieldsOnPeerRow(
+                opts.ownRowOnlyFields,
+                this.cleanMaps(mapRules, u.properties, stripUnderscoreKeys(cur.properties)) ?? u.properties,
+                cur.properties._created_by,
+                user.id,
+              )
             : undefined;
         // A move with no attribute change still reruns the rules that read the shape.
         const forRules = given ?? (u.geometry !== undefined && (schema.rules?.length ?? 0) > 0 ? {} : undefined);
@@ -3145,6 +3238,7 @@ export class DataLayerFeaturesService {
         'outputName must match [a-z_][a-z0-9_]* (letters, digits, underscores; not starting with a digit)',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.outputName], 'A calculation cannot write');
     let ast;
     try {
       ast = parseExpression(args.expression);
@@ -3532,6 +3626,7 @@ export class DataLayerFeaturesService {
         'Field names use letters, digits and underscores, and do not start with a digit.',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.from, args.to], 'Values cannot be moved from or into');
     const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
     let rewritten = 0;
 

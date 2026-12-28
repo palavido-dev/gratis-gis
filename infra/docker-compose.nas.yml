@@ -443,7 +443,45 @@ services:
                     },
                 }
 
-            return [one("org"), one("org_role")]
+            return [one("org"), one("org_role"), *sign_in_claim_mappers()]
+
+
+        def sign_in_claim_mappers() -> list[dict]:
+            """The idp_alias and idp_groups claims Admin > Sign-in depends on.
+
+            Keep in step with CLAIMS in infra/keycloak/reconcile-sign-in.py and
+            ensureClientClaim in apps/portal-api/src/admin/keycloak-admin.service.ts.
+            """
+            return [
+                {
+                    "name": "idp_alias",
+                    "protocol": "openid-connect",
+                    "consentRequired": False,
+                    "protocolMapper": "oidc-usersessionmodel-note-mapper",
+                    "config": {
+                        "user.session.note": "identity_provider",
+                        "claim.name": "idp_alias",
+                        "jsonType.label": "String",
+                        "id.token.claim": "true",
+                        "access.token.claim": "true",
+                    },
+                },
+                {
+                    "name": "idp_groups",
+                    "protocol": "openid-connect",
+                    "consentRequired": False,
+                    "protocolMapper": "oidc-usermodel-attribute-mapper",
+                    "config": {
+                        "user.attribute": "idp_groups",
+                        "claim.name": "idp_groups",
+                        "jsonType.label": "String",
+                        "multivalued": "true",
+                        "id.token.claim": "true",
+                        "access.token.claim": "true",
+                        "userinfo.token.claim": "true",
+                    },
+                },
+            ]
 
 
 
@@ -483,6 +521,12 @@ services:
             return updated
 
 
+        SIGN_IN_LANGUAGES = ("en", "de", "es", "fr", "pt-BR")
+        # Realm attribute that says the languages were offered once. Keep in step with
+        # reconcile-sign-in.py and the realm templates.
+        SIGN_IN_LANGUAGES_MARKER = "gratisSignInLanguages"
+
+
         def apply_sign_in_realm(realm: dict, auth_url: str, origins: list[str]) -> dict:
             """Keep the realm frontend URL and SSL mode aligned with sign-in.
 
@@ -492,6 +536,18 @@ services:
             those exact origins are registered as redirects.
             """
             updated = dict(realm)
+            # Offer the sign-in languages the portal ships, once. The marker records
+            # that this was done, so an admin who later switches languages off in
+            # Keycloak keeps them off. A realm that already has languages on keeps
+            # whatever it chose.
+            lang_attrs = dict(updated.get("attributes") or {})
+            if SIGN_IN_LANGUAGES_MARKER not in lang_attrs:
+                if not updated.get("internationalizationEnabled"):
+                    updated["internationalizationEnabled"] = True
+                    updated["supportedLocales"] = list(SIGN_IN_LANGUAGES)
+                    updated["defaultLocale"] = "en"
+                lang_attrs[SIGN_IN_LANGUAGES_MARKER] = "offered"
+                updated["attributes"] = lang_attrs
             updated["sslRequired"] = (
                 "external" if origins and all(origin.startswith("https://") for origin in origins) else "none"
             )
@@ -579,6 +635,9 @@ services:
                 "enabled": True,
                 "displayName": "Portal",
                 "loginTheme": "keycloak",
+                "internationalizationEnabled": True,
+                "supportedLocales": list(SIGN_IN_LANGUAGES),
+                "defaultLocale": "en",
                 "registrationAllowed": False,
                 "resetPasswordAllowed": True,
                 "sslRequired": "external" if https else "none",
@@ -589,7 +648,7 @@ services:
                 "bruteForceProtected": True,
                 "failureFactor": 8,
                 **keycloak_events_config(keycloak_events_days(values)),
-                "attributes": {"frontendUrl": auth} if len(origins) == 1 else {},
+                "attributes": {SIGN_IN_LANGUAGES_MARKER: "offered", **({"frontendUrl": auth} if len(origins) == 1 else {})},
                 "clients": [
                     {
                         "clientId": "portal-web",
@@ -1759,6 +1818,13 @@ services:
             attributes = schema.setdefault("attributes", [])
             names = {item.get("name") for item in attributes if isinstance(item, dict)}
             changed = False
+            # Shown to administrators only: nobody else needs them on their own
+            # profile page.
+            for item in attributes:
+                if isinstance(item, dict) and item.get("name") in ("org", "org_role", "idp_groups"):
+                    if item.get("permissions") != {"view": ["admin"], "edit": ["admin"]}:
+                        item["permissions"] = {"view": ["admin"], "edit": ["admin"]}
+                        changed = True
             specs = [
                 ("org", "Organization"),
                 ("org_role", "Org role"),
@@ -1770,7 +1836,7 @@ services:
                     {
                         "name": name,
                         "displayName": label,
-                        "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
+                        "permissions": {"view": ["admin"], "edit": ["admin"]},
                         "multivalued": False,
                     }
                 )
@@ -1897,6 +1963,107 @@ services:
                 print(f"WARN: could not grant realm-management roles (HTTP {status}).", flush=True)
                 return
             print("Keycloak admin service account can list and manage users.", flush=True)
+
+
+        def reconcile_sign_in(internal: str, auth: dict[str, str]) -> int:
+            """Claims and the account page. Returns how many reads or writes failed.
+
+            The same steps as infra/keycloak/reconcile-sign-in.py, which deploy.sh
+            runs. The portal's own Keycloak account cannot do either (no
+            manage-clients on purpose), so the master admin does them here on every
+            start. Safe to repeat. A failure warns loudly and lets the start go on:
+            stopping would lock everyone out of a portal that works, and Admin >
+            Sign-in refuses with a message naming the fix until this has run.
+            """
+            base = f"{internal}/admin/realms/gratis-gis"
+            jhdr = {**auth, "Content-Type": "application/json"}
+            failed = 0
+
+            def call(path: str, method: str = "GET", body=None, headers=None):
+                try:
+                    status, raw = _request(
+                        f"{base}{path}", method, None if body is None else json.dumps(body).encode(), headers or auth
+                    )
+                except OSError:
+                    return 599, None
+                try:
+                    return status, (json.loads(raw) if status == 200 and raw else None)
+                except ValueError:
+                    return status, None
+
+            def fail(message: str) -> None:
+                nonlocal failed
+                failed += 1
+                print(f"WARN: sign-in setup: {message}", flush=True)
+
+            def same(mapper: dict, body: dict) -> bool:
+                if mapper.get("protocolMapper") != body["protocolMapper"]:
+                    return False
+                have = mapper.get("config") or {}
+                return all(str(have.get(k, "")).lower() == str(v).lower() for k, v in body["config"].items())
+
+            for client_id in ("portal-web", "field-app", "esri-desktop", "qgis-plugin", "arcgis-pro-addin"):
+                status, found = call(f"/clients?{urllib.parse.urlencode({'clientId': client_id})}")
+                if status != 200:
+                    fail(f"could not look up the client {client_id} (HTTP {status}).")
+                    continue
+                if not found:
+                    continue
+                cid = found[0]["id"]
+                status, have = call(f"/clients/{cid}/protocol-mappers/models")
+                if status != 200:
+                    fail(f"could not read the mappers of {client_id} (HTTP {status}).")
+                    continue
+                for body in sign_in_claim_mappers():
+                    mine = next((m for m in have or [] if m.get("name") == body["name"]), None)
+                    if mine and same(mine, body):
+                        continue
+                    if mine:
+                        status, _ = call(f"/clients/{cid}/protocol-mappers/models/{mine['id']}", "PUT", {**body, "id": mine["id"]}, jhdr)
+                    else:
+                        status, _ = call(f"/clients/{cid}/protocol-mappers/models", "POST", body, jhdr)
+                    if status not in (200, 201, 204):
+                        fail(f"could not add the {body['name']} claim to {client_id} (HTTP {status}).")
+            status, found = call("/clients?clientId=account")
+            if status != 200:
+                fail(f"could not look up the account client (HTTP {status}).")
+                return failed
+            if not found:
+                return failed
+            acc = found[0]["id"]
+            roles = {}
+            for name in ("manage-account", "manage-account-links"):
+                status, role = call(f"/clients/{acc}/roles/{name}")
+                if status == 404:
+                    return failed
+                if status != 200 or not role:
+                    fail(f"could not read the role {name} (HTTP {status}).")
+                    return failed
+                roles[name] = role
+            status, realm = call("")
+            default_id = ((realm or {}).get("defaultRole") or {}).get("id")
+            if status != 200 or not default_id:
+                fail(f"could not read the realm's default role (HTTP {status}).")
+            pairs = [(roles["manage-account"]["id"], roles["manage-account-links"])]
+            if default_id:
+                pairs.append((default_id, roles["manage-account"]))
+            for parent, child in pairs:
+                status, rows = call(f"/roles-by-id/{parent}/composites")
+                if status != 200:
+                    fail(f"could not read the composites of a role (HTTP {status}).")
+                    continue
+                if not any(r.get("id") == child["id"] for r in rows or []):
+                    continue
+                status, _ = call(f"/roles-by-id/{parent}/composites", "DELETE", [child], jhdr)
+                if status not in (200, 204):
+                    fail(f"could not take {child['name']} away from everyone (HTTP {status}).")
+            if failed:
+                print(
+                    f"WARN: sign-in setup is NOT in order ({failed} problem(s) above). The portal keeps running; "
+                    "Admin > Sign-in will say what to do. It is tried again on the next start.",
+                    flush=True,
+                )
+            return failed
 
 
         def ensure_clients(internal: str, auth: dict[str, str], values: dict[str, str]) -> None:
@@ -2092,6 +2259,7 @@ services:
             grant_service_account_roles(internal, auth)
             grant_admin_api_scope(internal, auth)
             ensure_clients(internal, auth, values)
+            reconcile_sign_in(internal, auth)
             ensure_default_offline_access(internal, auth)
             ensure_realm_events(internal, auth, values)
             sync_sign_in_address(internal, auth, values)

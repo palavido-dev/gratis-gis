@@ -26,6 +26,33 @@ export interface ProviderOnlyPolicy {
 export const PROVIDER_ONLY_MESSAGE =
   'This organization requires signing in through its identity provider. Sign out and sign in again with it.';
 
+/**
+ * The 401 for the emergency account used from an address that is not on its
+ * list. The page says so, without listing the allowed addresses.
+ */
+export function emergencyAddressBody(): { statusCode: 401; code: 'emergency_address'; message: string } {
+  return { statusCode: 401, code: 'emergency_address', message: PROVIDER_ONLY_MESSAGE };
+}
+
+/**
+ * The 401 for a session this organization no longer accepts. `code` lets a
+ * page say it in plain words, and `provider` names the one sign-in method
+ * to use instead (its alias), so the page can send the person straight to it.
+ */
+export function providerRequiredBody(alias: string | null): {
+  statusCode: 401;
+  code: 'provider_required';
+  message: string;
+  provider?: string;
+} {
+  return {
+    statusCode: 401,
+    code: 'provider_required',
+    message: PROVIDER_ONLY_MESSAGE,
+    ...(alias ? { provider: alias } : {}),
+  };
+}
+
 export const MAX_BREAK_GLASS_IPS = 20;
 
 /** Split "10.0.0.0/8" into parts. Returns null when it is not an address or range. */
@@ -80,7 +107,7 @@ export function ipAllowed(list: readonly string[], ip: string | undefined): bool
 }
 
 /** What the policy says about one sign-in. */
-export type ProviderOnlyVerdict = 'ok' | 'break_glass' | 'refused';
+export type ProviderOnlyVerdict = 'ok' | 'break_glass' | 'refused' | 'emergency_address';
 
 export function judge(
   policy: ProviderOnlyPolicy,
@@ -88,7 +115,7 @@ export function judge(
 ): ProviderOnlyVerdict {
   if (who.idpAlias === policy.alias) return 'ok';
   if (policy.breakGlassUserId !== null && who.userId === policy.breakGlassUserId) {
-    return ipAllowed(policy.allowedIps, who.ip) ? 'break_glass' : 'refused';
+    return ipAllowed(policy.allowedIps, who.ip) ? 'break_glass' : 'emergency_address';
   }
   return 'refused';
 }

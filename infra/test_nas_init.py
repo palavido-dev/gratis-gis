@@ -26,6 +26,27 @@ class NasInitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load()
 
+    def test_sign_in_claims_are_the_same_in_every_copy(self):
+        """nas-init, reconcile-sign-in.py and the portal's own ensureClientClaim must agree."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        mine = {m["name"]: m for m in self.mod.sign_in_claim_mappers()}
+        self.assertEqual(mine, rec.CLAIMS)
+        ts = (
+            Path(__file__).resolve().parent.parent
+            / "apps/portal-api/src/admin/keycloak-admin.service.ts"
+        ).read_text()
+        for body in rec.CLAIMS.values():
+            self.assertIn(body["protocolMapper"], ts)
+            for key, value in body["config"].items():
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] == "idp_groups":
+                    continue  # the TS fills these in from the attribute name
+                self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
+
+
     def test_password_is_printed_only_on_first_boot(self):
         values = {
             "PUBLIC_URL": "http://192.168.1.20:8080",
@@ -86,6 +107,31 @@ class NasInitTests(unittest.TestCase):
             updated["attributes"]["frontendUrl"],
             "https://mynas.tail1234.ts.net/auth",
         )
+
+    def test_sign_in_languages_are_offered_once_and_never_overwritten(self):
+        fresh = self.mod.apply_sign_in_realm({}, "http://nas:8080/auth", ["http://nas"])
+        self.assertTrue(fresh["internationalizationEnabled"])
+        self.assertEqual(fresh["supportedLocales"], ["en", "de", "es", "fr", "pt-BR"])
+        self.assertEqual(fresh["defaultLocale"], "en")
+        self.assertEqual(fresh["attributes"]["gratisSignInLanguages"], "offered")
+        # Already on: the realm's own choice is kept, and the marker is added.
+        chosen = {"internationalizationEnabled": True, "supportedLocales": ["de"], "defaultLocale": "de"}
+        kept = self.mod.apply_sign_in_realm(chosen, "http://nas:8080/auth", ["http://nas"])
+        self.assertEqual(kept["supportedLocales"], ["de"])
+        self.assertEqual(kept["defaultLocale"], "de")
+        self.assertEqual(kept["attributes"]["gratisSignInLanguages"], "offered")
+
+    def test_sign_in_languages_switched_off_after_the_marker_stay_off(self):
+        off = {"internationalizationEnabled": False, "attributes": {"gratisSignInLanguages": "offered"}}
+        updated = self.mod.apply_sign_in_realm(off, "http://nas:8080/auth", ["http://nas"])
+        self.assertFalse(updated["internationalizationEnabled"])
+        self.assertNotIn("supportedLocales", updated)
+
+    def test_new_realm_carries_the_languages_and_the_marker(self):
+        values = {"PUBLIC_URL": "http://nas", "KEYCLOAK_URL": "http://nas:8080/auth", "KEYCLOAK_ADMIN_CLIENT_SECRET": "s", "INITIAL_USER_PASSWORD": "p", "DEFAULT_ORG_SLUG": "o"}
+        realm = self.mod.build_realm(values)
+        self.assertTrue(realm["internationalizationEnabled"])
+        self.assertEqual(realm["attributes"]["gratisSignInLanguages"], "offered")
 
     def test_lan_caddy_refuses_keycloak_on_another_host(self):
         caddy = self.mod.caddy_lan("8080", "", ["192.168.4.15"])
@@ -456,10 +502,33 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertTrue(groups["multivalued"])
 
     def test_reports_nothing_to_do(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
         result = self.run_filter(
-            {"attributes": [{"name": "org"}, {"name": "org_role"}, {"name": "idp_groups"}]}
+            {
+                "attributes": [
+                    {"name": "org", "permissions": admin_only},
+                    {"name": "org_role", "permissions": admin_only},
+                    {"name": "idp_groups", "permissions": admin_only},
+                ]
+            }
         )
         self.assertEqual(result.returncode, 3)
+
+    def test_puts_open_permissions_right(self):
+        # Organization and role are shown to administrators only.
+        result = self.run_filter(
+            {
+                "attributes": [
+                    {"name": "org", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}},
+                    {"name": "org_role", "permissions": {"view": ["admin", "user"], "edit": ["admin"]}},
+                    {"name": "idp_groups"},
+                ]
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
+        for name in ("org", "org_role", "idp_groups"):
+            self.assertEqual(attrs[name]["permissions"], {"view": ["admin"], "edit": ["admin"]}, name)
 
     def test_deploy_and_restore_patch_the_schema(self):
         for name in ("deploy.sh", "restore-golden.sh"):

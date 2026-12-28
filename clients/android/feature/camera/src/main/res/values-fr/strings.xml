@@ -32,6 +32,7 @@
     <string name="camera_saved">Enregistrée</string>
     <string name="camera_stamp_no_fix">Pas encore de position</string>
     <string name="camera_limit_reached">Cette question est pleine. Supprimez une photo pour en prendre une autre.</string>
+    <string name="audio_limit_reached">Cette question est pleine. Supprimez un enregistrement pour en faire un autre.</string>
     <string name="video_permission_body">Autorisez la caméra à enregistrer une vidéo pour ce formulaire.</string>
     <string name="video_permission_allow">Autoriser la caméra</string>
     <string name="video_no_sound">Le microphone n’est pas autorisé, la vidéo n’aura donc pas de son.</string>

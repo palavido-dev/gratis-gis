@@ -146,6 +146,7 @@ comment and not a failure.
 | Remove a stored file from a question while editing a record | yes | yes | |
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
+| Hands-free voice screen: one status, the words heard as they are said, the answered question highlighted, a tall form, "Saved. Point N" | yes | no | iPhone has no live "what I heard" line, highlight, tall form or saved line yet (Android only, Dec 27) |
 | Tap mode | yes | yes | |
 | Collection page as status tiles (To send, Drafts, My submissions, Open on the map, Offline areas, Tap mode) with notices for offline, refused photos and no right to add | yes | yes | On a form collection with a map, Open on the map is a tile; on a map collection it is the main button |
 | Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |

@@ -115,3 +115,41 @@ export function resolveMappedRole(mapping: IdpGroupMapping, groups: string[]): O
   }
   return best ?? mapping.defaultRole;
 }
+
+/** True when a group is mapped to admin and an admin confirmed it. */
+export function mapsConfirmedAdmin(mapping: IdpGroupMapping): boolean {
+  return mapping.adminConfirmed && mapping.mappings.some((m) => m.role === 'admin');
+}
+
+export interface SignInRole {
+  role: OrgRole;
+  /**
+   * The person is an admin by hand (or from the installer), the groups
+   * would not make them one, and an admin group is mapped. Groups lower
+   * them, unless they are the last working admin.
+   */
+  groupsLowerAdmin: boolean;
+}
+
+/**
+ * The role for one sign-in through a mapped method.
+ *
+ * `tokenRole` is the role the Keycloak account itself carries. Only an
+ * admin by hand or from the installer writes it; a role that came from
+ * groups is kept in the portal only, so it is not mistaken for one.
+ * - No admin group is mapped: an admin stays admin, and the groups set
+ *   every other role.
+ * - An admin group is mapped: admin is for the people in it.
+ */
+export function resolveSignInRole(
+  mapping: IdpGroupMapping,
+  groups: string[],
+  tokenRole: OrgRole | undefined,
+): SignInRole {
+  const fromGroups = resolveMappedRole(mapping, groups);
+  if (tokenRole !== 'admin' || fromGroups === 'admin') {
+    return { role: fromGroups, groupsLowerAdmin: false };
+  }
+  if (!mapsConfirmedAdmin(mapping)) return { role: 'admin', groupsLowerAdmin: false };
+  return { role: fromGroups, groupsLowerAdmin: true };
+}

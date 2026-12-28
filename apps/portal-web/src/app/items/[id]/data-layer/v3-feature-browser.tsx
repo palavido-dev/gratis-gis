@@ -442,7 +442,7 @@ export function V3FeatureBrowser({
               </tr>
             </thead>
             <tbody>
-              {features.map((f) => {
+              {features.map((f, rowIndex) => {
                 const isEditing = editingId === f.id;
                 return (
                   <tr key={f.id} className="border-t border-border">
@@ -450,7 +450,7 @@ export function V3FeatureBrowser({
                       className="px-2 py-1 font-mono text-2xs text-muted"
                       title={f.id}
                     >
-                      {f._meta?.gid ?? f.id.slice(0, 6)}
+                      {f._meta?.gid ?? rowIndex + 1}
                     </td>
                     {columnKeys.map((k) => {
                       const field = fieldByName.get(k);

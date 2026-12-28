@@ -239,7 +239,13 @@ export const ROUTES: Record<string, RouteEntry> = {
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
+  'POST /api/admin/security/oidc/:alias/group-mapping/preview': op({ params: { alias: '=none' } }),
+  'POST /api/admin/security/oidc/:alias/group-mapping/preview-off': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
+  'GET /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias/groups-seen': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/groups-seen/:groupId': op({ params: { alias: '=none', groupId: '=none' } }),
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),
   'PUT /api/admin/security/mfa': op(),
@@ -534,6 +540,11 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/forms/:id/submissions/_count': read({ params: { id: 'form:private' } }),
   'GET /api/forms/:id/submissions/:submissionId/pdf': read({
     params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
+    ...NO_CONTROL('no submission seeded'),
+  }),
+  'GET /api/forms/:id/submissions/:submissionId/kept-file': read({
+    params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
+    query: { key: '=feature-attachment/o/00000000-0000-4000-8000-000000000002/none.jpg' },
     ...NO_CONTROL('no submission seeded'),
   }),
   'POST /api/forms/:id/submissions': write({

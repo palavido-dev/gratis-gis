@@ -9,6 +9,7 @@ import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-hos
 import { returnPathFromCallback } from '@/lib/custom-host';
 import { publicApiFetch } from '@/lib/api';
 import type { PortalInfo } from '@gratis-gis/shared-types';
+import { AuthMessageCard } from '@/components/auth-message-card';
 import { SignInClient } from './sign-in-client';
 
 /**
@@ -45,24 +46,19 @@ export default async function SignInPage({
   const decision = decideSignInOrigin(headerList.get('x-forwarded-host') ?? headerList.get('host'));
   if (!decision.allowed) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
-        <div className="max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
-          <h1 className="text-base font-semibold text-ink-0">
-            {t('auth.wrongHostTitle', undefined, locale)}
-          </h1>
-          <p className="mt-2 text-sm text-ink-1">
-            {t(
-              'auth.wrongHostBody',
-              { opened: decision.openedHost, canonical: decision.canonical },
-              locale,
-            )}
-          </p>
-          <pre className="mt-3 overflow-x-auto rounded bg-surface-0 p-3 text-xs text-ink-0">
-            {`GRATIS_BASE_URL: ${decision.suggestedBaseUrl || decision.canonical}`}
-          </pre>
-          <p className="mt-3 text-xs text-muted">{t('auth.wrongHostRestart', undefined, locale)}</p>
-        </div>
-      </div>
+      <AuthMessageCard
+        title={t('auth.wrongHostTitle', undefined, locale)}
+        body={t(
+          'auth.wrongHostBody',
+          { opened: decision.openedHost, canonical: decision.canonical },
+          locale,
+        )}
+      >
+        <pre className="overflow-x-auto rounded bg-surface-0 p-3 text-xs text-ink-0">
+          {`GRATIS_BASE_URL: ${decision.suggestedBaseUrl || decision.canonical}`}
+        </pre>
+        <p className="mt-3 text-xs text-muted">{t('auth.wrongHostRestart', undefined, locale)}</p>
+      </AuthMessageCard>
     );
   }
   // The shared address has no workspace: signing in there lands on its

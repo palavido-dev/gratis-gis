@@ -85,7 +85,8 @@
     <string name="form_stored_unnamed">Arquivo</string>
     <string name="form_pick_on_map">Escolher no mapa</string>
     <string name="voice_start">Voz</string>
-    <string name="voice_stop">Parar voz</string>
+    <string name="voice_stop">Parar</string>
+    <string name="voice_stop_spoken">Parar voz</string>
     <string name="voice_status_listening">Ouvindo</string>
     <string name="voice_status_hearing">Estou ouvindo</string>
     <string name="voice_status_working">Processando</string>
@@ -133,6 +134,7 @@
     <string name="form_hotspot_move_up">Mover para cima</string>
     <string name="form_hotspot_move_down">Mover para baixo</string>
     <string name="form_hotspot_remove">Remover o ponto</string>
+    <string name="form_file_limit">Alguns arquivos não foram adicionados: esta pergunta atingiu o limite.</string>
     <string name="form_sketch_draw">Desenhar</string>
     <string name="form_sketch_edit">Editar o desenho</string>
     <string name="form_sketch_clear">Limpar</string>
@@ -144,6 +146,7 @@
     <string name="form_sketch_keep">Continuar desenhando</string>
     <string name="form_sketch_empty">Ainda não há desenho</string>
     <string name="form_sketch_too_detailed">Este desenho é detalhado demais para ficar no telefone. Limpe-o e desenhe de forma mais simples, ou remova a imagem de fundo.</string>
+    <string name="form_sketch_failed">Não foi possível salvar o desenho. Seus traços continuam aqui, então toque em Concluir de novo.</string>
     <string name="form_sketch_record_full">Este formulário já tem todos os desenhos que cabem no telefone. Limpe outro desenho primeiro.</string>
     <string name="form_sketch_desc">Desenho</string>
     <string name="form_sketch_canvas">Área de desenho. Desenhe com o dedo ou uma caneta.</string>
@@ -162,4 +165,8 @@
     <string name="form_record_video">Gravar vídeo</string>
     <string name="form_record_video_again">Gravar outro vídeo</string>
     <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Você disse</string>
+    <string name="voice_not_command">Você disse, não é um comando</string>
+    <string name="voice_just_set">acabou de definir</string>
+    <string name="voice_next_question">Próxima pergunta</string>
 </resources>

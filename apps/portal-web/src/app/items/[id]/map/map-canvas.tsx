@@ -375,6 +375,10 @@ export interface MapCanvasHandle {
   getCamera: () =>
     | Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>
     | null;
+  /** Put the camera back to a view captured with getCamera. */
+  jumpToCamera: (
+    camera: Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>,
+  ) => void;
   /**
    * Force a refetch of one MapLayer's GeoJSON source. Used by
    * editing surfaces (the field-mode runtime, the editor) after a
@@ -572,6 +576,14 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           bearing: m.getBearing(),
           pitch: m.getPitch(),
         };
+      },
+      jumpToCamera: (camera) => {
+        mapRef.current?.jumpTo({
+          center: camera.center,
+          zoom: camera.zoom,
+          bearing: camera.bearing,
+          pitch: camera.pitch,
+        });
       },
       zoomTo: (bbox) => {
         const m = mapRef.current;

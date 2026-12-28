@@ -540,12 +540,20 @@ class FeatureEditViewModel(
     }
   }
 
+  /** How many more recordings or files question [questionKey] takes (its count less what the record already holds), or null for any. */
+  fun fileRoom(questionKey: String): Int? = if (_state.value.model?.fileCap(questionKey) == null) null else photoRoom(questionKey)
+
   /** A file the person picked for a file question: copied into app-private storage and added to the answer. */
   fun addPickedFile(questionKey: String, uri: Uri) {
     val feature = loaded ?: return
     touched = true
     viewModelScope.launch {
       try {
+        val room = fileRoom(questionKey)
+        if (room != null && app.photoResults.photos.value[questionKey].orEmpty().size >= room) {
+          _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_file_limit)) }
+          return@launch
+        }
         var name: String? = null
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
           if (c.moveToFirst()) name = c.getString(0)
@@ -596,7 +604,8 @@ class FeatureEditViewModel(
 
   /** How many more photos question [questionKey] takes (its cap less what the record already has), or null for no cap. */
   private fun photoRoom(questionKey: String): Int? {
-    val cap = _state.value.model?.photoCap(questionKey) ?: return null
+    // An audio or file question has a cap only when its author set one; a photo question defaults to one.
+    val cap = _state.value.model?.let { it.photoCap(questionKey) ?: it.fileCap(questionKey) } ?: return null
     // What the record already holds counts against the cap: at the question for a top-level one, in the answer for an entry's.
     val stored = if (questionKey.contains('[')) storedAt(questionKey).size else existingPhotos[questionKey].orEmpty().size
     return (cap - stored).coerceAtLeast(0)

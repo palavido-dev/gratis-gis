@@ -220,6 +220,16 @@ automatic sync of provider-side disables yet; it would need group or
 user events from the provider (SCIM or a periodic check) and is not
 built.
 
+### Provider account check (in progress, off by default)
+
+The planned fix for the gap above: when a person uses the portal, redeem the
+refresh token their own provider gave at sign-in, and end their access when the
+provider says the account is off. The core is merged but switched off
+(`GRATIS_PROVIDER_CHECK=on` turns on the pieces that exist; nothing in the
+request path calls it yet). It keeps each person's provider refresh token and
+the sign-in app's client secret encrypted with the credential key, in
+`provider_token` and `provider_check_secret`, both covered by key rotation. Turning the check on means Keycloak's own database holds the providers' tokens for the people who sign in (stored tokens must be on for the portal to capture them), so encrypt Keycloak's disk and its backups.
+
 ## Offline Auth (field app)
 
 The field app holds its access and offline refresh tokens in
@@ -258,17 +268,21 @@ every client at once:
   until revoked or expired; the Admin panel counts them and can revoke them.
 - The exemption of the emergency account holds only while it is still an
   active admin (checked when the policy is read, not only when saved).
-- Keycloak's own routes to a provider identity are closed while on:
-  `manage-account-links` is taken out of the `manage-account` role, and the
-  method's first-login flow is replaced by one that only creates new users
-  (it fails for an existing user instead of linking after a password). The
-  default role is read from the realm, since a templated install names it
-  `viewer`. Turning on is refused while anyone holds the account role
-  directly or through a group, and fails (rather than skips) if the role
-  cannot be removed. The manage-account role is put back on the default
-  role when it is turned off.
-- Turning it on also sets the realm's `resetPasswordAllowed` to false and
-  the portal's sign-in page sends `kc_idp_hint=<alias>` (from
+- Keycloak's own routes to a provider identity are closed while on. The
+  account page is switched off for users at install and upgrade time (not
+  by the switch): `manage-account-links` is taken out of the
+  `manage-account` role and `manage-account` out of the realm's default
+  role, by `infra/keycloak/reconcile-sign-in.py` using the Keycloak master
+  admin, because the portal's own Keycloak account is deliberately not
+  allowed to change roles. The default role is read from the realm, since
+  a templated install names it `viewer`. The switch itself replaces the
+  method's first-login flow with one that only creates new users (it
+  fails for an existing user instead of linking after a password), sets
+  `resetPasswordAllowed` to false, and checks the account page is already
+  off: if not, it refuses with a message naming `./infra/deploy.sh`.
+  Turning on is also refused while anyone holds the account role directly
+  or through a group, and the same holders are logged when the requirement is forced by the environment. Turning it off puts back only the flows. Password users keep Change password and Set up an authenticator app on their Profile page (Keycloak's built-in actions, which need neither role).
+- The portal's sign-in page sends `kc_idp_hint=<alias>` (from
   `portal-info` `auth.providerOnly`). It never changes the realm's browser
   flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,
   `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`, or force it off
