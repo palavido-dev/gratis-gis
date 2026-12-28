@@ -26,7 +26,7 @@ final class WebOnlyQuestionsTests: XCTestCase {
         XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)), ["Clip"])
     }
 
-    func testARequiredPathBlocksTheFormBecauseTheEngineAsksForItAndThePhoneCannotDrawOneYet() {
+    func testARequiredPathIsNotAWebRowNowThatThePhoneCanDrawOne() {
         guard case .object(let schema)? = JSONValue.parse("""
         {"title":"T","questions":[
           {"id":"w","type":"geotrace","label":"Path walked"},
@@ -35,7 +35,9 @@ final class WebOnlyQuestionsTests: XCTestCase {
         """) else { fatalError("bad schema") }
         var snap = FormSnapshot()
         snap.states = states([("w", true, true), ("t", true, true)])
-        XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), ["Path walked"])
+        // The path has its own control; only the route (which no runtime can answer yet) is listed, and it never blocks.
+        XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), [])
+        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), ["Route walked"])
     }
 
     func testAnOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
