@@ -93,10 +93,6 @@ extension FieldDatabase {
         }
     }
 
-    func deleteForm(id: String) async throws {
-        try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
-    }
-
     /// Re-file one collection's work for `userId` from `from` to `to`, all or nothing. The ids of rows are not touched. False,
     /// changing nothing, when a write started sending after the question was asked.
     func moveWork(userId: String, from: String, to: String, collectionId: String, nowMs: Double) async throws -> Bool {
