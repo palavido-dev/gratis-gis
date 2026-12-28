@@ -157,6 +157,8 @@ class FeatureLoader(private val app: FieldApplication) {
     releasing: (suspend () -> Unit)? = null,
     /** The kept unfinished edit of this record, removed in the same write that queues the save. */
     draftKey: String? = null,
+    /** Removes the kept edit that is this screen's, in the same write; used instead of [draftKey] by the edit screen. */
+    dropDraft: (suspend () -> Unit)? = null,
   ) {
     // [releasing] (letting the photos held for this edit go up) shares the write with the update, so a failed
     // queue write rolls the release back and no photo is sent for a save that showed an error.
@@ -164,8 +166,9 @@ class FeatureLoader(private val app: FieldApplication) {
       releasing?.invoke()
       enqueueUpdate(ref, loaded, properties, geometry)
       draftKey?.let { app.db.forms().delete(it) }
+      dropDraft?.invoke()
     }
-    if (releasing == null && draftKey == null) queueIt() else app.db.withTransaction { queueIt() }
+    if (releasing == null && draftKey == null && dropDraft == null) queueIt() else app.db.withTransaction { queueIt() }
   }
 
   private suspend fun enqueueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {

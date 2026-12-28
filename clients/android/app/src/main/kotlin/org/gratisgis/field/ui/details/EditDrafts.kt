@@ -77,17 +77,61 @@ object EditDrafts {
     scope.launch { writeLock.withLock { runCatching { beforeWrite(); write(db, key, draft) } } }
   }
 
+  private fun render(draft: Draft): String = buildJsonObject {
+    put("edit", JsonPrimitive(draft.edit))
+    put("base", draft.base?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+    put("properties", draft.properties)
+    put("schemaHash", draft.schemaHash?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+  }.toString()
+
   private suspend fun write(db: FieldDatabase, key: String, draft: Draft?) {
     if (draft == null) {
       db.forms().delete(key)
     } else {
-      val text = buildJsonObject {
-        put("edit", JsonPrimitive(draft.edit))
-        put("base", draft.base?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
-        put("properties", draft.properties)
-        put("schemaHash", draft.schemaHash?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
-      }.toString()
-      db.forms().upsert(FormEntity(id = key, schemaJson = text, requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+      db.forms().upsert(FormEntity(id = key, schemaJson = render(draft), requiredEngineVersion = null, cachedAt = Instant.now().toString()))
+    }
+  }
+
+  /** A short mark of a stored row's text, so a screen can tell the row it wrote from one put there by something else. */
+  fun fingerprint(rowText: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(rowText.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
+  /** Where a guarded write went: [Here] the screen's own row, [Beside] the earlier-address row that holds the screen's version, or [Nowhere]. */
+  enum class Where { Here, Beside, Nowhere }
+
+  /** What [placeGuarded] did, and the fingerprint of the row text it wrote (null when it removed or wrote nothing). */
+  data class Placed(val where: Where, val made: String?)
+
+  /**
+   * Write [draft] (or remove it when null) for an edit screen, but only over a row that is the screen's own: one it began
+   * from or wrote itself, named by its fingerprint in [known]. When something else stands there (the Outbox swapped in
+   * another version of the record's edit), that row is left exactly as it is and the screen's version goes to the row
+   * that holds its own earlier text (the other address's row, found by [tail]); when there is none, nothing is written.
+   * A row that cannot be read is never touched. Neither version is lost either way. Call it inside a transaction.
+   */
+  suspend fun placeGuarded(db: FieldDatabase, key: String, tail: String, known: Set<String>, draft: Draft?): Placed {
+    val row = db.forms().get(key)
+    if (row != null && find(db, key) == Found.Unreadable) return Placed(Where.Nowhere, null)
+    if (row == null || fingerprint(row.schemaJson) in known) {
+      write(db, key, draft)
+      return Placed(Where.Here, draft?.let { fingerprint(render(it)) })
+    }
+    val beside = db.addressMoves().keptRows(EditDraftKeys.ROOT).firstOrNull {
+      it.id != key && it.id.endsWith(tail) && fingerprint(it.schemaJson) in known
+    } ?: return Placed(Where.Nowhere, null)
+    write(db, beside.id, draft)
+    return Placed(Where.Beside, draft?.let { fingerprint(render(it)) })
+  }
+
+  /** [keep] for an edit screen: see [placeGuarded]. [known] is read when the write's turn comes; [then] hears what was done. */
+  fun keepOurs(db: FieldDatabase, key: String, tail: String, known: () -> Set<String>, draft: Draft?, then: (Placed) -> Unit) {
+    scope.launch {
+      writeLock.withLock {
+        runCatching {
+          beforeWrite()
+          then(db.withTransaction { placeGuarded(db, key, tail, known(), draft) })
+        }
+      }
     }
   }
 

@@ -34,6 +34,7 @@ import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.EditDraftKeys
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
@@ -88,6 +89,9 @@ class FeatureEditViewModel(
   private val ref: FeatureRef,
   /** What an earlier run of this edit left behind (see [persist]); null for a fresh edit. */
   private val restored: String? = null,
+  /** The fingerprints of the stored rows this edit has begun from or written, kept in saved state beside [restored]. */
+  restoredKnown: String? = null,
+  private val persistKnown: (String?) -> Unit = {},
   /**
    * Called with the edit in progress (answers, photos taken, record photos)
    * as text whenever it changes, and with null when it ends. The screen
@@ -118,7 +122,30 @@ class FeatureEditViewModel(
     if (saving && text != null) return
     val key = draftKey ?: return
     val base = draftBase
-    EditDrafts.keep(app.db, key, if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second, draftHash))
+    EditDrafts.keepOurs(
+      app.db, key, draftTail ?: return, { known.toSet() },
+      if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second, draftHash),
+    ) { placed -> placed(placed) }
+  }
+
+  /** Where the person's version of this edit stands on the phone, from the fingerprints of rows this screen wrote or began from. */
+  @Volatile private var known: List<String> = restoredKnown?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+
+  /** The part of the kept edit's key after the portal, to find the same record's edit under another address. */
+  private var draftTail: String? = null
+
+  @Volatile private var toldElsewhere = false
+
+  private fun placed(placed: EditDrafts.Placed) {
+    placed.made?.let { made ->
+      known = (known + made).distinct().takeLast(8)
+      persistKnown(known.joinToString(","))
+    }
+    // Another version of this record's edit stands where this one was: it is left alone, and the person is told once.
+    if (placed.where != EditDrafts.Where.Here && !toldElsewhere) {
+      toldElsewhere = true
+      _state.update { it.copy(message = app.getString(R.string.edit_draft_elsewhere)) }
+    }
   }
 
   /** The form's version when the kept edit began, so a form that changed since can be said. */
@@ -210,6 +237,15 @@ class FeatureEditViewModel(
       // A kept edit that cannot be read is never overwritten or removed.
       if (!draftUnreadable) {
         draftKey = key
+        draftTail = EditDraftKeys.tail(current.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        // The stored row this screen starts from is its own; a different one that turns up later is not.
+        app.db.forms().get(key)?.let { row ->
+          val fp = EditDrafts.fingerprint(row.schemaJson)
+          if (restored == null || known.isEmpty()) {
+            known = (known + fp).distinct().takeLast(8)
+            persistKnown(known.joinToString(","))
+          }
+        }
         // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
         EditDrafts.markOpen(key)
         openedKey = key
@@ -884,7 +920,10 @@ class FeatureEditViewModel(
             EditDrafts.settle()
             if (changed.isNotEmpty() || newFiles(out.blobs).isNotEmpty() || trimmed.isNotEmpty()) {
               // The kept edit is removed in the same write that queues the save, so closing the app between cannot bring it back.
-              loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release, draftKey = draftKey)
+              loader.queueUpdate(
+                ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release,
+                dropDraft = draftKey?.let { k -> draftTail?.let { t -> { EditDrafts.placeGuarded(app.db, k, t, known.toSet(), null); Unit } } },
+              )
             } else {
               release()
               // Photos alone queue no update, so note them for Recent by hand: a failed upload still shows there.

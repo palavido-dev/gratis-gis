@@ -144,9 +144,13 @@ fun FeatureHost(
         // The edit in progress, kept in saved state so a killed process does not lose it.
         // A long edit stays out of saved state (see SavedEditText): the database copy brings it back after the app is ended.
         var heldEdit by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
+        // Which stored rows are this edit's own, so a version put there by something else is never written over after a restart.
+        var heldKnown by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
         val vm: FeatureEditViewModel = viewModel(
           key = "feature-edit:${ref.openId}",
-          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = SavedEditText.of(it) } } },
+          factory = viewModelFactory {
+            initializer { FeatureEditViewModel(app, ref, heldEdit, heldKnown, { heldKnown = it }) { heldEdit = SavedEditText.of(it) } }
+          },
         )
         val st by vm.state.collectAsStateWithLifecycle()
         var askDiscard by remember { mutableStateOf(false) }
