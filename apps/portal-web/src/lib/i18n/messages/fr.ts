@@ -158,6 +158,15 @@ export const fr: Partial<CatalogShape> = {
   },
 
   adminHome: {
+    settingsHeading: 'Paramètres',
+    settingsOn: 'Sur {page}',
+    settings: {
+      orgName: { title: 'Nom de l\'organisation', desc: 'Le nom affiché dans les en-têtes, la navigation et les e-mails.' },
+      timeZone: { title: 'Fuseau horaire', desc: 'Quel jour signifie « aujourd\'hui » dans les filtres, les aperçus et les apps de terrain.' },
+      defaultBasemap: { title: 'Fond de carte par défaut pour les nouvelles cartes', desc: 'Le fond de carte des nouvelles cartes.' },
+      embedSites: { title: 'Sites autorisés à intégrer vos apps', desc: 'Quels sites web peuvent afficher vos apps dans un cadre.' },
+      customAddress: { title: 'Adresse web propre', desc: 'Une adresse web propre à l\'organisation, par exemple cartes.exemple.org.' },
+    },
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',
     searchLabel: 'Rechercher dans l’administration',
@@ -4963,7 +4972,7 @@ export const fr: Partial<CatalogShape> = {
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
     pageIntro: 'L\'adresse web propre à votre organisation et les sites autorisés à afficher vos applications dans leurs pages.',
-    errLoad: 'Les adresses n\'ont pas pu être chargées. Rechargez la page pour réessayer.',
+    domainsLoadFailed: 'Les adresses web n\'ont pas pu être chargées.',
   },
   adminSignIn: {
     pageIntro: "Choisissez comment les personnes se connectent à cette organisation. Suivez les quatre étapes dans l’ordre. Seule l’étape 4 change qui peut entrer.",
@@ -5214,6 +5223,8 @@ export const fr: Partial<CatalogShape> = {
       'Les enregistrements DNS sont incorrects. Corrigez-les avant le {date}, sinon cette adresse sera libérée.',
     domainsErr:
       'Une erreur s\'est produite. Réessayez.',
+    embedLoadFailed: 'Les sites autorisés à intégrer vos apps n\'ont pas pu être chargés.',
+    embedRetry: 'Réessayer',
     embedTitle:
       'Sites que les applications peuvent intégrer',
     embedIntro:

@@ -160,6 +160,15 @@ export const es: Partial<CatalogShape> = {
   },
 
   adminHome: {
+    settingsHeading: 'Ajustes',
+    settingsOn: 'En {page}',
+    settings: {
+      orgName: { title: 'Nombre de la organización', desc: 'El nombre que se muestra en encabezados, navegación y correos.' },
+      timeZone: { title: 'Zona horaria', desc: 'Qué día significa «hoy» en filtros, vistas previas y las apps de campo.' },
+      defaultBasemap: { title: 'Mapa base predeterminado para mapas nuevos', desc: 'El mapa base con el que empiezan los mapas nuevos.' },
+      embedSites: { title: 'Sitios que pueden incrustar sus apps', desc: 'Qué sitios web pueden mostrar sus apps en un marco.' },
+      customAddress: { title: 'Dirección web propia', desc: 'Una dirección web propia para la organización, por ejemplo mapas.ejemplo.org.' },
+    },
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',
     searchLabel: 'Buscar en administración',
@@ -4948,7 +4957,7 @@ export const es: Partial<CatalogShape> = {
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
     pageIntro: 'La dirección web propia de tu organización y los sitios que pueden mostrar tus apps dentro de sus páginas.',
-    errLoad: 'No se pudieron cargar las direcciones. Recarga la página para intentarlo de nuevo.',
+    domainsLoadFailed: 'No se pudieron cargar las direcciones web.',
   },
   adminSignIn: {
     pageIntro: "Elija cómo inician sesión las personas en esta organización. Siga los cuatro pasos en orden. Solo el paso 4 cambia quién puede entrar.",
@@ -5199,6 +5208,8 @@ export const es: Partial<CatalogShape> = {
       'Los registros DNS no son correctos. Corríjalos antes del {date} o esta dirección se liberará.',
     domainsErr:
       'Algo salió mal. Inténtelo de nuevo.',
+    embedLoadFailed: 'No se pudieron cargar los sitios que pueden incrustar sus apps.',
+    embedRetry: 'Reintentar',
     embedTitle:
       'Sitios que las apps pueden incrustar',
     embedIntro:

@@ -219,6 +219,15 @@ export const en = {
   },
 
   adminHome: {
+    settingsHeading: 'Settings',
+    settingsOn: 'On {page}',
+    settings: {
+      orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
+      timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
+      defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
+      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      customAddress: { title: 'Your own web address', desc: 'A web address of your own for the organization, such as maps.example.org.' },
+    },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
     searchLabel: 'Search admin',
@@ -5282,7 +5291,7 @@ export const en = {
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
     pageIntro: 'Your organization\'s own web address, and the sites that may show your apps inside their pages.',
-    errLoad: 'The addresses could not be loaded. Reload the page to try again.',
+    domainsLoadFailed: 'The web addresses could not be loaded.',
   },
   adminSignIn: {
     pageIntro: "Choose how people sign in to this organization. Work through the four steps in order. Only step 4 changes who can get in.",
@@ -5538,6 +5547,8 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
+    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',
     embedIntro:

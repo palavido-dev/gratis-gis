@@ -156,6 +156,15 @@ export const ptBR: Partial<CatalogShape> = {
   },
 
   adminHome: {
+    settingsHeading: 'Configurações',
+    settingsOn: 'Em {page}',
+    settings: {
+      orgName: { title: 'Nome da organização', desc: 'O nome exibido em cabeçalhos, navegação e e-mails.' },
+      timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
+      defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
+      embedSites: { title: 'Sites que podem incorporar seus apps', desc: 'Quais sites podem exibir seus apps em um quadro.' },
+      customAddress: { title: 'Endereço web próprio', desc: 'Um endereço web próprio para a organização, por exemplo mapas.exemplo.org.' },
+    },
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
     searchLabel: 'Buscar na administração',
@@ -4951,7 +4960,7 @@ export const ptBR: Partial<CatalogShape> = {
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
     pageIntro: 'O endereço web próprio da sua organização e os sites que podem mostrar seus apps dentro das páginas deles.',
-    errLoad: 'Não foi possível carregar os endereços. Recarregue a página para tentar de novo.',
+    domainsLoadFailed: 'Não foi possível carregar os endereços web.',
   },
   adminSignIn: {
     pageIntro: "Escolha como as pessoas entram nesta organização. Siga as quatro etapas em ordem. Somente a etapa 4 altera quem pode entrar.",
@@ -5202,6 +5211,8 @@ export const ptBR: Partial<CatalogShape> = {
       'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
+    embedLoadFailed: 'Não foi possível carregar os sites que podem incorporar seus apps.',
+    embedRetry: 'Tentar novamente',
     embedTitle:
       'Sites que os apps podem incorporar',
     embedIntro:

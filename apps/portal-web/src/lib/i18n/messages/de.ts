@@ -158,6 +158,15 @@ export const de: Partial<CatalogShape> = {
   },
 
   adminHome: {
+    settingsHeading: 'Einstellungen',
+    settingsOn: 'Auf {page}',
+    settings: {
+      orgName: { title: 'Name der Organisation', desc: 'Der Name in Kopfzeilen, Navigation und E-Mails.' },
+      timeZone: { title: 'Zeitzone', desc: 'Welcher Tag in Filtern, Vorschauen und den Feld-Apps als „heute“ gilt.' },
+      defaultBasemap: { title: 'Standard-Basiskarte für neue Karten', desc: 'Die Basiskarte, mit der neue Karten beginnen.' },
+      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites Ihre Apps in einem Frame anzeigen dürfen.' },
+      customAddress: { title: 'Eigene Webadresse', desc: 'Eine eigene Webadresse für die Organisation, zum Beispiel karten.beispiel.de.' },
+    },
     title: 'Admin',
     intro: 'Einstellungen und Werkzeuge für den Betrieb dieses Portals, nach Aufgaben gruppiert.',
     searchLabel: 'Admin durchsuchen',
@@ -4974,7 +4983,7 @@ export const de: Partial<CatalogShape> = {
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
     pageIntro: 'Die eigene Webadresse Ihrer Organisation und die Seiten, die Ihre Apps in ihre Seiten einbetten dürfen.',
-    errLoad: 'Die Adressen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.',
+    domainsLoadFailed: 'Die Webadressen konnten nicht geladen werden.',
   },
   adminSignIn: {
     pageIntro: "Legen Sie fest, wie sich Personen bei dieser Organisation anmelden. Gehen Sie die vier Schritte der Reihe nach durch. Nur Schritt 4 ändert, wer hineinkommt.",
@@ -5225,6 +5234,8 @@ export const de: Partial<CatalogShape> = {
       'Die DNS-Einträge sind nicht korrekt. Beheben Sie das vor dem {date}, sonst wird diese Adresse freigegeben.',
     domainsErr:
       'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
+    embedLoadFailed: 'Die Websites, die Ihre Apps einbetten dürfen, konnten nicht geladen werden.',
+    embedRetry: 'Erneut versuchen',
     embedTitle:
       'Websites, die Apps einbetten dürfen',
     embedIntro:
