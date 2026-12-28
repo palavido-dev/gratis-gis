@@ -68,3 +68,38 @@ class FieldAccessKeepTest {
     assertEquals(true, CollectionFieldAccess.lowerAdd(db, "c", me, db.layers().forCollection("c")).single().addable)
   }
 }
+
+/**
+ * A record the portal refused for a view-only layer stays on the phone, and Retry (by the row's own id) puts it back in line,
+ * refusal cleared, so the next send takes it.
+ */
+@RunWith(AndroidJUnit4::class)
+class RefusedRecordRetryTest {
+  private lateinit var db: FieldDatabase
+
+  @Before
+  fun open() {
+    db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), FieldDatabase::class.java).build()
+  }
+
+  @After
+  fun close() = db.close()
+
+  @Test
+  fun retryPutsARefusedRecordBackInLineAndItIsSendableAgain() = runBlocking {
+    val refused = org.gratisgis.field.core.database.QueueEntity(
+      id = "q-1", collectionId = "c", op = "insert", dataLayerId = "dl", layerKey = "pts", globalId = "g1", geometryJson = null,
+      propertiesJson = "{}", queuedAt = "2026-12-28T00:00:00Z", schemaHash = "h", syncStatus = "rejected",
+      failureJson = """{"code":"sync.serverRefused"}""", lastAttemptAt = "2026-12-28T00:01:00Z", retryCount = 1,
+      ownerUserId = "me", portal = "https://p.example/api",
+    )
+    db.queue().upsert(refused)
+    assertEquals(0, db.queue().sendable().size)
+    assertEquals(1, db.queue().requeue("c", "q-1"))
+    val back = db.queue().get("c", "q-1")!!
+    assertEquals("pending", back.syncStatus)
+    assertNull(back.failureJson)
+    assertEquals(listOf("q-1"), db.queue().sendable().map { it.id })
+    assertEquals(listOf("c"), db.queue().queuedCollectionIds())
+  }
+}
