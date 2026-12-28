@@ -6,12 +6,14 @@ import { resolveCollectorAccess, type CollectorActions } from '@gratis-gis/share
 import { useT } from '@/lib/i18n/locale-context';
 
 export type LayerAccessState = 'crews' | 'view-only' | 'retick' | 'waiting' | 'own' | 'paused';
-export type LayerPause = 'owner' | 'settings' | 'marker' | 'area' | 'editing-off' | 'unavailable';
+export type LayerPause = 'owner' | 'settings' | 'marker' | 'area' | 'editing-off' | 'unavailable' | 'map';
 
 export interface LayerAccessSummaryData {
   rows: Array<{ ref: string; title: string; state: LayerAccessState; pause?: LayerPause; ownEditors?: number; shape: boolean }>;
   hidden: number;
   hasShape: boolean;
+  /** The map is deleted or its owner cannot open it: crews can only view. */
+  mapGone?: boolean;
 }
 
 /** What the saved collector setting lets crews do, as one of the four actions. */
@@ -27,6 +29,7 @@ const PAUSE_KEY: Record<LayerPause, string> = {
   area: 'collectorAccess.pausedArea',
   'editing-off': 'collectorAccess.pausedEditingOff',
   unavailable: 'collectorAccess.pausedUnavailable',
+  map: 'collectorAccess.pausedMap',
 };
 
 const CREWS_KEY: Record<CollectorActions, string> = {
@@ -68,6 +71,11 @@ export function LayerAccessSummary({
       <h4 id="layer-access-title" className="mb-2 text-2xs font-medium uppercase tracking-wide text-muted">
         {t('collectorAccess.layerSummaryTitle')}
       </h4>
+      {summary.mapGone ? (
+        <p className="mb-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-text">
+          {t('collectorAccess.pausedMap')}
+        </p>
+      ) : null}
       <ul className="divide-y divide-border text-sm">
         {summary.rows.map((r) => {
           const attention = r.state === 'retick' || r.state === 'waiting' || r.state === 'paused';

@@ -50,6 +50,8 @@ import {
 } from '@gratis-gis/shared-types';
 import { Color, Slider, StyleEditor } from './style-editor';
 import { RendererEditor } from './renderer-editor';
+import { otherEntryOf, takesEditingAway } from './collection-use-guard';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FilterEditor } from './filter-editor';
 import { PopupEditor } from './popup-editor';
 import { LabelsEditor } from './labels-editor';
@@ -105,6 +107,11 @@ interface Props {
    *  mutators. Absent in runtimes that can't edit terrain. */
   onUseLayerElevation?: (layerId: string) => void;
   onChange: (next: MapLayer[]) => void;
+  /**
+   * The data collections that use this map, when the editor knows them. A change that would take editing away
+   * from their crews asks first and names them.
+   */
+  collectionUse?: { count: number; collections: Array<{ id: string; title: string }> } | null;
   /**
    * Whether to render the "Add layer" / "Add group" split button at
    * the top of the panel. Defaults to true for the map editor's
@@ -171,6 +178,7 @@ export function LayerPanel({
   onZoomToLayer,
   onUseLayerElevation,
   onChange,
+  collectionUse = null,
   showAddLayer = true,
   terrain,
 }: Props) {
@@ -252,11 +260,47 @@ export function LayerPanel({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [addMenuOpen]);
 
+  // A change that would take editing away from crews who have it now asks first, once, and names the collections.
+  const [askBefore, setAskBefore] = useState<{ kind: 'untick' | 'remove'; apply: () => void } | null>(null);
+  const crewsUseMap = (collectionUse?.count ?? 0) > 0;
   function updateLayer(id: string, patch: Partial<MapLayer>) {
-    onChange(layers.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    const apply = () => onChange(layers.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    if (
+      crewsUseMap &&
+      patch.interactions?.editingEnabled === false &&
+      takesEditingAway(layers, new Set([id]))
+    ) {
+      setAskBefore({ kind: 'untick', apply });
+      return;
+    }
+    apply();
   }
   function removeLayer(id: string) {
-    onChange(layers.filter((l) => l.id !== id));
+    const apply = () => onChange(layers.filter((l) => l.id !== id));
+    if (crewsUseMap && takesEditingAway(layers, new Set([id]))) {
+      setAskBefore({ kind: 'remove', apply });
+      return;
+    }
+    apply();
+  }
+  // What the Interactions tab says next to the "Editable in field deployments" switch.
+  function editableNotes(layer: MapLayer): { crews?: string; other?: string } {
+    const out: { crews?: string; other?: string } = {};
+    if (crewsUseMap && layer.interactions?.editingEnabled === true) {
+      out.crews =
+        collectionUse!.count === 1
+          ? t('mapLayerPanel.collectionUse.noteOne')
+          : t('mapLayerPanel.collectionUse.note', { count: collectionUse!.count });
+    }
+    const other = otherEntryOf(layers, layer);
+    if (other) {
+      const name = other.title || t('mapLayerPanel.collectionUse.untitled');
+      out.other =
+        other.interactions?.editingEnabled === true
+          ? t('mapLayerPanel.collectionUse.alsoEditable', { name })
+          : t('mapLayerPanel.collectionUse.alsoViewOnly', { name });
+    }
+    return out;
   }
   // Collect every descendant id of a group (#71). Walks the tree
   // rooted at `groupId` so cascade helpers (toggle, opacity, remove,
@@ -302,7 +346,12 @@ export function LayerPanel({
   }
   function removeGroup(groupId: string) {
     const ids = collectDescendants(groupId);
-    onChange(layers.filter((l) => !ids.has(l.id)));
+    const apply = () => onChange(layers.filter((l) => !ids.has(l.id)));
+    if (crewsUseMap && takesEditingAway(layers, ids)) {
+      setAskBefore({ kind: 'remove', apply });
+      return;
+    }
+    apply();
   }
 
   /**
@@ -712,6 +761,7 @@ export function LayerPanel({
                       }
                       onRemove={() => removeLayer(layer.id)}
                       onPatch={(p) => updateLayer(layer.id, p)}
+                      editableNotes={editableNotes(layer)}
                       onOpenAttributeTable={() =>
                         onOpenAttributeTable(layer.id)
                       }
@@ -803,6 +853,7 @@ export function LayerPanel({
         onOpacity={(v) => updateLayer(selectedLayer.id, { opacity: v })}
         onRemove={() => removeLayer(selectedLayer.id)}
         onPatch={(patch) => updateLayer(selectedLayer.id, patch)}
+        editableNotes={editableNotes(selectedLayer)}
         onOpenAttributeTable={() => onOpenAttributeTable(selectedLayer.id)}
         onZoomToExtent={() => onZoomToLayer(selectedLayer.id)}
         {...(onUseLayerElevation
@@ -818,6 +869,29 @@ export function LayerPanel({
         onSelect={() => setSelectedLayerId(null)}
       />
     ) : null}
+    <ConfirmDialog
+      open={askBefore !== null}
+      onCancel={() => setAskBefore(null)}
+      onConfirm={() => {
+        askBefore?.apply();
+        setAskBefore(null);
+      }}
+      tone="primary"
+      title={t(askBefore?.kind === 'remove' ? 'mapLayerPanel.collectionUse.removeTitle' : 'mapLayerPanel.collectionUse.untickTitle')}
+      description={t(askBefore?.kind === 'remove' ? 'mapLayerPanel.collectionUse.removeBody' : 'mapLayerPanel.collectionUse.untickBody')}
+      confirmLabel={t(askBefore?.kind === 'remove' ? 'mapLayerPanel.collectionUse.removeConfirm' : 'mapLayerPanel.collectionUse.untickConfirm')}
+    >
+      <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
+        {(collectionUse?.collections ?? []).map((c) => (
+          <li key={c.id}>{c.title}</li>
+        ))}
+      </ul>
+      {collectionUse && collectionUse.count > collectionUse.collections.length ? (
+        <p className="mt-1 text-sm text-muted">
+          {t('mapLayerPanel.collectionUse.more', { count: collectionUse.count - collectionUse.collections.length })}
+        </p>
+      ) : null}
+    </ConfirmDialog>
     </>
   );
 }
@@ -1042,6 +1116,9 @@ interface RowProps {
   onOpacity: (n: number) => void;
   onRemove: () => void;
   onPatch: (patch: Partial<MapLayer>) => void;
+  /** What to say next to the "Editable in field deployments" switch: the collections that use the map, and the
+   *  state of another entry of the same layer. */
+  editableNotes?: { crews?: string; other?: string };
   /** Open the attribute table panel, focused on this layer (#73). */
   onOpenAttributeTable: () => void;
   /** Fly the camera to this layer's feature extent (#72). */
@@ -1185,6 +1262,7 @@ function LayerRow({
   onOpacity,
   onRemove,
   onPatch,
+  editableNotes,
   onOpenAttributeTable,
   onZoomToExtent,
   onUseLayerElevation,
@@ -1669,7 +1747,7 @@ function LayerRow({
                       <Toggle
                         Icon={Pencil}
                         label={t('mapLayerPanel.toggles.editableInField')}
-                        checked={layer.interactions.editingEnabled !== false}
+                        checked={layer.interactions.editingEnabled === true}
                         onChange={(v) =>
                           onPatch({
                             interactions: {
@@ -1679,6 +1757,12 @@ function LayerRow({
                           })
                         }
                       />
+                    ) : null}
+                    {editableNotes?.crews ? (
+                      <p className="pl-6 text-2xs text-muted">{editableNotes.crews}</p>
+                    ) : null}
+                    {editableNotes?.other ? (
+                      <p className="pl-6 text-2xs text-muted">{editableNotes.other}</p>
                     ) : null}
                   </div>
                   <div className="mt-3 border-t border-border pt-3">
