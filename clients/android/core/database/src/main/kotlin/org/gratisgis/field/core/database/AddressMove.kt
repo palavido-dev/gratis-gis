@@ -114,7 +114,7 @@ interface AddressMoveDao {
     return keptRows(oldRoot).mapNotNull { old ->
       val key = newRoot + old.id.removePrefix(oldRoot)
       val current = keptRow(key)
-      if (current != null && current.schemaJson != old.schemaJson) OtherVersion(old.id, key) else null
+      if (current != null && !sameKeptText(current.schemaJson, old.schemaJson)) OtherVersion(old.id, key) else null
     }
   }
 
@@ -154,8 +154,13 @@ interface AddressMoveDao {
     // different text is another version of that record's edit: it stays where it is, never deleted, and the Outbox says so.
     for (old in keptRows(oldPrefix)) {
       val current = keptRow(newPrefix + old.id.removePrefix(oldPrefix)) ?: continue
-      if (current.schemaJson == old.schemaJson) deleteKept(old.id)
+      if (sameKeptText(current.schemaJson, old.schemaJson)) deleteKept(old.id)
     }
     return true
   }
 }
+
+private val EDIT_ID = Regex(""","editId":(?:null|"[^"]*")""")
+
+/** Two kept-edit rows hold the same text when only their edit ids differ: each edit screen gives its edit an id of its own. */
+internal fun sameKeptText(a: String, b: String): Boolean = a == b || a.replace(EDIT_ID, "") == b.replace(EDIT_ID, "")

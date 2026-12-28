@@ -89,9 +89,9 @@ class FeatureEditViewModel(
   private val ref: FeatureRef,
   /** What an earlier run of this edit left behind (see [persist]); null for a fresh edit. */
   private val restored: String? = null,
-  /** The fingerprints of the stored rows this edit has begun from or written, kept in saved state beside [restored]. */
-  restoredKnown: String? = null,
-  private val persistKnown: (String?) -> Unit = {},
+  /** The id this edit began with, kept in saved state beside [restored], so a restored screen still knows its own row. */
+  restoredEditId: String? = null,
+  private val persistEditId: (String?) -> Unit = {},
   /**
    * Called with the edit in progress (answers, photos taken, record photos)
    * as text whenever it changes, and with null when it ends. The screen
@@ -123,26 +123,22 @@ class FeatureEditViewModel(
     val key = draftKey ?: return
     val base = draftBase
     EditDrafts.keepOurs(
-      app.db, key, draftTail ?: return, { known.toSet() },
+      app.db, key, draftTail ?: return, editId,
       if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second, draftHash),
-    ) { placed -> placed(placed) }
+    ) { where -> placed(where) }
   }
 
-  /** Where the person's version of this edit stands on the phone, from the fingerprints of rows this screen wrote or began from. */
-  @Volatile private var known: List<String> = restoredKnown?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+  /** The id of this edit, chosen when it begins (or its stored row's, or the saved state's) and written into every row it keeps. */
+  private var editId: String = restoredEditId ?: EditDrafts.newEditId()
 
   /** The part of the kept edit's key after the portal, to find the same record's edit under another address. */
   private var draftTail: String? = null
 
   @Volatile private var toldElsewhere = false
 
-  private fun placed(placed: EditDrafts.Placed) {
-    placed.made?.let { made ->
-      known = (known + made).distinct().takeLast(8)
-      persistKnown(known.joinToString(","))
-    }
+  private fun placed(where: EditDrafts.Where) {
     // Another version of this record's edit stands where this one was: it is left alone, and the person is told once.
-    if (placed.where != EditDrafts.Where.Here && !toldElsewhere) {
+    if (where != EditDrafts.Where.Here && !toldElsewhere) {
       toldElsewhere = true
       _state.update { it.copy(message = app.getString(R.string.edit_draft_elsewhere)) }
     }
@@ -238,14 +234,12 @@ class FeatureEditViewModel(
       if (!draftUnreadable) {
         draftKey = key
         draftTail = EditDraftKeys.tail(current.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
-        // The stored row this screen starts from is its own; a different one that turns up later is not.
-        app.db.forms().get(key)?.let { row ->
-          val fp = EditDrafts.fingerprint(row.schemaJson)
-          if (restored == null || known.isEmpty()) {
-            known = (known + fp).distinct().takeLast(8)
-            persistKnown(known.joinToString(","))
-          }
-        }
+        // The id of this edit: the saved state's when restored, else the stored row's, else a new one. A stored row from before ids
+        // were kept becomes this screen's own now. Saved state hears it before anything is written.
+        val stored = (read as? EditDrafts.Found.Readable)?.draft
+        if (restoredEditId == null && stored?.editId != null) editId = stored.editId!!
+        persistEditId(editId)
+        if (stored != null && stored.editId == null) runCatching { EditDrafts.claim(app.db, key, editId) }
         // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
         EditDrafts.markOpen(key)
         openedKey = key
@@ -267,7 +261,10 @@ class FeatureEditViewModel(
       session = s
       // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
-      val back = (restoredText ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      // A clip that finished while the app was away went into the screen's own stored row: its photos are joined into the restored text.
+      val storedOwn = (read as? EditDrafts.Found.Readable)?.draft?.takeIf { it.editId == editId }
+      val restoredJoined = restoredText?.let { text -> storedOwn?.let { EditDrafts.withLateClips(text, it.edit) } ?: text }
+      val back = (restoredJoined ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (draftUnreadable) _state.update { it.copy(message = app.getString(R.string.edit_draft_unreadable)) }
       if (kept != null && back != null && !longRestore) {
         val changed = kept.schemaHash != null && kept.schemaHash != feature.layer.schemaHash
@@ -922,7 +919,7 @@ class FeatureEditViewModel(
               // The kept edit is removed in the same write that queues the save, so closing the app between cannot bring it back.
               loader.queueUpdate(
                 ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release,
-                dropDraft = draftKey?.let { k -> draftTail?.let { t -> { EditDrafts.placeGuarded(app.db, k, t, known.toSet(), null); Unit } } },
+                dropDraft = draftKey?.let { k -> draftTail?.let { t -> { EditDrafts.placeGuarded(app.db, k, t, editId, null); Unit } } },
               )
             } else {
               release()

@@ -10,16 +10,16 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.EditDraftKeys
 import org.gratisgis.field.ui.details.EditDrafts
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * An edit screen writes the kept edit only over a row that is its own. When the Outbox has put the other version of the
- * record's edit there, that row is left as it is and the screen's version goes to the row that holds its earlier text, so
- * neither version is lost.
+ * An edit screen writes the kept edit only over a row that carries its own edit id. A late clip changes a row's text and
+ * keeps its id; a version the Outbox switched in brings its own id and is left alone, while the screen's version goes to the
+ * other address's row that carries the screen's id. Neither version is lost, and a save removes only the screen's own.
  */
 @RunWith(AndroidJUnit4::class)
 class EditDraftGuardTest {
@@ -31,7 +31,8 @@ class EditDraftGuardTest {
   private val oldKey = EditDraftKeys.record(earlier, "c", "d", "points", "g1")
   private val tail = EditDraftKeys.tail(current, "c", "d", "points", "g1")
 
-  private fun draft(text: String) = EditDrafts.Draft("""{"name":"$text"}""", "o1", JsonObject(emptyMap()), "h")
+  private fun draft(name: String, id: String?, photos: String = "") =
+    EditDrafts.Draft("""{"answers":{"name":"$name"},"photos":{$photos}}""", "o1", JsonObject(emptyMap()), "h", id)
 
   @Before
   fun clean() = runBlocking {
@@ -41,17 +42,15 @@ class EditDraftGuardTest {
     app.db.forms().delete(oldKey)
   }
 
-  private fun put(key: String, text: String) = runBlocking {
-    EditDrafts.keep(app.db, key, draft(text))
+  private fun put(key: String, d: EditDrafts.Draft) = runBlocking {
+    EditDrafts.keep(app.db, key, d)
     EditDrafts.settle()
   }
 
-  private fun stored(key: String): String? = runBlocking { (EditDrafts.find(app.db, key) as? EditDrafts.Found.Readable)?.draft?.edit }
+  private fun stored(key: String): EditDrafts.Draft? = runBlocking { (EditDrafts.find(app.db, key) as? EditDrafts.Found.Readable)?.draft }
 
-  private fun fp(key: String) = EditDrafts.fingerprint(runBlocking { app.db.forms().get(key)!!.schemaJson })
-
-  private fun place(known: Set<String>, draft: EditDrafts.Draft?) = runBlocking {
-    app.db.withTransaction { EditDrafts.placeGuarded(app.db, newKey, tail, known, draft) }
+  private fun place(mine: String, d: EditDrafts.Draft?) = runBlocking {
+    app.db.withTransaction { EditDrafts.placeGuarded(app.db, newKey, tail, mine, d) }
   }
 
   /** The Outbox's swap: each key now holds what the other held. */
@@ -60,63 +59,105 @@ class EditDraftGuardTest {
   }
 
   @Test
-  fun itsOwnRowIsWrittenOver() {
-    put(newKey, "mine")
-    val placed = place(setOf(fp(newKey)), draft("mine, longer"))
-    assertEquals(EditDrafts.Where.Here, placed.where)
-    assertEquals("""{"name":"mine, longer"}""", stored(newKey))
+  fun itsOwnRowIsWrittenOverAndGetsItsId() {
+    put(newKey, draft("mine", "A"))
+    assertEquals(EditDrafts.Where.Here, place("A", draft("mine, longer", null)))
+    assertEquals("A", stored(newKey)?.editId)
+    assertTrue(stored(newKey)!!.edit.contains("mine, longer"))
   }
 
   @Test
   fun aVersionSwappedInIsNotWrittenOverAndTheScreensVersionGoesBeside() {
-    put(newKey, "mine")
-    val mine = fp(newKey)
-    put(oldKey, "theirs")
+    put(newKey, draft("mine", "A"))
+    put(oldKey, draft("theirs", "B"))
     assertEquals(1, swap())
-    // The screen began from "mine" (now under the old address), and "theirs" stands under the current one.
-    val placed = place(setOf(mine), draft("mine, longer"))
-    assertEquals(EditDrafts.Where.Beside, placed.where)
-    assertEquals("""{"name":"theirs"}""", stored(newKey))
-    assertEquals("""{"name":"mine, longer"}""", stored(oldKey))
-    // A second write goes the same way, with what it made now known.
-    val again = place(setOf(mine, placed.made!!), draft("mine, longest"))
-    assertEquals(EditDrafts.Where.Beside, again.where)
-    assertEquals("""{"name":"theirs"}""", stored(newKey))
-    assertEquals("""{"name":"mine, longest"}""", stored(oldKey))
+    assertEquals(EditDrafts.Where.Beside, place("A", draft("mine, longer", null)))
+    assertEquals("B", stored(newKey)?.editId)
+    assertTrue(stored(newKey)!!.edit.contains("theirs"))
+    assertEquals("A", stored(oldKey)?.editId)
+    assertTrue(stored(oldKey)!!.edit.contains("mine, longer"))
+    // Again: the same way.
+    assertEquals(EditDrafts.Where.Beside, place("A", draft("mine, longest", null)))
+    assertTrue(stored(oldKey)!!.edit.contains("mine, longest"))
+    assertTrue(stored(newKey)!!.edit.contains("theirs"))
   }
 
   @Test
   fun withNoRowOfItsOwnNothingIsWrittenAndTheOtherVersionStays() {
-    put(newKey, "theirs")
-    val placed = place(setOf("not-a-row-here"), draft("mine"))
-    assertEquals(EditDrafts.Where.Nowhere, placed.where)
-    assertEquals("""{"name":"theirs"}""", stored(newKey))
+    put(newKey, draft("theirs", "B"))
+    assertEquals(EditDrafts.Where.Nowhere, place("A", draft("mine", null)))
+    assertTrue(stored(newKey)!!.edit.contains("theirs"))
     assertNull(stored(oldKey))
   }
 
   @Test
-  fun savingRemovesTheScreensOwnVersionAndLeavesTheOtherOne() {
-    put(newKey, "mine")
-    val mine = fp(newKey)
-    put(oldKey, "theirs")
-    swap()
-    val placed = place(setOf(mine), null)
-    assertEquals(EditDrafts.Where.Beside, placed.where)
-    assertEquals("""{"name":"theirs"}""", stored(newKey))
-    assertNull(stored(oldKey))
+  fun aKillBetweenTheWriteAndSavedStateStillLeavesTheScreenItsRow() {
+    // The id was chosen when the screen opened and went to saved state before any write, so a restored screen has it
+    // whether or not its last write landed.
+    put(newKey, draft("typed so far", "A"))
+    assertEquals(EditDrafts.Where.Here, place("A", draft("typed so far and a bit more", null)))
+    assertEquals(EditDrafts.Where.Here, place("A", null))
+    assertNull(stored(newKey))
   }
 
   @Test
-  fun aLateClipAfterTheSwapChangesOnlyTheRowItWasGivenAndOverwritesNothing() {
-    put(newKey, "mine")
-    put(oldKey, "theirs")
-    swap()
+  fun aLateClipWhileTheScreenIsOpenKeepsTheRowTheScreensOwn() {
+    put(newKey, draft("mine", "A"))
     val result = runBlocking {
-      EditDrafts.update(app.db, newKey) { kept -> kept.copy(edit = """{"name":"theirs","clip":"c1"}""") }
+      EditDrafts.update(app.db, newKey) { kept -> kept.copy(edit = """{"answers":{"name":"mine"},"photos":{"memo":["clip1"]}}""") }
     }
     assertEquals(EditDrafts.Update.Changed, result)
-    assertEquals("""{"name":"theirs","clip":"c1"}""", stored(newKey))
-    assertEquals("""{"name":"mine"}""", stored(oldKey))
-    assertNotNull(stored(oldKey))
+    assertEquals("A", stored(newKey)?.editId)
+    assertEquals(EditDrafts.Where.Here, place("A", draft("mine, more", null, """"memo":["clip1"]""")))
+    // And a save leaves no old draft behind.
+    assertEquals(EditDrafts.Where.Here, place("A", null))
+    assertNull(stored(newKey))
+  }
+
+  @Test
+  fun aLateClipBeforeARestoredScreenWritesIsJoinedIntoItsText() {
+    put(newKey, draft("mine", "A"))
+    runBlocking {
+      EditDrafts.update(app.db, newKey) { kept -> kept.copy(edit = """{"answers":{"name":"mine"},"photos":{"memo":["clip1"]}}""") }
+    }
+    // The restored screen holds the text it had when the app stopped: newer typing, no clip.
+    val restored = """{"answers":{"name":"mine and newer"},"photos":{}}"""
+    val joined = EditDrafts.withLateClips(restored, stored(newKey)!!.edit)
+    assertTrue(joined.contains("clip1"))
+    assertTrue(joined.contains("mine and newer"))
+    assertEquals(EditDrafts.Where.Here, place("A", draft("x", null).copy(edit = joined)))
+    assertTrue(stored(newKey)!!.edit.contains("clip1"))
+    // Nothing to join leaves the text as it is.
+    assertEquals(restored, EditDrafts.withLateClips(restored, """{"answers":{},"photos":{}}"""))
+    // A save after that leaves no old draft behind.
+    assertEquals(EditDrafts.Where.Here, place("A", null))
+    assertNull(stored(newKey))
+  }
+
+  @Test
+  fun aSaveRemovesTheScreensOwnVersionAndLeavesTheOtherOne() {
+    put(newKey, draft("mine", "A"))
+    put(oldKey, draft("theirs", "B"))
+    swap()
+    assertEquals(EditDrafts.Where.Beside, place("A", null))
+    assertTrue(stored(newKey)!!.edit.contains("theirs"))
+    assertNull(stored(oldKey))
+  }
+
+  @Test
+  fun aRowFromBeforeIdsBecomesTheScreensOwnWhenItIsOpenedAndNotBefore() {
+    put(newKey, draft("old row", null))
+    assertEquals(EditDrafts.Where.Nowhere, place("A", draft("x", null)))
+    runBlocking { EditDrafts.claim(app.db, newKey, "A") }
+    assertEquals("A", stored(newKey)?.editId)
+    assertTrue(stored(newKey)!!.edit.contains("old row"))
+    assertEquals(EditDrafts.Where.Here, place("A", draft("x", null)))
+  }
+
+  @Test
+  fun twoVersionsWithTheSameTextButDifferentIdsAreNotOtherVersions() {
+    put(newKey, draft("same", "A"))
+    put(oldKey, draft("same", "B"))
+    assertEquals(0, swap())
   }
 }
