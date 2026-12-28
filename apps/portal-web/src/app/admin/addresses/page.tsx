@@ -24,7 +24,14 @@ export default async function AdminAddressesPage() {
   const locale = await getServerLocale();
 
   // Each part loads on its own, so one that fails does not hide the other.
-  const embed = await apiFetch<{ origins: string[] }>('/api/admin/security/embed-origins').catch(() => null);
+  // A 403 means this admin is not offered the part (not an error); anything else shows the error line.
+  let embed: { origins: string[] } | null = null;
+  let embedOffered = true;
+  try {
+    embed = await apiFetch<{ origins: string[] }>('/api/admin/security/embed-origins');
+  } catch (err) {
+    if ((err as { status?: number }).status === 403) embedOffered = false;
+  }
   // The web address part answers only on an install that gives organizations their own
   // addresses; there the server says "not found" and the part is simply not offered.
   // Any other failure shows the error line, so it never just disappears.
@@ -41,9 +48,11 @@ export default async function AdminAddressesPage() {
       <h1 className="text-xl font-semibold text-ink-0">{t('nav.addresses', undefined, locale)}</h1>
       <p className="mt-2 mb-6 text-sm text-ink-1">{t(domains || domainsFailed ? 'adminAddresses.pageIntro' : 'adminAddresses.pageIntroSitesOnly', undefined, locale)}</p>
       {domains ? <CustomDomainsForm initial={domains.domains} /> : domainsFailed ? <CustomDomainsLoadError /> : null}
-      <div className={domains || domainsFailed ? 'mt-8' : undefined}>
-        {embed ? <EmbedOriginsForm initial={embed.origins} /> : <EmbedOriginsLoadError />}
-      </div>
+      {embedOffered ? (
+        <div className={domains || domainsFailed ? 'mt-8' : undefined}>
+          {embed ? <EmbedOriginsForm initial={embed.origins} /> : <EmbedOriginsLoadError />}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -28,12 +28,12 @@ export default async function AdminSecurityPage() {
   let state = EMPTY;
   let error: string | null = null;
   // The sign-in settings are for the operator organization. Any other
-  // admin is sent to their own pages.
+  // admin is sent to the Addresses page, which every admin has.
   try {
     state = await apiFetch<SecurityState>('/api/admin/security');
   } catch (err) {
     if ((err as { status?: number }).status === 403) {
-      redirect('/admin');
+      redirect('/admin/addresses');
     } else {
       error =
         err instanceof Error
