@@ -19,12 +19,12 @@
     "build:lib": "tsc -p tsconfig.lib.json && node scripts/mark-lib-cjs.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   },
   "engines": {
