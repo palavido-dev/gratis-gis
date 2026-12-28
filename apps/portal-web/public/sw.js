@@ -1332,6 +1332,8 @@ function failureWasNotARefusal(lastError) {
   const text = String(lastError == null ? '' : lastError).trim();
   if (!text) return false;
   if (/^\d{3}\b/.test(text)) return /^(401|408|429|5\d\d)\b/.test(text);
+  // An older page stored the photo upload step's failure as "Upload failed: HTTP 502".
+  if (/^upload failed: http \d{3}\b/i.test(text)) return /^upload failed: http (401|408|429|5\d\d)\b/i.test(text);
   return /^(failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed|the network connection was lost\.?|the internet connection appears to be offline\.?|the request timed out\.?)$/i.test(text);
 }
 

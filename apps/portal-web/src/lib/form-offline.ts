@@ -305,6 +305,8 @@ export function failureWasNotARefusal(lastError: string | undefined): boolean {
   if (!text) return false;
   // A reason that starts with a status code is decided by the code alone.
   if (/^\d{3}\b/.test(text)) return /^(401|408|429|5\d\d)\b/.test(text);
+  // An older page stored the photo upload step's failure as "Upload failed: HTTP 502".
+  if (/^upload failed: http \d{3}\b/i.test(text)) return /^upload failed: http (401|408|429|5\d\d)\b/i.test(text);
   // Otherwise only the browsers' own messages for "no answer", whole, so a
   // refusal that happens to mention "timed out" is still a refusal.
   return /^(failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed|the network connection was lost\.?|the internet connection appears to be offline\.?|the request timed out\.?)$/i.test(text);
