@@ -12,6 +12,17 @@ interface AdminImpact {
   isYou?: boolean;
 }
 
+type ProviderState = 'signed-in' | 'linked' | 'never';
+interface AdminRow extends AdminImpact {
+  status?: string;
+  provider?: ProviderState;
+}
+
+/** Admins who stay admin but have no accepted sign-in through the provider, by what is known about them. */
+function unprovenOf(list: AdminRow[] | undefined, state: ProviderState): string[] {
+  return namesOf((list ?? []).filter((a) => a.status === 'keeps' && a.provider === state));
+}
+
 function namesOf(list: AdminImpact[] | undefined): string[] {
   return (list ?? [])
     .filter((a) => a.isYou !== true).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
@@ -64,10 +75,29 @@ export function GroupMappingEditor({
   const [confirm, setConfirm] = useState<'save' | 'off' | null>(null);
   const [includesYou, setIncludesYou] = useState(false);
   const [gaining, setGaining] = useState<string[]>([]);
+  const [gainsUnknown, setGainsUnknown] = useState(false);
+  const [linkedOnly, setLinkedOnly] = useState<string[]>([]);
+  const [neverSignedIn, setNeverSignedIn] = useState<string[]>([]);
+  const [onlyEmergency, setOnlyEmergency] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
   const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
+
+  function showImpact(body: {
+    adminImpact?: AdminImpact[];
+    gains?: AdminImpact[];
+    gainsUnknown?: boolean;
+    admins?: AdminRow[];
+    onlyEmergency?: boolean;
+  }) {
+    setOutside(namesOf(body.adminImpact));
+    setGaining(namesOf(body.gains));
+    setGainsUnknown(body.gainsUnknown === true);
+    setLinkedOnly(unprovenOf(body.admins, 'linked'));
+    setNeverSignedIn(unprovenOf(body.admins, 'never'));
+    setOnlyEmergency(body.onlyEmergency === true);
+  }
 
   async function save(confirmChanges = false) {
     setBusy(true);
@@ -93,10 +123,12 @@ export function GroupMappingEditor({
         includesYou?: boolean;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
+        gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
       };
       if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
-        setOutside(namesOf(body.adminImpact));
-        setGaining(namesOf(body.gains));
+        showImpact(body);
         setConfirm('save');
         setIncludesYou(body.includesYou === true);
         return;
@@ -107,6 +139,9 @@ export function GroupMappingEditor({
       }
       setOutside(namesOf(body.adminImpact));
       setGaining(namesOf(body.gains));
+      setLinkedOnly([]);
+      setNeverSignedIn([]);
+      setOnlyEmergency(false);
       setIncludesYou(false);
       onSaved(body.groupMapping);
       setSaved(true);
@@ -132,10 +167,12 @@ export function GroupMappingEditor({
         includesYou?: boolean;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
+        gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
       };
       if (body.code === 'admin_change_needs_confirm') {
-        setOutside(namesOf(body.adminImpact));
-        setGaining(namesOf(body.gains));
+        showImpact(body);
         setIncludesYou(body.includesYou === true);
         setConfirm('off');
         return;
@@ -162,7 +199,11 @@ export function GroupMappingEditor({
         <p className="mt-2">{t('adminSignIn.rolesLoseOthers', { names: outside.join(', ') })}</p>
       ) : null}
       {gaining.length > 0 ? <p className="mt-2">{t('adminSignIn.rolesGain', { names: gaining.join(', ') })}</p> : null}
-      {confirm !== null && !includesYou && outside.length === 0 && gaining.length === 0 ? (
+      {gainsUnknown ? <p className="mt-2">{t('adminSecurity.gmGainsUnknown')}</p> : null}
+      {linkedOnly.length > 0 ? <p className="mt-2">{t('adminSecurity.gmLinkedNotSignedIn', { names: linkedOnly.join(', ') })}</p> : null}
+      {neverSignedIn.length > 0 ? <p className="mt-2">{t('adminSecurity.gmNeverSignedIn', { names: neverSignedIn.join(', ') })}</p> : null}
+      {onlyEmergency ? <p className="mt-2">{t('adminSecurity.gmOnlyEmergency')}</p> : null}
+      {confirm !== null && !includesYou && !onlyEmergency && outside.length === 0 && gaining.length === 0 && linkedOnly.length === 0 && neverSignedIn.length === 0 ? (
         <p className="mt-2">{t('adminSecurity.gmLoseOthers')}</p>
       ) : null}
     </>
