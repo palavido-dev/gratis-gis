@@ -2,22 +2,27 @@
 package org.gratisgis.field.feature.sync
 
 import java.time.Instant
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.AttachmentDeleteEntity
+import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.network.FieldAccessCheck
 
 /**
  * Asks the portal what this account may do in a collection at the start of a sync, so the phone does not keep offering
  * what the portal now refuses (a layer the map turned to view only, a share that was taken away).
  *
- * Only an answer changes anything. A refusal, no answer at all (no connection, a server fault, an expired session) or a
+ * Only an answer changes anything, and what changes is this person's own stored access: the layer rows are never written. A refusal, no answer at all (no connection, a server fault, an expired session) or a
  * slow answer leaves what the phone holds exactly as it was: a check that fails must never hide a button, show "not
  * allowed" or touch a queued record. Unsent work is never changed here; the portal decides each record when it is sent.
  */
 object FieldAccessRefresh {
-  /** The check waits this long. A slow link must not hold up the sync that follows it. */
+  /** All the checks together wait this long. A slow link must not hold up the sync that follows them. */
   const val TIMEOUT_MS = 8_000L
 
   /**
@@ -30,14 +35,23 @@ object FieldAccessRefresh {
   }
 
   /**
-   * [layers] with Add turned off wherever [access] says this account may not add. It never turns Add on: that waits for
-   * the next download, which reads the layer's own settings again.
+   * The collections this person has something to send in: a record waiting or failed, a file waiting or left half sent, an
+   * attachment delete waiting. Another person's work and records the portal has already refused never need an answer.
    */
-  fun withAddLowered(layers: List<org.gratisgis.field.core.database.LayerEntity>, access: CollectionFieldAccess): List<org.gratisgis.field.core.database.LayerEntity> =
-    layers.mapNotNull { layer ->
-      val entry = access.entry(layer.dataLayerId, layer.layerKey)
-      if (entry != null && !entry.canAdd && layer.addable) layer.copy(addable = false) else null
-    }
+  fun collectionsWithWork(
+    scope: AccountScope,
+    queue: List<QueueEntity>,
+    blobs: List<BlobEntity>,
+    deletes: List<AttachmentDeleteEntity>,
+  ): List<String> =
+    (
+      queue.filter { scope.ownsQueueRow(it) && it.syncStatus in SENDABLE_ROWS }.map { it.collectionId } +
+        blobs.filter { scope.ownsBlob(it) && it.state in SENDABLE_FILES }.map { it.collectionId } +
+        deletes.filter { scope.ownsAttachmentDelete(it) && it.state in SENDABLE_ROWS }.map { it.collectionId }
+      ).distinct()
+
+  private val SENDABLE_ROWS = setOf("pending", "failed")
+  private val SENDABLE_FILES = setOf("pending", "failed", "insert-sent")
 
   /**
    * Asks, and hands what is worth keeping to [keep]. True when an answer was kept. Never throws except to cancel; a check
@@ -67,7 +81,31 @@ object FieldAccessRefresh {
     return true
   }
 
-  /** Keeps [access] where the details sheet and the drain read it, and turns Add off on layers it no longer allows. */
+  /**
+   * Asks about every collection in [collectionIds] side by side, all inside one overall limit of [totalMs]. What is not
+   * answered in time stays as it was. Returns how many answers were kept.
+   */
+  suspend fun refreshAll(
+    collectionIds: List<String>,
+    totalMs: Long = TIMEOUT_MS,
+    check: suspend (collectionId: String) -> FieldAccessCheck,
+    keep: suspend (collectionId: String, access: CollectionFieldAccess) -> Unit,
+  ): Int {
+    val kept = java.util.concurrent.atomic.AtomicInteger(0)
+    withTimeoutOrNull(totalMs) {
+      coroutineScope {
+        for (id in collectionIds) {
+          launch { if (refresh(id, totalMs, check) { keep(id, it) }) kept.incrementAndGet() }
+        }
+      }
+    }
+    return kept.get()
+  }
+
+  /**
+   * Keeps [access] where the details sheet, the Add buttons and the drain read it. Only this person's own record is
+   * written: the layer rows are never touched, so a download landing at the same moment is never overwritten.
+   */
   suspend fun keepInDatabase(db: FieldDatabase, scope: AccountScope, collectionId: String, access: CollectionFieldAccess) {
     db.forms().upsert(
       FormEntity(
@@ -77,7 +115,5 @@ object FieldAccessRefresh {
         cachedAt = Instant.now().toString(),
       ),
     )
-    val lowered = withAddLowered(db.layers().forCollection(collectionId), access)
-    if (lowered.isNotEmpty()) db.layers().upsertAll(lowered)
   }
 }

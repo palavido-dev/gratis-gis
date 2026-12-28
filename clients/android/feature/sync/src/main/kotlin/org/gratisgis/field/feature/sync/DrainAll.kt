@@ -44,13 +44,12 @@ object DrainAll {
     val timedOut = mutableSetOf<String>()
     // What this account may do now, asked once per collection before anything is sent. Only an answer changes what
     // the phone holds; a slow or missing one changes nothing and never holds the sync (see FieldAccessRefresh).
-    val toCheck = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds() + ctx.db.attachmentDeletes().sendableCollectionIds()).distinct()
-    for (collectionId in toCheck) {
-      if (!ctx.sessionMatches(ctx.scope)) break
-      FieldAccessRefresh.refresh(
-        collectionId,
+    val toCheck = FieldAccessRefresh.collectionsWithWork(ctx.scope, ctx.db.queue().sendable(), ctx.db.blobs().all(), ctx.db.attachmentDeletes().forAccount(ctx.scope.userId, ctx.scope.portal))
+    if (toCheck.isNotEmpty() && ctx.sessionMatches(ctx.scope)) {
+      FieldAccessRefresh.refreshAll(
+        toCheck,
         check = { ctx.portal.checkFieldAccess(it) },
-        keep = { FieldAccessRefresh.keepInDatabase(ctx.db, ctx.scope, collectionId, it) },
+        keep = { id, access -> if (ctx.sessionMatches(ctx.scope)) FieldAccessRefresh.keepInDatabase(ctx.db, ctx.scope, id, access) },
       )
     }
     repeat(MAX_PASSES) {

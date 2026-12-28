@@ -3,7 +3,10 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.network.FieldAccessCheck
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,13 +40,84 @@ class FieldAccessRefreshTest {
   }
 
   @Test
-  fun addIsLoweredWherePortalSaysNoAndNeverRaised() {
-    val access = CollectionFieldAccess.decode(answer)!!
-    val changed = FieldAccessRefresh.withAddLowered(listOf(layer("pts", true), layer("other", true)), access)
-    assertEquals(listOf("pts"), changed.map { it.layerKey })
-    assertTrue(changed.all { !it.addable })
-    val raised = CollectionFieldAccess.decode("""{"layers":[{"dataLayerId":"dl","layerKey":"pts","canAdd":true}]}""")!!
-    assertTrue("a layer that was off stays off until the next download", FieldAccessRefresh.withAddLowered(listOf(layer("pts", false)), raised).isEmpty())
+  fun addIsOffOnlyForTheAccountThePortalRefusedAndTheLayerRowIsUntouched() {
+    val layers = listOf(layer("pts", true), layer("other", true))
+    val refused = CollectionFieldAccess.decode(answer)!!
+    val lowered = refused.lowerAdd(layers)
+    assertEquals(listOf(false, true), lowered.map { it.addable })
+    // The rows themselves are the layer's own setting from the download: another person on the phone still reads Add on.
+    assertEquals(listOf(true, true), layers.map { it.addable })
+    val another = CollectionFieldAccess.decode("""{"layers":[{"dataLayerId":"dl","layerKey":"pts","canAdd":true}]}""")!!
+    assertEquals(listOf(true, true), another.lowerAdd(layers).map { it.addable })
+  }
+
+  @Test
+  fun addComesBackAtTheNextAnswerThatAllowsIt() {
+    val layers = listOf(layer("pts", true))
+    val before = CollectionFieldAccess.decode(answer)!!.lowerAdd(layers)
+    assertFalse(before.single().addable)
+    val later = CollectionFieldAccess.decode("""{"layers":[{"dataLayerId":"dl","layerKey":"pts","canAdd":true}]}""")!!
+    assertTrue(later.lowerAdd(layers).single().addable)
+  }
+
+  @Test
+  fun aLayerThatIsOffByItsOwnSettingStaysOff() {
+    val allowed = CollectionFieldAccess.decode("""{"layers":[{"dataLayerId":"dl","layerKey":"pts","canAdd":true}]}""")!!
+    assertFalse(allowed.lowerAdd(listOf(layer("pts", false))).single().addable)
+  }
+
+  private val me = AccountScope("me", "https://p.example/api")
+
+  private fun row(id: String, collection: String, owner: String?, status: String) = QueueEntity(
+    id = id, collectionId = collection, op = "insert", dataLayerId = "dl", layerKey = "pts", globalId = id, geometryJson = null,
+    propertiesJson = "{}", queuedAt = "2026-12-28T00:00:00Z", schemaHash = "h", syncStatus = status, failureJson = null,
+    lastAttemptAt = null, retryCount = null, ownerUserId = owner, portal = "https://p.example/api",
+  )
+
+  private fun file(id: String, collection: String, owner: String?, state: String) = BlobEntity(
+    id = id, collectionId = collection, dataLayerId = "dl", layerKey = "pts", globalId = id, fieldKey = null, fileName = "a.jpg",
+    mimeType = "image/jpeg", sizeBytes = 1, filePath = "/a", capturedAt = "2026-12-28T00:00:00Z", ownerUserId = owner,
+    portal = "https://p.example/api", state = state, retryCount = 0, lastAttemptAt = null, storageKey = null, storageUrl = null,
+    failureJson = null,
+  )
+
+  @Test
+  fun onlyCollectionsWithThisPersonsSendableWorkAreChecked() {
+    val queue = listOf(
+      row("1", "mine", "me", "pending"),
+      row("2", "theirs", "someone", "pending"),
+      row("3", "refused", "me", "rejected"),
+      row("4", "mine", "me", "failed"),
+      row("5", "sending", "me", "syncing"),
+    )
+    val blobs = listOf(file("b1", "photos", "me", "insert-sent"), file("b2", "theirs-photos", "someone", "pending"), file("b3", "held", "me", "held"))
+    assertEquals(listOf("mine", "photos"), FieldAccessRefresh.collectionsWithWork(me, queue, blobs, emptyList()))
+  }
+
+  @Test
+  fun manySlowChecksAreGivenOneLimitBetweenThemAndKeepNothing() = runTest {
+    var kept = 0
+    val ids = (1..10).map { "c$it" }
+    val kept2 = FieldAccessRefresh.refreshAll(ids, totalMs = 8_000, check = {
+      delay(60_000)
+      FieldAccessCheck.Answered(answer)
+    }, keep = { _, _ -> kept += 1 })
+    assertEquals(0, kept2)
+    assertEquals(0, kept)
+    // Virtual time: ten checks one after another would have taken 600 s; side by side they stop at the one limit.
+    assertEquals(8_000L, currentTime)
+  }
+
+  @Test
+  fun checksRunSideBySideSoOneSlowCollectionDoesNotHoldBackTheOthers() = runTest {
+    val kept = mutableListOf<String>()
+    val n = FieldAccessRefresh.refreshAll(listOf("slow", "fast", "also-fast"), totalMs = 8_000, check = {
+      if (it == "slow") delay(60_000)
+      FieldAccessCheck.Answered(answer)
+    }, keep = { id, _ -> kept += id })
+    assertEquals(2, n)
+    assertEquals(setOf("fast", "also-fast"), kept.toSet())
+    assertEquals(8_000L, currentTime)
   }
 
   @Test
