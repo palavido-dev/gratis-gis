@@ -235,6 +235,19 @@ def main() -> int:
     check("2 and a second check is clean", again.returncode == 0, again.stdout[:300])
     jest("after")
 
+    # Keycloak 26.8 checks a client's settings again on every write. Read each
+    # client the realm file and the setup scripts made and save it back
+    # unchanged; any refusal would also stop an admin saving the same client.
+    refused = []
+    saved = 0
+    for cl in api("GET", f"{R}/clients")[1]:
+        try:
+            api("PUT", f"{R}/clients/{cl['id']}", api("GET", f"{R}/clients/{cl['id']}")[1], expect=(200, 204))
+            saved += 1
+        except SystemExit as e:
+            refused.append(f"{cl.get('clientId')}: {e}"[:200])
+    check("2 every client can be saved again unchanged", saved > 0 and not refused, f"saved {saved}, refused {refused}")
+
     # a normal user, with no account role of any kind
     make_user("norm")
     make_user("first", ["UPDATE_PASSWORD"])
