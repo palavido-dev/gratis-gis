@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '@prisma/client';
 import type { FormSchema } from '@gratis-gis/form-schema';
+import { layerFormRef } from '@gratis-gis/shared-types';
 import type {
   DataCollectionData,
   DataCollectionFormBinding,
@@ -95,6 +96,7 @@ export async function createFieldMapsCollection(args: {
   const created: CreatedExtra[] = [];
   const warnings: string[] = [];
   const formBindings: Record<string, DataCollectionFormBinding> = {};
+  const layerForms: Record<string, { formItemId: string }> = {};
 
   for (const layer of args.layers) {
     if (!layer.editable || !layer.layerKey) continue;
@@ -112,7 +114,7 @@ export async function createFieldMapsCollection(args: {
         `"${layer.title}" is editable in the web map, but editing is off on its data layer. Turn it on there for crews to collect into it.`,
       );
     }
-    if (!layer.formInfo || formBindings[layer.layerKey]) continue;
+    if (!layer.formInfo) continue;
     const formTitle = `${args.title}: ${layer.title}`;
     const conv = fieldMapsFormToSchema({
       formInfo: layer.formInfo as AgoFormInfo,
@@ -133,7 +135,10 @@ export async function createFieldMapsCollection(args: {
       });
       const form: FormSchema = { ...conv.form, id: formItem.id };
       await items.update(user, formItem.id, { data: form as unknown as Prisma.InputJsonValue });
-      formBindings[layer.layerKey] = { formItemId: formItem.id };
+      // Each layer keeps its own form. The older map by layer key is filled too, for apps that read only that,
+      // where the first layer with a key sets it.
+      layerForms[layerFormRef(layer.dataLayerItemId, layer.layerKey)] = { formItemId: formItem.id };
+      formBindings[layer.layerKey] ??= { formItemId: formItem.id };
       created.push({ portalItemId: formItem.id, portalItemType: 'form', title: formTitle });
     } catch (e) {
       warnings.push(
@@ -163,6 +168,7 @@ export async function createFieldMapsCollection(args: {
     version: 1,
     mapId: args.mapItemId,
     ...(Object.keys(formBindings).length > 0 ? { formBindings } : {}),
+    ...(Object.keys(layerForms).length > 0 ? { layerForms } : {}),
     ...(offlineAreas.length > 0 ? { offlineAreas } : {}),
   };
   const dc = await items.create(user, {

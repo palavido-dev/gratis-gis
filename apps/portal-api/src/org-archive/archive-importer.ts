@@ -50,7 +50,7 @@ import {
   parseUsers,
 } from './archive-validate.js';
 import { readLayerParquet } from './layer-parquet.js';
-import { keyKind, rewriteJson, rewriteString, type Rewriter } from './object-refs.js';
+import { keyKind, rewriteJson, rewriteString, withLayerFormKeysRewritten, type Rewriter } from './object-refs.js';
 import { ZipReader } from './zip-reader.js';
 
 /**
@@ -1082,7 +1082,7 @@ export class ArchiveImportService {
       data: unknown;
     }): Prisma.InputJsonValue => {
       const { data, clearedKeys } = cleanImportedItemData(
-        { type: f.type, data: rewrite(f.data) },
+        { type: f.type, data: f.type === 'data_collection' ? withLayerFormKeysRewritten(rewrite(f.data), rw) : rewrite(f.data) },
         uploadedKeys,
       );
       if (clearedKeys > 0) {

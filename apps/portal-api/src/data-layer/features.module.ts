@@ -6,6 +6,7 @@ import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { CollectionGrantReportService } from './collection-grant-report.service.js';
 import { CollectionLayerSwitchReportService } from './collection-layer-switch-report.service.js';
+import { CollectionSharedFormKeyReportService } from './collection-shared-form-key-report.service.js';
 import { CollectionSetterLimitReportService } from './collection-setter-limit-report.service.js';
 import { CollectorAccessBackfillService } from './collector-access-backfill.service.js';
 import { MoveExposureWarningService } from './move-exposure-warning.service.js';
@@ -53,7 +54,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     AdminAuditModule,
     LeaderElectionModule,
   ],
-  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, CollectionGrantReportService, CollectionLayerSwitchReportService, CollectionSetterLimitReportService, MoveExposureWarningService, RestoreDiffService, RestoreSearchService, RestoreApplyService],
+  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService, CollectorAccessBackfillService, CollectionGrantReportService, CollectionLayerSwitchReportService, CollectionSharedFormKeyReportService, CollectionSetterLimitReportService, MoveExposureWarningService, RestoreDiffService, RestoreSearchService, RestoreApplyService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,

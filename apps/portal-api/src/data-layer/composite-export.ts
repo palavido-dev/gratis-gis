@@ -9,6 +9,8 @@
 // taken back out. These columns are worked out at export time from the
 // form's questions, so they cover every record already collected without
 // anyone re-entering it, and they change nothing that is stored.
+import { boundFormFor, layerFormRef, type DataCollectionData } from '@gratis-gis/shared-types';
+
 
 export interface ExtraColumn {
   /** The question the column comes from, added to the header when two headers would match. */
@@ -444,7 +446,7 @@ async function collectionWritesLayer(
 /**
  * The questions of the forms that write to this layer: forms paired to it
  * (`linkedLayerId`, and `linkedLayerKey` when the form names one) and
- * forms a data collection binds to it (`formBindings[layerKey]`, kept
+ * forms a data collection binds to it (`layerForms[layer ref]`, or the older `formBindings[layerKey]`, kept
  * only when that collection writes to this item). A deleted form still
  * counts, since its answers are still stored. Questions repeat across
  * forms under one id only once, the first form (oldest) winning, and a
@@ -474,7 +476,10 @@ export async function linkedFormQuestions(
     where: {
       orgId,
       type: 'data_collection',
-      data: { path: ['formBindings', layerKey, 'formItemId'], string_contains: '-' },
+      OR: [
+        { data: { path: ['formBindings', layerKey, 'formItemId'], string_contains: '-' } },
+        { data: { path: ['layerForms', layerFormRef(itemId, layerKey), 'formItemId'], string_contains: '-' } },
+      ],
     },
     select: { id: true, data: true },
     orderBy: ORDER,
@@ -482,9 +487,8 @@ export async function linkedFormQuestions(
   const formIds: string[] = [];
   for (const c of collections) {
     if (!(await collectionWritesLayer(prisma, orgId, c.data, itemId, mapItemIds))) continue;
-    const id = (c.data as { formBindings?: Record<string, { formItemId?: unknown }> } | null)?.formBindings?.[layerKey]
-      ?.formItemId;
-    if (typeof id === 'string' && !formIds.includes(id)) formIds.push(id);
+    const id = boundFormFor(c.data as DataCollectionData | null, itemId, layerKey);
+    if (id && !formIds.includes(id)) formIds.push(id);
   }
   const bound = formIds.length
     ? await prisma.item.findMany({

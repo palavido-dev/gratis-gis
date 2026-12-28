@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { boundFormFor, type DataCollectionData } from '@gratis-gis/shared-types';
 import { BadRequestException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -68,11 +69,12 @@ export async function formsForPhotoAppend(
     try {
       const linked = await linkedDataCollection(prisma, items, user, dataCollectionId, itemId);
       if (linked) {
-        const bindings = (linked.item.type === 'data_collection' ? linked.item.data : null) as {
-          formBindings?: Record<string, { formItemId?: unknown }>;
-        } | null;
-        const formId = bindings?.formBindings?.[layerKey]?.formItemId;
-        if (typeof formId === 'string') {
+        const formId = boundFormFor(
+          (linked.item.type === 'data_collection' ? linked.item.data : null) as DataCollectionData | null,
+          itemId,
+          layerKey,
+        );
+        if (formId) {
           const form = await prisma.item.findFirst({ where: { id: formId, orgId, type: 'form', deletedAt: null }, select: { data: true } });
           if (form) out.push(form.data);
         }

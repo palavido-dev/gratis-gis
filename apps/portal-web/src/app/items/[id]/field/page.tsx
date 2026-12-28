@@ -11,6 +11,7 @@ import type {
   PickListData,
 } from '@gratis-gis/shared-types';
 import {
+  boundFormFor,
   collectionRequiredAccuracy,
   relatedChildLinks,
   relatedLinkOf,
@@ -384,7 +385,7 @@ export default async function FieldRuntimePage(props: Props) {
       (sublayer.editingEnabled !== false || ownFormTable) &&
       ref.mapLayerEditable !== false &&
       (canAddByLayer === null || canAddByLayer.get(`${dlItem.id}:${sublayer.id}`) !== false);
-    const binding = dc.formBindings?.[sublayer.id];
+    const boundForm = boundFormFor(dc, dlItem.id, sublayer.id);
     // Phase C: enumerate child layers within the same data_layer
     // item that reference this layer via parentFkColumn. Used by
     // FormModal's "Add related" affordance so a worker editing a
@@ -424,7 +425,7 @@ export default async function FieldRuntimePage(props: Props) {
       // Only the explicit false is carried; absent means enabled, as
       // the server reads it.
       ...(sublayer.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
-      ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+      ...(boundForm ? { boundFormItemId: boundForm } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id)
@@ -450,7 +451,7 @@ export default async function FieldRuntimePage(props: Props) {
       if (seenLayerKey.has(key)) continue;
       const sub = data.layers.find((l) => l.id === child.layerKey);
       if (!sub) continue;
-      const binding = dc.formBindings?.[sub.id];
+      const boundChildForm = boundFormFor(dc, parent.dataLayerId, sub.id);
       editableLayers.push({
         dataLayerId: parent.dataLayerId,
         dataLayerTitle: parent.dataLayerTitle,
@@ -464,7 +465,7 @@ export default async function FieldRuntimePage(props: Props) {
         // rows show, but the popup must not offer Add or Edit on it.
         addable: sub.editingEnabled !== false && parent.addable !== false,
         ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
-        ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+        ...(boundChildForm ? { boundFormItemId: boundChildForm } : {}),
         isRelatedChild: true,
         parentKeyColumn: child.parentFkColumn,
       });
