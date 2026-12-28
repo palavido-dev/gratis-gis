@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Optional, Param, Put, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Logger, Optional, Param, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
@@ -27,6 +27,8 @@ class ProviderCheckDto {
   @IsOptional() @IsInt() @Min(LIMIT_MIN_HOURS) @Max(LIMIT_MAX_HOURS) limitHours?: number | null;
   /** The sign-in app's client secret, entered once so the portal can ask the provider. Never returned. */
   @IsOptional() @IsString() @MinLength(1) @MaxLength(2048) clientSecret?: string;
+  /** Only with `enabled: false`: also delete the provider tokens the portal holds for this method. */
+  @IsOptional() @IsBoolean() clearStoredTokens?: boolean;
 }
 
 /**
@@ -38,6 +40,8 @@ class ProviderCheckDto {
 @UseGuards(AdminGuard, OperatorOrgGuard)
 @Controller('admin/security/oidc/:alias/recheck')
 export class AdminProviderCheckController {
+  private readonly log = new Logger(AdminProviderCheckController.name);
+
   constructor(
     private readonly keycloak: KeycloakAdminService,
     private readonly prisma: PrismaService,
@@ -93,7 +97,7 @@ export class AdminProviderCheckController {
       maxLimitHours: LIMIT_MAX_HOURS,
       hasClientSecret: secret !== null,
       /** on or off when the operator forces it from the environment; the saved switch is then ignored. */
-      forcedByOperator: env,
+      forcedByOperator: env === 'off' ? ('off' as const) : null,
       people: counts,
       /** People whose provider token was captured: the check can only cover them. */
       capturedPeople: captured,
@@ -145,6 +149,28 @@ export class AdminProviderCheckController {
         : { limitHours: dto.limitHours, limitSaved: true };
     const limitHours = next.limitHours;
     await this.settings.save(user.orgId, target, { enabled: dto.enabled, ...next });
+    // Switched off: Keycloak must stop keeping this provider's tokens. This runs on every save that leaves the check
+    // off (it does nothing when storage is already off), so a failed try is repeated by saving again. The switch is
+    // already saved, so a failure here never blocks turning the check off; the admin is told instead.
+    let tokenStorageStillOn = false;
+    let deletedTokens: number | undefined;
+    let deleteFailed = false;
+    if (!dto.enabled) {
+      try {
+        await this.check.releaseProvider(target);
+      } catch (e) {
+        tokenStorageStillOn = true;
+        this.log.warn(`Could not stop Keycloak storing tokens: ${String(e)}`);
+      }
+      if (dto.clearStoredTokens === true) {
+        try {
+          deletedTokens = await this.check.deleteTokens(user.orgId, target);
+        } catch (e) {
+          deleteFailed = true;
+          this.log.warn(`Could not delete the stored provider tokens: ${String(e)}`);
+        }
+      }
+    }
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -152,8 +178,8 @@ export class AdminProviderCheckController {
       targetType: 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0 },
+      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0, tokenStorageStillOn, deleteFailed },
     });
-    return this.get(user, target);
+    return { ...(await this.get(user, target)), tokenStorageStillOn, ...(deleteFailed ? { deleteFailed } : {}), ...(deletedTokens !== undefined ? { deletedTokens } : {}) };
   }
 }

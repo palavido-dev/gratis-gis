@@ -50,6 +50,8 @@ export interface ProviderCheckStore {
   ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
   /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
   lastProviderAlias(userId: string): Promise<string | null>;
+  /** Delete every stored token of one method in an organization. */
+  deleteTokens(orgId: string, alias: string): Promise<number>;
   /** Start over for this person on a method: no token, no answers, the clock starting now. */
   resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Note that a try was made now (a capture that found nothing), so the next one waits. */
@@ -87,6 +89,7 @@ export interface ProviderCheckGateway {
   endSessions(keycloakUserId: string): Promise<void>;
   /** Let Keycloak store the provider's tokens for a sign-in method and let people read their own. */
   prepareProvider(alias: string): Promise<void>;
+  releaseProvider(alias: string): Promise<void>;
   /** Turn the Keycloak account off. */
   disableUser(keycloakUserId: string): Promise<void>;
   /** The sign-in app's client id and token address, from the Keycloak sign-in method. */
@@ -186,6 +189,15 @@ export class ProviderCheckService {
 
   prepareProvider(alias: string): Promise<void> {
     return this.gateway.prepareProvider(alias);
+  }
+
+  releaseProvider(alias: string): Promise<void> {
+    return this.gateway.releaseProvider(alias);
+  }
+
+  /** Delete the provider tokens the portal holds for one method (the check was switched off). Returns how many. */
+  deleteTokens(orgId: string, alias: string): Promise<number> {
+    return this.store.deleteTokens(orgId, alias);
   }
 
   disableKeycloakUser(keycloakUserId: string): Promise<void> {
@@ -338,6 +350,12 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
       create: { userId, orgId, alias, lastState: 'none', ...(createdAt ? { createdAt } : {}) },
       update: {},
     });
+  }
+
+  async deleteTokens(orgId: string, alias: string): Promise<number> {
+    if (orgId === '' || alias === '') return 0;
+    const r = await this.prisma.providerToken.deleteMany({ where: { orgId, alias } });
+    return r.count;
   }
 
   async lastProviderAlias(userId: string): Promise<string | null> {

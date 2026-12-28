@@ -80,7 +80,8 @@ Someone who signs in this way for the first time gets a GratisGIS
 account in your organization with the role you pick in **Role for new
 people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
-addresses you control.
+addresses you control. A person whose provider reports no email address is
+asked to type one at their first sign-in; there is no setting for this.
 
 Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first

@@ -14,7 +14,7 @@ export interface ProviderRecheckState {
   minLimitHours: number;
   maxLimitHours: number;
   hasClientSecret: boolean;
-  forcedByOperator: 'on' | 'off' | null;
+  forcedByOperator: 'off' | null;
   people: Record<string, number>;
   capturedPeople?: number;
   keyOwnersWithoutToken?: number;
@@ -34,7 +34,7 @@ export function ago(iso: string | null, now: number): { minutes: number } | null
 
 /** `ok` when recent, `amber` after 15 minutes, `red` after an hour, judged on the last good answer. */
 export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'amber' | 'red' | 'none' {
-  if (!state.enabled && state.forcedByOperator !== 'on') return 'none';
+  if (!state.enabled) return 'none';
   const last = ago(state.lastGoodAnswerAt, now);
   if (last === null) return 'none';
   return last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
@@ -54,6 +54,9 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [noLimit, setNoLimit] = useState(initial ? initial.limitHours === null : false);
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
   const [limitTouched, setLimitTouched] = useState(false);
+  const [clearTokens, setClearTokens] = useState(false);
+  const [storageWarn, setStorageWarn] = useState(false);
+  const [deleteWarn, setDeleteWarn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -92,6 +95,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     const body: Record<string, unknown> = { enabled };
     if (limitTouched || state?.limitSaved === true) body.limitHours = noLimit ? null : Number.parseInt(hours, 10);
     if (secret.trim() !== '') body.clientSecret = secret.trim();
+    if (!enabled && state?.enabled === true && clearTokens) body.clearStoredTokens = true;
     const res = await fetch(base, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -99,10 +103,21 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) {
-      adopt((await res.json()) as ProviderRecheckState);
+      const out = (await res.json()) as ProviderRecheckState & { tokenStorageStillOn?: boolean; deletedTokens?: number; deleteFailed?: boolean };
+      adopt(out);
+      setStorageWarn(out.tokenStorageStillOn === true);
+      setDeleteWarn(out.deleteFailed === true);
       setSecret('');
       setChangeSecret(false);
-      setMessage({ ok: true, text: t('adminSecurity.rcSaved') });
+      // The box stays ticked when the delete failed, so saving again tries it again.
+      setClearTokens(out.deleteFailed === true);
+      setMessage({
+        ok: true,
+        text:
+          out.deletedTokens !== undefined
+            ? `${t('adminSecurity.rcSaved')} ${t('adminSecurity.rcDeleted', { n: out.deletedTokens })}`
+            : t('adminSecurity.rcSaved'),
+      });
       return;
     }
     const j = res ? ((await res.json().catch(() => null)) as { message?: string } | null) : null;
@@ -115,7 +130,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       <p className="mt-1 text-sm text-ink-1">{t('adminSecurity.rcIntro')}</p>
       {forced ? (
         <p className="mt-2 text-sm text-ink-1">
-          {forced === 'on' ? t('adminSecurity.rcForcedOn') : t('adminSecurity.rcForcedOff')}
+          {t('adminSecurity.rcForcedOff')}
         </p>
       ) : null}
       <label className="mt-3 flex items-center gap-2 text-sm text-ink-0">
@@ -149,6 +164,12 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
         </p>
       )}
       <p className="mt-2 text-xs text-muted">{t('adminSecurity.rcStoredNote')}</p>
+      {state.enabled && !enabled ? (
+        <label className="mt-2 flex items-center gap-2 text-sm text-ink-0">
+          <input type="checkbox" checked={clearTokens} onChange={(e) => setClearTokens(e.target.checked)} />
+          {t('adminSecurity.rcClearTokens')}
+        </label>
+      ) : null}
 
       <details className="mt-3">
         <summary className="cursor-pointer text-sm text-ink-0">{t('adminSecurity.rcAdvanced')}</summary>
@@ -221,6 +242,16 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       >
         {t('adminSecurity.rcSave')}
       </button>
+      {deleteWarn ? (
+        <p className="mt-2 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcDeleteFailed')}
+        </p>
+      ) : null}
+      {storageWarn ? (
+        <p className="mt-2 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcStorageStillOn')}
+        </p>
+      ) : null}
       {message ? (
         <p className={`mt-2 text-sm ${message.ok ? 'text-ink-1' : 'text-danger'}`} role="status">
           {message.text}

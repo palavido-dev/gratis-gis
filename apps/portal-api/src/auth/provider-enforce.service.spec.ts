@@ -455,6 +455,19 @@ describe('ProviderEnforcementService', () => {
       s.advance(5000);
       expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
     });
+
+    it('reads the database once for a burst of requests while the provider is down and the limit has not passed', async () => {
+      const s = await setup(async () => ({ status: 503, body: null }));
+      await s.call();
+      s.advance(20 * 60_000);
+      await s.call(); // fails and is served from the last state
+      s.advance(61_000);
+      const spy = jest.spyOn(s.check, 'state');
+      for (let i = 0; i < 5; i += 1) expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) }))).toBe('served');
+      expect(spy.mock.calls.length).toBeLessThan(5);
+      s.advance(80 * 3600_000);
+      expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
+    });
   });
 
   describe('API keys, Esri tokens, assistant credentials and custom-address sessions', () => {

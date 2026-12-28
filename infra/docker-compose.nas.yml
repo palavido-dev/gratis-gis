@@ -2851,7 +2851,7 @@ services:
       # DNS servers for custom-address checks (comma list, or `system`).
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
       # Sign-in through one provider only (single organization). Empty means
-      # the setting in Admin > Security applies; `off` forces the requirement off.
+      # the setting in Admin > Sign-in applies; `off` forces the requirement off.
       GRATIS_SIGN_IN_PROVIDER_ONLY: ${GRATIS_SIGN_IN_PROVIDER_ONLY:-}
       # The one local admin exempt from it, by username, and an optional
       # comma list of addresses or ranges that admin may sign in from.
