@@ -164,7 +164,7 @@ export const de: Partial<CatalogShape> = {
       orgName: { title: 'Name der Organisation', desc: 'Der Name in Kopfzeilen, Navigation und E-Mails.' },
       timeZone: { title: 'Zeitzone', desc: 'Welcher Tag in Filtern, Vorschauen und den Feld-Apps als „heute“ gilt.' },
       defaultBasemap: { title: 'Standard-Basiskarte für neue Karten', desc: 'Die Basiskarte, mit der neue Karten beginnen.' },
-      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites Ihre Apps in einem Frame anzeigen dürfen.' },
+      embedSites: { title: 'Websites, die in Ihre Apps eingebettet werden dürfen', desc: 'Welche Websites das Einbetten-Widget in Ihren Apps anzeigen darf.' },
     },
     title: 'Admin',
     intro: 'Einstellungen und Werkzeuge für den Betrieb dieses Portals, nach Aufgaben gruppiert.',
@@ -185,7 +185,8 @@ export const de: Partial<CatalogShape> = {
       users: { title: 'Benutzer', desc: 'Personen einladen, Rollen ändern, Passwörter zurücksetzen und Zugriff sperren.' },
       sharing: { title: 'Freigabeprüfung', desc: 'Wer jedes Element gerade öffnen kann, auch Zugriffe von gelöschten Personen oder Gruppen.' },
       audit: { title: 'Prüfprotokoll', desc: 'Privilegierte Änderungen: Benutzer, Rollen, Freigaben, Besitz, Sicherung und Einstellungen.' },
-      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Seiten, die Ihre Apps einbetten dürfen.' },
+      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Websites, die in Ihre Apps eingebettet werden dürfen.' },
+      organization: { title: 'Organisationseinstellungen', desc: 'Name, Zeitzone und die Standard-Basiskarte für neue Karten.' },
       landing: { title: 'Startseite', desc: 'Was Besucher vor der Anmeldung auf der Startseite sehen.' },
       ai: { title: 'KI-Assistent', desc: 'Einen KI-Anbieter für Entwürfe und das Erstellen verbinden. Aus, bis einer hinzugefügt wird.' },
       geocoding: { title: 'Geokodierung', desc: 'Regionen für die Adresssuche wählen. Das Portal lädt die Kartendaten herunter und hält sie aktuell.' },
@@ -1504,6 +1505,11 @@ export const de: Partial<CatalogShape> = {
     errBestFit: 'Die beste Wahl konnte nicht ermittelt werden. Wählen Sie die Nähe selbst.',
     errIndexNeedsField:
       'Fügen Sie eine Ebene hinzu und wählen Sie ein Feld für das Verzeichnis, oder schalten Sie das Verzeichnis aus.',
+  },
+  adminOrganization: {
+    title: 'Organisationseinstellungen',
+    pageIntro: 'Standardwerte für Karten und Feldarbeit.',
+    mapDefaultsTitle: 'Kartenstandards',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Auf {title} gezoomt',
@@ -5057,10 +5063,10 @@ export const de: Partial<CatalogShape> = {
       'Die DNS-Einträge sind nicht korrekt. Beheben Sie das vor dem {date}, sonst wird diese Adresse freigegeben.',
     domainsErr:
       'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
-    embedLoadFailed: 'Die Websites, die Ihre Apps einbetten dürfen, konnten nicht geladen werden.',
+    embedLoadFailed: 'Die Websites, die in Ihre Apps eingebettet werden dürfen, konnten nicht geladen werden.',
     embedRetry: 'Erneut versuchen',
     embedTitle:
-      'Websites, die Apps einbetten dürfen',
+      'Websites, die in Ihre Apps eingebettet werden dürfen',
     embedIntro:
       'Das Einbetten-Widget in eigenen Apps kann Seiten dieser Websites anzeigen. Geben Sie pro Zeile eine Adresse ein, z. B. https://dashboards.example.org. Mit https://*.example.org sind alle Subdomains erlaubt. Andere Seiten des Portals betten weiterhin nichts von außen ein.',
     embedSave:
@@ -5175,7 +5181,7 @@ export const de: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten sofort.',
+      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten, sobald Sie speichern.',
     errLoadTitle: 'Branding-Konfiguration konnte nicht geladen werden',
     errLoad: 'Branding-Konfiguration konnte nicht geladen werden.',
     orgNameLabel: 'Organisationsname',

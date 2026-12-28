@@ -164,7 +164,7 @@ export const fr: Partial<CatalogShape> = {
       orgName: { title: 'Nom de l\'organisation', desc: 'Le nom affiché dans les en-têtes, la navigation et les e-mails.' },
       timeZone: { title: 'Fuseau horaire', desc: 'Quel jour signifie « aujourd\'hui » dans les filtres, les aperçus et les apps de terrain.' },
       defaultBasemap: { title: 'Fond de carte par défaut pour les nouvelles cartes', desc: 'Le fond de carte des nouvelles cartes.' },
-      embedSites: { title: 'Sites autorisés à intégrer vos apps', desc: 'Quels sites web peuvent afficher vos apps dans un cadre.' },
+      embedSites: { title: 'Sites que vos applications peuvent intégrer', desc: 'Les sites web que le widget Intégrer peut afficher dans vos applications.' },
     },
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',
@@ -185,7 +185,8 @@ export const fr: Partial<CatalogShape> = {
       users: { title: 'Utilisateurs', desc: 'Inviter des personnes, changer les rôles, réinitialiser les mots de passe et couper l’accès.' },
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
-      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
+      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites que vos applications peuvent intégrer.' },
+      organization: { title: 'Paramètres de l’organisation', desc: 'Nom, fuseau horaire et fond de carte par défaut des nouvelles cartes.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },
@@ -1501,6 +1502,11 @@ export const fr: Partial<CatalogShape> = {
     errBestFit: 'Impossible de déterminer le meilleur choix. Choisissez vous-même la proximité.',
     errIndexNeedsField:
       'Ajoutez une couche et choisissez un champ pour l’index, ou désactivez l’index.',
+  },
+  adminOrganization: {
+    title: 'Paramètres de l’organisation',
+    pageIntro: 'Valeurs par défaut pour les cartes et le travail de terrain.',
+    mapDefaultsTitle: 'Valeurs par défaut des cartes',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom sur {title}',
@@ -5046,7 +5052,7 @@ export const fr: Partial<CatalogShape> = {
       'Les enregistrements DNS sont incorrects. Corrigez-les avant le {date}, sinon cette adresse sera libérée.',
     domainsErr:
       'Une erreur s\'est produite. Réessayez.',
-    embedLoadFailed: 'Les sites autorisés à intégrer vos apps n\'ont pas pu être chargés.',
+    embedLoadFailed: 'Les sites que vos applications peuvent intégrer n\'ont pas pu être chargés.',
     embedRetry: 'Réessayer',
     embedTitle:
       'Sites que les applications peuvent intégrer',
@@ -5164,7 +5170,7 @@ export const fr: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Ce que voient les visiteurs non connectés à la racine du portail. Les changements sont appliqués immédiatement.',
+      'Ce que voient les visiteurs non connectés à la racine du portail. Les changements sont publiés à l’enregistrement.',
     errLoadTitle: 'Impossible de charger la configuration de marque',
     errLoad: 'Impossible de charger la configuration de marque.',
     orgNameLabel: 'Nom de l’organisation',

@@ -1,8 +1,8 @@
 ---
 id: admin-branding
 title: Branding
-seoTitle: "Brand your GIS portal: organization name and landing page"
-summary: Set the organization name and what visitors see on the public landing page.
+seoTitle: "Brand your GIS portal: the public landing page"
+summary: Set what visitors see on the public landing page.
 category: admin
 order: 60
 complexity: basic
@@ -15,20 +15,13 @@ related:
 ---
 ![Admin Landing page / branding settings](/help/admin/branding.png)
 
-The **Branding** page (Admin -> Branding) sets your organization's
-name and the public landing page, which is what people see at the
-portal's address before they sign in. Changes apply as soon as you
-save.
+The **Landing page** page (Admin -> Landing page) sets the public
+landing page, which is what people see at the portal's address before
+they sign in. Changes go live when you save. The organization name and
+time zone are on **Organization settings** (see below).
 
 ## What you can change
 
-- **Organization name.** Used in headers, navigation, email, and
-  anywhere else the portal names your organization. It cannot be
-  empty.
-- **Time zone.** The day `today()` means in
-  [expressions](/help/reference/expression-language), on the map, in
-  previews and in the field app. Leave it empty for UTC.
-  **Use this device** fills in the zone your computer is set to.
 - **Title.** The heading on the landing page. Leave it blank to use
   the organization name.
 - **Subtitle.** A one-line tagline under the title. Optional.
@@ -44,6 +37,11 @@ save.
   organization, newest first.
 
 **Open landing page in a new tab** shows the result.
+
+## Organization name and time zone
+
+These moved to **Organization settings** (Admin -> Organization
+settings). See [Organization settings](/help/admin/organization-settings).
 
 ## What this page does not change
 

@@ -225,7 +225,7 @@ export const en = {
       orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
-      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
     },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
@@ -246,7 +246,8 @@ export const en = {
       users: { title: 'Users', desc: 'Invite people, change roles, reset passwords and turn off access.' },
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
-      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites that may embed your apps.' },
+      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites your apps may embed.' },
+      organization: { title: 'Organization settings', desc: 'Name, time zone and the default basemap for new maps.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
       geocoding: { title: 'Geocoding', desc: 'Pick the regions address search covers. The portal downloads the map data and keeps it up to date.' },
@@ -1656,6 +1657,11 @@ export const en = {
     errBestFitHuge: 'Even the most zoomed out choice makes a very large book. Pick a smaller area.',
     errBestFit: 'Could not work out the best fit. Pick a closeness yourself.',
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
+  },
+  adminOrganization: {
+    title: 'Organization settings',
+    pageIntro: 'Defaults that apply across maps and field work.',
+    mapDefaultsTitle: 'Map defaults',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoomed to {title}',
@@ -5424,7 +5430,7 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
-    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedLoadFailed: 'The sites your apps may embed could not be loaded.',
     embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',
@@ -5541,7 +5547,7 @@ export const en = {
   /** Admin → Landing page / branding (#162). */
   adminBranding: {
     pageIntro:
-      'What unauthenticated visitors see at the root of the portal. Changes apply immediately.',
+      'What unauthenticated visitors see at the root of the portal. Changes go live when you save.',
     errLoadTitle: 'Could not load branding config',
     errLoad: 'Could not load branding config.',
     orgNameLabel: 'Organization name',

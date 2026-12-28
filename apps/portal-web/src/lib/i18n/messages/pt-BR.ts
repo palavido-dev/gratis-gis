@@ -162,7 +162,7 @@ export const ptBR: Partial<CatalogShape> = {
       orgName: { title: 'Nome da organização', desc: 'O nome exibido em cabeçalhos, navegação e e-mails.' },
       timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
       defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
-      embedSites: { title: 'Sites que podem incorporar seus apps', desc: 'Quais sites podem exibir seus apps em um quadro.' },
+      embedSites: { title: 'Sites que seus apps podem incorporar', desc: 'Quais sites o widget Incorporar pode mostrar dentro dos seus apps.' },
     },
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
@@ -183,7 +183,8 @@ export const ptBR: Partial<CatalogShape> = {
       users: { title: 'Usuários', desc: 'Convidar pessoas, mudar funções, redefinir senhas e bloquear o acesso.' },
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
-      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
+      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que seus apps podem incorporar.' },
+      organization: { title: 'Configurações da organização', desc: 'Nome, fuso horário e mapa base padrão para novos mapas.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
       geocoding: { title: 'Geocodificação', desc: 'Escolher as regiões cobertas pela busca de endereços. O portal baixa os dados do mapa e os mantém atualizados.' },
@@ -1497,6 +1498,11 @@ export const ptBR: Partial<CatalogShape> = {
     errBestFit: 'Não foi possível calcular o melhor ajuste. Escolha você mesmo a proximidade.',
     errIndexNeedsField:
       'Adicione uma camada e escolha um campo para o índice, ou desative o índice.',
+  },
+  adminOrganization: {
+    title: 'Configurações da organização',
+    pageIntro: 'Padrões que valem para mapas e trabalho de campo.',
+    mapDefaultsTitle: 'Padrões de mapa',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom em {title}',
@@ -5034,7 +5040,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
-    embedLoadFailed: 'Não foi possível carregar os sites que podem incorporar seus apps.',
+    embedLoadFailed: 'Não foi possível carregar os sites que seus apps podem incorporar.',
     embedRetry: 'Tentar novamente',
     embedTitle:
       'Sites que os apps podem incorporar',
@@ -5152,7 +5158,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor imediatamente.',
+      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor ao salvar.',
     errLoadTitle: 'Não foi possível carregar a configuração de marca',
     errLoad: 'Não foi possível carregar a configuração de marca.',
     orgNameLabel: 'Nome da organização',
