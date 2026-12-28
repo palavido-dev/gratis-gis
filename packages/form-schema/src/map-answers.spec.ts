@@ -81,6 +81,17 @@ describe('what a client sends is cleaned before it is stored', () => {
       layerKey: 'l',
       featureId: 'f',
     });
+    // A client never sets the server's mark, and a comparison ignores it.
+    expect(normalizeMapAnswer('pick-feature', { itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toEqual({
+      itemId: 'i',
+      layerKey: 'l',
+      featureId: 'f',
+    });
+    expect(withoutServerOwnedKeys('pick-feature', { itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toEqual({
+      itemId: 'i',
+      layerKey: 'l',
+      featureId: 'f',
+    });
   });
 
   it('lists the server-owned keys once, and a comparison ignores them', () => {

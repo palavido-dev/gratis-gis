@@ -8,8 +8,10 @@
  *   - geotrace: a GeoJSON LineString.
  *   - geoshape: a GeoJSON Polygon, one closed ring, no holes.
  *   - area-buffer: `{ input: Point, distanceMeters }`, plus `geometry` (the buffer polygon) written by the server.
- *   - pick-feature: `{ itemId, layerKey, featureId }` and nothing else. The label is looked up when the record is read,
- *     with the reader's own access, so it can never carry values the reader may not see.
+ *   - pick-feature: `{ itemId, layerKey, featureId }` and nothing else, plus `unavailable: true` written by the server
+ *     when the person who saved it could not read that feature (it is missing, or not theirs to see: one answer for both,
+ *     so a save never says which). The label is looked up when the record is read, with the reader's own access, so it
+ *     can never carry values the reader may not see.
  *   - route: `{ waypoints: [[lon, lat], ...], profile }`, plus `geometry`, `distanceMeters` and `durationSec` written by
  *     the server when a routing engine answers.
  *
@@ -37,7 +39,7 @@ export const SERVER_OWNED_ANSWER_KEYS: Readonly<Record<MapQuestionType, readonly
   geotrace: [],
   geoshape: [],
   'area-buffer': ['geometry'],
-  'pick-feature': [],
+  'pick-feature': ['unavailable'],
   route: ['geometry', 'distanceMeters', 'durationSec'],
 };
 
