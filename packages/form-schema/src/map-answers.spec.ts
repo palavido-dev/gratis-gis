@@ -9,6 +9,8 @@ import {
   formatMapArea,
   formatMapLength,
   polygonAreaSquareMeters,
+  polygonProblem,
+  lineStringProblem,
   withoutServerOwnedKeys,
   type FormSchema,
 } from './index.js';
@@ -187,5 +189,24 @@ describe('formatMapLength and formatMapArea', () => {
     expect(formatMapArea(300, 'imperial')).toBe('3,229 ft\u00b2');
     expect(formatMapArea(12_500, 'imperial')).toBe('3.09 ac');
     expect(formatMapArea(3_108_000, 'imperial')).toBe('1.20 mi\u00b2');
+  });
+});
+
+describe('shapes the layer cannot hold', () => {
+  const square = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] };
+  const bowTie = { type: 'Polygon', coordinates: [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]] };
+  const flat = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [2, 0], [0, 0]]] };
+  const wrap = { type: 'Polygon', coordinates: [[[179, 0], [-179, 0], [-179, 1], [179, 0]]] };
+
+  it('accepts a plain area and refuses a crossing, flat or wrapped one', () => {
+    expect(polygonProblem(square)).toBeNull();
+    expect(polygonProblem(bowTie)).toMatch(/crosses itself/);
+    expect(polygonProblem(flat)).not.toBeNull();
+    expect(polygonProblem(wrap)).toMatch(/180 degree/);
+  });
+
+  it('refuses a path across the 180 degree line but accepts one that loops', () => {
+    expect(lineStringProblem({ type: 'LineString', coordinates: [[179, 0], [-179, 0]] })).toMatch(/180 degree/);
+    expect(lineStringProblem({ type: 'LineString', coordinates: [[0, 0], [1, 1], [1, 0], [0, 1]] })).toBeNull();
   });
 });

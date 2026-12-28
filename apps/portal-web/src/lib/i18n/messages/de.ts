@@ -30,9 +30,11 @@ export const de: Partial<CatalogShape> = {
   shapeInput: {
     mapPath: 'Karte zum Zeichnen eines Pfads',
     mapArea: 'Karte zum Zeichnen einer Fläche',
-    hint: 'Tippen Sie auf die Karte, um einen Punkt hinzuzufügen. Ziehen Sie einen Punkt, um ihn zu verschieben.',
+    hint: 'Tippen Sie auf die Karte, um einen Punkt hinzuzufügen, oder nutzen Sie Punkt in der Mitte hinzufügen. Ziehen Sie einen Punkt, um ihn zu verschieben. Auf einem Touchscreen bewegen Sie die Karte mit zwei Fingern.',
     undo: 'Letzten Punkt entfernen',
     clear: 'Leeren',
+    addCenter: 'Punkt in der Mitte hinzufügen',
+    offline: 'Der Kartenhintergrund ist offline nicht verfügbar. Sie können trotzdem zeichnen: Nutzen Sie Meinen Standort hinzufügen oder Punkt in der Mitte hinzufügen.',
     useLocation: 'Meinen Standort hinzufügen',
     points: '{n, plural, one {# Punkt} other {# Punkte}}',
     noPoints: 'Noch keine Punkte',

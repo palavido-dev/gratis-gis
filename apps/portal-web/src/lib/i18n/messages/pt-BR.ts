@@ -28,9 +28,11 @@ export const ptBR: Partial<CatalogShape> = {
   shapeInput: {
     mapPath: 'Mapa para desenhar um trajeto',
     mapArea: 'Mapa para desenhar uma área',
-    hint: 'Toque no mapa para adicionar um ponto. Arraste um ponto para movê-lo.',
+    hint: 'Toque no mapa para adicionar um ponto ou use Adicionar ponto no centro. Arraste um ponto para movê-lo. Em uma tela de toque, mova o mapa com dois dedos.',
     undo: 'Desfazer o último ponto',
     clear: 'Limpar',
+    addCenter: 'Adicionar ponto no centro',
+    offline: 'O fundo do mapa não está disponível offline. Você ainda pode desenhar: use Adicionar minha localização ou Adicionar ponto no centro.',
     useLocation: 'Adicionar minha localização',
     points: '{n, plural, one {# ponto} other {# pontos}}',
     noPoints: 'Ainda sem pontos',
