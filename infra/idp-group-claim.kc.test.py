@@ -458,12 +458,12 @@ def main() -> int:
     reconcile = os.path.join(ROOT, "infra", "keycloak", "reconcile-sign-in.py")
     env = {**os.environ, "KC_ADMIN_PASSWORD": ADMIN_PASS}
 
-    def run_reconcile(*extra: str) -> str:
+    def sh(args: list[str]) -> "subprocess.CompletedProcess[str]":
         # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args -- test harness, no shell, arguments are fixed by this file
-        done = subprocess.run(
-            [sys.executable, "-I", reconcile, "--url", BASE, "--realm", "gratis-gis", *extra],
-            env=env, capture_output=True, text=True, timeout=120, check=False,
-        )
+        return subprocess.run(args, env=env, capture_output=True, text=True, timeout=120, check=False)
+
+    def run_reconcile(*extra: str) -> str:
+        done = sh([sys.executable, "-I", reconcile, "--url", BASE, "--realm", "gratis-gis", *extra])
         return done.stdout + done.stderr
 
     check(
