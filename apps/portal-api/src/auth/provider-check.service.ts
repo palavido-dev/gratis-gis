@@ -47,7 +47,9 @@ export interface ProviderCheckStore {
    */
   recordResult(userId: string, state: string, at: Date, ok: boolean, expectedCiphertext: string | null): Promise<void>;
   /** A row with no token, so the person's clock has a start. Does nothing when a row exists. */
-  ensurePending(userId: string, orgId: string, alias: string): Promise<void>;
+  ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
+  /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
+  lastProviderAlias(userId: string): Promise<string | null>;
   /** Start over for this person on a method: no token, no answers, the clock starting now. */
   resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Note that a try was made now (a capture that found nothing), so the next one waits. */
@@ -59,7 +61,8 @@ export interface ProviderCheckStore {
    * connection while the provider is asked. False when someone else holds a lease that has not run out.
    */
   acquireLease(userId: string, now: Date, ms: number): Promise<boolean>;
-  releaseLease(userId: string): Promise<void>;
+  /** Release only when the lease is still the one this server took (`until`), so a slow server cannot clear a newer one. */
+  releaseLease(userId: string, until: Date): Promise<void>;
   getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null>;
   putSecret(orgId: string, alias: string, ciphertext: string, iv: string): Promise<void>;
 }
@@ -151,8 +154,12 @@ export class ProviderCheckService {
   }
 
   /** Make a row so a person with no token has a start time for their limit. */
-  ensurePending(userId: string, orgId: string, alias: string): Promise<void> {
-    return this.store.ensurePending(userId, orgId, alias);
+  ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
+    return this.store.ensurePending(userId, orgId, alias, createdAt);
+  }
+
+  lastProviderAlias(userId: string): Promise<string | null> {
+    return this.store.lastProviderAlias(userId);
   }
 
   resetPending(userId: string, orgId: string, alias: string): Promise<void> {
@@ -231,7 +238,9 @@ export class ProviderCheckService {
       }
     }
 
-    const got = await this.store.acquireLease(input.userId, this.now(), ProviderCheckService.LEASE_MS);
+    const leaseStart = this.now();
+    const leaseUntil = new Date(leaseStart.getTime() + ProviderCheckService.LEASE_MS);
+    const got = await this.store.acquireLease(input.userId, leaseStart, ProviderCheckService.LEASE_MS);
     if (!got) return { kind: 'busy' };
     try {
       // Read the token again under the lease: another server may have rotated it while this one waited.
@@ -272,7 +281,7 @@ export class ProviderCheckService {
       const groups = ok ? groupsFromIdToken((res.body as { id_token?: unknown } | null)?.id_token, this.groupsClaim) : NO_GROUPS;
       return { kind: 'verdict', verdict, lastOkAt, groups };
     } finally {
-      await this.store.releaseLease(input.userId).catch(() => undefined);
+      await this.store.releaseLease(input.userId, leaseUntil).catch(() => undefined);
     }
   }
 }
@@ -323,12 +332,18 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     });
   }
 
-  async ensurePending(userId: string, orgId: string, alias: string): Promise<void> {
+  async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId },
-      create: { userId, orgId, alias, lastState: 'none' },
+      create: { userId, orgId, alias, lastState: 'none', ...(createdAt ? { createdAt } : {}) },
       update: {},
     });
+  }
+
+  async lastProviderAlias(userId: string): Promise<string | null> {
+    if (userId === '') return null;
+    const u = await this.prisma.user.findFirst({ where: { id: userId }, select: { lastProviderAlias: true } });
+    return u?.lastProviderAlias ?? null;
   }
 
   async resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
@@ -369,8 +384,8 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     return r.count === 1;
   }
 
-  async releaseLease(userId: string): Promise<void> {
-    await this.prisma.providerToken.updateMany({ where: { userId }, data: { checkingUntil: null } });
+  async releaseLease(userId: string, until: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId, checkingUntil: until }, data: { checkingUntil: null } });
   }
 
   async getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null> {

@@ -28,7 +28,7 @@ function make(opts: { hasSecret: boolean; known?: string[] }) {
     },
   };
   const settings = {
-    forAlias: async () => ({ enabled: true, limitHours: 72, limitSaved: false }),
+    forAlias: async () => ({ enabled: true, limitHours: 72, limitSaved: false, enabledAt: null }),
     save: async (_o: string, _a: string, s: unknown) => void saved.push(s),
   };
   const keycloak = { listIdentityProviders: async () => (opts.known ?? ['entra']).map((alias) => ({ alias })) };

@@ -29,7 +29,7 @@ describe('HttpProviderCheckGateway.refresh', () => {
 describe('HttpProviderCheckGateway.prepareProvider', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  function fakeKeycloak(defaultRole: string | undefined) {
+  function fakeKeycloak(opts: { defaultRoleId?: string | undefined; composites: string[] }) {
     const calls: string[] = [];
     jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: { method?: string }) => {
       const url = String(input);
@@ -40,22 +40,28 @@ describe('HttpProviderCheckGateway.prepareProvider', () => {
       if (url.includes('/identity-provider/instances/')) return method === 'PUT' ? json({}, 204) : json({ alias: 'entra', config: { defaultScope: 'openid' } });
       if (url.includes('/clients?clientId=broker')) return json([{ id: 'broker-id' }]);
       if (url.endsWith('/roles/read-token')) return json({ id: 'r1', name: 'read-token' });
-      if (/\/admin\/realms\/[^/]+$/.test(url)) return json(defaultRole === undefined ? {} : { defaultRole: { name: defaultRole } });
-      if (url.endsWith('/composites')) return json({}, 204);
+      if (/\/admin\/realms\/[^/]+$/.test(url)) return json(opts.defaultRoleId === undefined ? {} : { defaultRole: { id: opts.defaultRoleId, name: 'viewer' } });
+      if (url.endsWith('/composites')) return json(opts.composites.map((id) => ({ id })));
       return json({}, 404);
     }) as unknown as typeof fetch);
     return calls;
   }
 
-  it("gives the read-token role to the realm's actual default role, not a guessed name", async () => {
-    const calls = fakeKeycloak('viewer');
+  it('turns the method on when the deploy step has put read-token in the realm default role, and never changes roles itself', async () => {
+    const calls = fakeKeycloak({ defaultRoleId: 'd1', composites: ['x', 'r1'] });
     await new HttpProviderCheckGateway().prepareProvider('entra');
-    expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/roles/viewer/composites'))).toBe(true);
-    expect(calls.some((c) => c.includes('default-roles-'))).toBe(false);
+    expect(calls.some((c) => c.startsWith('PUT') && c.includes('/identity-provider/instances/'))).toBe(true);
+    expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/composites'))).toBe(false);
+  });
+
+  it('refuses, and changes nothing, when the role is not there yet', async () => {
+    const calls = fakeKeycloak({ defaultRoleId: 'd1', composites: ['x'] });
+    await expect(new HttpProviderCheckGateway().prepareProvider('entra')).rejects.toThrow(/Run the deploy script once/);
+    expect(calls.some((c) => c.startsWith('PUT'))).toBe(false);
   });
 
   it('stops with a plain error when the realm has no default role', async () => {
-    fakeKeycloak(undefined);
+    fakeKeycloak({ defaultRoleId: undefined, composites: [] });
     await expect(new HttpProviderCheckGateway().prepareProvider('entra')).rejects.toThrow(/default role/);
   });
 });

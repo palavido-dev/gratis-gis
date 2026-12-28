@@ -259,6 +259,21 @@ supported.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
+- Someone with no stored token yet (they only use an API key, ArcGIS Pro or a
+  password since the switch went on) is tied to the method of their last
+  accepted provider sign-in, and their limit counts from when the switch was
+  turned on. The card lists key owners with no captured token. Tell them to
+  sign in with the provider once within the limit; their next provider sign-in
+  captures a token and the background checks then keep their keys working.
+  A password sign-in never extends the limit, only a sign-in through the checked
+  method does.
+- The deploy script (`infra/keycloak/reconcile-sign-in.py`, also run by the NAS
+  start) puts the broker `read-token` role into the realm's default role, so
+  people can read their own stored token. The portal's own Keycloak account
+  cannot (no manage-clients, on purpose), so the switch refuses with "Run the
+  deploy script once, then try again" until it has run. Keycloak keeps no
+  provider token for a method until an admin switches the check on for it, so
+  the role gives nobody anything before then.
 - If the check itself is not working (the client secret expired, the endpoint
   cannot be read) the panel shows it in red and the admins get one email.
 - To cut someone off, disable them at the provider and select Revoke sessions.

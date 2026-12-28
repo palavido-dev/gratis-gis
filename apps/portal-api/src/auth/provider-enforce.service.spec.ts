@@ -19,7 +19,7 @@ const bad = (code: string, error = 'invalid_grant'): RefreshResult => ({
   body: { error, error_description: `AADSTS${code}: text` },
 });
 
-const ON: ProviderCheckSetting = { enabled: true, limitHours: 72, limitSaved: false };
+const ON: ProviderCheckSetting = { enabled: true, limitHours: 72, limitSaved: false, enabledAt: null };
 
 async function setup(refresh: () => Promise<RefreshResult>, setting: ProviderCheckSetting = ON) {
   let clock = T0;
@@ -78,14 +78,14 @@ describe('ProviderEnforcementService', () => {
   it('does nothing while the method is not switched on, or for a password sign-in', async () => {
     const s = await setup(async () => ok());
     expect(await code(s.call({ alias: null }))).toBe('served');
-    const off = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false });
+    const off = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null });
     expect(await code(off.call())).toBe('served');
     expect(off.gw.fetchStoredToken).not.toHaveBeenCalled();
   });
 
   it('the environment can only force the check off, never on', async () => {
     process.env.GRATIS_PROVIDER_CHECK = 'on';
-    const on = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false });
+    const on = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null });
     await on.call();
     expect(on.gw.fetchStoredToken).not.toHaveBeenCalled();
     process.env.GRATIS_PROVIDER_CHECK = 'off';
@@ -267,12 +267,12 @@ describe('ProviderEnforcementService', () => {
   });
 
   it('honors a limit set to off and one typed in hours', async () => {
-    const s = await setup(async () => ok(), { enabled: true, limitHours: 12, limitSaved: true });
+    const s = await setup(async () => ok(), { enabled: true, limitHours: 12, limitSaved: true, enabledAt: null });
     s.gw.fetchStoredToken.mockResolvedValue(null);
     await s.call();
     s.advance(13 * 3_600_000);
     expect(await code(s.call())).toBe('provider_signin_required');
-    const none = await setup(async () => ok(), { enabled: true, limitHours: null, limitSaved: true });
+    const none = await setup(async () => ok(), { enabled: true, limitHours: null, limitSaved: true, enabledAt: null });
     none.gw.fetchStoredToken.mockResolvedValue(null);
     await none.call();
     none.advance(500 * 3_600_000);
@@ -368,6 +368,39 @@ describe('ProviderEnforcementService', () => {
       expect(await code(s.call())).toBe('served');
       s.advance(80 * 3600_000);
       expect(await code(s.call())).toBe('provider_signin_required');
+    });
+  });
+
+  describe('only a sign-in through the checked method proves the account is on', () => {
+    it('refuses a person with a password session and a fresh auth_time once the limit passes and the provider cannot be reached', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      s.gw.refresh.mockResolvedValue({ status: 0, body: null });
+      s.advance(80 * 3600_000);
+      const now = Math.floor(s.clockMs() / 1000);
+      expect(await code(s.call({ alias: null, authTime: now, iat: now }))).toBe('provider_signin_required');
+    });
+  });
+
+  describe('people with no stored row', () => {
+    it('are tied to the method of their last provider sign-in and count the limit from when the switch went on', async () => {
+      const enabledAt = new Date(T0 - 10 * 3600_000);
+      const s = await setup(async () => ok(), { enabled: true, limitHours: 72, limitSaved: false, enabledAt });
+      s.store.providerAliases.set(USER, 'entra');
+      // A key-only person: no row yet.
+      expect(await code(s.callOwner())).toBe('served');
+      expect(s.store.token?.alias).toBe('entra');
+      expect(s.store.token?.createdAt.getTime()).toBe(enabledAt.getTime());
+      s.advance(55 * 3600_000);
+      expect(await code(s.callOwner())).toBe('served');
+      s.advance(10 * 3600_000);
+      expect(await code(s.callOwner())).toBe('provider_signin_required');
+    });
+
+    it('are left alone when they never signed in through a provider', async () => {
+      const s = await setup(async () => ok());
+      expect(await code(s.callOwner())).toBe('served');
+      expect(s.store.token).toBeNull();
     });
   });
 

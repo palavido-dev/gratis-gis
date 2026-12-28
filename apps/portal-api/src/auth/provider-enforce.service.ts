@@ -117,7 +117,12 @@ export class ProviderEnforcementService {
     if (hit && hit.key === key && hit.until > now.getTime()) return;
     try {
       const cacheable = await this.decide(input, owner, now);
-      if (cacheable) this.serveCache.set(input.userId, { key, until: now.getTime() + SERVE_CACHE_MS });
+      if (cacheable) {
+        if (this.serveCache.size > 5000) {
+          for (const [k, v] of this.serveCache) if (v.until <= now.getTime()) this.serveCache.delete(k);
+        }
+        this.serveCache.set(input.userId, { key, until: now.getTime() + SERVE_CACHE_MS });
+      }
       else this.serveCache.delete(input.userId);
     } catch (e) {
       this.serveCache.delete(input.userId);
@@ -129,7 +134,9 @@ export class ProviderEnforcementService {
   private async decide(input: EnforceInput, owner: boolean, now: Date): Promise<boolean> {
     let rec = await this.check.state(input.userId);
     // The method that governs this person: the session's own, else the one their stored row belongs to.
-    let alias = input.alias ?? rec?.alias ?? null;
+    // A person with no stored row falls back to the portal's record of their last accepted provider sign-in, so
+    // someone who only uses a key, ArcGIS Pro or a password is still tied to a method.
+    let alias = input.alias ?? rec?.alias ?? (await this.check.lastProviderAlias(input.userId));
     if (alias === null) return true;
     const setting = await this.settings.forAlias(input.orgId, alias);
     if (!providerCheckActive(setting)) return true;
@@ -144,13 +151,16 @@ export class ProviderEnforcementService {
       alias = input.alias;
     }
     const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
+    // Only a sign-in through the governing method proves the provider account is on. A password sign-in or one
+    // through another method never extends the limit.
+    const authTime = input.alias !== null && input.alias === alias ? input.authTime : undefined;
 
     // A person told to sign in again stays refused until they sign in: an access token issued before the answer
     // belongs to the old sign-in. A newer one means a new sign-in, so a fresh token is taken.
     if (rec !== null && (rec.lastState === 'revoked' || rec.lastState === 'reauth')) {
       if (owner) {
         // Keys stay valid after a sign-in-again answer, until the limit.
-        return this.limitOnly(ids, rec, limit, input.authTime, now, owner);
+        return this.limitOnly(ids, rec, limit, authTime, now, owner);
       }
       const answeredAt = rec.lastTryAt;
       const issued = input.issuedAt !== undefined ? input.issuedAt * 1000 : null;
@@ -163,6 +173,8 @@ export class ProviderEnforcementService {
         // A real provider sign-in proves the account is on even when no token can be taken (a check that cannot
         // work must never lock out someone who just signed in). A password session proves nothing.
         if (input.alias === null) throw providerSigninRequired();
+        // Only a real new sign-in (auth_time after the answer) counts; a refreshed token alone does not.
+        if (authTime !== undefined && answeredAt !== null && authTime * 1000 <= answeredAt.getTime()) throw providerSigninRequired();
         await this.check.resetPending(input.userId, input.orgId, alias);
       }
       rec = await this.check.state(input.userId);
@@ -171,8 +183,9 @@ export class ProviderEnforcementService {
     // No token: try to take one, at most every few minutes, else count the limit from when the row began.
     if (rec === null || rec.ciphertext === null) {
       if (rec === null) {
-        if (owner) return true; // nothing to check, and the panel lists such owners
-        await this.check.ensurePending(input.userId, input.orgId, alias);
+        // The limit starts when the switch went on (or now, if that is not known), never earlier.
+        const since = setting.enabledAt !== null && setting.enabledAt.getTime() < now.getTime() ? setting.enabledAt : now;
+        await this.check.ensurePending(input.userId, input.orgId, alias, since);
         rec = await this.check.state(input.userId);
       }
       const newerSignIn = input.issuedAt !== undefined && rec?.lastTryAt != null && input.issuedAt * 1000 > rec.lastTryAt.getTime();
@@ -185,7 +198,7 @@ export class ProviderEnforcementService {
         rec = await this.check.state(input.userId);
       }
       if (rec === null || rec.ciphertext === null) {
-        return this.limitOnly(ids, rec, limit, input.authTime, now, owner);
+        return this.limitOnly(ids, rec, limit, authTime, now, owner);
       }
     }
 
@@ -193,20 +206,20 @@ export class ProviderEnforcementService {
     if (action === 'serve') return true;
     // After a failed try, serve from the last state and do not ask again for a minute.
     if (inBackoff(rec.lastState, rec.lastTryAt, now)) {
-      return this.limitOnly(ids, rec, limit, input.authTime, now, owner);
+      return this.limitOnly(ids, rec, limit, authTime, now, owner);
     }
     if (action === 'serve_and_refresh') {
       // Already past the limit with nothing good since: no background grace.
-      if (this.pastLimit(rec, limit, input.authTime, now)) {
-        await this.checkAndApply(ids, limit, input.authTime, false, owner);
+      if (this.pastLimit(rec, limit, authTime, now)) {
+        await this.checkAndApply(ids, limit, authTime, false, owner);
         return false;
       }
-      void this.checkAndApply(ids, limit, input.authTime, true, owner).catch((err) =>
+      void this.checkAndApply(ids, limit, authTime, true, owner).catch((err) =>
         this.log.warn(`Background provider check failed: ${String(err)}`),
       );
       return false;
     }
-    await this.checkAndApply(ids, limit, input.authTime, false, owner);
+    await this.checkAndApply(ids, limit, authTime, false, owner);
     return false;
   }
 

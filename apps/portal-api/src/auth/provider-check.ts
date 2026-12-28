@@ -154,21 +154,25 @@ export interface ProviderCheckSetting {
   enabled: boolean;
   limitHours: number | null;
   limitSaved: boolean;
+  /** When the switch was last turned on. People with no stored token start their limit from here. */
+  enabledAt: Date | null;
 }
 
-export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS, limitSaved: false };
+export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS, limitSaved: false, enabledAt: null };
 
 /** Read the saved settings for a method from the organization's JSON; anything unusable is the default (off). */
 export function readProviderCheckSetting(raw: unknown, alias: string): ProviderCheckSetting {
   if (raw === null || typeof raw !== 'object') return DEFAULT_SETTING;
   const row = (raw as Record<string, unknown>)[alias];
   if (row === null || typeof row !== 'object') return DEFAULT_SETTING;
-  const r = row as { enabled?: unknown; limitHours?: unknown };
+  const r = row as { enabled?: unknown; limitHours?: unknown; enabledAt?: unknown };
+  const at = typeof r.enabledAt === 'string' ? new Date(r.enabledAt) : null;
   const limitSaved = r.limitHours !== undefined;
   return {
     enabled: r.enabled === true,
     limitHours: r.limitHours === null ? null : normalizeLimitHours(r.limitHours ?? LIMIT_DEFAULT_HOURS),
     limitSaved,
+    enabledAt: at !== null && !Number.isNaN(at.getTime()) ? at : null,
   };
 }
 

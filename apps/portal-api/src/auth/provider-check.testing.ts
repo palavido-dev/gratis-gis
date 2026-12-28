@@ -47,9 +47,13 @@ export class MemStore implements ProviderCheckStore {
     if (!ok && t.ciphertext !== expected) return;
     this.rows.set(u, { ...t, lastState: state, lastTryAt: at, lastOkAt: ok ? at : t.lastOkAt });
   }
-  async ensurePending(userId: string, orgId: string, alias: string): Promise<void> {
+  providerAliases = new Map<string, string>();
+  async lastProviderAlias(userId: string): Promise<string | null> {
+    return this.providerAliases.get(userId) ?? null;
+  }
+  async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
     if (!this.rows.has(userId)) {
-      this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: this.clock(), lastOkAt: null, lastTryAt: null, lastState: 'none' });
+      this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: createdAt ?? this.clock(), lastOkAt: null, lastTryAt: null, lastState: 'none' });
     }
   }
   async resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
@@ -70,8 +74,8 @@ export class MemStore implements ProviderCheckStore {
     this.leaseTaken += 1;
     return true;
   }
-  async releaseLease(u: string): Promise<void> {
-    this.leases.delete(u);
+  async releaseLease(u: string, until: Date): Promise<void> {
+    if (this.leases.get(u)?.getTime() === until.getTime()) this.leases.delete(u);
   }
   async getSecret(): Promise<{ ciphertext: string; iv: string } | null> {
     return this.secret;

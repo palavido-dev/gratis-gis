@@ -109,4 +109,19 @@ for client in field-app qgis-plugin; do
 done
 rm -f /tmp/gg-kc-end.$$ /tmp/gg-kc-disabled.$$
 
-echo "keycloak disabled user text and ended offline sessions: passed"
+# The check reads each person's stored provider token with the broker read-token role. The portal's own account cannot
+# give that role (no manage-clients), so the deploy step puts it in the realm's default role. Prove the step does,
+# says so when it is missing, and is safe to repeat.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RECONCILE="${ROOT}/infra/keycloak/reconcile-sign-in.py"
+KCADM_PREFIX="docker exec -i ${NAME} /opt/keycloak/bin/kcadm.sh"
+before="$(python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" --check 2>&1 || true)"
+grep -q "read-token" <<<"$before" || fail "the upgrade check did not report the missing read-token role: $before"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "the upgrade step failed"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" --check >/dev/null || fail "after the upgrade step the check still reports something missing"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "running the upgrade step twice failed"
+default_role="$(kcadm get realms/gratis-gis | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["defaultRole"]["name"])')"
+kcadm get "roles/${default_role}/composites" -r gratis-gis | grep -q '"read-token"' \
+  || fail "the realm's default role does not hold read-token after the upgrade step"
+
+echo "keycloak disabled user text, ended offline sessions and the read-token role: passed"

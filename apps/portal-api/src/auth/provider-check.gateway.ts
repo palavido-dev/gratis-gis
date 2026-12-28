@@ -182,13 +182,14 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
   /**
    * Make a sign-in method able to be checked: Keycloak stores the provider's tokens, the method asks for
    * offline_access, and everyone may read their own stored token (the broker read-token role is added to the
-   * realm's default role, so people who already signed in work after their next token refresh).
+   * realm's default role by the deploy step; this only checks that it is there, and refuses if it is not).
    */
   async prepareProvider(alias: string): Promise<void> {
     const token = await this.adminToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const admin = `${this.base}/admin/realms/${this.realm}`;
     const url = `${admin}/identity-provider/instances/${encodeURIComponent(alias)}`;
+    await this.assertReadTokenRole(admin, headers);
     const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!got.ok) throw new Error(`sign-in method read ${got.status}`);
     const rep = (await got.json()) as { config?: Record<string, string>; [k: string]: unknown };
@@ -206,26 +207,33 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!put.ok) throw new Error(`sign-in method update ${put.status}`);
+  }
 
+  /**
+   * The broker read-token role must already be part of the realm's default role. The portal's own account cannot
+   * give it (it has no manage-clients right on purpose), so the deploy step does (reconcile-sign-in.py). Without
+   * the role nobody can read their stored token, so refuse to switch the check on rather than fail silently.
+   */
+  private async assertReadTokenRole(admin: string, headers: Record<string, string>): Promise<void> {
+    const missing = new Error('the sign-in role is not set up yet. Run the deploy script once, then try again');
     const clients = await fetch(`${admin}/clients?clientId=broker`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     const broker = clients.ok ? ((await clients.json()) as Array<{ id: string }>)[0] : undefined;
     if (!broker) throw new Error('broker client not found');
     const roleRes = await fetch(`${admin}/clients/${broker.id}/roles/read-token`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!roleRes.ok) throw new Error(`read-token role ${roleRes.status}`);
-    const role = await roleRes.json();
+    const role = (await roleRes.json()) as { id?: string };
     // The realm's own default role is the one every person holds, whatever it is called (the production template
-    // names a role "viewer"); guessing "default-roles-<realm>" would grant the role to nobody.
+    // names a role "viewer").
     const realmRes = await fetch(admin, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!realmRes.ok) throw new Error(`realm read ${realmRes.status}`);
-    const defaultRole = ((await realmRes.json()) as { defaultRole?: { name?: string } }).defaultRole?.name;
+    const defaultRole = ((await realmRes.json()) as { defaultRole?: { id?: string } }).defaultRole?.id;
     if (typeof defaultRole !== 'string' || defaultRole === '') throw new Error('the realm has no default role');
-    const add = await fetch(`${admin}/roles/${encodeURIComponent(defaultRole)}/composites`, {
-      method: 'POST',
+    const comps = await fetch(`${admin}/roles-by-id/${encodeURIComponent(defaultRole)}/composites`, {
       headers,
-      body: JSON.stringify([role]),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    // Adding a composite that is already there is not an error worth stopping for.
-    if (!add.ok && add.status !== 409) throw new Error(`default role update ${add.status}`);
+    if (!comps.ok) throw new Error(`default role read ${comps.status}`);
+    const rows = (await comps.json()) as Array<{ id?: string }>;
+    if (!role.id || !rows.some((r) => r.id === role.id)) throw missing;
   }
 }

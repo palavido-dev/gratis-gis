@@ -49,10 +49,20 @@ export class ProviderCheckSettingsService {
     return Object.values(raw as Record<string, unknown>).some((v) => (v as { enabled?: unknown } | null)?.enabled === true);
   }
 
-  async save(orgId: string, alias: string, setting: ProviderCheckSetting): Promise<void> {
+  async save(orgId: string, alias: string, setting: Omit<ProviderCheckSetting, 'enabledAt'>): Promise<void> {
     const org = await this.prisma.organization.findFirst({ where: { id: orgId }, select: { providerChecks: true } });
     const current = (org?.providerChecks ?? {}) as Record<string, unknown>;
-    const next = { ...current, [alias]: { enabled: setting.enabled, ...(setting.limitSaved ? { limitHours: setting.limitHours } : {}) } };
+    const before = readProviderCheckSetting(current, alias);
+    // The time the switch went on is kept while it stays on, so people with no stored token have a fixed start.
+    const enabledAt = setting.enabled ? (before.enabled && before.enabledAt ? before.enabledAt : new Date()) : null;
+    const next = {
+      ...current,
+      [alias]: {
+        enabled: setting.enabled,
+        ...(setting.limitSaved ? { limitHours: setting.limitHours } : {}),
+        ...(enabledAt ? { enabledAt: enabledAt.toISOString() } : {}),
+      },
+    };
     await this.prisma.organization.update({
       where: { id: orgId },
       data: { providerChecks: next as unknown as Prisma.InputJsonValue },

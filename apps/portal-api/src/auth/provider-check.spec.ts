@@ -122,8 +122,8 @@ describe('limitExceeded and normalizeLimitHours', () => {
 });
 
 describe('the environment switch', () => {
-  const on = { enabled: true, limitHours: 72, limitSaved: false };
-  const off = { enabled: false, limitHours: 72, limitSaved: false };
+  const on = { enabled: true, limitHours: 72, limitSaved: false, enabledAt: null };
+  const off = { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null };
   it('can only force the check off, never on', () => {
     expect(providerCheckActive(on, {})).toBe(true);
     expect(providerCheckActive(off, {})).toBe(false);
@@ -134,9 +134,9 @@ describe('the environment switch', () => {
 
 describe('saved settings', () => {
   it('tells a saved 72 apart from a limit nobody chose', () => {
-    expect(readProviderCheckSetting({ entra: { enabled: true } }, 'entra')).toEqual({ enabled: true, limitHours: 72, limitSaved: false });
+    expect(readProviderCheckSetting({ entra: { enabled: true } }, 'entra')).toEqual({ enabled: true, limitHours: 72, limitSaved: false, enabledAt: null });
     expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: 72 } }, 'entra').limitSaved).toBe(true);
-    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: null } }, 'entra')).toEqual({ enabled: true, limitHours: null, limitSaved: true });
+    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: null } }, 'entra')).toEqual({ enabled: true, limitHours: null, limitSaved: true, enabledAt: null });
   });
 });
 
