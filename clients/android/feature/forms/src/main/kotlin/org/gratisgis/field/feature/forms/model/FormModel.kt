@@ -38,6 +38,7 @@ enum class QuestionKind {
   GEOPOINT,
   BARCODE,
   AUDIO,
+  VIDEO,
   FILE,
 
   /** Choices put in order, best first; the answer is the picked choices' values in that order. */
@@ -208,7 +209,8 @@ data class FormModel(
    */
   fun photoCap(path: String): Int? {
     val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
-    return if (q.kind == QuestionKind.PHOTO) (q.maxCount ?: 1).coerceAtLeast(1) else null
+    // A video holds its author's maxCount too (one when unset, as the web form does), so a retake replaces the clip.
+    return if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.VIDEO) (q.maxCount ?: 1).coerceAtLeast(1) else null
   }
 
   /**
@@ -344,6 +346,7 @@ object FormModelParser {
       "photo" -> QuestionKind.PHOTO
       "signature" -> QuestionKind.SIGNATURE
       "audio" -> QuestionKind.AUDIO
+      "video" -> QuestionKind.VIDEO
       "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
       "barcode" -> QuestionKind.BARCODE

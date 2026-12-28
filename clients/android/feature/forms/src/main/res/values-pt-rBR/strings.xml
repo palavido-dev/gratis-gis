@@ -158,6 +158,11 @@
     <string name="form_sketch_clear_title">Limpar este desenho?</string>
     <string name="form_sketch_clear_body">O desenho guardado é removido desta resposta.</string>
     <string name="form_sketch_keep_it">Manter</string>
+    <string name="form_no_video">Nenhum vídeo gravado ainda. Os clipes ficam neste dispositivo e são enviados com o registro.</string>
+    <string name="form_video_count">Clipes de vídeo: %1$d</string>
+    <string name="form_record_video">Gravar vídeo</string>
+    <string name="form_record_video_again">Gravar outro vídeo</string>
+    <string name="form_video_length">%1$d s</string>
     <string name="voice_you_said">Você disse</string>
     <string name="voice_not_command">Você disse, não é um comando</string>
     <string name="voice_just_set">acabou de definir</string>

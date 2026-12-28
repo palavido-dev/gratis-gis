@@ -31,7 +31,27 @@ final class BlobStore {
         return saved
     }
 
+    /// Like `save`, for a file already on disk (a recorded video): it is moved into place, never read into memory.
+    func save(_ row: BlobRecord, movingFrom source: URL) async throws -> BlobRecord {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = url(row.id)
+        if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+        try FileManager.default.moveItem(at: source, to: target)
+        var saved = row
+        saved.sizeBytes = size(row.id) ?? row.sizeBytes
+        do { try await db.saveBlob(saved) } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+        return saved
+    }
+
     func data(_ id: String) -> Data? { try? Data(contentsOf: url(id)) }
+
+    /// The size of a kept file, read from the folder without opening it.
+    func size(_ id: String) -> Int64? {
+        (try? FileManager.default.attributesOfItem(atPath: url(id).path)[.size] as? NSNumber)?.int64Value
+    }
 
     /// Remove every file kept for one feature (it was discarded, or its record was thrown away).
     /// `keepingEntryFiles`: a file of an entry in a repeating group may still be named by another unsent write of the
@@ -61,6 +81,8 @@ final class BlobStore {
         for id in (try? await db.orphanedFormBlobIds(before: cutoff)) ?? [] { await delete(id) }
         for id in (try? await db.orphanedHeldAttachmentIds(before: cutoff)) ?? [] { await delete(id) }
         await sweepRowlessFiles(now: now)
+        // Video leftovers: recordings that never reached the store and the temporary copies a video makes.
+        VideoPending.sweepTemporary(now: now)
     }
 
     /// Files that no row names. An error is never an empty list: when the rows or the folder cannot be read, nothing is

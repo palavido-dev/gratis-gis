@@ -246,7 +246,7 @@ object RecordsInView {
   fun formFields(schemaJson: String?): String? {
     val schema = runCatching { json.parseToJsonElement(schemaJson ?: return null) }.getOrNull() as? JsonObject ?: return null
     val top = schema["questions"] as? JsonArray ?: return null
-    val skipped = setOf("note", "divider", "hidden", "image-display", "photo", "signature", "audio", "file", "page", "group")
+    val skipped = setOf("note", "divider", "hidden", "image-display", "photo", "signature", "audio", "video", "file", "page", "group")
     val out = ArrayList<JsonElement>()
     fun walk(list: JsonArray) {
       for (el in list) {

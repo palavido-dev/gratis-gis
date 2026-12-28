@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -139,6 +140,7 @@ internal fun BlobQuestion(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
+            if (info != null && info.mimeType.startsWith("video/")) VideoStill(info.filePath)
             Text(
               info?.let { "${it.name} (${sizeText(it.sizeBytes)})" } ?: b.take(8),
               style = MaterialTheme.typography.bodyMedium,
@@ -601,4 +603,31 @@ internal fun StoredFiles(path: String, names: List<String>, enabled: Boolean, on
       }
     }
   }
+}
+
+/** A clip's first frame and length, read once from its file (the form's tile for a video). */
+@Composable
+internal fun VideoStill(path: String) {
+  val facts by androidx.compose.runtime.produceState<Pair<android.graphics.Bitmap?, Long?>?>(null, path) {
+    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val r = android.media.MediaMetadataRetriever()
+      try {
+        r.setDataSource(path)
+        val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        r.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160) to ms
+      } catch (t: Throwable) {
+        null to null
+      } finally {
+        try { r.release() } catch (t: Throwable) {}
+      }
+    }
+  }
+  val (frame, ms) = facts ?: (null to null)
+  frame?.let {
+    androidx.compose.foundation.Image(
+      it.asImageBitmap(), contentDescription = null,
+      modifier = Modifier.heightIn(max = 48.dp).padding(end = 8.dp).testTag("form.video.still"),
+    )
+  }
+  ms?.let { Text(stringResource(R.string.form_video_length, ((it + 500) / 1000).toInt().coerceAtLeast(1)), modifier = Modifier.padding(end = 8.dp).testTag("form.video.length")) }
 }

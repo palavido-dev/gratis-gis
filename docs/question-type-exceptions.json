@@ -16,8 +16,7 @@
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "route",
-    "video"
+    "route"
   ],
   "ios": [
     "area-buffer",
@@ -28,8 +27,7 @@
     "matrix-rating",
     "matrix-single",
     "pick-feature",
-    "route",
-    "video"
+    "route"
   ],
   "situations": {
     "android": [
