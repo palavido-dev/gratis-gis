@@ -215,6 +215,9 @@ interface QueueDao {
   @Query("SELECT COUNT(*) FROM queue WHERE syncStatus IN ('pending', 'failed')")
   fun observeSendableCount(): Flow<Int>
 
+  /** Rows a drain can still send (pending or failed), for every account on the phone. */
+  @Query("SELECT * FROM queue WHERE syncStatus IN ('pending', 'failed')") suspend fun sendable(): List<QueueEntity>
+
   /** The collections that have at least one queued row. */
   @Query("SELECT DISTINCT collectionId FROM queue") suspend fun queuedCollectionIds(): List<String>
 

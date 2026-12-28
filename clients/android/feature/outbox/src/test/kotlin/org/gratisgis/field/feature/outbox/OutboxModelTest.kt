@@ -144,6 +144,20 @@ class OutboxModelTest {
   }
 
   @Test
+  fun aWriteRefusedForAViewOnlyLayerIsKeptWithTheServersSentenceAndCanBeRetried() {
+    val refused = entity(
+      "a",
+      "rejected",
+      failure = """{"code":"sync.serverRefused","params":{"serverMessage":"This layer is view only in this collection."}}""",
+    )
+    val row = OutboxModel.toRow(refused)!!
+    assertEquals("the record stays on the phone with its values", "Oak", row.queued.first { it.first == "name" }.second)
+    assertEquals("This layer is view only in this collection.", row.reason!!.serverMessage)
+    assertTrue("Retry is offered", row.canRetry)
+    assertTrue("so is discarding it, by the person", row.canDiscard)
+  }
+
+  @Test
   fun reasonFromPlainTextOrUnknownShapeIsNeverBlank() {
     val legacy = OutboxModel.parseReason("Network went away")!!
     assertEquals("legacy.text", legacy.code)
