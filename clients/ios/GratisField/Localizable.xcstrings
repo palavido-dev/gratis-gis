@@ -14494,6 +14494,41 @@
         }
       }
     },
+    "edit_draft_elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another version of this edit was put in place from the Outbox. It stays kept as it is. What you change here is kept beside it, or not kept at all until you save, so save when you are done."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une autre version de cette modification a été mise en place depuis la boîte d'envoi. Elle reste conservée telle quelle. Ce que vous changez ici est conservé à côté, ou pas du tout tant que vous n'enregistrez pas : enregistrez donc quand vous avez terminé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se puso otra versión de esta edición desde la bandeja de salida. Se conserva tal como está. Lo que cambies aquí se guarda junto a ella, o no se guarda hasta que lo guardes, así que guarda cuando termines."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Fassung dieser Änderung wurde aus dem Postausgang eingesetzt. Sie bleibt unverändert erhalten. Was Sie hier ändern, wird daneben aufbewahrt oder bis zum Speichern gar nicht aufbewahrt. Speichern Sie also, wenn Sie fertig sind."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra versão desta edição foi colocada no lugar a partir da caixa de saída. Ela continua guardada como está. O que você mudar aqui é guardado ao lado dela, ou não é guardado até você salvar, então salve quando terminar."
+          }
+        }
+      }
+    },
     "edit_draft_unreadable": {
       "extractionState": "manual",
       "localizations": {

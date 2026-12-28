@@ -151,6 +151,7 @@
     <string name="edit_resumed">Your earlier unsaved changes to this record are back. Press Back and discard them to start over.</string>
     <string name="edit_long_not_restored">Your unsaved edit to this record could not be brought back. Photos you took for it are still kept on this phone.</string>
     <string name="edit_resumed_changed_form">Your earlier unsaved changes are back. The form was updated since, so check every answer before saving.</string>
+    <string name="edit_draft_elsewhere">Another version of this edit was put in place from the Outbox. It stays kept as it is. What you change here is kept beside it, or not kept at all until you save, so save when you are done.</string>
     <string name="edit_draft_unreadable">An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them. Your new changes are not kept on this phone until you save them.</string>
     <string name="edit_deleted_with_draft">This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them.</string>
     <plurals name="details_photos">

@@ -139,6 +139,18 @@ enum VideoPending {
         return sizes
     }
 
+    /// The work of one collection was filed under a new portal address: the notes of its recordings that are still waiting
+    /// (the app ended before the clip was kept) say the new address too, or the launch recovery, which delivers only for the
+    /// signed-in person at the note's address, would never deliver them. Safe to repeat.
+    static func moveRecordings(userId: String, from: String, to: String, collectionId: String, in pending: URL? = nil) {
+        guard let dir = pending ?? (try? folder()) else { return }
+        for original in ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []) where original.pathExtension == "mov" {
+            guard var note = readSidecar(for: original), note.collectionId == collectionId, note.userId == userId, note.portal == from else { continue }
+            note.portal = to
+            write(note, for: original)
+        }
+    }
+
     /// Account data cleared or a collection taken off the phone: that collection's recordings (unsent work) go with it.
     static func discardRecordings(scope: AccountScope, collectionId: String) {
         guard let dir = try? folder() else { return }

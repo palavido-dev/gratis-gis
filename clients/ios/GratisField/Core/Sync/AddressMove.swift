@@ -249,6 +249,8 @@ enum AddressMove {
             // A write that started sending since the question was asked keeps its collection where it is until the next look.
             guard (try? await db.moveWork(userId: scope.userId, from: offer.from, to: offer.to, collectionId: id,
                                           nowMs: now().timeIntervalSince1970 * 1000)) == true else { continue }
+            // A recording still waiting to be kept was made for the old address: its note follows the work.
+            VideoPending.moveRecordings(userId: scope.userId, from: offer.from, to: offer.to, collectionId: id)
             if let access = offer.access[id] {
                 try? await db.upsert(FormRecord(id: CollectionFieldAccess.key(id, scope: scope), schemaJson: access.encoded,
                                                 requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))

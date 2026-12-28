@@ -143,6 +143,7 @@
     <string name="edit_resumed">Tus cambios anteriores sin guardar en este registro han vuelto. Pulsa Atrás y descártalos para empezar de nuevo.</string>
     <string name="edit_long_not_restored">No se pudo recuperar su edición sin guardar de este registro. Las fotos que tomó para ella siguen guardadas en este teléfono.</string>
     <string name="edit_resumed_changed_form">Tus cambios anteriores sin guardar han vuelto. El formulario se actualizó desde entonces, así que revisa cada respuesta antes de guardar.</string>
+    <string name="edit_draft_elsewhere">Se puso otra versión de esta edición desde la bandeja de salida. Se conserva tal como está. Lo que cambies aquí se guarda junto a ella, o no se guarda hasta que lo guardes, así que guarda cuando termines.</string>
     <string name="edit_draft_unreadable">No se pudo restaurar una edición anterior sin guardar de este registro. Ella y sus fotos siguen en este teléfono, sin tocar. Pulsa Atrás y descártalos para quitarlos. Tus nuevos cambios no se guardan en este teléfono hasta que los guardes.</string>
     <string name="edit_deleted_with_draft">Este registro ya no está en el portal, o ya no puedes verlo. Tus cambios sin guardar siguen en este teléfono. Pulsa Atrás y descártalos cuando ya no los necesites.</string>
     <plurals name="details_photos">
