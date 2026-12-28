@@ -2,6 +2,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import { acceptedSinceChange } from '../admin/sign-in-tested.js';
 
 /**
  * When a person really signed in, in seconds: the token's `auth_time`. It
@@ -39,6 +40,13 @@ function read(json: unknown): Record<string, SignInRecord> {
  * The portal's own record of which sign-in methods have been proven: kept in
  * the database, so a sign-in being noted can never undo an admin's edit to
  * the method in Keycloak.
+ *
+ * Every write is one statement that touches only that method's entry. A
+ * statement takes the organization's row lock and works on the row as it is
+ * after any other write has finished, so two methods saved together keep both
+ * entries, a test sign-in cannot bring back an old "changed" time, and the
+ * "accepted" write checks inside the same statement that the sign-in is
+ * later than the current "changed" time.
  */
 @Injectable()
 export class ProviderSignInService {
@@ -52,27 +60,36 @@ export class ProviderSignInService {
     return read(org?.providerSignIns);
   }
 
-  /** The method's client ID, addresses or secret changed: nothing before now proves it. */
+  /** The method's client ID, addresses or secret changed (or it was just created): nothing before now proves it. */
   async markChanged(orgId: string, alias: string, now: Date = new Date()): Promise<void> {
-    const all = await this.records(orgId);
-    all[alias] = { ...(all[alias] ?? {}), changedAt: now.toISOString() };
-    await this.save(orgId, all);
+    await this.prisma.$executeRaw`
+      UPDATE organization
+      SET provider_sign_ins = jsonb_set(
+        COALESCE(provider_sign_ins, '{}'::jsonb),
+        ARRAY[${alias}::text],
+        COALESCE(provider_sign_ins -> ${alias}::text, '{}'::jsonb) || jsonb_build_object('changedAt', to_char(GREATEST(
+          ${now.toISOString()}::timestamptz,
+          COALESCE((provider_sign_ins -> ${alias}::text ->> 'changedAt')::timestamptz, ${now.toISOString()}::timestamptz)
+        ) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+        true)
+      WHERE id = ${orgId}::uuid`;
     this.proven.delete(`${orgId}/${alias}`);
   }
 
   /** The method was removed: a method that later reuses the name starts with a clean record. */
   async forget(orgId: string, alias: string): Promise<void> {
-    const all = await this.records(orgId);
-    if (!(alias in all)) return;
-    delete all[alias];
-    await this.save(orgId, all);
+    await this.prisma.$executeRaw`
+      UPDATE organization
+      SET provider_sign_ins = provider_sign_ins - ${alias}::text
+      WHERE id = ${orgId}::uuid AND provider_sign_ins IS NOT NULL AND jsonb_exists(provider_sign_ins, ${alias}::text)`;
     this.proven.delete(`${orgId}/${alias}`);
   }
 
   /**
    * Note that the portal accepted a sign-in through the method. Counts only
-   * when that sign-in happened after the method's last change. Never throws:
-   * the note is best effort and is tried again on a later request.
+   * when that sign-in happened at or after the method's last change, which
+   * the statement itself checks against the row as it is when the write runs.
+   * Never throws: the note is best effort and is tried again on a later request.
    */
   async noteAccepted(orgId: string, alias: string | null, signedInAtSeconds: number | null): Promise<void> {
     if (alias === null || signedInAtSeconds === null) return;
@@ -80,28 +97,32 @@ export class ProviderSignInService {
     const seen = this.proven.get(key);
     if (seen !== undefined && Date.now() - seen < 60_000) return;
     try {
-      const all = await this.records(orgId);
-      const rec = all[alias] ?? {};
-      const changed = rec.changedAt ? Date.parse(rec.changedAt) : 0;
-      const accepted = rec.acceptedAt ? Date.parse(rec.acceptedAt) : NaN;
-      if (!Number.isNaN(accepted) && !Number.isNaN(changed) && accepted >= changed) {
+      const when = new Date(signedInAtSeconds * 1000).toISOString();
+      const changed = await this.prisma.$executeRaw`
+        UPDATE organization
+        SET provider_sign_ins = jsonb_set(
+          COALESCE(provider_sign_ins, '{}'::jsonb),
+          ARRAY[${alias}::text],
+          COALESCE(provider_sign_ins -> ${alias}::text, '{}'::jsonb) || jsonb_build_object('acceptedAt', ${when}::text),
+          true)
+        WHERE id = ${orgId}::uuid
+          AND (
+            provider_sign_ins -> ${alias}::text ->> 'changedAt' IS NULL
+            OR ${when}::timestamptz >= (provider_sign_ins -> ${alias}::text ->> 'changedAt')::timestamptz
+          )
+          AND (
+            provider_sign_ins -> ${alias}::text ->> 'acceptedAt' IS NULL
+            OR ${when}::timestamptz > (provider_sign_ins -> ${alias}::text ->> 'acceptedAt')::timestamptz
+          )`;
+      // Nothing written means the method is already proven or this sign-in is too old to count.
+      if (changed === 0) {
+        const rec = (await this.records(orgId))[alias] ?? {};
+        if (acceptedSinceChange(rec.acceptedAt, rec.changedAt)) this.proven.set(key, Date.now());
+      } else {
         this.proven.set(key, Date.now());
-        return;
       }
-      const when = signedInAtSeconds * 1000;
-      if (Number.isNaN(changed) || when < changed) return;
-      all[alias] = { ...rec, acceptedAt: new Date(when).toISOString() };
-      await this.save(orgId, all);
-      this.proven.set(key, Date.now());
     } catch {
       // Tried again on a later request.
     }
-  }
-
-  private async save(orgId: string, all: Record<string, SignInRecord>): Promise<void> {
-    await this.prisma.organization.update({
-      where: { id: orgId },
-      data: { providerSignIns: all as unknown as object },
-    });
   }
 }

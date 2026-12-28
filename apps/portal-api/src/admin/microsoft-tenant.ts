@@ -107,6 +107,10 @@ export async function readMicrosoftEndpoints(tenant: string): Promise<MicrosoftE
  * A client-credentials request is enough: a wrong secret or a client that does
  * not exist in the tenant is refused by name, while anything else (a missing
  * consent, an unsupported scope) means the secret itself was accepted.
+ *
+ * A successful answer carries an access token. It is read as text only to
+ * match the AADSTS error codes below: it is never parsed, kept, logged or
+ * returned, and the response is not passed on in any error.
  */
 export async function assertMicrosoftSecretAccepted(tokenUrl: string, clientId: string, secret: string): Promise<void> {
   let status: number;
