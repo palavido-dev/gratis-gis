@@ -15,6 +15,17 @@
 import type { CatalogShape } from '../locales';
 
 export const fr: Partial<CatalogShape> = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Tracé, {n} points, {size}',
+    pathNoSize: 'Tracé, {n} points',
+    area: 'Zone, {n} sommets, {size}',
+    areaNoSize: 'Zone, {n} sommets',
+    route: 'Itinéraire, {n} arrêts',
+    buffer: 'Zone tampon de {size}',
+    feature: 'Un élément sur la carte',
+    featureGone: 'Élément (non disponible)',
+  },
   common: {
     itemChangedElsewhere:
       'Quelqu\'un d\'autre a enregistré cet élément après son ouverture, votre enregistrement n\'a donc pas été appliqué. Vos modifications restent affichées. Rechargez pour voir la dernière version, puis refaites vos modifications.',

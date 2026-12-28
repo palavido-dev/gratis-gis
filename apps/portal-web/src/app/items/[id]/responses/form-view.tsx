@@ -12,7 +12,7 @@ import {
   Paperclip,
   X,
 } from 'lucide-react';
-import { describeMapAnswer, type FormSchema, type Question } from '@gratis-gis/form-schema';
+import { type FormSchema, type Question } from '@gratis-gis/form-schema';
 import type { MapLayer, PickListData } from '@gratis-gis/shared-types';
 import { formatDateTime } from '@/lib/i18n/format';
 import {
@@ -22,6 +22,7 @@ import {
 } from '@/lib/form-answer-format';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 
 /**
  * Lean attachment shape returned by /v3/attachments. Mirrors the
@@ -589,7 +590,7 @@ function renderValue(
     case 'area-buffer':
     case 'route':
     case 'pick-feature': {
-      const phrase = describeMapAnswer(value, q.type);
+      const phrase = mapAnswerText(value, q.type, locale);
       return phrase === null ? (
         <span className="italic text-muted">{noAnswerLabel}</span>
       ) : (

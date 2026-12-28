@@ -1790,6 +1790,13 @@ function formatAnswerValue(
   type: string,
   choicesRaw: unknown,
 ): string | null {
+  // Map answers read as a short phrase, never as raw coordinates (an older path saved as a list of points is an array,
+  // so this comes before the arrays below). The email is in English, so the phrase is English and metric.
+  if (value && typeof value === 'object') {
+    const phrase = mapAnswerPhrase(type, value);
+    if (phrase) return phrase;
+  }
+
   // Attachment arrays render as a compact count.
   if (Array.isArray(value)) {
     if (value.length === 0) return null;
@@ -1823,12 +1830,6 @@ function formatAnswerValue(
     } catch {
       return null;
     }
-  }
-
-  // Map answers read as a short phrase, never as raw coordinates.
-  if (value && typeof value === 'object') {
-    const phrase = mapAnswerPhrase(type, value);
-    if (phrase) return phrase;
   }
 
   // Object value (matrix, signature object, etc.) -- compact JSON.

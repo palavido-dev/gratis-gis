@@ -13,6 +13,17 @@
 import type { CatalogShape } from '../locales';
 
 export const ptBR: Partial<CatalogShape> = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Trajeto, {n} pontos, {size}',
+    pathNoSize: 'Trajeto, {n} pontos',
+    area: 'Área, {n} cantos, {size}',
+    areaNoSize: 'Área, {n} cantos',
+    route: 'Rota, {n} paradas',
+    buffer: 'Buffer de {size}',
+    feature: 'Um elemento no mapa',
+    featureGone: 'Elemento (indisponível)',
+  },
   common: {
     itemChangedElsewhere:
       'Outra pessoa salvou este item depois que você o abriu, então seu salvamento não foi aplicado. Suas alterações continuam na tela. Recarregue para ver a versão mais recente e refaça suas alterações.',

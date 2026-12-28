@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { describeMapAnswer } from '@gratis-gis/form-schema';
 import { useEffect, useState } from 'react';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 
 interface Col {
   name: string;
@@ -23,6 +24,7 @@ export function DatasetTable({
   columns: Col[];
 }) {
   const t = useT();
+  const locale = useLocale();
   const [rows, setRows] = useState<Array<Record<string, unknown>> | null>(null);
   const [failed, setFailed] = useState(false);
   const shown = columns.slice(0, 8);
@@ -67,7 +69,7 @@ export function DatasetTable({
             <tr key={i} className="border-t border-border">
               {shown.map((c) => (
                 <td key={c.name} className="max-w-xs truncate px-3 py-1.5">
-                  {formatCell(row[c.name])}
+                  {formatCell(row[c.name], locale)}
                 </td>
               ))}
             </tr>
@@ -84,8 +86,8 @@ export function DatasetTable({
   );
 }
 
-function formatCell(v: unknown): string {
+function formatCell(v: unknown, locale: SupportedLocale): string {
   if (v === null || v === undefined) return '';
-  if (typeof v === 'object') return describeMapAnswer(v) ?? JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale) ?? JSON.stringify(v);
   return String(v);
 }
