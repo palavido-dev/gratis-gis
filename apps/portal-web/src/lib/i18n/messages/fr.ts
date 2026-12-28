@@ -1515,6 +1515,7 @@ export const fr: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
+    noteOutOfRange: 'Ces couches ne figurent pas sur les pages, car la carte les masque à cette échelle : {layers}. Choisis une autre échelle ou modifie leur plage de zoom sur la carte.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
     noteOutside:

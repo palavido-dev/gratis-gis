@@ -1516,6 +1516,7 @@ export const de: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
+    noteOutOfRange: 'Diese Ebenen fehlen auf den Seiten, weil die Karte sie in diesem Maßstab ausblendet: {layers}. Wähle einen anderen Maßstab oder ändere ihren Zoombereich in der Karte.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
     noteOutside:

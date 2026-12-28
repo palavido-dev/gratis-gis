@@ -82,6 +82,7 @@ interface JobWire {
     scaleDriftPercent?: number;
     skipped?: Record<string, number>;
     failedLayers?: string[];
+    outOfRangeLayers?: string[];
     incompletePages?: number[];
     outside?: number;
     noBasemap?: boolean;
@@ -1329,6 +1330,7 @@ function PlanLine(props: {
     atBends?: number;
     shortLines?: number;
     basemapSwap?: { from: string; to: string };
+    outOfRangeLayers?: string[];
   };
   const skipped = w.skipped ? Object.values(w.skipped).reduce((a, b) => a + b, 0) : 0;
   return (
@@ -1354,6 +1356,11 @@ function PlanLine(props: {
       ) : null}
       {w.basemapSwap ? (
         <p className="text-xs text-muted">{t('mapBook.noteBasemapSwap', w.basemapSwap)}</p>
+      ) : null}
+      {w.outOfRangeLayers?.length ? (
+        <p className="text-xs text-amber-700">
+          {t('mapBook.noteOutOfRange', { layers: w.outOfRangeLayers.join(', ') })}
+        </p>
       ) : null}
       {w.scaleDriftPercent ? (
         <p className="text-xs text-muted">{t('mapBook.drift', { percent: w.scaleDriftPercent })}</p>
@@ -1478,6 +1485,8 @@ function JobPanel(props: {
   if (w.basemapSwap) notes.push(t('mapBook.noteBasemapSwap', w.basemapSwap));
   if (w.failedLayers?.length)
     notes.push(t('mapBook.noteFailedLayers', { layers: w.failedLayers.join(', ') }));
+  if (w.outOfRangeLayers?.length)
+    notes.push(t('mapBook.noteOutOfRange', { layers: w.outOfRangeLayers.join(', ') }));
   if (w.incompletePages?.length)
     notes.push(t('mapBook.noteIncomplete', { pages: w.incompletePages.join(', ') }));
   if (w.outside) notes.push(t('mapBook.noteOutside', { count: w.outside }));

@@ -1513,6 +1513,7 @@ export const es: Partial<CatalogShape> = {
     noteBasemapSwap:
       'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
+    noteOutOfRange: 'Estas capas no están en las páginas, porque el mapa las oculta a esta escala: {layers}. Elige otra escala o cambia su rango de zoom en el mapa.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
     noteOutside:

@@ -1511,6 +1511,7 @@ export const ptBR: Partial<CatalogShape> = {
     noteBasemapSwap:
       'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
+    noteOutOfRange: 'Estas camadas não estão nas páginas, porque o mapa as oculta nesta escala: {layers}. Escolha outra escala ou altere o intervalo de zoom delas no mapa.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
     noteOutside:
