@@ -228,7 +228,7 @@ export class ProviderEnforcementService {
     return limitExceeded(limitSince(rec.lastOkAt, rec.createdAt, authTime), now, limit);
   }
 
-  /** No fresh answer to act on: serve until the limit, then ask for a new sign-in. */
+  /** No fresh answer to act on: serve until the limit, then ask for a new sign-in. True when it served. */
   private async limitOnly(
     ids: { userId: string; orgId: string; keycloakId: string },
     rec: StoredToken | null,
@@ -238,7 +238,9 @@ export class ProviderEnforcementService {
     owner: boolean,
   ): Promise<boolean> {
     if (this.pastLimit(rec, limit, authTime, now)) throw await this.limitRefusal(ids, rec, owner);
-    return false;
+    // Served from the last state: the same answer holds for a few seconds, so a burst of requests (map tiles) during an
+    // outage reads the database once. A refusal is never reused.
+    return true;
   }
 
   /** The first refusal at the limit ends the person's sessions (so a phone is asked to sign in) and records it. */
