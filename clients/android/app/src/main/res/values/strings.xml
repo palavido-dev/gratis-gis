@@ -341,9 +341,9 @@
     <string name="shape_undo">Undo</string>
     <string name="shape_clear_all">Clear</string>
     <string name="shape_done">Done</string>
-    <string name="shape_walk">Walk it</string>
-    <string name="shape_walk_stop">Stop walking</string>
-    <string name="shape_walking">Walking: a point is added as you move.</string>
+    <string name="shape_crosses">The area crosses itself. Move a corner so the lines do not cross.</string>
+    <string name="shape_fix_crossing">Remove the points that cross</string>
+    <string name="shape_loose_fix">This position is accurate to %1$s m, looser than the %2$s m asked for. Undo takes it back.</string>
     <string name="shape_need_path">Add at least 2 points</string>
     <string name="shape_need_area">Add at least 3 points</string>
     <string name="shape_full">No room for more points</string>

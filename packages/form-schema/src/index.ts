@@ -1724,6 +1724,9 @@ export function validate(form: FormSchema, response: Response): ValidationResult
  * the rules were tightened) can still be saved with other changes. Only a shape that changed is held to the shape rules.
  * A missing answer is never "unchanged", so a required path or area still has to be there.
  */
+/** The message of a required question left empty. The phones keep it when they skip the shape rules for an unchanged answer. */
+export const REQUIRED_MESSAGE = 'This field is required.';
+
 export function validateKeepingStoredShapes(form: FormSchema, response: Response, stored: Response | undefined): ValidationResult {
   const result = validate(form, response);
   if (result.ok || !stored) return result;
@@ -1731,7 +1734,7 @@ export function validateKeepingStoredShapes(form: FormSchema, response: Response
   for (const q of walkQuestions(form)) if (q.type === 'geotrace' || q.type === 'geoshape') shapes.add(q.id);
   const errors = result.errors.filter((e) => {
     const leaf = e.questionId.split('.').pop()!.replace(/\[\d+\]$/, '');
-    if (!shapes.has(leaf)) return true;
+    if (!shapes.has(leaf) || e.message === REQUIRED_MESSAGE) return true;
     const now = valueAtPath(response, e.questionId);
     return !(now !== undefined && now !== null && JSON.stringify(now) === JSON.stringify(valueAtPath(stored, e.questionId)));
   });
@@ -1861,7 +1864,7 @@ function validateLevel(
     ) {
       errors.push({
         questionId: `${pathPrefix}${q.id}`,
-        message: 'This field is required.',
+        message: REQUIRED_MESSAGE,
       });
       continue;
     }

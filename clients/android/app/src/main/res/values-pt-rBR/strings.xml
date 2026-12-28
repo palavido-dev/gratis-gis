@@ -336,9 +336,9 @@
     <string name="shape_undo">Desfazer</string>
     <string name="shape_clear_all">Limpar</string>
     <string name="shape_done">Concluir</string>
-    <string name="shape_walk">Percorrer</string>
-    <string name="shape_walk_stop">Parar de caminhar</string>
-    <string name="shape_walking">Caminhando: um ponto é adicionado conforme você se move.</string>
+    <string name="shape_crosses">A área se cruza sozinha. Mova um canto para que as linhas não se cruzem.</string>
+    <string name="shape_fix_crossing">Remover os pontos que cruzam</string>
+    <string name="shape_loose_fix">Esta posição tem precisão de %1$s m, pior que os %2$s m exigidos. Desfazer a remove.</string>
     <string name="shape_need_path">Adicione pelo menos 2 pontos</string>
     <string name="shape_need_area">Adicione pelo menos 3 pontos</string>
     <string name="shape_full">Sem espaço para mais pontos</string>

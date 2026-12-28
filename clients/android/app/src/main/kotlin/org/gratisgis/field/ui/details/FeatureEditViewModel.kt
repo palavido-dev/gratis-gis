@@ -108,8 +108,18 @@ class FeatureEditViewModel(
   override val mapRepository get() = app.mapRepository
   override val online get() = app.connectivity.online
   override val mapCollectionId: String get() = ref.collectionId
-  override val locationState get() = app.locationSource.state
-  override fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
+
+  /** The receiver's position for a path or area, with the requirement it fails (see [ShapeHere]). */
+  override suspend fun here(): org.gratisgis.field.ui.formcapture.ShapeHere? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    if (org.gratisgis.field.core.location.GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    val verdict = runCatching {
+      val collectionM = org.gratisgis.field.ui.GpsRequirement.requiredM(app.db.collections().get(ref.collectionId)?.dataJson)
+      org.gratisgis.field.feature.capture.FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
+    }.getOrNull()
+    val loose = verdict?.takeIf { it.flag }?.requiredM
+    return org.gratisgis.field.ui.formcapture.ShapeHere(fix.lat, fix.lon, fix.accuracyM, loose)
+  }
 
   /** The receiver's latest position, or null with no fix (an old fix is no fix). */
   override fun currentLocation(): Pair<Double, Double>? {

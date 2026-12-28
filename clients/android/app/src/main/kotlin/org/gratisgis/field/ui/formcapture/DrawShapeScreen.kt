@@ -20,31 +20,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.R
-import org.gratisgis.field.core.location.GpsBanners
-import org.gratisgis.field.device.gnss.StreamKeepAliveHost
 import org.gratisgis.field.feature.capture.Geometries
 import org.gratisgis.field.feature.capture.Reticle
 import org.gratisgis.field.feature.capture.ShapeAnswer
-import org.gratisgis.field.feature.capture.StreamPolicy
-import org.gratisgis.field.feature.capture.StreamRecorder
-import org.gratisgis.field.feature.capture.StreamVerdict
+import org.gratisgis.field.feature.capture.formatMetres
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.map.MapScreen
 
 /**
  * A map over the form for a path or area question. The person moves the map until the cross is on a point and taps Add
- * point, or adds where they stand, or walks the line and a point is added every few metres. Undo takes the last point
+ * point, or adds where they stand. Undo takes the last point
  * back; Clear starts over; Done makes the answer. Backing out keeps the points, and the question then says
  * "Continue drawing". Same layout on iOS.
  */
@@ -69,9 +66,9 @@ fun DrawShapeScreen(
   val stored = remember(questionKey) { ShapeAnswer.vertices(kind, viewModel.answerAt(questionKey)) }
   var vertices by remember(questionKey) { mutableStateOf(viewModel.shapeDrafts.get(questionKey) ?: stored) }
   var noFix by remember { mutableStateOf(false) }
-  var walking by remember { mutableStateOf(false) }
-  val context = LocalContext.current
-  val app = context.applicationContext as org.gratisgis.field.FieldApplication
+  // The position just added with "Add my location" was looser than the requirement: how loose, and what is asked.
+  var loose by remember { mutableStateOf<ShapeHere?>(null) }
+  val scope = rememberCoroutineScope()
 
   fun change(next: List<LatLon>) {
     vertices = next
@@ -87,27 +84,11 @@ fun DrawShapeScreen(
   LaunchedEffect(vertices, kind) { controller.setSketch(Geometries.sketch(kind, vertices)) }
   DisposableEffect(controller) { onDispose { controller.clearSketch() } }
 
-  // Walking: a point is added from each fix the recorder keeps, until the person stops or leaves.
-  val state by viewModel.locationState.collectAsStateWithLifecycle()
-  val recorder = remember { StreamRecorder(StreamPolicy()) }
-  LaunchedEffect(walking) {
-    if (!walking) return@LaunchedEffect
-    recorder.reset()
-  }
-  LaunchedEffect(walking, state.fix) {
-    val fix = state.fix ?: return@LaunchedEffect
-    if (!walking || !ShapeAnswer.hasRoom(vertices)) return@LaunchedEffect
-    if (GpsBanners.isStale(fix, viewModel.nowElapsedMs())) return@LaunchedEffect
-    if (recorder.offer(fix, vertices.lastOrNull()) == StreamVerdict.Keep) change(vertices + LatLon(fix.lat, fix.lon))
-  }
-  DisposableEffect(walking) {
-    if (walking) StreamKeepAliveHost.start(app)
-    onDispose { if (walking) StreamKeepAliveHost.stop(app) }
-  }
-
   val min = ShapeAnswer.minVertices(kind)
   val full = !ShapeAnswer.hasRoom(vertices)
   val size = ShapeAnswer.measure(kind, vertices)
+  val crosses = ShapeAnswer.crossesItself(kind, vertices)
+  val withoutCrossing = if (crosses) ShapeAnswer.withoutCrossing(kind, vertices) else null
 
   Box(modifier.fillMaxSize().testTag("form.shape.screen")) {
     MapScreen(
@@ -139,55 +120,72 @@ fun DrawShapeScreen(
           modifier = Modifier.testTag("form.shape.readout"),
         )
         Text(
-          stringResource(if (walking) R.string.shape_walking else if (area) R.string.shape_hint_area else R.string.shape_hint_path),
+          stringResource(if (area) R.string.shape_hint_area else R.string.shape_hint_path),
           style = MaterialTheme.typography.bodySmall,
         )
         if (noFix) {
           Text(stringResource(R.string.shape_no_fix), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.nofix"))
         }
+        if (crosses) {
+          Text(stringResource(R.string.shape_crosses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.crosses"))
+          if (withoutCrossing != null) {
+            OutlinedButton(
+              onClick = { loose = null; change(withoutCrossing) },
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("form.shape.fixcrossing"),
+            ) { Text(stringResource(R.string.shape_fix_crossing)) }
+          }
+        }
+        loose?.let { l ->
+          Text(
+            stringResource(R.string.shape_loose_fix, l.accuracyM?.let { formatMetres(it) } ?: "?", formatMetres(l.requiredM ?: 0.0)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("form.shape.loose"),
+          )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
-            onClick = { center?.let { c -> controller.snapped(c)?.let { change(vertices + it) } } },
-            enabled = center != null && !full && !walking,
+            onClick = { loose = null; center?.let { c -> controller.snapped(c)?.let { change(vertices + it) } } },
+            enabled = center != null && !full,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.add"),
           ) { Text(stringResource(R.string.shape_add_point)) }
           OutlinedButton(
             onClick = {
-              val here = viewModel.currentLocation()
-              noFix = here == null
-              if (here != null) {
-                change(vertices + LatLon(here.first, here.second))
-                controller.centerOn(LatLon(here.first, here.second), controller.focusZoom(18.0))
+              loose = null
+              scope.launch {
+                val here = viewModel.here()
+                noFix = here == null
+                if (here != null) {
+                  change(vertices + LatLon(here.lat, here.lon))
+                  controller.centerOn(LatLon(here.lat, here.lon), controller.focusZoom(18.0))
+                  // A loose position is still added (Undo takes it back), and the screen says how loose it is.
+                  loose = here.takeIf { it.requiredM != null }
+                }
               }
             },
-            enabled = !full && !walking,
+            enabled = !full,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.here"),
           ) { Text(stringResource(R.string.shape_use_location)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            onClick = { walking = !walking; noFix = false },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.walk"),
-          ) { Text(stringResource(if (walking) R.string.shape_walk_stop else R.string.shape_walk)) }
-          OutlinedButton(
-            onClick = { change(vertices.dropLast(1)) },
+            onClick = { loose = null; change(vertices.dropLast(1)) },
             enabled = vertices.isNotEmpty(),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.undo"),
           ) { Text(stringResource(R.string.shape_undo)) }
           OutlinedButton(
-            onClick = { walking = false; change(emptyList()) },
+            onClick = { loose = null; change(emptyList()) },
             enabled = vertices.isNotEmpty(),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.clear"),
           ) { Text(stringResource(R.string.shape_clear_all)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            onClick = { walking = false; onDone() },
+            onClick = { onDone() },
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.back"),
           ) { Text(stringResource(android.R.string.cancel)) }
           Button(
             onClick = {
-              walking = false
               // An emptied map clears the answer; fewer points than the minimum cannot be one, so Done waits.
               val answer = ShapeAnswer.toAnswer(kind, vertices)
               viewModel.shapeDrawn(questionKey, answer)

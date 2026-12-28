@@ -336,9 +336,9 @@
     <string name="shape_undo">Annuler</string>
     <string name="shape_clear_all">Effacer</string>
     <string name="shape_done">Terminé</string>
-    <string name="shape_walk">Le parcourir</string>
-    <string name="shape_walk_stop">Arrêter la marche</string>
-    <string name="shape_walking">En marche : un point est ajouté pendant que vous avancez.</string>
+    <string name="shape_crosses">La zone se croise elle-même. Déplacez un coin pour que les lignes ne se croisent pas.</string>
+    <string name="shape_fix_crossing">Retirer les points qui se croisent</string>
+    <string name="shape_loose_fix">Cette position est précise à %1$s m, moins bien que les %2$s m demandés. Annuler la retire.</string>
     <string name="shape_need_path">Ajoutez au moins 2 points</string>
     <string name="shape_need_area">Ajoutez au moins 3 points</string>
     <string name="shape_full">Plus de place pour d\'autres points</string>

@@ -54,5 +54,40 @@ enum ShapeAnswer {
         return measure(kind, points, locale: locale).map { "\(count), \($0)" } ?? count
     }
 
+    /// Whether an area's outline crosses itself: two of its sides cross (the closing side included). A path may cross itself.
+    static func crossesItself(_ kind: GeometryKind, _ vertices: [LatLon]) -> Bool {
+        guard kind == .polygon, vertices.count >= 4 else { return false }
+        let n = vertices.count
+        for i in 0..<n {
+            let a = vertices[i], b = vertices[(i + 1) % n]
+            for j in (i + 1)..<n {
+                // Sides that share a corner only touch there.
+                if j == i + 1 || (i == 0 && j == n - 1) { continue }
+                if sidesCross(a, b, vertices[j], vertices[(j + 1) % n]) { return true }
+            }
+        }
+        return false
+    }
+
+    /// The outline without its last points, as few as it takes to stop crossing itself, or nil when that would leave
+    /// fewer than three points or does not help (then the person moves a corner).
+    static func withoutCrossing(_ kind: GeometryKind, _ vertices: [LatLon]) -> [LatLon]? {
+        guard crossesItself(kind, vertices) else { return nil }
+        var kept = vertices
+        while kept.count > 3 {
+            kept.removeLast()
+            if !crossesItself(kind, kept) { return kept }
+        }
+        return nil
+    }
+
+    private static func sidesCross(_ a: LatLon, _ b: LatLon, _ c: LatLon, _ d: LatLon) -> Bool {
+        func side(_ p: LatLon, _ q: LatLon, _ r: LatLon) -> Double {
+            (q.lon - p.lon) * (r.lat - p.lat) - (q.lat - p.lat) * (r.lon - p.lon)
+        }
+        let d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b)
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+    }
+
     private static func round7(_ v: Double) -> Double { (v * 1e7).rounded() / 1e7 }
 }

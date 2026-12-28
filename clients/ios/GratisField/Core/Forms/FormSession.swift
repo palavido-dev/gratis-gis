@@ -229,9 +229,14 @@ final class FormSession {
 
     /// `issues` without those for a path or area equal to the one the record already holds. An answer that is missing is
     /// never "unchanged", so a required path or area still has to be there.
+    /// The engine's message for a required question left empty (packages/form-schema `REQUIRED_MESSAGE`).
+    static let requiredMessage = "This field is required."
+
     func withoutUnchangedShapes(_ issues: [ValidationIssue], response: JSONObject) -> [ValidationIssue] {
         guard let before = stored else { return issues }
         return issues.filter { issue in
+            // "Required" is never an unchanged-shape error: an answer that counts as empty still has to be given.
+            if issue.message == Self.requiredMessage { return true }
             var leaf = issue.path.split(separator: ".").last.map(String.init) ?? issue.path
             if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
             guard let kind = model.find(leaf)?.kind, kind == .geotrace || kind == .geoshape else { return true }

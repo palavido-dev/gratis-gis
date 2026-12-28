@@ -108,6 +108,7 @@ struct FormCaptureScreen: View {
                                                                  guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                                                                  return f
                                                              },
+                                                             looseRequirement: { await model.looseRequirement(for: $0) },
                                                              // Unchanged from the answer is not a kept drawing.
                                                              onChange: { model.holdShapeDraft(key, $0 == model.storedShape(key) ? nil : $0) },
                                                              onDone: { model.shapeDrawn(key, answer: ShapeAnswer.answer(kind, $0)); drawingKey = nil },

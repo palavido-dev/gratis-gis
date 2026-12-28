@@ -53,4 +53,19 @@ final class ShapeAnswerTests: XCTestCase {
         XCTAssertTrue(ShapeAnswer.hasRoom(Array(repeating: a, count: ShapeAnswer.maxVertices - 1)))
         XCTAssertFalse(ShapeAnswer.hasRoom(Array(repeating: a, count: ShapeAnswer.maxVertices)))
     }
+
+    func testAnAreaThatCrossesItselfIsFoundAndTheOvershootCanBeTakenOff() {
+        func pt(_ lat: Double, _ lon: Double) -> LatLon { LatLon(lat: lat, lon: lon) }
+        let square = [pt(0, 0), pt(0, 2), pt(2, 2), pt(2, 0)]
+        XCTAssertFalse(ShapeAnswer.crossesItself(.polygon, square))
+        XCTAssertNil(ShapeAnswer.withoutCrossing(.polygon, square))
+        let bowTie = [pt(0, 0), pt(2, 2), pt(2, 0), pt(0, 2)]
+        XCTAssertTrue(ShapeAnswer.crossesItself(.polygon, bowTie))
+        // Walking back past the start crosses the first side; dropping the last point puts it right.
+        let overshoot = square + [pt(-1, 1)]
+        XCTAssertTrue(ShapeAnswer.crossesItself(.polygon, overshoot))
+        XCTAssertEqual(ShapeAnswer.withoutCrossing(.polygon, overshoot), square)
+        // A path may cross itself.
+        XCTAssertFalse(ShapeAnswer.crossesItself(.line, bowTie))
+    }
 }

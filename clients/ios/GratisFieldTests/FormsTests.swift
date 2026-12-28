@@ -357,5 +357,8 @@ extension FormsTests {
         XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), issues)
         session.stored = ["area": bowTie]
         XCTAssertEqual(session.withoutUnchangedShapes(issues, response: [:]), issues)
+        // A required error stays even when the value equals the stored one.
+        let required = [ValidationIssue(path: "area", message: "This field is required.")]
+        XCTAssertEqual(session.withoutUnchangedShapes(required, response: response), required)
     }
 }

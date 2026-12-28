@@ -78,4 +78,21 @@ class ShapeAnswerTest {
     assertTrue(ShapeAnswer.hasRoom(List(ShapeAnswer.MAX_VERTICES - 1) { a }))
     assertFalse(ShapeAnswer.hasRoom(List(ShapeAnswer.MAX_VERTICES) { a }))
   }
+
+  private fun pt(lat: Double, lon: Double) = LatLon(lat, lon)
+
+  @Test
+  fun anAreaThatCrossesItselfIsFoundAndTheOvershootCanBeTakenOff() {
+    val square = listOf(pt(0.0, 0.0), pt(0.0, 2.0), pt(2.0, 2.0), pt(2.0, 0.0))
+    assertFalse(ShapeAnswer.crossesItself(GeometryKind.Polygon, square))
+    assertNull(ShapeAnswer.withoutCrossing(GeometryKind.Polygon, square))
+    val bowTie = listOf(pt(0.0, 0.0), pt(2.0, 2.0), pt(2.0, 0.0), pt(0.0, 2.0))
+    assertTrue(ShapeAnswer.crossesItself(GeometryKind.Polygon, bowTie))
+    // Walking back past the start crosses the first side; dropping the last point puts it right.
+    val overshoot = square + pt(-1.0, 1.0)
+    assertTrue(ShapeAnswer.crossesItself(GeometryKind.Polygon, overshoot))
+    assertEquals(square, ShapeAnswer.withoutCrossing(GeometryKind.Polygon, overshoot))
+    // A path may cross itself.
+    assertFalse(ShapeAnswer.crossesItself(GeometryKind.Line, bowTie))
+  }
 }

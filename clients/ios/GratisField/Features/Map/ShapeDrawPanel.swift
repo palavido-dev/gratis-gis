@@ -8,6 +8,8 @@ struct ShapeDraw {
     let start: [LatLon]
     /// The receiver's usable fix, or nil with none (an old fix is none).
     var fix: () -> GpsFix? = { nil }
+    /// The accuracy the collection (or the person's stricter setting) asks for when `fix` is looser than it, else nil.
+    var looseRequirement: (GpsFix) async -> Double? = { _ in nil }
     /// Called with the points as they change, so backing out keeps them.
     let onChange: ([LatLon]) -> Void
     /// Done: the points as they stand (empty clears the answer).
@@ -16,7 +18,7 @@ struct ShapeDraw {
 }
 
 /// The cross over the middle of the map and the panel that takes its points. The person moves the map until the cross is
-/// on a point and taps Add point, adds where they stand, or walks the line and a point is added every few metres.
+/// on a point and taps Add point, or adds where they stand.
 struct ShapeDrawPanel: View {
     let draw: ShapeDraw
     @Binding var vertices: [LatLon]
@@ -26,13 +28,14 @@ struct ShapeDrawPanel: View {
     let snapped: Bool
     let moveTo: (LatLon) -> Void
 
-    @State private var walking = false
-    @State private var recorder = StreamRecorder(StreamPolicy())
     @State private var noFix = false
+    /// The position just added with "Add my location" was looser than the requirement: how loose, and what is asked.
+    @State private var loose: (accuracyM: Double?, requiredM: Double)?
 
     private var area: Bool { draw.kind == .polygon }
     private var minVertices: Int { ShapeAnswer.minVertices(draw.kind) }
     private var full: Bool { !ShapeAnswer.hasRoom(vertices) }
+    private var crosses: Bool { ShapeAnswer.crossesItself(draw.kind, vertices) }
 
     var body: some View {
         ZStack {
@@ -41,42 +44,55 @@ struct ShapeDrawPanel: View {
                 Text(verbatim: readout).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("form.shape.readout")
-                Text(walking ? "shape_walking" : (area ? "shape_hint_area" : "shape_hint_path")).font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                Text(area ? "shape_hint_area" : "shape_hint_path").font(FieldFont.secondary).foregroundStyle(Contour.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if noFix {
                     Text("shape_no_fix").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("form.shape.nofix")
                 }
+                if crosses {
+                    Text("shape_crosses").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("form.shape.crosses")
+                    if let trimmed = ShapeAnswer.withoutCrossing(draw.kind, vertices) {
+                        Button { vertices = trimmed; loose = nil } label: { Text("shape_fix_crossing").frame(maxWidth: .infinity) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("form.shape.fixcrossing")
+                    }
+                }
+                if let loose {
+                    Text(String(format: String(localized: "shape_loose_fix"), CaptureOverlay.metres(loose.accuracyM), CaptureOverlay.metres(loose.requiredM)))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("form.shape.loose")
+                }
                 HStack(spacing: Spacing.s8) {
-                    Button { if let at = snap(center) { vertices.append(at) } } label: { Text("shape_add_point").frame(maxWidth: .infinity) }
+                    Button { loose = nil; if let at = snap(center) { vertices.append(at) } } label: { Text("shape_add_point").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
-                        .disabled(center == nil || full || walking)
+                        .disabled(center == nil || full)
                         .accessibilityIdentifier("form.shape.add")
                     Button { addMyLocation() } label: { Text("shape_use_location").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
-                        .disabled(full || walking)
+                        .disabled(full)
                         .accessibilityIdentifier("form.shape.here")
                 }
                 HStack(spacing: Spacing.s8) {
-                    Button { walking.toggle(); noFix = false } label: { Text(walking ? "shape_walk_stop" : "shape_walk").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("form.shape.walk")
-                    Button { if !vertices.isEmpty { vertices.removeLast() } } label: { Text("shape_undo").frame(maxWidth: .infinity) }
+                    Button { loose = nil; if !vertices.isEmpty { vertices.removeLast() } } label: { Text("shape_undo").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(vertices.isEmpty)
                         .accessibilityIdentifier("form.shape.undo")
-                    Button { walking = false; vertices = [] } label: { Text("shape_clear_all").frame(maxWidth: .infinity) }
+                    Button { loose = nil; vertices = [] } label: { Text("shape_clear_all").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(vertices.isEmpty)
                         .accessibilityIdentifier("form.shape.clear")
                 }
                 HStack(spacing: Spacing.s8) {
-                    Button { walking = false; draw.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
+                    Button { draw.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("form.shape.back")
                     // An emptied map clears the answer; fewer points than the minimum cannot be one, so Done waits.
-                    Button { walking = false; draw.onDone(vertices) } label: { Text("shape_done").frame(maxWidth: .infinity) }
+                    Button { draw.onDone(vertices) } label: { Text("shape_done").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                         .disabled(!vertices.isEmpty && vertices.count < minVertices)
                         .accessibilityIdentifier("form.shape.done")
@@ -87,19 +103,6 @@ struct ShapeDrawPanel: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .onChange(of: vertices) { draw.onChange($0) }
-        // Walking: a point is added from each fix the recorder keeps, until the person stops or leaves.
-        .task(id: walking) {
-            guard walking else { return }
-            recorder = StreamRecorder(StreamPolicy())
-            UIApplication.shared.isIdleTimerDisabled = true
-            defer { UIApplication.shared.isIdleTimerDisabled = false }
-            while !Task.isCancelled {
-                if ShapeAnswer.hasRoom(vertices), let f = draw.fix(), recorder.offer(f, last: vertices.last) == .keep {
-                    vertices.append(LatLon(lat: f.lat, lon: f.lon))
-                }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-        }
     }
 
     private var readout: String {
@@ -116,5 +119,10 @@ struct ShapeDrawPanel: View {
         let at = LatLon(lat: f.lat, lon: f.lon)
         vertices.append(at)
         moveTo(at)
+        // A loose position is still added (Undo takes it back), and the screen says how loose it is.
+        loose = nil
+        Task {
+            if let required = await draw.looseRequirement(f) { loose = (f.accuracyM, required) }
+        }
     }
 }

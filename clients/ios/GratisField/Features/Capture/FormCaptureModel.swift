@@ -568,6 +568,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         if let vertices { shapeDrafts[path] = vertices } else { shapeDrafts.removeValue(forKey: path) }
     }
 
+    /// The accuracy the collection (or the person's stricter setting) asks for when `fix` is looser than it, else nil
+    /// (also nil when the rule cannot be read). "Add my location" on a path or area says so when it is.
+    func looseRequirement(for fix: GpsFix) async -> Double? {
+        let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
+        guard let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM()), verdict.flag else { return nil }
+        return verdict.requiredM
+    }
+
     /// The kind of shape a question draws, from the form as the engine sees it.
     func shapeKind(_ path: String) -> GeometryKind? {
         var leaf = path.split(separator: ".").last.map(String.init) ?? path

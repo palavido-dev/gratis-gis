@@ -343,6 +343,9 @@ class FormSessionTest {
     assertEquals(issues, s.withoutUnchangedShapes(issues, response))
     s.stored = JsonObject(mapOf("area" to bowTie))
     assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(emptyMap())))
+    // A required error stays even when the value equals the stored one.
+    val required = listOf(ValidationIssue("area", "This field is required."))
+    assertEquals(required, s.withoutUnchangedShapes(required, response))
   }
 
   @Test

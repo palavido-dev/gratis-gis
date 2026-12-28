@@ -36738,6 +36738,41 @@
         }
       }
     },
+    "shape_crosses": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The area crosses itself. Move a corner so the lines do not cross."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La zone se croise elle-même. Déplacez un coin pour que les lignes ne se croisent pas."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El área se cruza consigo misma. Mueva una esquina para que las líneas no se crucen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Fläche überschneidet sich. Verschieben Sie eine Ecke, damit sich die Linien nicht kreuzen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A área se cruza sozinha. Mova um canto para que as linhas não se cruzem."
+          }
+        }
+      }
+    },
     "shape_done": {
       "extractionState": "manual",
       "localizations": {
@@ -36769,6 +36804,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Concluir"
+          }
+        }
+      }
+    },
+    "shape_fix_crossing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the points that cross"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer les points qui se croisent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar los puntos que cruzan"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sich kreuzende Punkte entfernen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover os pontos que cruzam"
           }
         }
       }
@@ -36874,6 +36944,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mova o mapa até que a cruz fique onde vai o próximo ponto e toque em Adicionar ponto."
+          }
+        }
+      }
+    },
+    "shape_loose_fix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This position is accurate to %1$@ m, looser than the %2$@ m asked for. Undo takes it back."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette position est précise à %1$@ m, moins bien que les %2$@ m demandés. Annuler la retire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta posición tiene una precisión de %1$@ m, peor que los %2$@ m que se piden. Deshacer la quita."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Position ist auf %1$@ m genau, ungenauer als die verlangten %2$@ m. Mit Rückgängig nehmen Sie sie zurück."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta posição tem precisão de %1$@ m, pior que os %2$@ m exigidos. Desfazer a remove."
           }
         }
       }
@@ -37214,111 +37319,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adicionar minha localização"
-          }
-        }
-      }
-    },
-    "shape_walk": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Walk it"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le parcourir"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recorrerlo"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgehen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Percorrer"
-          }
-        }
-      }
-    },
-    "shape_walk_stop": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stop walking"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arrêter la marche"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dejar de caminar"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gehen beenden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parar de caminhar"
-          }
-        }
-      }
-    },
-    "shape_walking": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Walking: a point is added as you move."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En marche : un point est ajouté pendant que vous avancez."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Caminando: se añade un punto a medida que se mueve."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gehen: Beim Bewegen wird ein Punkt hinzugefügt."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Caminhando: um ponto é adicionado conforme você se move."
           }
         }
       }

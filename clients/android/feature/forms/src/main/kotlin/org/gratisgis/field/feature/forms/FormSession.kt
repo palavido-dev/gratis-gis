@@ -265,6 +265,8 @@ class FormSession(
   internal fun withoutUnchangedShapes(issues: List<ValidationIssue>, response: JsonObject): List<ValidationIssue> {
     val before = stored ?: return issues
     return issues.filterNot { issue ->
+      // "Required" is never an unchanged-shape error: an answer that counts as empty still has to be given.
+      if (issue.message == REQUIRED_MESSAGE) return@filterNot false
       val leaf = issue.path.substringAfterLast('.').substringBefore('[')
       val kind = model.find(leaf)?.kind
       if (kind != QuestionKind.GEOTRACE && kind != QuestionKind.GEOSHAPE) return@filterNot false
@@ -357,6 +359,8 @@ class FormSession(
     (schema["geometryQuestionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
   private companion object {
+    /** The engine's message for a required question left empty (packages/form-schema `REQUIRED_MESSAGE`). */
+    const val REQUIRED_MESSAGE = "This field is required."
     val BLOB_KINDS = setOf(QuestionKind.PHOTO, QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE)
   }
 }

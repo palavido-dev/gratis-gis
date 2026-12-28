@@ -143,11 +143,12 @@ class FormCaptureViewModel(
     setAnswer(questionKey, answer, null)
   }
 
-  /** Monotonic now, for judging how old a fix is while a walk is recorded. */
-  override fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
-
-  /** The receiver's state: a walk adds a point from each fix it keeps. */
-  override val locationState get() = app.locationSource.state
+  /** The receiver's position for a path or area, with the requirement it fails (see [ShapeHere]). It is not the Location answer's fix. */
+  override suspend fun here(): ShapeHere? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return ShapeHere(fix.lat, fix.lon, fix.accuracyM, looseRequirement(fix))
+  }
 
   private var classPreset: ClassPreset? = classPreset
 
