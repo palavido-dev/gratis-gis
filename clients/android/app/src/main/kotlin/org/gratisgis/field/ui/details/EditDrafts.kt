@@ -137,6 +137,20 @@ object EditDrafts {
     }
   }
 
+  /**
+   * Whether a screen takes a stored row that has no id as its own: when it began from that row ([restored] null), or when the row
+   * holds exactly the text the screen was restored with. A restored screen that finds a different one cannot tell it from a version
+   * the Outbox switched in, so it leaves it alone.
+   */
+  fun claimsLegacyRow(storedEdit: String, restored: String?, restoredText: String?): Boolean =
+    restored == null || storedEdit == restoredText
+
+  /** The ids in the photo lists of a kept edit's text. */
+  fun photoIds(edit: String): Set<String> {
+    val photos = (runCatching { json.parseToJsonElement(edit) as? JsonObject }.getOrNull()?.get("photos") as? JsonObject) ?: return emptySet()
+    return photos.values.flatMap { (it as? JsonArray).orEmpty().mapNotNull { e -> (e as? JsonPrimitive)?.contentOrNull } }.toSet()
+  }
+
   /** A kept edit from before ids were stored becomes the screen's own, with its text as it is. Does nothing when it has an id. */
   suspend fun claim(db: FieldDatabase, key: String, mine: String) {
     update(db, key) { kept -> if (kept.editId == null) kept.copy(editId = mine) else null }
@@ -145,9 +159,10 @@ object EditDrafts {
   /**
    * A screen restored after the app ended holds the edit as it was when the app stopped. A clip or voice result that finished
    * since was added to the stored row; its photos are put back in the restored text so the screen's next write does not undo
-   * them. Only the photo lists are joined, and only with the screen's own row.
+   * them. Only the photo lists are joined, only with the screen's own row, and only clips whose file ([exists]) is still there, so a
+   * removed photo cannot come back as a broken link.
    */
-  fun withLateClips(restoredEdit: String, stored: String): String {
+  fun withLateClips(restoredEdit: String, stored: String, exists: (String) -> Boolean = { true }): String {
     val have = runCatching { json.parseToJsonElement(restoredEdit) as? JsonObject }.getOrNull() ?: return restoredEdit
     val late = runCatching { json.parseToJsonElement(stored) as? JsonObject }.getOrNull() ?: return restoredEdit
     val lateByQuestion = late["photos"] as? JsonObject ?: return restoredEdit
@@ -156,7 +171,7 @@ object EditDrafts {
     val joined = lateByQuestion.entries.associate { (q, list) ->
       val mine = (kept[q] as? JsonArray).orEmpty()
       val ids = mine.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
-      val extra = (list as? JsonArray).orEmpty().filter { (it as? JsonPrimitive)?.contentOrNull !in ids }
+      val extra = (list as? JsonArray).orEmpty().filter { id -> (id as? JsonPrimitive)?.contentOrNull.let { it != null && it !in ids && exists(it) } }
       if (extra.isNotEmpty()) changed = true
       q to JsonArray(mine + extra)
     }

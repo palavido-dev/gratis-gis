@@ -160,4 +160,31 @@ class EditDraftGuardTest {
     put(oldKey, draft("same", "B"))
     assertEquals(0, swap())
   }
+
+  @Test
+  fun aRestoredScreenClaimsARowFromBeforeIdsOnlyWhenItHoldsExactlyTheRestoredText() {
+    val row = """{"answers":{"name":"x"}}"""
+    // Not restored: the screen began from it.
+    assertTrue(EditDrafts.claimsLegacyRow(row, restored = null, restoredText = null))
+    // Restored with the very same text (the app was updated in the middle of an edit): its own.
+    assertTrue(EditDrafts.claimsLegacyRow(row, restored = row, restoredText = row))
+    // Restored, and the row differs (the Outbox may have switched it in): left alone.
+    assertEquals(false, EditDrafts.claimsLegacyRow(row, restored = """{"answers":{"name":"y"}}""", restoredText = """{"answers":{"name":"y"}}"""))
+    // A long edit held in the database: the text is not known, so not claimed.
+    assertEquals(false, EditDrafts.claimsLegacyRow(row, restored = "edit-held-in-database", restoredText = null))
+    // A legacy row that is not claimed is a stranger to the screen's writes.
+    put(newKey, draft("someone else", null))
+    assertEquals(EditDrafts.Where.Nowhere, place("A", draft("mine", null)))
+    assertTrue(stored(newKey)!!.edit.contains("someone else"))
+  }
+
+  @Test
+  fun aRemovedPhotoDoesNotComeBackThroughTheJoin() {
+    val restored = """{"answers":{},"photos":{"memo":["kept"]}}"""
+    val stored = """{"answers":{},"photos":{"memo":["kept","gone","clip1"]}}"""
+    val joined = EditDrafts.withLateClips(restored, stored) { id -> id != "gone" }
+    assertTrue(joined.contains("clip1"))
+    assertEquals(false, joined.contains("gone"))
+    assertEquals(setOf("kept", "gone", "clip1"), EditDrafts.photoIds(stored))
+  }
 }

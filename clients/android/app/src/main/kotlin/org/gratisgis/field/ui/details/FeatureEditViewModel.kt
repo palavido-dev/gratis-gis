@@ -239,7 +239,11 @@ class FeatureEditViewModel(
         val stored = (read as? EditDrafts.Found.Readable)?.draft
         if (restoredEditId == null && stored?.editId != null) editId = stored.editId!!
         persistEditId(editId)
-        if (stored != null && stored.editId == null) runCatching { EditDrafts.claim(app.db, key, editId) }
+        // A row from before ids is this screen's own when the screen began from it, or when it holds exactly the restored text. A
+        // restored screen that finds a different one cannot tell it from a version the Outbox switched in, so it leaves it alone.
+        if (stored != null && stored.editId == null && EditDrafts.claimsLegacyRow(stored.edit, restored, restoredText)) {
+          runCatching { EditDrafts.claim(app.db, key, editId) }
+        }
         // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
         EditDrafts.markOpen(key)
         openedKey = key
@@ -263,7 +267,8 @@ class FeatureEditViewModel(
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       // A clip that finished while the app was away went into the screen's own stored row: its photos are joined into the restored text.
       val storedOwn = (read as? EditDrafts.Found.Readable)?.draft?.takeIf { it.editId == editId }
-      val restoredJoined = restoredText?.let { text -> storedOwn?.let { EditDrafts.withLateClips(text, it.edit) } ?: text }
+      val alive = storedOwn?.let { runCatching { app.db.blobs().getAll(EditDrafts.photoIds(it.edit).toList()).map { b -> b.id }.toSet() }.getOrDefault(emptySet()) }.orEmpty()
+      val restoredJoined = restoredText?.let { text -> storedOwn?.let { EditDrafts.withLateClips(text, it.edit) { id -> id in alive } } ?: text }
       val back = (restoredJoined ?: kept?.edit)?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (draftUnreadable) _state.update { it.copy(message = app.getString(R.string.edit_draft_unreadable)) }
       if (kept != null && back != null && !longRestore) {
