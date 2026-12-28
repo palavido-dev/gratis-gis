@@ -97,7 +97,7 @@ export class AdminProviderCheckController {
       maxLimitHours: LIMIT_MAX_HOURS,
       hasClientSecret: secret !== null,
       /** on or off when the operator forces it from the environment; the saved switch is then ignored. */
-      forcedByOperator: env,
+      forcedByOperator: env === 'off' ? ('off' as const) : null,
       people: counts,
       /** People whose provider token was captured: the check can only cover them. */
       capturedPeople: captured,
@@ -154,6 +154,7 @@ export class AdminProviderCheckController {
     // already saved, so a failure here never blocks turning the check off; the admin is told instead.
     let tokenStorageStillOn = false;
     let deletedTokens: number | undefined;
+    let deleteFailed = false;
     if (!dto.enabled) {
       try {
         await this.check.releaseProvider(target);
@@ -162,7 +163,12 @@ export class AdminProviderCheckController {
         this.log.warn(`Could not stop Keycloak storing tokens: ${String(e)}`);
       }
       if (dto.clearStoredTokens === true) {
-        deletedTokens = await this.check.deleteTokens(user.orgId, target).catch(() => undefined);
+        try {
+          deletedTokens = await this.check.deleteTokens(user.orgId, target);
+        } catch (e) {
+          deleteFailed = true;
+          this.log.warn(`Could not delete the stored provider tokens: ${String(e)}`);
+        }
       }
     }
     void this.audit?.record({
@@ -172,8 +178,8 @@ export class AdminProviderCheckController {
       targetType: 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0, tokenStorageStillOn },
+      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0, tokenStorageStillOn, deleteFailed },
     });
-    return { ...(await this.get(user, target)), tokenStorageStillOn, ...(deletedTokens !== undefined ? { deletedTokens } : {}) };
+    return { ...(await this.get(user, target)), tokenStorageStillOn, ...(deleteFailed ? { deleteFailed } : {}), ...(deletedTokens !== undefined ? { deletedTokens } : {}) };
   }
 }

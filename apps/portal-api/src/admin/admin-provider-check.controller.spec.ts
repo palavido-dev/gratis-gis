@@ -97,9 +97,15 @@ describe('AdminProviderCheckController', () => {
     expect(a.saved).toHaveLength(1);
     expect(out.deletedTokens).toBe(4);
     const b = make({ hasSecret: true });
-    b.check.deleteTokens.mockRejectedValue(new Error('db'));
-    await expect(b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true })).resolves.toBeDefined();
+    b.check.deleteTokens.mockRejectedValueOnce(new Error('db'));
+    const failed = await b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
     expect(b.saved).toHaveLength(1);
+    expect(failed.deleteFailed).toBe(true);
+    expect(failed.deletedTokens).toBeUndefined();
+    // Saving again tries the delete again.
+    const again = await b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(again.deleteFailed).toBeUndefined();
+    expect(again.deletedTokens).toBe(4);
   });
 
   it('leaving the limit out keeps what was saved and does not turn the default into a choice', async () => {

@@ -14,7 +14,7 @@ export interface ProviderRecheckState {
   minLimitHours: number;
   maxLimitHours: number;
   hasClientSecret: boolean;
-  forcedByOperator: 'on' | 'off' | null;
+  forcedByOperator: 'off' | null;
   people: Record<string, number>;
   capturedPeople?: number;
   keyOwnersWithoutToken?: number;
@@ -34,7 +34,7 @@ export function ago(iso: string | null, now: number): { minutes: number } | null
 
 /** `ok` when recent, `amber` after 15 minutes, `red` after an hour, judged on the last good answer. */
 export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'amber' | 'red' | 'none' {
-  if (!state.enabled && state.forcedByOperator !== 'on') return 'none';
+  if (!state.enabled) return 'none';
   const last = ago(state.lastGoodAnswerAt, now);
   if (last === null) return 'none';
   return last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
@@ -56,6 +56,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [limitTouched, setLimitTouched] = useState(false);
   const [clearTokens, setClearTokens] = useState(false);
   const [storageWarn, setStorageWarn] = useState(false);
+  const [deleteWarn, setDeleteWarn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -102,12 +103,14 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) {
-      const out = (await res.json()) as ProviderRecheckState & { tokenStorageStillOn?: boolean; deletedTokens?: number };
+      const out = (await res.json()) as ProviderRecheckState & { tokenStorageStillOn?: boolean; deletedTokens?: number; deleteFailed?: boolean };
       adopt(out);
       setStorageWarn(out.tokenStorageStillOn === true);
+      setDeleteWarn(out.deleteFailed === true);
       setSecret('');
       setChangeSecret(false);
-      setClearTokens(false);
+      // The box stays ticked when the delete failed, so saving again tries it again.
+      setClearTokens(out.deleteFailed === true);
       setMessage({
         ok: true,
         text:
@@ -127,7 +130,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       <p className="mt-1 text-sm text-ink-1">{t('adminSecurity.rcIntro')}</p>
       {forced ? (
         <p className="mt-2 text-sm text-ink-1">
-          {forced === 'on' ? t('adminSecurity.rcForcedOn') : t('adminSecurity.rcForcedOff')}
+          {t('adminSecurity.rcForcedOff')}
         </p>
       ) : null}
       <label className="mt-3 flex items-center gap-2 text-sm text-ink-0">
@@ -239,6 +242,11 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       >
         {t('adminSecurity.rcSave')}
       </button>
+      {deleteWarn ? (
+        <p className="mt-2 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcDeleteFailed')}
+        </p>
+      ) : null}
       {storageWarn ? (
         <p className="mt-2 text-sm text-danger" role="alert">
           {t('adminSecurity.rcStorageStillOn')}
