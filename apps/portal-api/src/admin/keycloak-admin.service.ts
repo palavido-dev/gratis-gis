@@ -118,6 +118,12 @@ function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Res
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
 
+/** The tenant ID in a Microsoft sign-in address, or null when it is not one. */
+function microsoftTenantOf(url: string | undefined): string | null {
+  const m = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\//.exec(url ?? '');
+  return m?.[1] ?? null;
+}
+
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeycloakAdminService.name);
@@ -1498,8 +1504,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
     if (patch.clientId !== undefined) config.clientId = patch.clientId;
     if (patch.clientSecret !== undefined && patch.clientSecret !== '') config.clientSecret = patch.clientSecret;
+    const oldTenant = microsoftTenantOf(config.authorizationUrl);
     if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;
     if (patch.tokenUrl !== undefined) config.tokenUrl = patch.tokenUrl;
+    // A Microsoft method has more than the two addresses that carry the tenant
+    // ID: the issuer, the signing keys address and the sign-out address when
+    // the method was set up from the tenant's discovery document. Moving the
+    // method to another tenant moves all of them, or sign-in would check the
+    // old tenant's issuer and keys against the new tenant's tokens.
+    const newTenant = microsoftTenantOf(config.authorizationUrl);
+    if (oldTenant !== null && newTenant !== null && oldTenant !== newTenant) {
+      const from = `login.microsoftonline.com/${oldTenant}`;
+      const to = `login.microsoftonline.com/${newTenant}`;
+      for (const [key, value] of Object.entries(config)) {
+        if (key !== 'clientSecret' && typeof value === 'string' && value.includes(from)) {
+          config[key] = value.split(from).join(to);
+        }
+      }
+    }
     if (patch.domain !== undefined) {
       if (patch.domain) config.gratisDomain = patch.domain;
       else delete config.gratisDomain;

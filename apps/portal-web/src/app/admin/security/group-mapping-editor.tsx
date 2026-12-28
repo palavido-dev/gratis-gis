@@ -32,13 +32,19 @@ export function GroupMappingEditor({
   alias,
   initial,
   onSaved,
+  seen = [],
+  embedded = false,
 }: {
   alias: string;
   initial: GroupMapping | null;
   onSaved: (mapping: GroupMapping | null) => void;
+  /** Groups the provider has reported at sign-in, offered as suggestions. */
+  seen?: Array<{ id: string; label: string | null }>;
+  /** Shown open inside a step card, with no "edit" link of its own. */
+  embedded?: boolean;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
   const [claim, setClaim] = useState(initial?.claim ?? 'groups');
   const [defaultRole, setDefaultRole] = useState<GroupMapping['defaultRole']>(
     initial?.defaultRole ?? 'viewer',
@@ -54,7 +60,6 @@ export function GroupMappingEditor({
   const [loseSelf, setLoseSelf] = useState(false);
   const [includesYou, setIncludesYou] = useState(false);
   const [gaining, setGaining] = useState<string[]>([]);
-  const [gainsUnknown, setGainsUnknown] = useState(false);
   const [offConfirm, setOffConfirm] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
@@ -85,10 +90,8 @@ export function GroupMappingEditor({
         includesYou?: boolean;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
-        gainsUnknown?: boolean;
       };
       if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
-        setGainsUnknown(body.gainsUnknown === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setLoseSelf(true);
@@ -124,10 +127,8 @@ export function GroupMappingEditor({
         code?: string;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
-        gainsUnknown?: boolean;
       };
       if (body.code === 'admin_change_needs_confirm') {
-        setGainsUnknown(body.gainsUnknown === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setOffConfirm(true);
@@ -147,21 +148,33 @@ export function GroupMappingEditor({
 
   return (
     <div className="mt-2 text-sm">
-      <button type="button" className="text-accent underline" onClick={() => setOpen((v) => !v)}>
-        {initial ? t('adminSecurity.gmEdit') : t('adminSecurity.gmSetUp')}
-      </button>
+      {embedded ? null : (
+        <button type="button" className="text-accent underline" onClick={() => setOpen((v) => !v)}>
+          {initial ? t('adminSecurity.gmEdit') : t('adminSecurity.gmSetUp')}
+        </button>
+      )}
       {open ? (
         <div className="mt-2 space-y-3 rounded-md border border-border bg-surface-0 p-3">
-          <p className="text-ink-1">{t('adminSecurity.gmIntro')}</p>
-          <label className="block text-ink-0">
-            {t('adminSecurity.gmClaim')}
-            <input
-              className={`${field} mt-1 block w-full`}
-              value={claim}
-              onChange={(e) => setClaim(e.target.value)}
-            />
-          </label>
-          <p className="text-xs text-ink-1">{t('adminSecurity.gmClaimHelp')}</p>
+          <p className="text-ink-1">{embedded ? t('adminSignIn.rolesGroupsHelp') : t('adminSecurity.gmIntro')}</p>
+          <datalist id={`seen-${alias}`}>
+            {seen.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label ?? ''}
+              </option>
+            ))}
+          </datalist>
+          <details>
+            <summary className="cursor-pointer text-accent">{t('adminSignIn.advanced')}</summary>
+            <label className="mt-2 block text-ink-0">
+              {t('adminSecurity.gmClaim')}
+              <input
+                className={`${field} mt-1 block w-full`}
+                value={claim}
+                onChange={(e) => setClaim(e.target.value)}
+              />
+            </label>
+            <p className="mt-1 text-xs text-ink-1">{t('adminSecurity.gmClaimHelp')}</p>
+          </details>
           <ul className="space-y-2">
             {rows.map((row, i) => (
               <li key={i} className="flex gap-2">
@@ -169,6 +182,7 @@ export function GroupMappingEditor({
                   className={`${field} min-w-0 flex-1`}
                   aria-label={t('adminSecurity.gmGroup')}
                   placeholder={t('adminSecurity.gmGroup')}
+                  list={`seen-${alias}`}
                   value={row.group}
                   onChange={(e) =>
                     setRows((prev) => prev.map((r, j) => (j === i ? { ...r, group: e.target.value } : r)))
@@ -256,7 +270,6 @@ export function GroupMappingEditor({
           {gaining.length > 0 ? (
             <p className="text-ink-0">{t('adminSecurity.gmAdminsGain', { names: gaining.join(', ') })}</p>
           ) : null}
-          {gainsUnknown ? <p className="text-ink-0">{t('adminSecurity.gmGainsUnknown')}</p> : null}
           {offConfirm ? (
             <div className="space-y-2">
               <p className="text-ink-0">{t('adminSecurity.gmLoseOthers')}</p>

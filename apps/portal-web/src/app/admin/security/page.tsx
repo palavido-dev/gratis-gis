@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { redirect } from 'next/navigation';
 
-import { apiFetch } from '@/lib/api';
+import { apiFetch, publicApiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { SecurityForm, type SecurityState } from './security-form';
@@ -24,6 +24,9 @@ export default async function AdminSecurityPage() {
   if (me.orgRole !== 'admin') redirect('/items');
   const locale = await getServerLocale();
 
+  // The address Keycloak lives at, for the redirect address people give their provider.
+  const info = await publicApiFetch<{ issuer?: string }>('/api/portal-info').catch(() => null);
+  const issuer = info?.issuer ?? '';
   let state = EMPTY;
   let error: string | null = null;
   // Loaded on its own so a Keycloak outage, which fails the sign-in
@@ -56,15 +59,15 @@ export default async function AdminSecurityPage() {
       <h1 className="text-xl font-semibold text-ink-0">
         {t('nav.security', undefined, locale)}
       </h1>
-      <p className="mt-2 mb-8 text-sm text-ink-1">
-        {t('adminSecurity.pageIntro', undefined, locale)}
+      <p className="mt-2 mb-6 text-sm text-ink-1">
+        {t('adminSignIn.pageIntro', undefined, locale)}
       </p>
       {error ? (
         <p className="rounded-md border border-border bg-surface-1 px-4 py-3 text-sm text-ink-0">
           {error}
         </p>
       ) : operatorOnlyForm ? (
-        <SecurityForm initial={state} />
+        <SecurityForm initial={state} issuer={issuer} />
       ) : null}
       {domains ? (
         <div className="mt-8">

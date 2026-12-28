@@ -214,6 +214,8 @@ export class AdminSecurityController {
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
       offlineSessions,
+      // The method this admin's own session came through, or null for a password sign-in.
+      signedInVia: user.signedInVia ?? null,
     };
   }
 

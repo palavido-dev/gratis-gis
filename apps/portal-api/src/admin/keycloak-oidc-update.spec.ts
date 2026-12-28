@@ -41,4 +41,44 @@ describe('KeycloakAdminService.updateOidcProvider', () => {
     const body = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!);
     expect(body.config).toMatchObject({ clientId: 'c2', clientSecret: 'fresh' });
   });
+
+  it('moves the issuer, the signing keys and the sign-out address with a changed Microsoft tenant', async () => {
+    const old = 'https://login.microsoftonline.com/old-tenant';
+    const next = 'https://login.microsoftonline.com/new-tenant';
+    row.config = {
+      clientId: 'c1',
+      clientSecret: '**********',
+      authorizationUrl: `${old}/oauth2/v2.0/authorize`,
+      tokenUrl: `${old}/oauth2/v2.0/token`,
+      issuer: `${old}/v2.0`,
+      jwksUrl: `${old}/discovery/v2.0/keys`,
+      logoutUrl: `${old}/oauth2/v2.0/logout`,
+      userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+    } as never;
+    const { svc, calls } = build();
+    await svc.updateOidcProvider('microsoft', {
+      authorizationUrl: `${next}/oauth2/v2.0/authorize`,
+      tokenUrl: `${next}/oauth2/v2.0/token`,
+      clientSecret: 'fresh',
+    });
+    const cfg = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config;
+    expect(cfg.issuer).toBe(`${next}/v2.0`);
+    expect(cfg.jwksUrl).toBe(`${next}/discovery/v2.0/keys`);
+    expect(cfg.logoutUrl).toBe(`${next}/oauth2/v2.0/logout`);
+    expect(cfg.userInfoUrl).toBe('https://graph.microsoft.com/oidc/userinfo');
+    expect(cfg.clientSecret).toBe('fresh');
+  });
+
+  it('leaves the other addresses alone when the tenant does not change', async () => {
+    row.config = {
+      clientId: 'c1',
+      clientSecret: '**********',
+      authorizationUrl: 'https://login.microsoftonline.com/t/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/t/oauth2/v2.0/token',
+      issuer: 'https://login.microsoftonline.com/t/v2.0',
+    } as never;
+    const { svc, calls } = build();
+    await svc.updateOidcProvider('microsoft', { displayName: 'Work' });
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.issuer).toBe('https://login.microsoftonline.com/t/v2.0');
+  });
 });
