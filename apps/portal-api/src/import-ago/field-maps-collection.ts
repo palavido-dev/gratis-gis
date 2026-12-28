@@ -136,9 +136,11 @@ export async function createFieldMapsCollection(args: {
       const form: FormSchema = { ...conv.form, id: formItem.id };
       await items.update(user, formItem.id, { data: form as unknown as Prisma.InputJsonValue });
       // Each layer keeps its own form. The older map by layer key is filled too, for apps that read only that,
-      // where the first layer with a key sets it.
+      // but only where no other layer has the same key: every layer with the key would show that form.
       layerForms[layerFormRef(layer.dataLayerItemId, layer.layerKey)] = { formItemId: formItem.id };
-      formBindings[layer.layerKey] ??= { formItemId: formItem.id };
+      if (args.layers.filter((l) => l.editable && l.layerKey === layer.layerKey).length === 1) {
+        formBindings[layer.layerKey] = { formItemId: formItem.id };
+      }
       created.push({ portalItemId: formItem.id, portalItemType: 'form', title: formTitle });
     } catch (e) {
       warnings.push(

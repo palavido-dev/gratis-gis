@@ -8517,6 +8517,7 @@ export const ptBR: Partial<CatalogShape> = {
     mapLoading: "Carregando mapa...",
     mapMissing: "O mapa não foi encontrado ou você não tem acesso a ele.",
     formsSharedKey: "Outra camada aqui tem o mesmo nome de camada, então também usa este formulário.",
+    formsNeedsUpdate: "Os telefones precisam da próxima versão do app para usar este formulário.",
   },
   landingSignedIn: {
     publicItemsEmpty: 'Nada foi compartilhado publicamente ainda. Seus mapas e dados estão em Meus itens.',

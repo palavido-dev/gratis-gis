@@ -4052,6 +4052,7 @@ export const en = {
     mapLoading: "Loading map...",
     mapMissing: "The map is missing, or you do not have access to it.",
     formsSharedKey: "Another layer here uses the same layer name, so it uses this form too.",
+    formsNeedsUpdate: "Phones need the next app version to use this form.",
   },
   ownEditWindow: {
     title: 'Editing your own records',

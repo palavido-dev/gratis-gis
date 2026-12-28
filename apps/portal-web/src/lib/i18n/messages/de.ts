@@ -8540,6 +8540,7 @@ export const de: Partial<CatalogShape> = {
     mapLoading: "Karte wird geladen...",
     mapMissing: "Die Karte fehlt oder Sie haben keinen Zugriff darauf.",
     formsSharedKey: "Eine andere Ebene hier hat denselben Ebenennamen und verwendet daher auch dieses Formular.",
+    formsNeedsUpdate: "Telefone brauchen die nächste App-Version, um dieses Formular zu verwenden.",
   },
   landingSignedIn: {
     publicItemsEmpty: 'Noch nichts ist öffentlich freigegeben. Ihre eigenen Karten und Daten finden Sie unter Meine Elemente.',

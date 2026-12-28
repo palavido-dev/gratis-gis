@@ -9,6 +9,7 @@ import type { DataCollectionData, DataCollectionFormBinding, Item } from '@grati
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { withLayerForm } from './layer-form-change';
 import { SavedMark, useSavedFlash } from './saved-mark';
 
 type FormName = { title: string } | 'unavailable';
@@ -120,24 +121,7 @@ export function FormsPanel({
     } catch {
       // Fall back to what this page loaded.
     }
-    const layerForms = { ...(latest.layerForms ?? {}) };
-    const formBindings = { ...(latest.formBindings ?? {}) };
-    const refKey = layerFormRef(layerId, key);
-    // The layer's own entry. "No custom form" is written as an explicit null only where the older entry for
-    // this key would otherwise apply.
-    if (!layerId) {
-      // No layer to name (the page could not list them): only the older entry by key can be changed.
-    } else if (formItemId) layerForms[refKey] = { formItemId };
-    else if (formBindings[key]) layerForms[refKey] = { formItemId: null };
-    else delete layerForms[refKey];
-    // The older map, by layer key, is read by phones that have not updated yet. Where no other layer shares the
-    // key, keep it in step so they show the right form; where one does, leave it as it is (set it only when empty).
-    if (!sharedKeys.has(key)) {
-      if (formItemId) formBindings[key] = { formItemId };
-      else delete formBindings[key];
-    } else if (formItemId && !formBindings[key]) {
-      formBindings[key] = { formItemId };
-    }
+    const { formBindings, layerForms } = withLayerForm(latest, layerId, key, formItemId, sharedKeys.has(key));
     const next = { formBindings, layerForms };
     setSaved(next);
     const res = await patchCollectionData(itemId, {
@@ -187,6 +171,9 @@ export function FormsPanel({
                       : t('collectorAccess.formsFromFields')}
                   </span>
                   <SavedMark show={savedName === r.ref} />
+                  {r.key && sharedKeys.has(r.key) && saved.layerForms?.[layerFormRef(r.id, r.key)]?.formItemId ? (
+                    <span className="mt-0.5 block text-2xs text-muted">{t('collectorAccess.formsNeedsUpdate')}</span>
+                  ) : null}
                   {usesSharedBinding ? (
                     <span className="mt-0.5 block text-2xs text-muted">
                       {t('collectorAccess.formsSharedKey')}

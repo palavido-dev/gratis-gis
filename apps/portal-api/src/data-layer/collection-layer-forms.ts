@@ -6,7 +6,10 @@ import { mapDataLayerRefs, mapLayerRef } from './collection-provenance.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The layer references a collection uses: the ones its map draws, or its targets when it has no map. */
-function usedRefs(data: { mapId?: unknown; targets?: unknown }, mapData: unknown | null): Set<string> | null {
+function usedRefs(
+  data: { mapId?: unknown; targets?: unknown },
+  mapData: unknown | null,
+): Set<string> | null {
   if (typeof data.mapId === 'string' && data.mapId.length > 0) {
     // A map that could not be read says nothing about which layers are used, so nothing is pruned.
     return mapData === null ? null : new Set(mapDataLayerRefs(mapData));
@@ -14,7 +17,8 @@ function usedRefs(data: { mapId?: unknown; targets?: unknown }, mapData: unknown
   const out = new Set<string>();
   for (const t of Array.isArray(data.targets) ? data.targets : []) {
     const o = t as { dataLayerId?: unknown; layerKey?: unknown } | null;
-    if (typeof o?.dataLayerId === 'string') out.add(mapLayerRef(o.dataLayerId, typeof o.layerKey === 'string' ? o.layerKey : undefined));
+    if (typeof o?.dataLayerId === 'string')
+      out.add(mapLayerRef(o.dataLayerId, typeof o.layerKey === 'string' ? o.layerKey : undefined));
   }
   return out;
 }
@@ -36,16 +40,38 @@ export function normalizeLayerForms<T>(nextData: T, mapData: unknown | null): T 
   const kept: Record<string, { formItemId: string | null }> = {};
   for (const [ref, v] of Object.entries(forms as Record<string, unknown>)) {
     const [layerId, key = ''] = ref.split('|');
+    // A layer with no layer key (a v1 or v2 layer item) has the reference "<id>|", which is refused: such a layer
+    // keeps using `formBindings`, which is keyed by layer key alone.
     if (!layerId || !UUID.test(layerId) || key.length === 0) {
       throw new BadRequestException(`layerForms key "${ref}" is not a layer reference.`);
     }
     const id = (v as { formItemId?: unknown } | null)?.formItemId;
     if (!(id === null || (typeof id === 'string' && UUID.test(id)))) {
-      throw new BadRequestException(`layerForms entry "${ref}" needs a form id, or null for no custom form.`);
+      throw new BadRequestException(
+        `layerForms entry "${ref}" needs a form id, or null for no custom form.`,
+      );
     }
     if (used && !used.has(ref)) continue;
     kept[ref] = { formItemId: id };
   }
   const { layerForms: _drop, ...rest } = data;
-  return (Object.keys(kept).length > 0 ? { ...rest, layerForms: kept } : rest) as unknown as T;
+  // A key that only one used layer has is no longer shared: line the older entry by key up with that layer's
+  // own entry, so a phone that reads only the older entry shows the same form (none, for an explicit null).
+  let formBindings = rest.formBindings as Record<string, unknown> | undefined;
+  if (used && formBindings && typeof formBindings === 'object') {
+    const perKey = new Map<string, string[]>();
+    for (const ref of used) {
+      const k = ref.split('|')[1] ?? '';
+      if (k) perKey.set(k, [...(perKey.get(k) ?? []), ref]);
+    }
+    for (const [k, refs] of perKey) {
+      const own = refs.length === 1 ? kept[refs[0]!] : undefined;
+      if (!own) continue;
+      formBindings = { ...formBindings };
+      if (own.formItemId) formBindings[k] = { formItemId: own.formItemId };
+      else delete formBindings[k];
+    }
+  }
+  const out = formBindings === undefined ? rest : { ...rest, formBindings };
+  return (Object.keys(kept).length > 0 ? { ...out, layerForms: kept } : out) as unknown as T;
 }

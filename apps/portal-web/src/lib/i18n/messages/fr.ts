@@ -8529,6 +8529,7 @@ export const fr: Partial<CatalogShape> = {
     mapLoading: "Chargement de la carte...",
     mapMissing: "La carte est introuvable ou vous n'y avez pas accès.",
     formsSharedKey: "Une autre couche ici porte le même nom de couche et utilise donc aussi ce formulaire.",
+    formsNeedsUpdate: "Les téléphones ont besoin de la prochaine version de l'app pour utiliser ce formulaire.",
   },
   landingSignedIn: {
     publicItemsEmpty: 'Rien n\'est encore partagé publiquement. Vos cartes et données se trouvent dans Mes éléments.',
