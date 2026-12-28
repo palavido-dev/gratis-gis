@@ -533,6 +533,14 @@ final class FieldDatabase {
         }
     }
 
+    /// The collection's own records: not the rows kept for its pick questions (they have no layer row).
+    func ownFeatureCount(collectionId: String) async throws -> Int {
+        try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM feature f WHERE f.collectionId = ? AND EXISTS (SELECT 1 FROM layer l WHERE l.collectionId = f.collectionId AND l.dataLayerId = f.dataLayerId AND l.layerKey = f.layerKey)",
+                             arguments: [collectionId]) ?? 0
+        }
+    }
+
     func deleteFeatures(collectionId: String) async throws {
         try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
     }

@@ -11,6 +11,9 @@ protocol DownloadAPI: AnyObject, RuleListAPI {
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
     func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead
     func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
+    /// The head and the change pages that also carry the access fingerprint (for a layer read by the person's own access).
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
     func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
     func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
                                 onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
@@ -24,6 +27,14 @@ protocol DownloadAPI: AnyObject, RuleListAPI {
 }
 
 extension DownloadAPI {
+    /// A source with no fingerprint to give (test doubles do not need to answer): the layer then reads as having none.
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        try await layerHeadVersion(dataLayerId: dataLayerId, layerKey: layerKey)
+    }
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        try await layerDelta(dataLayerId: dataLayerId, layerKey: layerKey, since: since, limit: limit, after: after, bbox: bbox)
+    }
+
     /// A source with no rule lists to give (test doubles do not need to answer).
     func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer { RuleListsAnswer(lists: [:], timeZone: nil) }
 
@@ -368,14 +379,20 @@ final class OfflineDownloader {
                 let pulled: (LayerRecord, Int)
                 if let have = layer.syncVersion {
                     do {
-                        pulled = try await pullLayerDelta(collectionId: collectionId, layer: layer, sinceStart: have, cachedAt: runStamp, bbox: nil)
+                        pulled = try await pullLayerDelta(collectionId: collectionId, layer: layer, sinceStart: have, cachedAt: runStamp, bbox: nil, access: true)
                     } catch {
                         try Task.checkCancellation()
                         guard DownloadRules.shouldFallbackToFull(error) else { throw error }
-                        pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false)
+                        pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: Int(PickSources.largeFeatures))
                     }
                 } else {
-                    pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false)
+                    pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: Int(PickSources.largeFeatures))
+                }
+                // A layer that grew past the limit since the last read goes too.
+                let held = (try? await db.featureCount(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)) ?? 0
+                if Int64(held) > PickSources.largeFeatures {
+                    try await db.deleteFeatures(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)
+                    throw TooLargeToKeep(atLeast: held)
                 }
                 src.syncVersion = pulled.0.syncVersion
                 src.syncBboxJson = nil
@@ -384,9 +401,20 @@ final class OfflineDownloader {
                 kept.append(src)
             } catch {
                 try Task.checkCancellation()
-                shortfall("pick source \(w.dataLayerId.prefix(8)): \(AppModel.describe(error))")
-                // This time's read failed: what was kept stays as it was.
-                if let before { kept.append(before) }
+                let dropKey = before?.layerKey ?? w.layerKey
+                if error is TooLargeToKeep {
+                    // Counted while reading: too big to keep, and nothing of it left (the older copy is gone too).
+                    let label = before.flatMap { $0.label.isEmpty ? nil : $0.label } ?? String(w.dataLayerId.prefix(8))
+                    shortfall("\(label): more than \(PickSources.largeFeatures) features is more than a phone keeps for a pick list; it is searched on the portal when online")
+                } else if DownloadRules.noLongerReadable(error) {
+                    // Unshared, access removed, or deleted: the rows go now (they were read under access the person no longer has).
+                    if let dropKey { try await db.deleteFeatures(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: dropKey) }
+                    shortfall("pick source \(w.dataLayerId.prefix(8)): no longer available to you")
+                } else {
+                    // No signal, or the server failed: what was kept stays as it was.
+                    shortfall("pick source \(w.dataLayerId.prefix(8)): \(AppModel.describe(error))")
+                    if let before { kept.append(before) }
+                }
             }
         }
         try await db.upsert(PickSources.record(collectionId: collectionId, sources: kept, now: runStamp))
@@ -538,7 +566,7 @@ final class OfflineDownloader {
     /// transaction). Each truncated page names its last row in `nextSince` / `nextAfter`; the engine's
     /// `sync.deltaNext` decides the next request, so a write batch larger than a page arrives whole. Stopping
     /// early stores the last version applied completely, never a cursor past rows not yet applied.
-    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?, access: Bool = false) async throws -> (LayerRecord, Int) {
         var since = sinceStart
         var after: String?
         var applied = 0
@@ -548,12 +576,18 @@ final class OfflineDownloader {
             return n
         }
         for _ in 0..<100 {
-            let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
-                                                limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            let body = access
+                ? try await api.layerDeltaWithAccess(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                                     limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+                : try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                           limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
             // A table under an area-limited share: parents entering or leaving the area (or an edited share
             // area) change no row of it, so a delta cannot show them. The server says which parents are
             // visible; when that is not what this copy was pulled for, pull the table whole.
-            if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
+            if access {
+                // A layer read by the person's own access: a missing or different fingerprint means rows may have left their reach.
+                if DownloadRules.accessChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.accessFingerprint) { throw DeltaStalled() }
+            } else if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
             try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
@@ -593,8 +627,10 @@ final class OfflineDownloader {
     /// first page's `asOf`). Each page is written as it arrives under a stamp of its own, and
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
-    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?, withCollection: Bool = true) async throws -> (LayerRecord, Int) {
-        let head = try await seedCursor(layer)
+    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?, withCollection: Bool = true,
+                                 maxRows: Int? = nil) async throws -> (LayerRecord, Int) {
+        let access = !withCollection
+        let head = try await seedCursor(layer, access: access)
         let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
         var written = 0
@@ -614,6 +650,11 @@ final class OfflineDownloader {
             }
             if !rows.isEmpty { try await db.insertFeatures(rows) }
             written += rows.count
+            // A pick source that passes the most a phone keeps: what was written is removed and nothing of it stays.
+            if let maxRows, written > maxRows {
+                try await db.deleteFeatures(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                throw TooLargeToKeep(atLeast: written)
+            }
             if at == nil { at = body["asOf"]?.stringValue }
             // A repeated cursor would loop forever; treat it as the end.
             guard let next = body["nextCursor"]?.stringValue, seen.insert(next).inserted else { break }
@@ -623,13 +664,16 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = seeded
         updated.syncBboxJson = DownloadRules.encodeBox(bbox)
-        updated.syncClipFingerprint = head?.clipFingerprint
+        updated.syncClipFingerprint = access ? head?.accessFingerprint : head?.clipFingerprint
         return (updated, written)
     }
 
     /// Nil when the endpoint is unavailable, so the next run pulls in full again.
-    private func seedCursor(_ layer: LayerRecord) async throws -> LayerHead? {
-        do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
+    private func seedCursor(_ layer: LayerRecord, access: Bool = false) async throws -> LayerHead? {
+        do {
+            return access ? try await api.layerHeadWithAccess(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                          : try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        }
         catch {
             if Task.isCancelled { throw CancellationError() }
             return nil
@@ -787,3 +831,6 @@ extension Optional {
         return try await transform(value)
     }
 }
+
+/// A pick source read past the most a phone keeps; nothing of it is left behind.
+struct TooLargeToKeep: Error { let atLeast: Int }

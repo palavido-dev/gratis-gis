@@ -533,13 +533,19 @@ class OfflineDownloader(
         val have = layer.syncVersion
         val pulled = if (have != null) {
           try {
-            pullLayerDelta(collectionId, layer, have, now, null)
+            pullLayerDelta(collectionId, layer, have, now, null, access = true)
           } catch (t: Throwable) {
             rethrowIfCancelled()
-            if (OfflineDownloadRules.shouldFallbackToFull(t)) pullFullAndSeed(collectionId, layer, now, null, withCollection = false) else throw t
+            if (OfflineDownloadRules.shouldFallbackToFull(t)) pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = PickSources.LARGE_FEATURES) else throw t
           }
         } else {
-          pullFullAndSeed(collectionId, layer, now, null, withCollection = false)
+          pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = PickSources.LARGE_FEATURES)
+        }
+        // A layer that grew past the limit since the last read goes too.
+        val held = db.features().countForLayer(collectionId, w.dataLayerId, subId).toLong()
+        if (held > PickSources.LARGE_FEATURES) {
+          db.features().deleteForLayer(collectionId, w.dataLayerId, subId)
+          throw TooLargeToKeep(held)
         }
         src = src.copy(
           syncVersion = pulled.layer.syncVersion, syncBboxJson = null, syncClipFingerprint = pulled.layer.syncClipFingerprint,
@@ -548,9 +554,24 @@ class OfflineDownloader(
         kept += src
       } catch (t: Throwable) {
         rethrowIfCancelled()
-        shortfalls += "pick source ${w.dataLayerId.take(8)}: ${t.message}"
-        // This time's read failed: what was kept stays as it was.
-        if (before != null) kept += before
+        val dropKey = before?.layerKey ?: w.layerKey
+        when {
+          t is TooLargeToKeep -> {
+            // Counted while reading: too big to keep, and nothing of it left (the older copy is gone too).
+            val label = before?.label?.takeIf { it.isNotBlank() } ?: w.dataLayerId.take(8)
+            shortfalls += "$label: more than ${PickSources.LARGE_FEATURES} features is more than a phone keeps for a pick list; it is searched on the portal when online"
+          }
+          OfflineDownloadRules.noLongerReadable(t) -> {
+            // Unshared, access removed, or deleted: the rows go now (they were read under access the person no longer has).
+            if (dropKey != null) db.features().deleteForLayer(collectionId, w.dataLayerId, dropKey)
+            shortfalls += "pick source ${w.dataLayerId.take(8)}: no longer available to you"
+          }
+          else -> {
+            // No signal, or the server failed: what was kept stays as it was.
+            shortfalls += "pick source ${w.dataLayerId.take(8)}: ${t.message}"
+            if (before != null) kept += before
+          }
+        }
         emit(progress.copy(shortfalls = shortfalls.toList()))
       }
     }
@@ -775,6 +796,8 @@ class OfflineDownloader(
     sinceStart: Long,
     cachedAt: String,
     bbox: Box?,
+    /** True for a pick source: the access fingerprint is asked for and kept (see [PickSources]). */
+    access: Boolean = false,
   ): LayerPull {
     var since = sinceStart
     var after: String? = null
@@ -788,12 +811,16 @@ class OfflineDownloader(
         LayerDeltaApply.DELTA_PAGE_LIMIT,
         after,
         bbox,
+        access,
       )
       // A table under an area-limited share: parents entering or leaving the
       // area (or an edited share area) change no row of it, so a delta
       // cannot show them. The server says which parents are visible; when
       // that is not what this copy was pulled for, pull the table whole.
-      if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
+      if (access) {
+        // A layer read by the person's own access: a missing or different fingerprint means rows may have left their reach.
+        if (OfflineDownloadRules.accessChanged(layer.syncClipFingerprint, body.accessFingerprint)) throw DeltaStalled()
+      } else if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
         collectionId,
@@ -887,8 +914,11 @@ class OfflineDownloader(
     bbox: Box?,
     /** False for a layer that is not one of the collection's own (a pick question's source): no collection header. */
     withCollection: Boolean = true,
+    /** A pick source stops at this many rows (it is then too big to keep): what was written is removed and [TooLargeToKeep] thrown. */
+    maxRows: Long? = null,
   ): LayerPull {
-    val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val access = !withCollection
+    val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey, access)
     val seeded = head?.syncVersion
     val stamp = OfflineDownloadRules.fullPullStamp(Instant.now(), now)
     var written = 0
@@ -917,6 +947,10 @@ class OfflineDownloader(
       }
       if (rows.isNotEmpty()) db.features().insertAll(rows)
       written += rows.size
+      if (maxRows != null && written > maxRows) {
+        db.features().deleteForLayer(collectionId, layer.dataLayerId, layer.layerKey)
+        throw TooLargeToKeep(written.toLong())
+      }
       if (at == null) at = (body["asOf"] as? JsonPrimitive)?.contentOrNull
       val next = (body["nextCursor"] as? JsonPrimitive)?.contentOrNull
       // A repeated cursor would loop forever; treat it as the end.
@@ -924,7 +958,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = head?.clipFingerprint), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = if (access) head?.accessFingerprint else head?.clipFingerprint), written)
   }
 
   /**
@@ -932,9 +966,9 @@ class OfflineDownloader(
    * full pull. Null when the endpoint is unavailable so the next run
    * retries a full pull + seed.
    */
-  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): LayerDeltaResponse? =
+  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String, access: Boolean = false): LayerDeltaResponse? =
     try {
-      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1)
+      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1, access = access)
     } catch (_: Throwable) {
       rethrowIfCancelled()
       null
@@ -1126,3 +1160,6 @@ class OfflineDownloader(
     return "synth:" + h.toString(16).padStart(8, '0')
   }
 }
+
+/** A pick source read past the most a phone keeps; nothing of it is left behind. */
+internal class TooLargeToKeep(val atLeast: Long) : IllegalStateException("layer has more than $atLeast features")

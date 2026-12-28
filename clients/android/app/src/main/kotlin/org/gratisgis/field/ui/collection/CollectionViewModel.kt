@@ -143,7 +143,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           layers = layers.map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           layerSpecs = specs,
           choiceLabels = if (own) runCatching { org.gratisgis.field.ui.recent.ChoiceLabels.forLayers(app, id, specs) }.getOrDefault(emptyMap()) else emptyMap(),
-          featureCount = if (own) app.db.features().countForCollection(id) else 0,
+          featureCount = if (own) app.db.features().countOwnForCollection(id) else 0,
           downloadedAt = if (own) stored?.downloadedAt else null,
           drafts = if (scope == null) emptyList()
           else app.db.drafts().forCollection(id).filter { d ->

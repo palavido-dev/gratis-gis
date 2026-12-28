@@ -38,7 +38,7 @@ final class DownloadModel: ObservableObject {
             return
         }
         let layers = (try? await db.layerCount(collectionId: collectionId)) ?? 0
-        let features = (try? await db.featureCount(collectionId: collectionId)) ?? 0
+        let features = (try? await db.ownFeatureCount(collectionId: collectionId)) ?? 0
         local = Local(layers: layers, features: features, downloadedAt: row.downloadedAt)
     }
 

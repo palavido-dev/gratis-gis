@@ -103,4 +103,15 @@ class FeatureWritesTest {
     third.close()
     context.deleteDatabase(name)
   }
+
+  @Test
+  fun theCollectionsOwnCountLeavesOutRowsKeptForPickQuestions() = runBlocking {
+    db.layers().upsertAll(listOf(LayerEntity("c1", "dl1", "points", "Points", "Point", "[]", "h", "all-rows", true, null)))
+    db.features().insertAll(
+      listOf(row("{}"), FeatureEntity("c1", "dl1", "points", "f2", "{}", "2026-12-05T04:30:00Z")) +
+        (0 until 3).map { FeatureEntity("c1", "other", "points", "x$it", "{}", "2026-12-05T04:30:00Z") },
+    )
+    assertEquals(2, db.features().countOwnForCollection("c1"))
+    assertEquals(5, db.features().countForCollection("c1"))
+  }
 }

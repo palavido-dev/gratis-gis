@@ -409,7 +409,7 @@ final class AppModel: ObservableObject {
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
-                return try? await self.database.featureCount(collectionId: collectionId)
+                return try? await self.database.ownFeatureCount(collectionId: collectionId)
             })
         phoneAreaModels[collectionId] = model
         return model

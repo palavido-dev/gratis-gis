@@ -106,7 +106,7 @@ fun OfflineAreasScreen(
       summary = DataSummary(
         downloadedAt = row?.downloadedAt,
         layers = if (row != null) environment.db.layers().forCollection(id).size else 0,
-        features = if (row != null) environment.db.features().countForCollection(id) else 0,
+        features = if (row != null) environment.db.features().countOwnForCollection(id) else 0,
       )
     }
     val client = environment.portal()

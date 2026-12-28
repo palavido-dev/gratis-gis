@@ -131,6 +131,21 @@ internal object OfflineDownloadRules {
   fun clipChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
     storedFingerprint != serverFingerprint
 
+  /**
+   * For a layer read by the person's own access (a pick source): true when a delta may not be trusted because what the
+   * person may read could have narrowed. A delta only reports changed rows, so a row that left their reach never comes
+   * back as a delete; the server's access fingerprint says so. A server that sends none cannot say, so the layer is read whole.
+   */
+  fun accessChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
+    serverFingerprint == null || serverFingerprint != storedFingerprint
+
+  /**
+   * True for an answer that says this person may not read the layer (now), or that it is gone: its kept rows must go.
+   * A 401 is only an expired sign-in, and a network or server failure says nothing about access: those keep the copy.
+   */
+  fun noLongerReadable(t: Throwable): Boolean =
+    t is PortalError.NotFound || (t is PortalError.Auth && t.status == 403 && t.code != "org_read_only")
+
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }
 
