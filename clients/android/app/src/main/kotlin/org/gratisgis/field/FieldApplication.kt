@@ -723,10 +723,10 @@ class FieldApplication : Application() {
     if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
 
-  /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   /** Set when the portal said the person's provider sign-in ended and the phone signed them out; the sign-in screen says so once. */
   val providerSignInEnded = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+  /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
     pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
