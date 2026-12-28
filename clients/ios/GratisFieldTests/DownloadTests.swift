@@ -212,7 +212,9 @@ final class DownloadTests: XCTestCase {
         api.access = CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl1", layerKey: "pts", canAdd: false, canEdit: true, canDelete: false, editRows: "all")])
         _ = try await downloader(api, db).download(collection, scope: scope) { _ in }
         let layers = try await db.layers(collectionId: "c1")
-        XCTAssertFalse(layers[0].addable, "no Collect where the account may not add")
+        XCTAssertTrue(layers[0].addable, "the row keeps the layer's own setting; this person's answer is laid over it when read")
+        let seen = await CollectionFieldAccess.lowerAdd(db: db, collectionId: "c1", scope: scope, layers: layers)
+        XCTAssertFalse(seen[0].addable, "no Collect where the account may not add")
         let kept = CollectionFieldAccess.decode(try await db.form(id: CollectionFieldAccess.key("c1", scope: scope)))
         XCTAssertEqual(kept?.entry(dataLayerId: "dl1", layerKey: "pts")?.canEdit, true, "kept for the details sheet")
     }

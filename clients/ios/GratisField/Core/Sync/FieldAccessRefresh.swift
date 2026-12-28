@@ -46,7 +46,8 @@ enum FieldAccessRefresh {
             group.cancelAll()
             return first
         }
-        guard let access = accessToKeep(reply) else { return false }
+        // A check that finished only because it was cancelled (the overall limit ran out) keeps nothing.
+        guard !Task.isCancelled, let access = accessToKeep(reply) else { return false }
         do { try await keep(access) } catch { return false }
         return true
     }
