@@ -511,12 +511,16 @@ function update(
  * only manages queue state. Errors per row don't abort the drain --
  * the failed row stays queued for the next attempt.
  *
+ * A response the server refused is left alone unless `retryRefused` is set
+ * (the "Try again" button).
+ *
  * Returns counts so the caller can update the UI.
  */
 export async function drain(
   formId: string,
   currentUserId: string | null,
   send: (s: QueuedSubmission) => Promise<void>,
+  opts: { retryRefused?: boolean } = {},
 ): Promise<{ sent: number; failed: number; remaining: number }> {
   try {
     await pruneSent();
@@ -524,7 +528,15 @@ export async function drain(
     /* housekeeping only */
   }
   const all = await listSendable(currentUserId);
-  const mine = all.filter((r) => r.formId === formId && r.status !== 'sent');
+  // A response the server really refused is not sent again by itself: it
+  // would go back every time the page opens, photos included, and get the
+  // same answer. Only an explicit "Try again" (retryRefused) includes it.
+  const mine = all.filter(
+    (r) =>
+      r.formId === formId &&
+      r.status !== 'sent' &&
+      (opts.retryRefused === true || effectiveStatus(r) !== 'failed'),
+  );
   let sent = 0;
   let failed = 0;
   for (const row of mine) {

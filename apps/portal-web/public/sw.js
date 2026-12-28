@@ -1439,10 +1439,10 @@ async function drainFormsQueue() {
           },
         );
         // The server upserts on (formId, clientId), so a duplicate
-        // send (the page drain raced us) comes back 2xx. 409 is kept
-        // as a defensive alias for "already accepted". Only the API's
-        // own answer (it carries the stored id) counts as accepted.
-        let accepted = res.status === 409;
+        // send (the page drain raced us) comes back 2xx. Only the API's
+        // own answer (it carries the stored id) counts as accepted; a
+        // 409 is a refusal, as it is for the page (classifySendStatus).
+        let accepted = false;
         if (res.ok) {
           const answer = await res.json().catch(() => null);
           accepted = !!answer && typeof answer.id === 'string';

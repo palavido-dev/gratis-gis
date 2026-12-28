@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 
 import { getQueuedRow, markFailed, queueSubmission, resetFormOfflineDbForTests } from './form-offline';
+import { REFUSAL_REASONS, STATUS_CLASSES, WAITING_REASONS } from './form-send-rules.fixtures';
 import { setOfflineIdentity } from './offline-store';
 
 const SW_SOURCE = readFileSync(
@@ -235,5 +236,50 @@ describe('sw.js drainFormsQueue follows the page rules', () => {
     for (const [, init] of posts()) {
       expect(Object.keys(JSON.parse(String(init?.body)))).not.toContain('utcOffsetMinutes');
     }
+  });
+});
+
+describe('sw.js against the shared send rules', () => {
+  it('answers every status the way the page does', async () => {
+    for (const [status, kind] of STATUS_CLASSES) {
+      const row = await queued({ s: status });
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue(
+        kind === 'ok'
+          ? new Response('{"id":"s1","created":true}', { status })
+          : new Response('{"message":"no"}', { status }),
+      );
+      await runSync();
+      const after = await getQueuedRow(row.clientId);
+      const got = after!.status === 'sent' ? 'ok' : after!.needsSignIn ? 'signin' : after!.status === 'queued' ? 'retry' : 'refused';
+      expect([status, got]).toEqual([status, kind]);
+    }
+  });
+
+  it('sends again exactly the stored failures the page treats as waiting', async () => {
+    const waiting = new Map<string, string>();
+    for (const [i, reason] of WAITING_REASONS.entries()) {
+      const row = await queued({ w: i });
+      await markFailed(row.clientId, reason);
+      waiting.set(row.clientId, reason);
+    }
+    const refused = new Set<string>();
+    for (const [i, reason] of REFUSAL_REASONS.entries()) {
+      const row = await queued({ r: i });
+      await markFailed(row.clientId, reason ?? '');
+      refused.add(row.clientId);
+    }
+    fetchMock.mockImplementation(async () => OK());
+    await runSync();
+    const sentIds = new Set(posts().map(([, init]) => JSON.parse(String(init?.body)).clientId as string));
+    expect(sentIds).toEqual(new Set(waiting.keys()));
+    for (const id of refused) expect(sentIds.has(id)).toBe(false);
+  });
+
+  it('does not treat a 409 as already accepted', async () => {
+    const row = await queued({ c: 1 });
+    fetchMock.mockResolvedValue(new Response('{"message":"conflict"}', { status: 409 }));
+    await runSync();
+    expect(await getQueuedRow(row.clientId)).toMatchObject({ status: 'failed', lastError: '409 conflict' });
   });
 });
