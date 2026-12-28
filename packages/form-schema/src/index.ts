@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, bufferLockProblem, bufferLockedMeters, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
+import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, bufferLockProblem, bufferLockedMeters, isLegacyPointList, lineStringProblem, polygonProblem, routeProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
@@ -27,13 +27,20 @@ export {
   pointProblem,
   polygonAreaSquareMeters,
   polygonProblem,
+  MAX_ROUTE_STOPS,
+  MIN_ROUTE_STOPS,
+  MIN_ROUTE_STOP_GAP_M,
+  ROUTE_PROFILES,
   ringAreaSquareMeters,
   roundCoord,
+  routeProblem,
+  routeProfileOf,
   withoutServerOwnedKeys,
   type MapMeasureSystem,
   type MapPhraseLabels,
   type MapPhraseOptions,
   type MapQuestionType,
+  type RouteProfile,
 } from './map-answers';
 /**
  * Form schema for the Data Collection workflow (#131).
@@ -867,7 +874,12 @@ interface RouteQuestion extends QuestionBase {
    * OSRM / Valhalla profile vocabulary so the runtime can pass it
    * through without translation.
    */
-  profile?: 'driving' | 'walking' | 'cycling' | 'truck';
+  profile?: 'auto' | 'pedestrian' | 'bicycle' | 'driving' | 'walking' | 'cycling' | 'truck';
+  /**
+   * The travel modes a person may choose between, in the order shown. Absent or empty: all of auto, pedestrian and
+   * bicycle that the portal's routing offers. A mode the portal cannot route is left out when the form is filled in.
+   */
+  profiles?: Array<'auto' | 'pedestrian' | 'bicycle'>;
   /** Minimum waypoints (default 2 = origin + destination). */
   minWaypoints?: number;
   /** Maximum waypoints (soft cap; default 10). */
@@ -2466,23 +2478,7 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'route': {
-      const min = q.minWaypoints ?? 2;
-      const max = q.maxWaypoints ?? 10;
-      if (
-        typeof value !== 'object' ||
-        value === null ||
-        Array.isArray(value) ||
-        !Array.isArray((value as { waypoints?: unknown }).waypoints)
-      ) {
-        return `Pick at least ${min} stops on the map.`;
-      }
-      const wps = (value as { waypoints: unknown[] }).waypoints;
-      if (wps.length < min) return `Pick at least ${min} stops on the map.`;
-      if (wps.length > max) return `At most ${max} stops allowed.`;
-      for (const wp of wps) {
-        if (!isLonLat(wp)) return 'Each stop must be a [lon, lat] pair.';
-      }
-      return null;
+      return routeProblem(value, { min: q.minWaypoints, max: q.maxWaypoints, profiles: q.profiles });
     }
     case 'area-buffer': {
       if (

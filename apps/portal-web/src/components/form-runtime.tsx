@@ -64,8 +64,11 @@ import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
 import { PickFeaturePicker } from '@/components/form-inputs/pick-feature-picker';
 import { BufferMapPicker } from './form-inputs/buffer-map-picker';
+import { RouteMapPicker } from './form-inputs/route-map-picker';
 import { ShapeMapPicker } from './form-inputs/shape-map-picker';
 import { bufferMax, bufferStart } from '@/lib/buffer-draw';
+import { offeredProfiles, routeMax, routeMin, startProfile as routeStartProfile } from '@/lib/route-draw';
+import { fetchTravelAvailable } from '@/lib/travel-time';
 import { SignatureInput } from './form-inputs/signature-input';
 import { useFormat } from '@/lib/i18n/format';
 import {
@@ -1291,12 +1294,7 @@ function Input({
     case 'pick-feature':
       return <PickFeatureInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'route':
-      return (
-        <div className="rounded-md border border-dashed border-border bg-surface-2/30 p-4 text-center text-xs text-muted">
-          This kind of answer cannot be collected yet, so you can leave
-          it blank and still submit.
-        </div>
-      );
+      return <RouteInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'rating': {
       const max = q.max ?? 5;
       const cur = typeof value === 'number' ? value : 0;
@@ -2973,6 +2971,121 @@ function BufferInput({
       maxMeters={max}
       lockDistance={q.lockDistance === true}
       lockedMeters={bufferLockedMeters(q)}
+      locate={locate}
+    />
+  );
+}
+
+/** A route: numbered stops and a way of travelling, with the map to plan it on (the portal draws the stored line). */
+function RouteInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'route' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  // Whether the portal can draw road routes: when it cannot, the stops are kept and shown as straight lines.
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const ac = new AbortController();
+    void fetchTravelAvailable(ac.signal).then(setAvailable);
+    return () => ac.abort();
+  }, []);
+  const max = routeMax(q.maxWaypoints);
+  const min = routeMin(q.minWaypoints, max);
+  const offered = offeredProfiles(q.profiles, available ? ['auto', 'pedestrian', 'bicycle'] : []);
+  // With no routing the way of travelling does not matter yet, but the choice is kept for when the line is drawn.
+  const choices = offered.length > 0 ? offered : offeredProfiles(q.profiles, ['auto', 'pedestrian', 'bicycle']);
+  const labels = {
+    mapLabel: t('routeInput.map'),
+    hint: t('routeInput.hint'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('routeInput.useLocation'),
+    setCenter: t('routeInput.setCenter'),
+    offline: t('routeInput.offline'),
+    noStops: t('routeInput.noStops'),
+    mapFailed: t('shapeInput.mapFailed'),
+    unreadable: t('routeInput.unreadable'),
+    stop: (n: number) => t('routeInput.stop', { n }),
+    moveUp: (n: number) => t('routeInput.moveUp', { n }),
+    moveDown: (n: number) => t('routeInput.moveDown', { n }),
+    remove: (n: number) => t('routeInput.remove', { n }),
+    travelBy: t('routeInput.travelBy'),
+    profile: (p: 'auto' | 'pedestrian' | 'bicycle') => t(`routeInput.${p}`),
+    preview: t('routeInput.preview'),
+    previewing: t('routeInput.previewing'),
+    previewFailed: t('routeInput.previewFailed'),
+    roadFigures: (distance: string, time: string) => t('routeInput.roadFigures', { distance, time }),
+    straightFigures: (distance: string) => t('routeInput.straightFigures', { distance }),
+    stateEngine: t('routeInput.stateEngine'),
+    statePending: t('routeInput.statePending'),
+    stateStraight: t('routeInput.stateStraight'),
+    drawnOnSave: t('routeInput.drawnOnSave'),
+    tooMany: (n: number) => t('routeInput.tooMany', { max: n }),
+    accuracy: (a: string) => t('routeInput.accuracy', { accuracy: a }),
+    minutes: (n: number) => t('routeInput.minutes', { n }),
+    hours: (h: number, m: number) => t('routeInput.hours', { h, m }),
+  };
+  const preview = available
+    ? async (state: { stops: Array<[number, number]>; profile: string }) => {
+        const res = await fetch('/api/portal/routing/route', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ waypoints: state.stops, profile: state.profile }),
+        });
+        if (!res.ok) {
+          let message = '';
+          try {
+            message = String(((await res.json()) as { message?: unknown }).message ?? '');
+          } catch {
+            // The answer was not JSON: the caller says it in its own words.
+          }
+          throw new Error(res.status === 403 || res.status === 422 || res.status === 400 ? message : '');
+        }
+        const body = (await res.json()) as { geometry?: { coordinates?: unknown }; distanceMeters?: unknown; durationSec?: unknown };
+        const coordinates = body.geometry?.coordinates;
+        if (!Array.isArray(coordinates) || typeof body.distanceMeters !== 'number' || typeof body.durationSec !== 'number') throw new Error('');
+        return { coordinates: coordinates as Array<[number, number]>, meters: body.distanceMeters, seconds: body.durationSec };
+      }
+    : null;
+  const locate = (): Promise<{ point: [number, number]; accuracyM?: number }> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ point: [pos.coords.longitude, pos.coords.latitude], accuracyM: pos.coords.accuracy }),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <RouteMapPicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      min={min}
+      max={max}
+      offered={choices}
+      startProfile={routeStartProfile(q.profile, choices)}
+      preview={preview}
       locate={locate}
     />
   );

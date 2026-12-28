@@ -107,3 +107,44 @@ describe('a pick-a-feature question on the web form', () => {
     expect(html).not.toContain('Search features');
   });
 });
+
+describe('a route on the web form', () => {
+  const routeForm = {
+    id: 'f',
+    schemaVersion: 1,
+    title: 'Trip',
+    questions: [{ id: 'trip', type: 'route', label: 'Trip', maxWaypoints: 4 }],
+  } as unknown as FormSchema;
+  const stops = [[-122.4, 37.77], [-122.41, 37.78], [-122.42, 37.79]];
+  const render = (value: unknown) => renderToString(<FormRuntime form={routeForm} initial={{ trip: value }} onSubmit={async () => {}} />);
+
+  it('draws a map and no longer says it cannot be collected', () => {
+    const html = render(undefined);
+    expect(html).toContain('aria-label="Map for planning a route"');
+    expect(html).not.toContain('cannot be collected yet');
+    expect(html).toContain('No stops yet');
+    expect(html).toContain('Add stop at centre');
+  });
+
+  it('numbers the stops and says the lines between them are straight until the portal draws the road', () => {
+    const html = render({ waypoints: stops, profile: 'auto' });
+    expect(html).toContain('Stop 1');
+    expect(html).toContain('Stop 3');
+    expect(html).toContain('Straight lines between the stops');
+    expect(html).toContain('The road route is drawn when the record is saved.');
+    expect(html).toContain('Move stop 2 later');
+  });
+
+  it('says what the portal recorded about a saved line', () => {
+    const drawn = render({ waypoints: stops, profile: 'auto', routeState: 'engine', distanceMeters: 4200, durationSec: 780, geometry: { type: 'LineString', coordinates: stops } });
+    expect(drawn).toContain('Road route: 4.20 km, about 13 min');
+    const pending = render({ waypoints: stops, profile: 'auto', routeState: 'pending' });
+    expect(pending).toContain('still being drawn');
+    const straight = render({ waypoints: stops, profile: 'auto', routeState: 'straight' });
+    expect(straight).toContain('No road route could be drawn');
+  });
+
+  it('keeps an answer it cannot read and says so', () => {
+    expect(render({ waypoints: [], profile: 'auto' })).toContain("The saved route can&#x27;t be shown here");
+  });
+});
