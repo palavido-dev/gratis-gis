@@ -466,16 +466,33 @@ def main() -> int:
     # provider account that carries an existing person's email gets Keycloak's "account already
     # exists" page. It is not linked silently and never gets that person's account.
     set_upstream_verified("carol-up", False)
-    gc_result = sign_in_claims("carol-up")
+    page: dict = {}
+    try:
+        gc.sign_in_via_corp(username="carol-up", password="carol-up-pass", page_out=page)
+        issued = True
+    except SystemExit:
+        issued = False
+    body = page.get("body", "")
+    low = body.lower()
+    trace = " | ".join(page.get("trace", []))
+    # What Keycloak shows at the linking step, as the page itself says it:
+    #  - the plain sign-in page has an editable username and no "restart login" link;
+    #  - the linking step has the existing username filled in and read-only, a "Restart login"
+    #    link (id="reset-login") and a line about authenticating to link the account.
+    restart_link = 'id="reset-login"' in body
+    username_fixed = (
+        bool(re.search(r'<input[^>]+id="username"[^>]*(readonly|disabled)', body, re.I))
+        or bool(re.search(r'id="kc-(attempted-)?username"[^>]*>[^<]*carol', body, re.I))
+    ) and "carol" in low
+    link_line = "link your account" in low or "authenticate to link" in low
+    already_exists = "already exists" in low
+    print(f"note 5 page: already_exists={already_exists} restart_link={restart_link} username_fixed={username_fixed} link_line={link_line}; steps: {trace}")
     carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
-    # Keycloak stops the first sign-in at its account-linking step: the "account already exists"
-    # page, or the sign-in page that asks for the existing account's own password. Either way no
-    # token is issued and nothing is linked.
-    stopped = isinstance(gc_result, str) and ("already exists" in gc_result.lower() or "sign in to" in gc_result.lower())
+    check("5 switch off: no token is issued", not issued)
     check(
-        "5 switch off: an unverified account with an existing email is stopped at the account-linking step, with no token",
-        stopped,
-        str(gc_result)[:300],
+        "5 switch off: the sign-in stops at the account-linking step, not a plain sign-in page",
+        already_exists or (restart_link and username_fixed and link_line),
+        f"already_exists={already_exists} restart_link={restart_link} username_fixed={username_fixed} link_line={link_line}",
     )
     check("5 switch off: and is not linked to the existing person", not carol_links, str(carol_links))
 
