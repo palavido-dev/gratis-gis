@@ -90,7 +90,7 @@ class FeatureEditViewModel(
   /** What an earlier run of this edit left behind (see [persist]); null for a fresh edit. */
   private val restored: String? = null,
   /** The id this edit began with, kept in saved state beside [restored], so a restored screen still knows its own row. */
-  restoredEditId: String? = null,
+  private val restoredEditId: String? = null,
   private val persistEditId: (String?) -> Unit = {},
   /**
    * Called with the edit in progress (answers, photos taken, record photos)
@@ -125,7 +125,7 @@ class FeatureEditViewModel(
     EditDrafts.keepOurs(
       app.db, key, draftTail ?: return, editId,
       if (text == null || base == null) null else EditDrafts.Draft(text, base.first, base.second, draftHash),
-    ) { where -> placed(where) }
+    ) { at -> placed(at) }
   }
 
   /** The id of this edit, chosen when it begins (or its stored row's, or the saved state's) and written into every row it keeps. */
@@ -136,9 +136,9 @@ class FeatureEditViewModel(
 
   @Volatile private var toldElsewhere = false
 
-  private fun placed(where: EditDrafts.Where) {
+  private fun placed(at: EditDrafts.Where) {
     // Another version of this record's edit stands where this one was: it is left alone, and the person is told once.
-    if (where != EditDrafts.Where.Here && !toldElsewhere) {
+    if (at != EditDrafts.Where.Here && !toldElsewhere) {
       toldElsewhere = true
       _state.update { it.copy(message = app.getString(R.string.edit_draft_elsewhere)) }
     }
@@ -918,13 +918,18 @@ class FeatureEditViewModel(
                 ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
               }
             }
+            // The kept edit goes in the same write that queues the save, but only the row that is this screen's own.
+            val keptKey = draftKey
+            val keptTail = draftTail
+            val dropKept: (suspend () -> Unit)? =
+              if (keptKey != null && keptTail != null) ({ EditDrafts.placeGuarded(app.db, keptKey, keptTail, editId, null); Unit }) else null
             saving = true
             EditDrafts.settle()
             if (changed.isNotEmpty() || newFiles(out.blobs).isNotEmpty() || trimmed.isNotEmpty()) {
               // The kept edit is removed in the same write that queues the save, so closing the app between cannot bring it back.
               loader.queueUpdate(
                 ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release,
-                dropDraft = draftKey?.let { k -> draftTail?.let { t -> { EditDrafts.placeGuarded(app.db, k, t, editId, null); Unit } } },
+                dropDraft = dropKept,
               )
             } else {
               release()
