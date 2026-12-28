@@ -575,7 +575,7 @@ final class OfflineDownloader {
         // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
         let mapData: JSONValue? = map?.data
         if map != nil && mapData == nil { return [] }
-        let bindings = collection.data?["formBindings"]
+        let collectionData = collection.data
         struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool; var fromTarget = false }
         var refs: [Ref] = []
         var refKeys = Set<String>()
@@ -635,7 +635,8 @@ final class OfflineDownloader {
                 schemaHash: try await schemaHash(fields),
                 editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
                 addable: (sub["editingEnabled"]?.boolValue != false || ownFormTable) && editable,
-                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
+                // The form this layer collects with: its own entry in the collection's layerForms, else the older binding by key.
+                boundFormItemId: LayerFormBinding.boundFormItemId(data: collectionData, dataLayerId: item.id, layerKey: subId),
                 syncVersion: nil, syncBboxJson: nil,
                 // Only an explicit false refuses attachments; a missing flag means on.
                 attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false)
@@ -684,12 +685,8 @@ final class OfflineDownloader {
             }
         }
         // What this account may do on each layer through the collection. An answer replaces what was kept; no answer leaves it.
+        // The layer rows keep the layer's own Add setting; this person's right is laid over it when the rows are read.
         if let access = await api.fieldAccess(collectionId: collection.id) {
-            out = out.map { layer in
-                var layer = layer
-                if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
-                return layer
-            }
             alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id, scope: scope), schemaJson: access.encoded,
                                         requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }

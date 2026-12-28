@@ -544,7 +544,8 @@ final class AppModel: ObservableObject {
     /// waiting to send.
     func startInfo(collectionId: String) async -> StartInfo {
         guard let scope = await accountScope() else { return StartInfo() }
-        let layers = (try? await database.layers(collectionId: collectionId)) ?? []
+        let layers = await CollectionFieldAccess.lowerAdd(db: database, collectionId: collectionId, scope: scope,
+                                                          layers: (try? await database.layers(collectionId: collectionId)) ?? [])
         let links = RelatedLinks.decode(try? await database.form(id: RelatedLinks.key(collectionId))) ?? []
         let rows = ((try? await database.queuedRows(collectionId: collectionId)) ?? []).filter { scope.ownsQueueRow($0) }
         let waiting = rows.map { row in
@@ -671,7 +672,8 @@ final class AppModel: ObservableObject {
         let collection = try? await db.collection(id: collectionId)
         let downloaded = collection.map { $0.downloadedAt != nil && account.ownsCollection($0) } ?? false
         let live: JSONValue? = downloaded ? nil : await fetchLiveRelated(collectionId: collectionId, parent: parent)
-        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let layers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: collectionId, scope: account,
+                                                          layers: (try? await db.layers(collectionId: collectionId)) ?? [])
         // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
             account.ownsQueueRow(row) && row.syncStatus != "rejected" && row.syncStatus != "synced"
@@ -900,13 +902,15 @@ final class AppModel: ObservableObject {
         } ?? NoPlacementCheckpoints()
         return CaptureSupport(
             location: location,
-            setup: { collectionId in
+            setup: { [weak self] collectionId in
                 // A related table or layer is added from its parent's details, never from the Collect list: the server
                 // refuses a record that has no parent.
                 let readStart = Date()
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
                 MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
-                let allLayers = await Self.titledLayers(db, titles, collectionId)
+                let account = await self?.accountScope()
+                let allLayers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: collectionId, scope: account,
+                                                                     layers: await Self.titledLayers(db, titles, collectionId))
                 let layers = CollectionEntryRules.withoutChildren(allLayers, links: links)
                 MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
