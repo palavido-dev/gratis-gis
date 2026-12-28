@@ -183,13 +183,49 @@ export function isLegacyPointList(value: unknown): boolean {
   );
 }
 
-/** A point or a line, the inputs an area buffer has accepted. v1 captures a point; a stored line stays valid. */
+const EARTH_RADIUS_M = 6_371_008.8;
+
+/** The widest buffer the server will draw, in meters (a question's own `maxDistanceMeters` can only lower it). */
+export const MAX_BUFFER_DISTANCE_M = 100_000;
+
+/**
+ * The input of an area buffer: one point. (A line was accepted in the first draft of the shape; nothing captured one and
+ * the server never drew a polygon for it, so it is refused now rather than kept without an area.)
+ */
 export function bufferInputProblem(value: unknown): string | null {
-  if (isObject(value) && value.type === 'LineString') return lineStringProblem(value);
   return pointProblem(value);
 }
 
-const EARTH_RADIUS_M = 6_371_008.8;
+/**
+ * Whether a circle of `meters` around a point can be drawn as one ring, or why not: it reaches a pole, or it crosses the
+ * 180 degree line (a ring cannot be drawn across it). The server draws buffers; the form's submission check uses the same
+ * rule so a buffer the layer would refuse is refused at capture and at submit, with this message.
+ */
+export function bufferDrawProblem(lon: number, lat: number, meters: number): string | null {
+  const msg = 'A buffer cannot cross the 180 degree line or reach a pole. Move the point or use a smaller distance.';
+  if (![lon, lat, meters].every(Number.isFinite) || meters <= 0) return null;
+  const d = meters / EARTH_RADIUS_M;
+  if (Math.abs(lat) + (d * 180) / Math.PI >= 90) return msg;
+  const rad = Math.PI / 180;
+  const lat1 = lat * rad;
+  for (let i = 0; i < 64; i++) {
+    const bearing = (2 * Math.PI * i) / 64;
+    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(bearing));
+    const lon2 = lon * rad + Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+    const deg = lon2 / rad;
+    if (deg < -180 || deg > 180) return msg;
+  }
+  return null;
+}
+
+/** Why a buffer distance is not usable, or null: a number above 0, at most the hard cap and the question's own limit. */
+export function bufferDistanceProblem(meters: unknown, questionMax?: number): string | null {
+  if (typeof meters !== 'number' || !Number.isFinite(meters) || meters <= 0) return 'The buffer distance must be more than 0.';
+  const cap = Math.min(MAX_BUFFER_DISTANCE_M, questionMax !== undefined && questionMax > 0 ? questionMax : Infinity);
+  if (meters > cap) return `The buffer distance can be at most ${cap} meters.`;
+  return null;
+}
+
 
 function positions(v: unknown): Array<[number, number]> {
   if (!Array.isArray(v)) return [];

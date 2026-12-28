@@ -8,6 +8,7 @@ import {
   clearMapRulesCache,
   mapFieldRefusal,
   mapRulesFor,
+  recomputeBuffers,
   type MapRules,
 } from './map-answer-write.js';
 
@@ -183,9 +184,42 @@ describe('cachedMapRules', () => {
     expect(again.buffer).toBe(filled.buffer);
   });
 
-  it('keeps an answer whose polygon cannot be made, without one', () => {
-    const odd = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: -4 };
-    expect(cleanMapAnswers(rules, { buffer: odd })).toEqual({ buffer: odd });
+  it('refuses a buffer it cannot draw, on every write, but leaves a stored one alone when unchanged', () => {
+    const at = (c: number[], d: number) => ({ input: { type: 'Point', coordinates: c }, distanceMeters: d });
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], -4) })).toThrow(/more than 0/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], 0) })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], 100_001) })).toThrow(/at most 100000/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([179.99, 0], 10_000) })).toThrow(/180 degree/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([0, 89.99], 10_000) })).toThrow(/pole/);
+    expect(() => cleanMapAnswers(rules, { buffer: { input: { type: 'LineString', coordinates: [[1, 2], [3, 4]] }, distanceMeters: 5 } })).toThrow(/one point/);
+    const odd = at([1, 2], -4);
+    expect(cleanMapAnswers(rules, { buffer: odd, name: 'x' }, { buffer: odd })).toEqual({ buffer: odd, name: 'x' });
+  });
+
+  it('reads each buffer question\'s own limit, also inside a repeating group', () => {
+    const r = mapRulesFor(
+      [
+        {
+          linkedLayerKey: 'main',
+          questions: [
+            { id: 'b1', type: 'area-buffer', maxDistanceMeters: 250 },
+            { id: 'b2', type: 'area-buffer' },
+            { id: 'rep', type: 'group', repeat: {}, children: [{ id: 'b3', type: 'area-buffer', maxDistanceMeters: 40 }] },
+          ],
+        },
+      ],
+      'main',
+    );
+    expect(r.limits?.get('b1')).toBe(250);
+    expect(r.limits?.has('b2')).toBe(false);
+    expect(r.limits?.get('rep.b3')).toBe(40);
+  });
+
+  it('holds a buffer to the question\'s own distance limit', () => {
+    const limited = { ...rules, limits: new Map([['buffer', 500]]) };
+    const ok = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 500 };
+    expect(() => cleanMapAnswers(limited, { buffer: ok })).not.toThrow();
+    expect(() => cleanMapAnswers(limited, { buffer: { ...ok, distanceMeters: 501 } })).toThrow(/at most 500/);
   });
 
   it('refuses plain text, a number or a yes/no as a map answer, and clears with null', () => {
@@ -199,5 +233,25 @@ describe('cachedMapRules', () => {
     expect(mapFieldRefusal(rules, ['name'], 'A calculation cannot write')).toBeNull();
     expect(mapFieldRefusal(rules, ['name', 'path'], 'A calculation cannot write')).toContain('"path"');
     expect(mapFieldRefusal(NO_MAP_RULES, ['path'], 'x')).toBeNull();
+  });
+});
+
+describe('recomputeBuffers', () => {
+  const point = { type: 'Point', coordinates: [1, 2] };
+  const fake = { type: 'Polygon', coordinates: [[[0, 0], [9, 0], [9, 9], [0, 0]]] };
+
+  it('replaces a polygon from a file with the one worked out from the point and distance', () => {
+    const honest = cleanMapAnswers(rules, { buffer: { input: point, distanceMeters: 100 } })!.buffer;
+    const out = recomputeBuffers(rules, { buffer: { input: point, distanceMeters: 100, geometry: fake } });
+    expect(out.buffer).toEqual(honest);
+  });
+
+  it('gives back the same object for a genuine answer, and drops a polygon it cannot rebuild', () => {
+    const honest = cleanMapAnswers(rules, { buffer: { input: point, distanceMeters: 100 } })!;
+    expect(recomputeBuffers(rules, honest)).toBe(honest);
+    const bad = recomputeBuffers(rules, { buffer: { input: point, distanceMeters: -4, geometry: fake } });
+    expect(bad.buffer).toEqual({ input: point, distanceMeters: -4 });
+    const plain = { name: 'x', path: { type: 'LineString', coordinates: [[1, 2], [3, 4]] } };
+    expect(recomputeBuffers(rules, plain)).toBe(plain);
   });
 });

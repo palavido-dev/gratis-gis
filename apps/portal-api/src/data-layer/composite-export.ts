@@ -10,6 +10,9 @@
 // form's questions, so they cover every record already collected without
 // anyone re-entering it, and they change nothing that is stored.
 import { boundFormFor, layerFormRef, type DataCollectionData } from '@gratis-gis/shared-types';
+import { isLegacyPointList } from '@gratis-gis/form-schema';
+
+import { geometryToWkt } from './csv-export.js';
 
 
 export interface ExtraColumn {
@@ -20,7 +23,15 @@ export interface ExtraColumn {
   type: 'string' | 'number' | 'boolean';
   /** The cell's value for one feature's properties; null for no answer. */
   get: (props: Record<string, unknown>) => string | number | boolean | null;
+  /**
+   * 'wkt' marks a shape written as Well-Known Text (a path, an area, a buffer or a route). It can be longer than a
+   * shapefile column holds, so a shapefile leaves these columns out and says which questions it left out.
+   */
+  kind?: 'wkt';
 }
+
+/** Columns that came after the others existed: written last, so no existing column changes position. */
+type Late = { late?: true };
 
 interface QuestionLike {
   type?: unknown;
@@ -79,11 +90,38 @@ function columnLabels(q: QuestionLike): Map<string, string> {
   return m;
 }
 
-type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] };
+const WKT_TYPES = new Set(['geotrace', 'geoshape', 'route', 'area-buffer']);
+
+type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] } & Late;
+
+/**
+ * A path, area or route answer as Well-Known Text (longitude then latitude, EPSG:4326), or null when it holds none. A
+ * buffer and a route carry their shape in `geometry` (the server works it out); an old list of {lat, lng} points is
+ * written as a line (path) or a polygon (area, closed).
+ */
+export function mapAnswerWkt(type: string, value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (isLegacyPointList(value)) {
+    const pts = (value as Array<{ lat: number; lng: number }>).map((p) => [p.lng, p.lat]);
+    if (type === 'geoshape') {
+      if (pts.length < 3) return null;
+      const first = pts[0]!;
+      const last = pts[pts.length - 1]!;
+      const ring = first[0] === last[0] && first[1] === last[1] ? pts : [...pts, first];
+      return geometryToWkt({ type: 'Polygon', coordinates: [ring] });
+    }
+    return pts.length < 2 ? null : geometryToWkt({ type: 'LineString', coordinates: pts });
+  }
+  const shape = type === 'area-buffer' || type === 'route' ? (isObject(value) ? value.geometry : null) : value;
+  if (!isObject(shape) || typeof shape.type !== 'string') return null;
+  return geometryToWkt(shape);
+}
 
 function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
   const id = typeof q.id === 'string' ? q.id : null;
-  if (!id || taken.has(id)) return [];
+  if (!id) return [];
+  // A path, area, buffer or route often has a declared field of its own (JSON text); its WKT column is added anyway.
+  if (taken.has(id) && !WKT_TYPES.has(String(q.type))) return [];
   const label = typeof q.label === 'string' && q.label !== '' ? q.label : id;
   switch (q.type) {
     case 'acknowledge':
@@ -165,6 +203,25 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
         },
       })).concat(stray);
     }
+    case 'geotrace':
+    case 'geoshape':
+    case 'route': {
+      const type = q.type;
+      return [{ header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt(type, p[id]) }];
+    }
+    case 'area-buffer':
+      return [
+        { header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt('area-buffer', p[id]) },
+        {
+          header: `${label} (distance, m)`,
+          type: 'number',
+          late: true,
+          get: (p) => {
+            const v = p[id];
+            return isObject(v) && typeof v.distanceMeters === 'number' ? v.distanceMeters : null;
+          },
+        },
+      ];
     case 'image-hotspot':
       return [
         {
@@ -207,6 +264,7 @@ export function compositeExportColumns(
   const taken = new Set<string>(declared);
   const used = new Set<string>([...reservedHeaders].map((h) => h.toLowerCase()));
   const out: ExtraColumn[] = [];
+  const late: ExtraColumn[] = [];
   const walk = (list: unknown): void => {
     if (!Array.isArray(list)) return;
     for (const raw of list) {
@@ -222,13 +280,15 @@ export function compositeExportColumns(
         if (used.has(header.toLowerCase())) header = `${c.header} [${id}]`;
         for (let n = 2; used.has(header.toLowerCase()); n++) header = `${c.header} [${id}] ${n}`;
         used.add(header.toLowerCase());
-        out.push({ ...c, type: c.type ?? 'string', header, questionId: id });
+        const { late: isLate, ...rest } = c;
+        (isLate ? late : out).push({ ...rest, type: c.type ?? 'string', header, questionId: id });
       }
       if (id) taken.add(id);
     }
   };
   walk(questions);
-  return out;
+  // Shapes (and a buffer's distance) go last: the extra columns that existed before keep their positions.
+  return [...out, ...late];
 }
 
 const NAME_PARTS = new Set(['prefix', 'first', 'middle', 'last', 'suffix']);
