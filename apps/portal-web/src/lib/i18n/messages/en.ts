@@ -498,6 +498,9 @@ export const en = {
   },
 
   newItem: {
+    suggestedAppName: '{title} app',
+    optionalDetails: 'Optional details',
+    createAndOpenBuilder: 'Create and open builder',
     templateOmitted:
       'App created. These items from the template could not be found, so the app leaves them out: {ids}',
     pageTitle: 'Create a new item',
@@ -745,12 +748,12 @@ export const en = {
     data_collection: {
       label: 'Data collection',
       desc:
-        'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+        "People in the field open this to collect data, with a form or on a map.",
     },
     custom: {
       label: 'Web app',
       desc:
-        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item. Pick a template on the next screen, or start blank.',
+        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item.',
     },
     theme: {
       label: 'Theme',
@@ -1314,12 +1317,33 @@ export const en = {
     needsLocation: 'Asks for a location',
     count: '{count} selected',
   },
+  dataCollectionForm: {
+    createCollection: "Create collection",
+    backToForms: "Back to choosing a form",
+    pickForm: "Choose a form for this collection.",
+    title: 'Choose a form',
+    answersGoTo: 'Answers go to: {form} › Submissions',
+    preview: 'Preview form',
+    change: 'Change form',
+    searchPlaceholder: 'Search forms by name',
+    loadFailed: 'Could not load your forms.',
+    loading: 'Loading forms...',
+    none: 'No forms found.',
+    keep: 'Keep this form',
+    noCustomForm: 'No custom form?',
+    useLayers: 'Use a layer without a form',
+    noAnswersTable: 'This form has no answers table yet, so a collection cannot collect into it. Open the form and save it once.',
+    loadFormFailed: 'Could not load that form.',
+    noEditAnswers: 'You can use this form, but you can\'t add to its answers. Ask its owner for edit access, or pick another form.',
+    noEditAnswersNamed: 'You can use this form, but you can\'t add to its answers. Ask {owner} for edit access, or pick another form.',
+    checkFailed: 'Could not check whether you can add to this form\'s answers. Try again.',
+  },
   dataCollectionMode: {
     label: 'How will people collect data?',
     map: 'On a map',
     mapHelp: 'Collectors open a map, tap a layer and place a feature.',
     form: 'With a form',
-    formHelp: 'Collectors open a form and submit it. A location is asked for only when a layer has a shape.',
+    formHelp: "Collectors open a form and submit it. A location is asked for only when the form needs one.",
     pickTargets: 'Pick at least one table or layer for this collection.',
   },
   tapButtons: {
@@ -1662,6 +1686,13 @@ export const en = {
     title: 'Organization settings',
     pageIntro: 'Defaults that apply across maps and field work.',
     mapDefaultsTitle: 'Map defaults',
+  },
+  appSuggestions: {
+    heading: 'Suggested from your data',
+    hint: 'Fields this layer has. A click fills the next empty tile or chart.',
+    countBy: 'Count by {field}',
+    average: 'Average {field}',
+    total: 'Total {field}',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoomed to {title}',

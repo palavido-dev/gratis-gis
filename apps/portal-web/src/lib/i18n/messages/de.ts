@@ -359,6 +359,9 @@ export const de: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: '{title} App',
+    optionalDetails: 'Weitere Angaben (optional)',
+    createAndOpenBuilder: 'Erstellen und Builder öffnen',
     templateOmitted:
       'App erstellt. Diese Elemente aus der Vorlage wurden nicht gefunden, daher fehlen sie in der App: {ids}',
     pageTitle: 'Neues Element erstellen',
@@ -586,11 +589,11 @@ export const de: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "Mitarbeitende im Feld öffnen dies, um Daten zu erfassen, mit einem Formular oder auf einer Karte.",
   },
   custom: {
     label: 'Web app',
-    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element. Wählen Sie danach eine Vorlage oder beginnen Sie leer.',
+    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element.',
   },
   theme: {
     label: 'Theme',
@@ -1147,12 +1150,33 @@ export const de: Partial<CatalogShape> = {
     needsLocation: 'Fragt nach einem Standort',
     count: '{count} ausgewählt',
   },
+  dataCollectionForm: {
+    createCollection: "Sammlung erstellen",
+    backToForms: "Zurück zur Formularauswahl",
+    pickForm: "Wählen Sie ein Formular für diese Sammlung.",
+    title: 'Formular wählen',
+    answersGoTo: 'Antworten gehen an: {form} › Einreichungen',
+    preview: 'Formular ansehen',
+    change: 'Formular wechseln',
+    searchPlaceholder: 'Formulare nach Namen suchen',
+    loadFailed: 'Ihre Formulare konnten nicht geladen werden.',
+    loading: 'Formulare werden geladen ...',
+    none: 'Keine Formulare gefunden.',
+    keep: 'Dieses Formular behalten',
+    noCustomForm: 'Kein eigenes Formular?',
+    useLayers: 'Eine Ebene ohne Formular verwenden',
+    noAnswersTable: 'Dieses Formular hat noch keine Antworttabelle, daher kann eine Sammlung nicht darin erfassen. Öffnen Sie das Formular und speichern Sie es einmal.',
+    loadFormFailed: 'Das Formular konnte nicht geladen werden.',
+    noEditAnswers: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie den Eigentümer um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    noEditAnswersNamed: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie {owner} um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    checkFailed: 'Es konnte nicht geprüft werden, ob Sie Antworten zu diesem Formular hinzufügen können. Bitte versuchen Sie es erneut.',
+  },
   dataCollectionMode: {
     label: 'Wie sollen Daten erfasst werden?',
     map: 'Auf einer Karte',
     mapHelp: 'Mitarbeitende öffnen eine Karte, tippen einen Layer an und setzen ein Objekt.',
     form: 'Mit einem Formular',
-    formHelp: 'Mitarbeitende öffnen ein Formular und senden es ab. Ein Standort wird nur abgefragt, wenn ein Layer eine Geometrie hat.',
+    formHelp: "Mitarbeitende öffnen ein Formular und senden es ab. Ein Standort wird nur abgefragt, wenn das Formular einen braucht.",
     pickTargets: 'Wählen Sie mindestens eine Tabelle oder einen Layer für diese Erfassung.',
   },
   tapButtons: {
@@ -1510,6 +1534,13 @@ export const de: Partial<CatalogShape> = {
     title: 'Organisationseinstellungen',
     pageIntro: 'Standardwerte für Karten und Feldarbeit.',
     mapDefaultsTitle: 'Kartenstandards',
+  },
+  appSuggestions: {
+    heading: 'Vorschläge aus Ihren Daten',
+    hint: 'Felder dieses Layers. Ein Klick füllt die nächste leere Kachel oder das nächste Diagramm.',
+    countBy: 'Anzahl nach {field}',
+    average: 'Durchschnitt {field}',
+    total: 'Summe {field}',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Auf {title} gezoomt',

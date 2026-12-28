@@ -361,6 +361,9 @@ export const es: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Aplicación de {title}',
+    optionalDetails: 'Detalles opcionales',
+    createAndOpenBuilder: 'Crear y abrir el constructor',
     templateOmitted:
       'Aplicación creada. No se encontraron estos elementos de la plantilla, así que la aplicación no los incluye: {ids}',
     pageTitle: 'Crear un nuevo elemento',
@@ -588,7 +591,7 @@ export const es: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Recolección de datos',
-    desc: 'Despliegue en modo campo: toca entidades en un mapa para añadirlas o editarlas. Los formularios salen del esquema de la capa por defecto.',
+    desc: "Las personas en campo lo abren para recopilar datos, con un formulario o en un mapa.",
   },
   custom: {
     label: 'Aplicación web',
@@ -1149,12 +1152,33 @@ export const es: Partial<CatalogShape> = {
     needsLocation: 'Pide una ubicación',
     count: '{count} seleccionadas',
   },
+  dataCollectionForm: {
+    createCollection: "Crear colección",
+    backToForms: "Volver a elegir un formulario",
+    pickForm: "Elige un formulario para esta colección.",
+    title: 'Elige un formulario',
+    answersGoTo: 'Las respuestas van a: {form} › Envíos',
+    preview: 'Ver formulario',
+    change: 'Cambiar formulario',
+    searchPlaceholder: 'Buscar formularios por nombre',
+    loadFailed: 'No se pudieron cargar tus formularios.',
+    loading: 'Cargando formularios...',
+    none: 'No se encontraron formularios.',
+    keep: 'Mantener este formulario',
+    noCustomForm: '¿Sin formulario propio?',
+    useLayers: 'Usar una capa sin formulario',
+    noAnswersTable: 'Este formulario aún no tiene tabla de respuestas, así que una colección no puede recopilar en él. Abre el formulario y guárdalo una vez.',
+    loadFormFailed: 'No se pudo cargar ese formulario.',
+    noEditAnswers: 'Puede usar este formulario, pero no puede añadir a sus respuestas. Pida acceso de edición a su propietario o elija otro formulario.',
+    noEditAnswersNamed: 'Puede usar este formulario, pero no puede añadir a sus respuestas. Pida acceso de edición a {owner} o elija otro formulario.',
+    checkFailed: 'No se pudo comprobar si puede añadir a las respuestas de este formulario. Inténtelo de nuevo.',
+  },
   dataCollectionMode: {
     label: '¿Cómo se recopilarán los datos?',
     map: 'En un mapa',
     mapHelp: 'Las personas abren un mapa, tocan una capa y colocan un elemento.',
     form: 'Con un formulario',
-    formHelp: 'Las personas abren un formulario y lo envían. Solo se pide una ubicación cuando una capa tiene forma.',
+    formHelp: "Las personas abren un formulario y lo envían. Solo se pide una ubicación cuando el formulario la necesita.",
     pickTargets: 'Elige al menos una tabla o capa para esta recopilación.',
   },
   tapButtons: {
@@ -1504,6 +1528,13 @@ export const es: Partial<CatalogShape> = {
     title: 'Ajustes de la organización',
     pageIntro: 'Valores predeterminados para mapas y trabajo de campo.',
     mapDefaultsTitle: 'Valores de mapa',
+  },
+  appSuggestions: {
+    heading: 'Sugerencias de tus datos',
+    hint: 'Campos de esta capa. Un clic rellena el siguiente recuadro o gráfico vacío.',
+    countBy: 'Recuento por {field}',
+    average: 'Promedio de {field}',
+    total: 'Total de {field}',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Se acercó a {title}',
