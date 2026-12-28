@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Make a Keycloak realm ready for Admin > Sign-in. Safe to repeat.
 
-Two things the portal's own Keycloak account cannot do for itself, because
+Four things the portal's own Keycloak account cannot do for itself, because
 it has no manage-clients role on purpose:
 
 1. The `idp_alias` and `idp_groups` claims on the sign-in clients. Group
@@ -20,6 +20,11 @@ it has no manage-clients role on purpose:
    Portuguese), offered once to a realm that has none. A marker on the
    realm records it, so languages an admin later switches off stay off. A
    realm that already chose its languages keeps them.
+4. Letting people read their own stored provider token: the broker client's
+   `read-token` role goes into the realm's default role. Admin > Sign-in
+   "Keep checking with the provider" needs it, and refuses to switch on until
+   it is there. Keycloak stores no provider token for a method until an admin
+   switches the check on for it, so the role gives nobody anything before then.
 
 Runs as the master admin, from deploy.sh (through kcadm in the Keycloak
 container), from the NAS start (nas-init.py carries the same steps) and from
@@ -292,6 +297,41 @@ def languages_on(api, say, fix: bool, rep: Report) -> None:
             say("turned on the sign-in languages (en, de, es, fr, pt-BR).")
     else:
         rep.fail(f"could not turn on the sign-in languages (status {st}).")
+def read_token_role(api, say, fix: bool, rep: Report) -> None:
+    """Put the broker client's read-token role into the realm's default role (whatever that role is called)."""
+    st, found = api("GET", "/clients?clientId=broker")
+    if st != 200:
+        rep.fail(f"could not look up the broker client (status {st}).")
+        return
+    if not found:
+        return
+    broker = found[0]["id"]
+    st, role = api("GET", f"/clients/{broker}/roles/read-token")
+    if st == 404:
+        return  # a realm without this role has nothing to give
+    if st != 200 or not role:
+        rep.fail(f"could not read the read-token role (status {st}).")
+        return
+    st, realm = api("GET", "")
+    default_id = ((realm or {}).get("defaultRole") or {}).get("id")
+    if st != 200 or not default_id:
+        rep.fail(f"could not read the realm's default role (status {st}).")
+        return
+    st, rows = api("GET", f"/roles-by-id/{default_id}/composites")
+    if st != 200:
+        rep.fail(f"could not read the composites of the default role (status {st}).")
+        return
+    if any(r.get("id") == role["id"] for r in rows or []):
+        return
+    rep.wrong += 1
+    if not fix:
+        say("MISSING: the read-token role on the default role (needed for Keep checking with the provider).")
+        return
+    st, _ = api("POST", f"/roles-by-id/{default_id}/composites", [role])
+    if st < 300 or st == 409:
+        say("added the read-token role to the default role.")
+    else:
+        rep.fail(f"could not add the read-token role to the default role (status {st}).")
 
 
 def main() -> int:
@@ -319,6 +359,7 @@ def main() -> int:
     claims_on(api, say, fix, rep)
     account_page_off(api, say, fix, rep)
     languages_on(api, say, fix, rep)
+    read_token_role(api, say, fix, rep)
     # A read or write that failed is never "all in order": exit 1 in both
     # modes. --check also exits 1 when something is still to do.
     if rep.failed:

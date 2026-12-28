@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+
+import { AdminAuditService } from '../admin/admin-audit.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { disableLocalAccount } from './account-disable.js';
+import {
+  DEFAULT_WINDOWS,
+  LIMIT_DEFAULT_HOURS,
+  dueAction,
+  inBackoff,
+  limitExceeded,
+  limitSince,
+  normalizeLimitHours,
+  providerCheckActive,
+  providerCheckEnv,
+  type CheckWindows,
+} from './provider-check.js';
+import { ProviderCheckSettingsService } from './provider-check-settings.service.js';
+import { ProviderCheckService, type CheckResult, type StoredToken } from './provider-check.service.js';
+import { ProviderOnlyService } from './provider-only.service.js';
+
+/** The answer a person gets when they must sign in again with the provider. Phones read it as "signed out", never as "removed". */
+export const PROVIDER_SIGNIN_REQUIRED = 'provider_signin_required';
+
+export function providerSigninRequired(): UnauthorizedException {
+  return new UnauthorizedException({
+    message: 'Your sign-in needs to be checked again. Sign in with your organization account to continue.',
+    code: PROVIDER_SIGNIN_REQUIRED,
+  });
+}
+
+function accountDisabled(): UnauthorizedException {
+  return new UnauthorizedException({
+    message: 'This account is disabled. Contact your organization admin.',
+    code: 'account_disabled',
+  });
+}
+
+/** The per-person limit in hours from GRATIS_PROVIDER_CHECK_LIMIT_HOURS: a number, or "off". Default 72. */
+export function limitHoursFromEnv(env: NodeJS.ProcessEnv = process.env): number | null {
+  const raw = env.GRATIS_PROVIDER_CHECK_LIMIT_HOURS?.trim().toLowerCase();
+  if (raw === undefined || raw === '') return LIMIT_DEFAULT_HOURS;
+  if (raw === 'off') return null;
+  return normalizeLimitHours(raw);
+}
+
+/** Wait this long between attempts to capture a token Keycloak did not have. */
+const CAPTURE_RETRY_MS = 5 * 60_000;
+/** A "serve" decision for a person is reused for this long, so a page of tile requests costs one read. */
+const SERVE_CACHE_MS = 5_000;
+
+export interface EnforceInput {
+  userId: string;
+  orgId: string;
+  /** The Keycloak user id (the token's `sub`). */
+  keycloakId: string;
+  /** The sign-in method this session came through, or null for a password sign-in. */
+  alias: string | null;
+  bearer: string | null;
+  /** The access token's issue time, in seconds. */
+  issuedAt?: number | undefined;
+  /** When the person really signed in at the provider, in seconds (`auth_time`). Single sign-on does not move it. */
+  authTime?: number | undefined;
+}
+
+/**
+ * The request-path half of the provider account check, off unless an admin switched it on for the person's sign-in
+ * method. It decides by the person, not by the session: someone with a stored provider row for a method that is on is
+ * checked whichever way they sign in (a password or a second method does not dodge it), except the emergency admin's
+ * password sessions. From the last good answer it decides whether to serve, to ask in the background, or to ask first:
+ *
+ *   - account off (disabled, deleted): turned off the way an admin does it, API keys revoked, refused with
+ *     `account_disabled`. The emergency admin is never turned off this way, only asked to sign in again.
+ *   - sessions ended or sign-in needed again (revoked, MFA, a sign-in frequency rule): their Keycloak sessions end and
+ *     the request is refused with `provider_signin_required`. The account and its API keys stay.
+ *   - provider unreachable, an answer not understood, or no token yet: the last state stands until the per-person
+ *     limit (72 hours by default) passes without a good answer or a real provider sign-in, then
+ *     `provider_signin_required`, once ending the person's sessions so a phone prompts for a new sign-in.
+ *
+ * API keys, Esri tokens, assistant credentials and custom-address sessions never ask the provider with a bearer
+ * token; `enforceOwner` applies the same rules to the person who owns them.
+ */
+@Injectable()
+export class ProviderEnforcementService {
+  private readonly log = new Logger(ProviderEnforcementService.name);
+  private readonly serveCache = new Map<string, { key: string; until: number }>();
+
+  constructor(
+    private readonly check: ProviderCheckService,
+    private readonly prisma: PrismaService,
+    private readonly settings: ProviderCheckSettingsService,
+    @Optional() private readonly providerOnly?: ProviderOnlyService,
+    @Optional() private readonly audit?: AdminAuditService,
+  ) {}
+
+  windows: CheckWindows = DEFAULT_WINDOWS;
+  now: () => Date = () => new Date();
+
+  /** A request that came with a Keycloak bearer token. */
+  async enforce(input: EnforceInput): Promise<void> {
+    await this.run(input, false);
+  }
+
+  /** A request made with something that belongs to a person but carries no provider token: a key, an Esri token, an assistant credential, a custom-address session. */
+  async enforceOwner(input: { userId: string; orgId: string }): Promise<void> {
+    await this.run({ ...input, keycloakId: '', alias: null, bearer: null }, true);
+  }
+
+  private async run(input: EnforceInput, owner: boolean): Promise<void> {
+    if (providerCheckEnv() === 'off') return;
+    // Installs where no method has the check on pay for one cached settings read and nothing else.
+    if (!(await this.settings.anyEnabled(input.orgId))) return;
+    const now = this.now();
+    const key = `${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
+    const hit = this.serveCache.get(input.userId);
+    if (hit && hit.key === key && hit.until > now.getTime()) return;
+    try {
+      const cacheable = await this.decide(input, owner, now);
+      if (cacheable) {
+        if (this.serveCache.size > 5000) {
+          for (const [k, v] of this.serveCache) if (v.until <= now.getTime()) this.serveCache.delete(k);
+        }
+        this.serveCache.set(input.userId, { key, until: now.getTime() + SERVE_CACHE_MS });
+      }
+      else this.serveCache.delete(input.userId);
+    } catch (e) {
+      this.serveCache.delete(input.userId);
+      throw e;
+    }
+  }
+
+  /** Returns true when the decision was a plain "serve" that may be reused for a few seconds. */
+  private async decide(input: EnforceInput, owner: boolean, now: Date): Promise<boolean> {
+    let rec = await this.check.state(input.userId);
+    // The method that governs this person: the session's own, else the one their stored row belongs to.
+    // A person with no stored row falls back to the portal's record of their last accepted provider sign-in, so
+    // someone who only uses a key, ArcGIS Pro or a password is still tied to a method.
+    let alias = input.alias ?? rec?.alias ?? (await this.check.lastProviderAlias(input.userId));
+    if (alias === null) return true;
+    const setting = await this.settings.forAlias(input.orgId, alias);
+    if (!providerCheckActive(setting)) return true;
+    // The emergency admin's password sessions (and keys) are never checked: they must work when the provider cannot.
+    if (input.alias === null && (await this.isEmergencyAdmin(input))) return true;
+    const limit = setting.limitSaved ? setting.limitHours : limitHoursFromEnv();
+
+    // The row belongs to another method than this session's: take this method's token instead of the old one's.
+    if (rec !== null && input.alias !== null && rec.alias !== input.alias) {
+      await this.check.resetPending(input.userId, input.orgId, input.alias);
+      rec = await this.check.state(input.userId);
+      alias = input.alias;
+    }
+    const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
+    // Only a sign-in through the governing method proves the provider account is on. A password sign-in or one
+    // through another method never extends the limit.
+    const authTime = input.alias !== null && input.alias === alias ? input.authTime : undefined;
+
+    // A person told to sign in again stays refused until they sign in: an access token issued before the answer
+    // belongs to the old sign-in. A newer one means a new sign-in, so a fresh token is taken.
+    if (rec !== null && (rec.lastState === 'revoked' || rec.lastState === 'reauth')) {
+      if (owner) {
+        // Keys stay valid after a sign-in-again answer, until the limit.
+        return this.limitOnly(ids, rec, limit, authTime, now, owner);
+      }
+      const answeredAt = rec.lastTryAt;
+      const issued = input.issuedAt !== undefined ? input.issuedAt * 1000 : null;
+      if (answeredAt !== null && (issued === null || issued <= answeredAt.getTime())) throw providerSigninRequired();
+      const got =
+        input.bearer !== null
+          ? await this.check.capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer }).catch(() => false)
+          : false;
+      if (!got) {
+        // A real provider sign-in proves the account is on even when no token can be taken (a check that cannot
+        // work must never lock out someone who just signed in). A password session proves nothing.
+        if (input.alias === null) throw providerSigninRequired();
+        // Only a real new sign-in (auth_time after the answer) counts; a refreshed token alone does not.
+        if (answeredAt !== null && (authTime === undefined || authTime * 1000 <= answeredAt.getTime())) throw providerSigninRequired();
+        await this.check.resetPending(input.userId, input.orgId, alias);
+      }
+      rec = await this.check.state(input.userId);
+    }
+
+    // No token: try to take one, at most every few minutes, else count the limit from when the row began.
+    if (rec === null || rec.ciphertext === null) {
+      if (rec === null) {
+        // The limit starts when the switch went on (or now, if that is not known), never earlier.
+        const since = setting.enabledAt !== null && setting.enabledAt.getTime() < now.getTime() ? setting.enabledAt : now;
+        await this.check.ensurePending(input.userId, input.orgId, alias, since);
+        rec = await this.check.state(input.userId);
+      }
+      const newerSignIn = input.issuedAt !== undefined && rec?.lastTryAt != null && input.issuedAt * 1000 > rec.lastTryAt.getTime();
+      const retryDue = rec?.lastTryAt == null || now.getTime() - rec.lastTryAt.getTime() >= CAPTURE_RETRY_MS || newerSignIn;
+      if (!owner && retryDue && input.bearer !== null) {
+        const got = await this.check
+          .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer })
+          .catch(() => false);
+        if (!got) await this.check.touchTry(input.userId, now);
+        rec = await this.check.state(input.userId);
+      }
+      if (rec === null || rec.ciphertext === null) {
+        return this.limitOnly(ids, rec, limit, authTime, now, owner);
+      }
+    }
+
+    const action = dueAction(rec.lastOkAt, now, this.windows);
+    if (action === 'serve') return true;
+    // After a failed try, serve from the last state and do not ask again for a minute.
+    if (inBackoff(rec.lastState, rec.lastTryAt, now)) {
+      return this.limitOnly(ids, rec, limit, authTime, now, owner);
+    }
+    if (action === 'serve_and_refresh') {
+      // Already past the limit with nothing good since: no background grace.
+      if (this.pastLimit(rec, limit, authTime, now)) {
+        await this.checkAndApply(ids, limit, authTime, false, owner);
+        return false;
+      }
+      void this.checkAndApply(ids, limit, authTime, true, owner).catch((err) =>
+        this.log.warn(`Background provider check failed: ${String(err)}`),
+      );
+      return false;
+    }
+    await this.checkAndApply(ids, limit, authTime, false, owner);
+    return false;
+  }
+
+  private pastLimit(rec: StoredToken | null, limit: number | null, authTime: number | undefined, now: Date): boolean {
+    if (rec === null) return false;
+    return limitExceeded(limitSince(rec.lastOkAt, rec.createdAt, authTime), now, limit);
+  }
+
+  /** No fresh answer to act on: serve until the limit, then ask for a new sign-in. */
+  private async limitOnly(
+    ids: { userId: string; orgId: string; keycloakId: string },
+    rec: StoredToken | null,
+    limit: number | null,
+    authTime: number | undefined,
+    now: Date,
+    owner: boolean,
+  ): Promise<boolean> {
+    if (this.pastLimit(rec, limit, authTime, now)) throw await this.limitRefusal(ids, rec, owner);
+    return false;
+  }
+
+  /** The first refusal at the limit ends the person's sessions (so a phone is asked to sign in) and records it. */
+  private async limitRefusal(
+    ids: { userId: string; orgId: string; keycloakId: string },
+    rec: StoredToken | null,
+    owner: boolean,
+  ): Promise<UnauthorizedException> {
+    if (rec === null || rec.lastState !== 'reauth') {
+      const keycloakId = ids.keycloakId !== '' ? ids.keycloakId : await this.keycloakIdOf(ids.userId);
+      if (keycloakId !== null) await this.endSessionsQuietly(keycloakId);
+      await this.check.markReauth(ids.userId, rec?.ciphertext ?? null).catch(() => undefined);
+      this.record(ids, owner ? 'limit_owner' : 'limit', null);
+    }
+    return providerSigninRequired();
+  }
+
+  private async keycloakIdOf(userId: string): Promise<string | null> {
+    try {
+      const u = await this.prisma.user.findFirst({ where: { id: userId }, select: { subject: true } });
+      return u?.subject && u.subject !== '' ? u.subject : userId;
+    } catch {
+      return userId;
+    }
+  }
+
+  private async isEmergencyAdmin(input: { userId: string; orgId: string }): Promise<boolean> {
+    try {
+      return (await this.providerOnly?.isBreakGlass(input.orgId, input.userId)) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Ask the provider and act on the answer. In the background an answer that ends access only takes effect on the next request. */
+  private async checkAndApply(
+    ids: { userId: string; orgId: string; keycloakId: string },
+    limit: number | null,
+    authTime: number | undefined,
+    background: boolean,
+    owner: boolean,
+  ): Promise<void> {
+    const res = await this.check.check({ userId: ids.userId, orgId: ids.orgId });
+    const err = await this.apply(ids, res, limit, authTime, owner);
+    if (err !== null && !background) throw err;
+  }
+
+  /** What an answer means for the request. Returns the refusal, or null to serve. Never throws for an unclear answer. */
+  private async apply(
+    ids: { userId: string; orgId: string; keycloakId: string },
+    res: CheckResult,
+    limit: number | null,
+    authTime: number | undefined,
+    owner: boolean,
+  ): Promise<UnauthorizedException | null> {
+    const keycloakId = ids.keycloakId !== '' ? ids.keycloakId : ((await this.keycloakIdOf(ids.userId)) ?? ids.userId);
+    const withKc = { ...ids, keycloakId };
+    // No answer to act on (another server is asking, or there is no readable token): the limit rule applies.
+    if (res.kind === 'busy' || res.kind === 'no_token') {
+      const rec = await this.check.state(ids.userId);
+      return this.pastLimit(rec, limit, authTime, this.now()) ? this.limitRefusal(withKc, rec, owner) : null;
+    }
+    const v = res.verdict;
+    switch (v.kind) {
+      case 'ok':
+        return null;
+      case 'off': {
+        // The emergency admin is never turned off here: if the provider disabled it, it is asked to sign in again.
+        if (await this.isEmergencyAdmin(ids)) {
+          await this.endSessionsQuietly(keycloakId);
+          this.record(ids, 'signin_again', v.code);
+          return providerSigninRequired();
+        }
+        await disableLocalAccount(this.prisma, ids.userId);
+        try {
+          await this.check.disableKeycloakUser(keycloakId);
+        } catch (e) {
+          this.log.warn(`Could not turn the Keycloak account off: ${String(e)}`);
+        }
+        await this.endSessionsQuietly(keycloakId);
+        this.record(ids, 'account_off', v.code);
+        return accountDisabled();
+      }
+      case 'revoked':
+      case 'reauth': {
+        await this.endSessionsQuietly(keycloakId);
+        this.record(ids, v.kind === 'revoked' ? 'sessions_ended' : 'signin_again', v.code);
+        // Keys stay valid after a sign-in-again answer.
+        return owner ? null : providerSigninRequired();
+      }
+      case 'expired':
+      case 'unreachable':
+      case 'misconfigured': {
+        // Keep the last state, but only until the limit.
+        const rec = await this.check.state(ids.userId);
+        const since = limitSince(res.lastOkAt ?? rec?.lastOkAt ?? null, rec?.createdAt ?? this.now(), authTime);
+        if (limitExceeded(since, this.now(), limit)) return this.limitRefusal(withKc, rec, owner);
+        return null;
+      }
+    }
+  }
+
+  private async endSessionsQuietly(keycloakId: string): Promise<void> {
+    try {
+      await this.check.endSessions(keycloakId);
+    } catch (e) {
+      this.log.warn(String(e));
+    }
+  }
+
+  private record(input: { userId: string; orgId: string }, op: string, code: string | null): void {
+    void this.audit
+      ?.record({
+        orgId: input.orgId,
+        actorUserId: null,
+        action: 'admin.security',
+        targetType: 'provider_check',
+        targetId: input.userId,
+        outcome: 'succeeded',
+        detail: { op, code: code ?? '' },
+      })
+      .catch((err) => this.log.warn(`Provider check audit write failed: ${String(err)}`));
+  }
+}

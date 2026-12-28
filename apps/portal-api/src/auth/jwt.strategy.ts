@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { passportJwtSecret } from 'jwks-rsa';
@@ -11,6 +11,7 @@ import {
   parseJwtAllowedAzp,
 } from './jwt-allowed-azp.js';
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
+import { ProviderEnforcementService } from './provider-enforce.service.js';
 import { ProviderOnlyService } from './provider-only.service.js';
 
 /**
@@ -25,6 +26,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     private readonly authSync: AuthSyncService,
     private readonly providerOnly: ProviderOnlyService,
+    @Optional() private readonly providerEnforce?: ProviderEnforcementService,
   ) {
     const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
       /\/$/,
@@ -75,6 +77,20 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // sign-in (a portal password) stops here, for every client alike.
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
+    // When the provider account check is on, ask the provider whether the account is still on (see ProviderEnforcementService).
+    const auth = req.headers?.authorization;
+    const bearer = typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
+    await this.providerEnforce?.enforce({
+      userId: user.id,
+      orgId: user.orgId,
+      keycloakId: payload.sub,
+      alias: via,
+      bearer,
+      issuedAt: typeof payload.iat === 'number' ? payload.iat : undefined,
+      authTime: typeof payload.auth_time === 'number' ? payload.auth_time : undefined,
+    });
+    // The guard needs to know this request already went through the provider check.
+    (req as { providerChecked?: boolean }).providerChecked = true;
     return { ...user, signedInVia: via };
   }
 }
@@ -84,6 +100,7 @@ export interface ProviderOnlyRequest {
   ip?: string | undefined;
   method?: string | undefined;
   path?: string | undefined;
+  headers?: Record<string, string | string[] | undefined> | undefined;
 }
 
 /**
@@ -138,6 +155,10 @@ export interface KeycloakClaims {
   org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
   /** Keycloak's token type; an access token says `Bearer`. */
   typ?: string;
+  /** When the access token was issued, in seconds. */
+  iat?: number;
+  /** When the person last really signed in (not a single sign-on renewal), in seconds. */
+  auth_time?: number;
   /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
   /** Groups the provider reported, when the method maps groups to roles. */

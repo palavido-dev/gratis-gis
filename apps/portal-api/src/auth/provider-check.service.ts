@@ -6,7 +6,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   classifyRefresh,
   groupsFromIdToken,
-  providerCheckEnabled,
   type ProviderGroups,
   type ProviderVerdict,
 } from './provider-check.js';
@@ -14,7 +13,7 @@ import {
 /**
  * Asks the identity provider whether a person's account is still on, by
  * redeeming the refresh token the provider gave at their sign-in. This is the
- * core only: it is off unless GRATIS_PROVIDER_CHECK=on, and nothing in the
+ * core only: it is off unless an admin switched it on, and nothing in the
  * request path calls it yet. The enforcement, the windows and the 72 hour
  * limit are built on top of `check` in later steps.
  *
@@ -28,8 +27,9 @@ export interface StoredToken {
   userId: string;
   orgId: string;
   alias: string;
-  ciphertext: string;
-  iv: string;
+  ciphertext: string | null;
+  iv: string | null;
+  createdAt: Date;
   lastOkAt: Date | null;
   lastTryAt: Date | null;
   lastState: string;
@@ -40,7 +40,29 @@ export interface ProviderCheckStore {
   putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void>;
   /** Replace the stored token after the provider rotated it, only if it is still the one that was redeemed. */
   rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void>;
-  recordResult(userId: string, state: string, at: Date, ok: boolean): Promise<void>;
+  /**
+   * Record an answer. A good answer always lands. A failed one lands only if the stored token is still the one that
+   * was redeemed (`expectedCiphertext`; null when the person had none), so a slow check cannot mark a person who
+   * just signed in again.
+   */
+  recordResult(userId: string, state: string, at: Date, ok: boolean, expectedCiphertext: string | null): Promise<void>;
+  /** A row with no token, so the person's clock has a start. Does nothing when a row exists. */
+  ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
+  /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
+  lastProviderAlias(userId: string): Promise<string | null>;
+  /** Start over for this person on a method: no token, no answers, the clock starting now. */
+  resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
+  /** Note that a try was made now (a capture that found nothing), so the next one waits. */
+  touchTry(userId: string, at: Date): Promise<void>;
+  /** Drop the stored token (after the provider revoked it). Only if it is still the one given. */
+  clearToken(userId: string, expectedCiphertext: string): Promise<void>;
+  /**
+   * Take a short lease on one person's check, so only one server at a time redeems the token. Holds no database
+   * connection while the provider is asked. False when someone else holds a lease that has not run out.
+   */
+  acquireLease(userId: string, now: Date, ms: number): Promise<boolean>;
+  /** Release only when the lease is still the one this server took (`until`), so a slow server cannot clear a newer one. */
+  releaseLease(userId: string, until: Date): Promise<void>;
   getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null>;
   putSecret(orgId: string, alias: string, ciphertext: string, iv: string): Promise<void>;
 }
@@ -61,6 +83,12 @@ export interface RefreshResult {
 export interface ProviderCheckGateway {
   /** The provider token Keycloak stored for the person, read with their own Keycloak access token; null if none. */
   fetchStoredToken(alias: string, bearer: string): Promise<{ refreshToken: string } | null>;
+  /** End the person's sessions in Keycloak so they must sign in again. The account stays on. */
+  endSessions(keycloakUserId: string): Promise<void>;
+  /** Let Keycloak store the provider's tokens for a sign-in method and let people read their own. */
+  prepareProvider(alias: string): Promise<void>;
+  /** Turn the Keycloak account off. */
+  disableUser(keycloakUserId: string): Promise<void>;
   /** The sign-in app's client id and token address, from the Keycloak sign-in method. */
   endpoint(alias: string): Promise<ProviderEndpoint | null>;
   /** Redeem a refresh token at the provider. Never throws. */
@@ -71,8 +99,10 @@ export const PROVIDER_CHECK_STORE = 'PROVIDER_CHECK_STORE';
 export const PROVIDER_CHECK_GATEWAY = 'PROVIDER_CHECK_GATEWAY';
 
 export type CheckResult =
-  | { kind: 'disabled' }
+  /** The person has no usable token (none stored, or the stored one could not be read and was cleared). */
   | { kind: 'no_token' }
+  /** Another server is checking this person right now. */
+  | { kind: 'busy' }
   | { kind: 'verdict'; verdict: ProviderVerdict; lastOkAt: Date | null; groups: ProviderGroups };
 
 const NO_GROUPS: ProviderGroups = { state: 'none' };
@@ -98,10 +128,6 @@ export class ProviderCheckService {
   /** The clock; tests replace it. */
   now: () => Date = () => new Date();
 
-  enabled(): boolean {
-    return providerCheckEnabled();
-  }
-
   /** Keep the sign-in app's client secret for a sign-in method, encrypted. */
   async saveClientSecret(orgId: string, alias: string, secret: string): Promise<void> {
     const enc = encryptCredential(secret, secretAad(orgId, alias));
@@ -115,7 +141,6 @@ export class ProviderCheckService {
    * or signed in before stored tokens were turned on).
    */
   async capture(input: { userId: string; orgId: string; alias: string; bearer: string }): Promise<boolean> {
-    if (!this.enabled()) return false;
     const found = await this.gateway.fetchStoredToken(input.alias, input.bearer);
     if (found === null || found.refreshToken === '') return false;
     const enc = encryptCredential(found.refreshToken, tokenAad(input.userId, input.alias));
@@ -123,9 +148,52 @@ export class ProviderCheckService {
     return true;
   }
 
+  /** What is stored for one person (never the token itself in the clear). */
+  state(userId: string): Promise<StoredToken | null> {
+    return this.store.getToken(userId);
+  }
+
+  /** Make a row so a person with no token has a start time for their limit. */
+  ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
+    return this.store.ensurePending(userId, orgId, alias, createdAt);
+  }
+
+  lastProviderAlias(userId: string): Promise<string | null> {
+    return this.store.lastProviderAlias(userId);
+  }
+
+  resetPending(userId: string, orgId: string, alias: string): Promise<void> {
+    return this.store.resetPending(userId, orgId, alias, this.now());
+  }
+
+  touchTry(userId: string, at: Date): Promise<void> {
+    return this.store.touchTry(userId, at);
+  }
+
+  /** Forget a token the provider no longer honors. */
+  clearToken(userId: string, expectedCiphertext: string): Promise<void> {
+    return this.store.clearToken(userId, expectedCiphertext);
+  }
+
+  /** Record that the person must sign in again (a limit refusal, an ended session), keyed to the token as it is now. */
+  markReauth(userId: string, expectedCiphertext: string | null): Promise<void> {
+    return this.store.recordResult(userId, 'reauth', this.now(), false, expectedCiphertext);
+  }
+
+  endSessions(keycloakUserId: string): Promise<void> {
+    return this.gateway.endSessions(keycloakUserId);
+  }
+
+  prepareProvider(alias: string): Promise<void> {
+    return this.gateway.prepareProvider(alias);
+  }
+
+  disableKeycloakUser(keycloakUserId: string): Promise<void> {
+    return this.gateway.disableUser(keycloakUserId);
+  }
+
   /** Ask the provider about one person. Calls for the same person share one request. */
   check(input: { userId: string; orgId: string }): Promise<CheckResult> {
-    if (!this.enabled()) return Promise.resolve({ kind: 'disabled' });
     const running = this.inFlight.get(input.userId);
     if (running) return running;
     const p = this.run(input).finally(() => this.inFlight.delete(input.userId));
@@ -142,52 +210,79 @@ export class ProviderCheckService {
     return value;
   }
 
+  private static readonly LEASE_MS = 30_000;
+
+  /** Any failure while asking counts as "could not reach the provider", never an error for the request. */
   private async run(input: { userId: string; orgId: string }): Promise<CheckResult> {
-    const rec = await this.store.getToken(input.userId);
-    if (rec === null) return { kind: 'no_token' };
-    const at = this.now();
-
-    let refreshToken: string;
     try {
-      refreshToken = decryptCredential(rec.ciphertext, rec.iv, tokenAad(rec.userId, rec.alias));
-    } catch {
-      // An unreadable copy (a lost key) is the same as having none.
-      this.log.warn('A stored provider token could not be read; treating the person as having none.');
-      return { kind: 'no_token' };
+      return await this.runOnce(input);
+    } catch (e) {
+      this.log.warn(`A provider check failed unexpectedly: ${String(e)}`);
+      return { kind: 'verdict', verdict: { kind: 'unreachable' }, lastOkAt: null, groups: NO_GROUPS };
     }
+  }
 
-    const secretRow = await this.store.getSecret(rec.orgId, rec.alias);
-    const endpoint = await this.endpointFor(rec.alias);
+  private async runOnce(input: { userId: string; orgId: string }): Promise<CheckResult> {
+    const first = await this.store.getToken(input.userId);
+    if (first === null || first.ciphertext === null || first.iv === null) return { kind: 'no_token' };
+
+    // Everything that waits on another service happens before the lease and without a database connection held.
+    const secretRow = await this.store.getSecret(first.orgId, first.alias);
+    const endpoint = await this.endpointFor(first.alias);
     let clientSecret = '';
     if (secretRow !== null) {
       try {
-        clientSecret = decryptCredential(secretRow.ciphertext, secretRow.iv, secretAad(rec.orgId, rec.alias));
+        clientSecret = decryptCredential(secretRow.ciphertext, secretRow.iv, secretAad(first.orgId, first.alias));
       } catch {
         clientSecret = '';
       }
     }
-    if (endpoint === null || clientSecret === '') {
-      const verdict: ProviderVerdict = { kind: 'misconfigured', code: null };
-      await this.store.recordResult(rec.userId, verdict.kind, at, false);
-      return { kind: 'verdict', verdict, lastOkAt: rec.lastOkAt, groups: NO_GROUPS };
-    }
 
-    const res = await this.gateway.refresh(endpoint, clientSecret, refreshToken);
-    const verdict = classifyRefresh(res.status, res.body);
-    const ok = verdict.kind === 'ok';
-    let lastOkAt = rec.lastOkAt;
-    if (ok) {
-      lastOkAt = at;
-      const next = (res.body as { refresh_token?: unknown } | null)?.refresh_token;
-      if (typeof next === 'string' && next !== '' && next !== refreshToken) {
-        const enc = encryptCredential(next, tokenAad(rec.userId, rec.alias));
-        await this.store.rotateToken(rec.userId, rec.ciphertext, enc.ciphertext, enc.iv);
+    const leaseStart = this.now();
+    const leaseUntil = new Date(leaseStart.getTime() + ProviderCheckService.LEASE_MS);
+    const got = await this.store.acquireLease(input.userId, leaseStart, ProviderCheckService.LEASE_MS);
+    if (!got) return { kind: 'busy' };
+    try {
+      // Read the token again under the lease: another server may have rotated it while this one waited.
+      const rec = await this.store.getToken(input.userId);
+      if (rec === null || rec.ciphertext === null || rec.iv === null) return { kind: 'no_token' };
+      const at = this.now();
+
+      let refreshToken: string;
+      try {
+        refreshToken = decryptCredential(rec.ciphertext, rec.iv, tokenAad(rec.userId, rec.alias));
+      } catch {
+        // An unreadable copy (a lost key) is dropped, so the next request takes a fresh one, and counts as no token.
+        this.log.warn('A stored provider token could not be read; it was cleared.');
+        await this.store.clearToken(rec.userId, rec.ciphertext);
+        return { kind: 'no_token' };
       }
+
+      if (endpoint === null || clientSecret === '' || rec.alias !== first.alias) {
+        const verdict: ProviderVerdict = { kind: 'misconfigured', code: null };
+        await this.store.recordResult(rec.userId, verdict.kind, at, false, rec.ciphertext);
+        return { kind: 'verdict', verdict, lastOkAt: rec.lastOkAt, groups: NO_GROUPS };
+      }
+
+      const res = await this.gateway.refresh(endpoint, clientSecret, refreshToken);
+      const verdict = classifyRefresh(res.status, res.body);
+      const ok = verdict.kind === 'ok';
+      let lastOkAt = rec.lastOkAt;
+      if (ok) {
+        lastOkAt = at;
+        const next = (res.body as { refresh_token?: unknown } | null)?.refresh_token;
+        if (typeof next === 'string' && next !== '' && next !== refreshToken) {
+          const enc = encryptCredential(next, tokenAad(rec.userId, rec.alias));
+          await this.store.rotateToken(rec.userId, rec.ciphertext, enc.ciphertext, enc.iv);
+        }
+      }
+      await this.store.recordResult(rec.userId, verdict.kind, at, ok, rec.ciphertext);
+      // Groups come only from a good answer, so a caller never syncs on an unclear one.
+      const groups = ok ? groupsFromIdToken((res.body as { id_token?: unknown } | null)?.id_token, this.groupsClaim) : NO_GROUPS;
+      return { kind: 'verdict', verdict, lastOkAt, groups };
+    } finally {
+      await this.store.releaseLease(input.userId, leaseUntil).catch(() => undefined);
     }
-    await this.store.recordResult(rec.userId, verdict.kind, at, ok);
-    // Groups come only from a good answer, so a caller never syncs on an unclear one.
-    const groups = ok ? groupsFromIdToken((res.body as { id_token?: unknown } | null)?.id_token, this.groupsClaim) : NO_GROUPS;
-    return { kind: 'verdict', verdict, lastOkAt, groups };
   }
 }
 
@@ -197,6 +292,8 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
   constructor(private readonly prisma: PrismaService) {}
 
   async getToken(userId: string): Promise<StoredToken | null> {
+    // findFirst drops an undefined filter and would return anybody's row, so an empty id never reaches it.
+    if (typeof userId !== 'string' || userId === '') return null;
     return this.prisma.providerToken.findFirst({ where: { userId } });
   }
 
@@ -204,7 +301,15 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     await this.prisma.providerToken.upsert({
       where: { userId: rec.userId },
       create: { ...rec },
-      update: { orgId: rec.orgId, alias: rec.alias, ciphertext: rec.ciphertext, iv: rec.iv },
+      update: {
+        orgId: rec.orgId,
+        alias: rec.alias,
+        ciphertext: rec.ciphertext,
+        iv: rec.iv,
+        // A newly captured token has not been asked about yet, so the next request checks it first.
+        lastOkAt: null,
+        lastState: 'new',
+      },
     });
   }
 
@@ -214,14 +319,77 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     await this.prisma.providerToken.updateMany({ where: { userId, ciphertext: expectedCiphertext }, data: { ciphertext, iv } });
   }
 
-  async recordResult(userId: string, state: string, at: Date, ok: boolean): Promise<void> {
+  async recordResult(
+    userId: string,
+    state: string,
+    at: Date,
+    ok: boolean,
+    expectedCiphertext: string | null,
+  ): Promise<void> {
     await this.prisma.providerToken.updateMany({
-      where: { userId },
+      where: ok ? { userId } : { userId, ciphertext: expectedCiphertext },
       data: { lastState: state, lastTryAt: at, ...(ok ? { lastOkAt: at } : {}) },
     });
   }
 
+  async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
+    await this.prisma.providerToken.upsert({
+      where: { userId },
+      create: { userId, orgId, alias, lastState: 'none', ...(createdAt ? { createdAt } : {}) },
+      update: {},
+    });
+  }
+
+  async lastProviderAlias(userId: string): Promise<string | null> {
+    if (userId === '') return null;
+    const u = await this.prisma.user.findFirst({ where: { id: userId }, select: { lastProviderAlias: true } });
+    return u?.lastProviderAlias ?? null;
+  }
+
+  async resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    await this.prisma.providerToken.upsert({
+      where: { userId },
+      create: { userId, orgId, alias, lastState: 'none', createdAt: at },
+      update: {
+        orgId,
+        alias,
+        ciphertext: null,
+        iv: null,
+        lastOkAt: null,
+        lastTryAt: null,
+        lastState: 'none',
+        createdAt: at,
+        checkingUntil: null,
+      },
+    });
+  }
+
+  async touchTry(userId: string, at: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId }, data: { lastTryAt: at } });
+  }
+
+  async clearToken(userId: string, expectedCiphertext: string): Promise<void> {
+    await this.prisma.providerToken.updateMany({
+      where: { userId, ciphertext: expectedCiphertext },
+      data: { ciphertext: null, iv: null },
+    });
+  }
+
+  async acquireLease(userId: string, now: Date, ms: number): Promise<boolean> {
+    // One conditional update: it only lands when no unexpired lease exists. No connection stays open afterwards.
+    const r = await this.prisma.providerToken.updateMany({
+      where: { userId, OR: [{ checkingUntil: null }, { checkingUntil: { lt: now } }] },
+      data: { checkingUntil: new Date(now.getTime() + ms) },
+    });
+    return r.count === 1;
+  }
+
+  async releaseLease(userId: string, until: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId, checkingUntil: until }, data: { checkingUntil: null } });
+  }
+
   async getSecret(orgId: string, alias: string): Promise<{ ciphertext: string; iv: string } | null> {
+    if (typeof orgId !== 'string' || orgId === '' || typeof alias !== 'string' || alias === '') return null;
     return this.prisma.providerCheckSecret.findFirst({
       where: { orgId, alias },
       select: { ciphertext: true, iv: true },
