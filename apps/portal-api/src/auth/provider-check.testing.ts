@@ -49,7 +49,11 @@ export class MemStore implements ProviderCheckStore {
   }
   async deleteTokens(orgId: string, alias: string): Promise<number> {
     let n = 0;
-    for (const [k, v] of this.rows) if (v.orgId === orgId && v.alias === alias) (this.rows.delete(k), (n += 1));
+    for (const [k, v] of [...this.rows]) {
+      if (v.orgId !== orgId || v.alias !== alias) continue;
+      this.rows.delete(k);
+      n += 1;
+    }
     return n;
   }
   providerAliases = new Map<string, string>();
