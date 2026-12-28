@@ -85,3 +85,25 @@ describe('a form with nothing drawn yet', () => {
     expect(html).toContain('No points yet');
   });
 });
+
+describe('a pick-a-feature question on the web form', () => {
+  const pickForm = (sourceItemId: string) =>
+    ({
+      id: 'f',
+      schemaVersion: 1,
+      title: 'Asset',
+      questions: [{ id: 'asset', type: 'pick-feature', label: 'Asset', sourceItemId }],
+    }) as unknown as FormSchema;
+
+  it('says so when the question has no layer to choose from, never "cannot be collected"', () => {
+    const html = renderToString(<FormRuntime form={pickForm('')} initial={{}} onSubmit={async () => {}} />);
+    expect(html).toContain('no layer to choose from');
+    expect(html).not.toContain('cannot be collected yet');
+  });
+
+  it('waits for the layer before it draws anything', () => {
+    const html = renderToString(<FormRuntime form={pickForm('11111111-1111-4111-8111-111111111111')} initial={{}} onSubmit={async () => {}} />);
+    expect(html).not.toContain('cannot be collected yet');
+    expect(html).not.toContain('Search features');
+  });
+});

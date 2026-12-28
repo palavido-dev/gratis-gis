@@ -2696,6 +2696,15 @@ function Properties({
         </Field>
       ) : null}
 
+      {question.type === 'pick-feature' ? (
+        <PickFeatureSettings
+          sourceItemId={question.sourceItemId}
+          sourceLayerKey={question.sourceLayerKey}
+          canEdit={canEdit}
+          onChange={(patch) => onChange(patch as Partial<Question>)}
+        />
+      ) : null}
+
       {question.type === 'name' ? (
         <ComponentToggleEditor
           label={t('formDesigner.properties.components')}
@@ -3438,6 +3447,107 @@ function Field({
       {children}
       {hint ? <p className="mt-0.5 text-2xs text-muted">{hint}</p> : null}
     </label>
+  );
+}
+
+/**
+ * Where a pick-a-feature question reads from: a data layer item (and its sublayer when it has more than one). Only
+ * layers the author can see are listed. The form stores the reference to the picked feature, never its values.
+ */
+function PickFeatureSettings({
+  sourceItemId,
+  sourceLayerKey,
+  canEdit,
+  onChange,
+}: {
+  sourceItemId: string;
+  sourceLayerKey: string | undefined;
+  canEdit: boolean;
+  onChange: (patch: { sourceItemId?: string; sourceLayerKey?: string | undefined }) => void;
+}) {
+  const t = useT();
+  const [layers, setLayers] = useState<LayerListItem[]>([]);
+  const [sublayers, setSublayers] = useState<Array<{ key: string; name: string }>>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch('/api/portal/items?lite=1&type=data_layer');
+        if (!res.ok) throw new Error(String(res.status));
+        const items = (await res.json()) as LayerListItem[];
+        if (live) setLayers(items);
+      } catch {
+        if (live) setFailed(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sourceItemId) {
+      setSublayers([]);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${encodeURIComponent(sourceItemId)}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const item = (await res.json()) as { data?: { layers?: RawSublayer[] } };
+        const found = (item.data?.layers ?? []).flatMap((l) => {
+          const key = l.id ?? l.key;
+          return key ? [{ key, name: l.label ?? l.name ?? key }] : [];
+        });
+        if (live) setSublayers(found);
+      } catch {
+        if (live) setSublayers([]);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [sourceItemId]);
+
+  return (
+    <>
+      <Field label={t('formDesigner.properties.pickSource')} hint={t('formDesigner.properties.pickSourceHint')}>
+        <select
+          value={sourceItemId}
+          disabled={!canEdit}
+          onChange={(e) => onChange({ sourceItemId: e.target.value, sourceLayerKey: undefined })}
+          className={inputCls}
+        >
+          <option value="">{t('formDesigner.properties.pickSourceNone')}</option>
+          {sourceItemId && !layers.some((l) => l.id === sourceItemId) ? <option value={sourceItemId}>{sourceItemId}</option> : null}
+          {layers.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.title}
+            </option>
+          ))}
+        </select>
+        {failed ? <p className="mt-0.5 text-2xs text-danger">{t('formDesigner.errors.loadLayers')}</p> : null}
+      </Field>
+      {sublayers.length > 1 ? (
+        <Field label={t('formDesigner.properties.pickSublayer')}>
+          <select
+            value={sourceLayerKey ?? sublayers[0]!.key}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ sourceLayerKey: e.target.value })}
+            className={inputCls}
+          >
+            {sublayers.map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+    </>
   );
 }
 

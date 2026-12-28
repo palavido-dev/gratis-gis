@@ -61,6 +61,7 @@ import {
 } from '@/lib/form-attachment-upload';
 import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
+import { PickFeaturePicker } from '@/components/form-inputs/pick-feature-picker';
 import { BufferMapPicker } from './form-inputs/buffer-map-picker';
 import { ShapeMapPicker } from './form-inputs/shape-map-picker';
 import { bufferMax, bufferStart } from '@/lib/buffer-draw';
@@ -1285,6 +1286,7 @@ function Input({
     case 'area-buffer':
       return <BufferInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'pick-feature':
+      return <PickFeatureInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'route':
       return (
         <div className="rounded-md border border-dashed border-border bg-surface-2/30 p-4 text-center text-xs text-muted">
@@ -2822,6 +2824,47 @@ function ShapeInput({
 }
 
 /** An area buffer: a point and a distance, with the map to place it on (the server draws the stored polygon). */
+function PickFeatureInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'pick-feature' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const labels = {
+    mapLabel: t('pickFeatureInput.map'),
+    hint: t('pickFeatureInput.hint'),
+    searchLabel: t('pickFeatureInput.searchLabel'),
+    searchPlaceholder: t('pickFeatureInput.searchPlaceholder'),
+    none: t('pickFeatureInput.none'),
+    clear: t('pickFeatureInput.clear'),
+    noResults: t('pickFeatureInput.noResults'),
+    unavailable: t('pickFeatureInput.unavailable'),
+    noSource: t('pickFeatureInput.noSource'),
+    sourceFailed: t('pickFeatureInput.sourceFailed'),
+    searchFailed: t('pickFeatureInput.searchFailed'),
+    mapFailed: t('pickFeatureInput.mapFailed'),
+    offline: t('pickFeatureInput.offline'),
+    chosen: (name: string) => t('pickFeatureInput.chosen', { name }),
+    unnamed: t('pickFeatureInput.unnamed'),
+  };
+  return (
+    <PickFeaturePicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      sourceItemId={q.sourceItemId}
+      sourceLayerKey={q.sourceLayerKey}
+    />
+  );
+}
+
 function BufferInput({
   q,
   value,
