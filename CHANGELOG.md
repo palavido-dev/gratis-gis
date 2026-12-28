@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: the form designer sets an area buffer question's starting distance, its longest distance and whether the distance is fixed, in metres. Before, these could only be set by editing the form's JSON.
 - Changed: in the map editor, turning off "Editable in field deployments" for a layer, or removing the layer, asks first when data collections use the map and their crews can edit that layer now. The question names the collections. A layer drawn twice on a map shows what its other entry says, and a switch with no stored value shows as off.
 - Changed: a data collection that follows its map's layer marks lends nothing while its map is deleted or its owner can no longer open it, and the collection page says so.
 - Fixed: on the web form page, a response the server refused is no longer sent again (with its photos) every time the page opens or the connection comes back; it waits for you to correct it or press Try again. The background sync no longer treats a 409 answer as accepted. A response an older page stored as failed because a photo upload got a temporary server error (for example "Upload failed: HTTP 502") is sent again instead of being shown as refused.
