@@ -19,6 +19,9 @@ struct EditDraft: Equatable {
     var entryIds: [String: [String]] = [:]
     /// The family token of `entryIds` (see `EntryIds.newLineage`), or nil for an edit kept before it was stored.
     var entryLineage: String? = nil
+    /// Whose version this is: a screen compares it with its own, so a late clip (which keeps it) is not a stranger and a version
+    /// switched in from the Outbox (which brings its own) is. Nil for an edit kept before ids were stored.
+    var editId: String? = nil
 
     /// What reading a record's kept edit came to.
     enum Read: Equatable {
@@ -40,13 +43,15 @@ struct EditDraft: Equatable {
             "schemaHash": schemaHash.map { JSONValue.string($0) } ?? JSONValue.null,
             "entryIds": EntryIds.toJSON(entryIds),
             "entryIdsLineage": entryLineage.map { JSONValue.string($0) } ?? JSONValue.null,
+            "editId": editId.map { JSONValue.string($0) } ?? JSONValue.null,
         ]).jsonString
     }
 
     static func decode(_ text: String?) -> EditDraft? {
         guard let text, let v = JSONValue.parse(text), let answers = v["answers"]?.objectValue, let original = v["original"]?.objectValue else { return nil }
         return EditDraft(answers: answers, original: original, base: v["base"]?.stringValue, schemaHash: v["schemaHash"]?.stringValue,
-                         entryIds: EntryIds.fromJSON(v["entryIds"]), entryLineage: EntryIds.lineage(v["entryIdsLineage"]))
+                         entryIds: EntryIds.fromJSON(v["entryIds"]), entryLineage: EntryIds.lineage(v["entryIdsLineage"]),
+                         editId: v["editId"]?.stringValue)
     }
 
     /// The kept edit under [key]: none, one that can be used, or a row that is there but cannot be read. A database that

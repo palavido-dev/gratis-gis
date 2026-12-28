@@ -1244,7 +1244,7 @@ extension FieldDatabase {
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
             if let clearingForm {
                 if let g = clearingGuard {
-                    _ = try Self.placeEditDraft(db, key: clearingForm, tail: g.tail, known: g.known, text: nil, at: ISO8601DateFormatter().string(from: Date()))
+                    _ = try Self.placeEditDraft(db, key: clearingForm, tail: g.tail, mine: g.mine, draft: nil, at: ISO8601DateFormatter().string(from: Date()))
                 } else {
                     try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm])
                 }

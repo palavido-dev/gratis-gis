@@ -118,7 +118,7 @@ extension FieldDatabase {
             let left = try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldPrefix])
             for old in left {
                 let key = newPrefix + String(old.id.dropFirst(oldPrefix.count))
-                if let current = try FormRecord.fetchOne(db, key: key), current.schemaJson == old.schemaJson {
+                if let current = try FormRecord.fetchOne(db, key: key), EditDraft.sameText(current.schemaJson, old.schemaJson) {
                     _ = try FormRecord.deleteOne(db, key: old.id)
                 }
             }
@@ -147,7 +147,7 @@ extension FieldDatabase {
         let rows = try FormRecord.fetchAll(db, sql: "SELECT * FROM form WHERE substr(id, 1, length(?1)) = ?1", arguments: [oldRoot])
         return try rows.compactMap { old in
             let key = newRoot + String(old.id.dropFirst(oldRoot.count))
-            guard let current = try FormRecord.fetchOne(db, key: key), current.schemaJson != old.schemaJson else { return nil }
+            guard let current = try FormRecord.fetchOne(db, key: key), !EditDraft.sameText(current.schemaJson, old.schemaJson) else { return nil }
             return OtherVersion(oldKey: old.id, newKey: key)
         }
     }
