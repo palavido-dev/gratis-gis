@@ -6,7 +6,16 @@ import android.content.pm.PackageManager
 import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +52,11 @@ import java.util.Locale
 
 /** What the voice strip on a form shows. */
 @Stable
-class VoiceInputState internal constructor(private val mic: VoiceMic, private val toggle: () -> Unit) {
+class VoiceInputState @androidx.annotation.VisibleForTesting constructor(
+  private val mic: VoiceMic,
+  private val isSession: Boolean,
+  private val toggle: () -> Unit,
+) {
   val active: Boolean get() = mic.active
   val status: SpeechStatus? get() = mic.status
 
@@ -52,6 +65,12 @@ class VoiceInputState internal constructor(private val mic: VoiceMic, private va
 
   /** What is being said right now (screen only, never stored or logged), or null. */
   val partial: String? get() = mic.partial
+
+  /** The answer path just filled by voice, for a moment, so the form can show it. */
+  val spotlight: String? get() = mic.spotlight
+
+  /** Whether this strip is the map's hands-free session: the one status to look at while the form is up. */
+  val session: Boolean get() = isSession
 
   fun toggle() = toggle.invoke()
 }
@@ -112,7 +131,10 @@ fun rememberVoiceInput(
       val results = controller.handle(chosen.text, snap, ctx, chosen.fallback)
       mic.paused = controller.paused
       for (r in results) {
-        for (w in r.writes) latestAnswer(w.path, w.value, null)
+        for (w in r.writes) {
+          latestAnswer(w.path, w.value, null)
+          if (w.value != null) mic.markFilled(w.path)
+        }
         // With the app off screen the person cannot see the form, so every answer is read aloud, not only guesses.
         feedback.play(if (!mic.appVisible && r.writes.isNotEmpty() && r.speak == null) r.copy(speak = r.line) else r)
         mic.addLine(r.line)
@@ -120,7 +142,13 @@ fun rememberVoiceInput(
           // What followed "point" is for the next record's form.
           if (r.next) mic.carry = r.carry
           latestDone({
-            if (session != null) feedback.speak("saved") else VoiceConfirmation.saved(context)
+            if (session != null) {
+              feedback.speak("saved")
+              // The map's bar shows the outcome, not the "Saving" that was said before the save worked.
+              mic.addLine("Saved")
+            } else {
+              VoiceConfirmation.saved(context)
+            }
             if (r.next) latestNext?.invoke()
           }) { errors, message ->
             if (r.next) mic.carry = null
@@ -152,6 +180,7 @@ fun rememberVoiceInput(
   val state = remember(mic) {
     VoiceInputState(
       mic = mic,
+      isSession = !own,
       toggle = {
         if (mic.active) {
           mic.stop()
@@ -206,40 +235,78 @@ object VoicePolicy {
   fun allows(context: android.content.Context): Boolean = allowed && (!onDeviceOnly || onDeviceAvailable(context))
 }
 
-/** The strip under the form's title: the mic button, the read-back switch, what was just heard. */
+/**
+ * The strip under the form's title: one status (a dot and the words), what is being said right now, the last
+ * result, and the mic button. In a hands-free session it is the only status on screen, because the map's own bar
+ * is hidden while a form is up.
+ */
 @Composable
 fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
-  Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      if (state.active) {
-        Button(onClick = state::toggle, modifier = Modifier.heightIn(min = 48.dp).testTag("form.voice.toggle")) {
-          Text(stringResource(R.string.voice_stop))
-        }
-      } else {
-        OutlinedButton(onClick = state::toggle, modifier = Modifier.heightIn(min = 48.dp).testTag("form.voice.toggle")) {
-          Text(stringResource(R.string.voice_start))
+  val status = state.status
+  val hearing = status == SpeechStatus.Hearing
+  val dot = if (hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+  Surface(
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    shape = MaterialTheme.shapes.medium,
+    modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+  ) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (state.active && status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
+        Text(
+          if (status != null) {
+            stringResource(
+              when (status) {
+                SpeechStatus.Listening -> R.string.voice_status_listening
+                SpeechStatus.Hearing -> R.string.voice_status_hearing
+                SpeechStatus.Working -> R.string.voice_status_working
+                SpeechStatus.Unavailable -> R.string.voice_status_unavailable
+                SpeechStatus.NoPermission -> R.string.voice_status_no_permission
+                SpeechStatus.NoLanguagePack -> R.string.voice_status_no_language
+                SpeechStatus.NeedsSignal -> R.string.voice_status_needs_signal
+              },
+            )
+          } else {
+            ""
+          },
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("form.voice.status")
+            // Only a problem that ends listening is announced. "Listening" and "Hearing you" change on every phrase, and
+            // TalkBack speaking them would be heard by the microphone and talk over the read-backs.
+            .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
+        )
+        if (state.active) {
+          val spoken = stringResource(R.string.voice_stop_spoken)
+          Button(
+            onClick = state::toggle,
+            // On screen it says "Stop" next to the mic; a screen reader says what is being stopped.
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken }.testTag("form.voice.toggle"),
+          ) {
+            Text(stringResource(R.string.voice_stop))
+          }
+        } else {
+          OutlinedButton(onClick = state::toggle, modifier = Modifier.heightIn(min = 48.dp).testTag("form.voice.toggle")) {
+            Text(stringResource(R.string.voice_start))
+          }
         }
       }
+      state.partial?.let {
+        Text(stringResource(R.string.voice_you_said), style = MaterialTheme.typography.labelSmall)
+        Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.voice.heard"))
+      }
+      // The newest result is the one that matters; the older ones are in the form itself, highlighted when they landed.
+      state.lines.take(if (state.session) 1 else 3).forEach {
+        Text(it, style = MaterialTheme.typography.bodyMedium)
+      }
     }
-    val status = state.status
-    if (status != null) {
-      Text(
-        stringResource(
-          when (status) {
-            SpeechStatus.Listening -> R.string.voice_status_listening
-            SpeechStatus.Hearing -> R.string.voice_status_hearing
-            SpeechStatus.Working -> R.string.voice_status_working
-            SpeechStatus.Unavailable -> R.string.voice_status_unavailable
-            SpeechStatus.NoPermission -> R.string.voice_status_no_permission
-            SpeechStatus.NoLanguagePack -> R.string.voice_status_no_language
-            SpeechStatus.NeedsSignal -> R.string.voice_status_needs_signal
-          },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag("form.voice.status"),
-      )
-    }
-    state.partial?.let { Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("form.voice.heard")) }
-    state.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
   }
+}
+
+/** A status that ends listening and needs the person: the only ones a screen reader announces by itself. */
+fun SpeechStatus.isProblem(): Boolean = when (this) {
+  SpeechStatus.Unavailable, SpeechStatus.NoPermission, SpeechStatus.NoLanguagePack, SpeechStatus.NeedsSignal -> true
+  else -> false
 }

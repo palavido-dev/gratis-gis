@@ -8,7 +8,9 @@ import {
   ForbiddenException,
   Get,
   Param,
+  HttpCode,
   Post,
+  Query,
   Optional,
   Put,
   UseGuards,
@@ -33,6 +35,7 @@ import {
   normalizeEmbedOrigins,
 } from '@gratis-gis/shared-types';
 
+import { exactNameForms } from '../auth/username-forms.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
@@ -51,6 +54,7 @@ import {
   parseIdpGroupMapping,
   readIdpGroupMappings,
 } from '../auth/idp-group-roles.js';
+import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
@@ -98,6 +102,8 @@ class GroupMappingDto {
   mappings!: Array<{ group: string; role: string }>;
   /** Must be true to save a mapping that gives admin. */
   @IsOptional() @IsBoolean() confirmAdmin?: boolean;
+  /** Must be true when saving would take admin from anyone, give it to anyone, or when groups are not known yet. */
+  @IsOptional() @IsBoolean() confirmAdminChanges?: boolean;
 }
 
 class ProviderOnlyDto {
@@ -221,9 +227,13 @@ export class AdminSecurityController {
       select: { breakGlassUserId: true },
     });
     const bgId = policy?.breakGlassUserId ?? org?.breakGlassUserId ?? null;
+    // An emergency admin the operator named is shown and checked like a picked one.
+    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
     const bg = bgId
       ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
-      : null;
+      : envName
+        ? await this.prisma.user.findFirst({ where: { username: { in: exactNameForms(envName) }, orgId }, select: { username: true } })
+        : null;
     // Active admins of this org that have a portal password, for the
     // emergency-admin drop-down. An admin who only signs in through a provider
     // cannot be the emergency account: it has to work when the provider is down.
@@ -245,13 +255,24 @@ export class AdminSecurityController {
     }
     // A saved emergency admin that no longer qualifies must not just vanish
     // from the screen: the page names it and asks for another.
-    const staleEmergency = !checkFailed && bg && !candidates.includes(bg.username) ? bg.username : null;
+    // With the requirement forced by the server's settings nothing else checks
+    // the named account, so a name that matches no account is reported here too.
+    const forced = policy?.source === 'env';
+    const staleEmergency =
+      !checkFailed && bg && !candidates.includes(bg.username)
+        ? bg.username
+        : forced && !bg && envName
+          ? envName
+          : null;
+    // The requirement is on and no emergency admin is named at all.
+    const emergencyMissing = policy !== null && !bg && !envName;
     return {
       available: true as const,
       enabled: policy !== null,
       emergencyCandidates: candidates,
       emergencyCheckFailed: checkFailed,
       emergencyNoLongerValid: staleEmergency,
+      emergencyMissing,
       alias: policy?.alias ?? null,
       lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
       forcedOff: envProviderForcedOff(),
@@ -362,32 +383,12 @@ export class AdminSecurityController {
     }
     let breakGlassId: string | null = null;
     const bgName = dto.breakGlassUsername?.trim();
-    if (bgName) {
-      const row = await this.prisma.user.findFirst({
-        where: { orgId: user.orgId, username: bgName },
-        select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
-      });
-      if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
-        throw new BadRequestException(
-          'The emergency account must be an active admin of this organization.',
-        );
-      }
-      let hasPassword: Set<string>;
-      try {
-        hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
-      } catch {
-        // Turning on may fail with a clear message; turning off never reaches this check.
-        throw new BadGatewayException(
-          'Could not check whether this admin has a portal password. Try again in a moment.',
-        );
-      }
-      if (!hasPassword.has(row.subject ?? row.id)) {
-        throw new BadRequestException(
-          'This admin has no portal password, so they could not sign in if the provider is down. ' +
-            'Pick an admin who signs in with a password, or set one for them first.',
-        );
-      }
-      breakGlassId = row.id;
+    // The one the operator named with GRATIS_BREAK_GLASS_USER is checked like
+    // a picked one: a typo, a deleted account or a non-admin must not pass
+    // as an emergency way in.
+    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
+    if (bgName || envName) {
+      breakGlassId = await this.checkEmergencyAdmin(user.orgId, (bgName || envName)!, !bgName);
     }
     // Tokens carry the sign-in method only once every client reports it.
     await this.keycloak.ensureAliasClaim();
@@ -408,6 +409,14 @@ export class AdminSecurityController {
           '.',
       );
     }
+    // An emergency admin is required: the one account that can sign in with a
+    // password if the provider is down. It was checked above, picked or named
+    // by the operator.
+    if (breakGlassId === null) {
+      throw new BadRequestException(
+        'Choose an emergency admin before requiring the provider. It is the one account that can sign in with a password if the provider is down.',
+      );
+    }
     await this.keycloak.setAccountLinking(alias);
     await this.keycloak.setResetPasswordAllowed(false);
     await this.prisma.organization.update({
@@ -425,6 +434,36 @@ export class AdminSecurityController {
       ipLimits: allowedIps.length,
     });
     return this.providerOnlyState(user.orgId);
+  }
+
+  /**
+   * The checks an emergency admin must pass, for one picked in the app and
+   * for one named by the operator: an active admin of this organization who
+   * has a password. Returns its id.
+   */
+  private async checkEmergencyAdmin(orgId: string, username: string, fromEnvironment: boolean): Promise<string> {
+    const who = fromEnvironment ? 'The emergency admin named by GRATIS_BREAK_GLASS_USER' : 'The emergency account';
+    const row = await this.prisma.user.findFirst({
+      where: { orgId, username: { in: exactNameForms(username) } },
+      select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
+    });
+    if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
+      throw new BadRequestException(`${who} must be an active admin of this organization.`);
+    }
+    let hasPassword: Set<string>;
+    try {
+      hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
+    } catch {
+      // Turning on may fail with a clear message; turning off never reaches this check.
+      throw new BadGatewayException('Could not check whether this admin has a portal password. Try again in a moment.');
+    }
+    if (!hasPassword.has(row.subject ?? row.id)) {
+      throw new BadRequestException(
+        'This admin has no portal password, so they could not sign in if the provider is down. ' +
+          'Pick an admin who signs in with a password, or set one for them first.',
+      );
+    }
+    return row.id;
   }
 
   private record(user: AuthUser, op: string, detail: Record<string, unknown>): void {
@@ -463,6 +502,11 @@ export class AdminSecurityController {
     if (!known.some((p) => p.alias === target)) {
       throw new BadRequestException('That sign-in method does not exist.');
     }
+    // What this does to admin roles at the next sign-in. Shown on every
+    // save; changes need a confirmation, and an organization is never
+    // left without an admin who can run it.
+    const impact = await mappingImpact(this.prisma, this.keycloak, user.orgId, mapping);
+    this.assertAdminChangesAllowed(user.id, impact, dto.confirmAdminChanges === true);
     await this.keycloak.ensureGroupClaim(target, mapping.claim);
     const org = await this.prisma.organization.findFirst({
       where: { id: user.orgId },
@@ -485,16 +529,82 @@ export class AdminSecurityController {
         groups: mapping.mappings.length,
         mapsAdmin: mapping.adminConfirmed,
         defaultRole: mapping.defaultRole,
+        adminsLosing: impact.admins.filter((a) => a.status !== 'keeps').length,
+        adminsGaining: impact.gains.length,
       },
     });
-    return { groupMapping: mapping };
+    return { groupMapping: mapping, ...impactBody(impact) };
+  }
+
+  /**
+   * The rule for a change to admin roles. Never leaves the organization
+   * without an admin who can run it (not overridable). Asks for a
+   * confirmation when anyone would lose admin, including people whose
+   * groups are not known yet, or when anyone would gain it.
+   */
+  private assertAdminChangesAllowed(actorId: string, impact: MappingImpact, confirmed: boolean): void {
+    if (impact.noWorkingAdmin) {
+      throw new ConflictException({
+        message:
+          'This would leave the organization without an admin who can run it, and there is no emergency admin to fall back on. Choose an emergency admin first, sign in once through this provider with an account that stays an admin, give someone admin by hand in Admin > Users, or add yourself to the group mapped to admin.',
+        code: 'no_working_admin',
+        ...impactBody(impact, actorId),
+      });
+    }
+    const losing = impact.admins.some((a) => a.status !== 'keeps');
+    if ((losing || impact.gains.length > 0 || impact.gainsUnknown || impact.unprovenOnly) && !confirmed) {
+      throw new ConflictException({
+        message: impact.onlyEmergency
+          ? 'After this, nobody except the emergency admin would be known to be able to sign in as an admin through the provider. If the provider is then down or the groups are wrong, only the emergency admin can run the organization. Review the lists and confirm to save.'
+          : 'This changes who is an admin the next time people sign in through this provider. Review the lists and confirm to save.',
+        code: 'admin_change_needs_confirm',
+        ...impactBody(impact, actorId),
+      });
+    }
+  }
+
+  /**
+   * What admin roles would do if this mapping were saved: who loses admin,
+   * who gains it, and whether the organization would be left without an
+   * admin. Writes nothing. The same check the save runs.
+   */
+  @Post('oidc/:alias/group-mapping/preview')
+  @HttpCode(200)
+  async previewGroupMapping(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Body() dto: GroupMappingDto,
+  ) {
+    assertAlias(alias);
+    let mapping;
+    try {
+      mapping = parseIdpGroupMapping({ ...dto, confirmAdmin: true });
+    } catch (e) {
+      throw new BadRequestException(e instanceof Error ? e.message : 'Invalid mapping.');
+    }
+    return impactBody(await mappingImpact(this.prisma, this.keycloak, user.orgId, mapping), user.id);
+  }
+
+  /** The same, for turning the mapping off. */
+  @Post('oidc/:alias/group-mapping/preview-off')
+  @HttpCode(200)
+  async previewGroupMappingOff(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    assertAlias(alias);
+    return impactBody(await mappingImpact(this.prisma, this.keycloak, user.orgId, null), user.id);
   }
 
   /** Turn the mapping off: that method goes back to one role for everyone. */
   @Delete('oidc/:alias/group-mapping')
-  async removeGroupMapping(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+  async removeGroupMapping(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Query('confirmAdminChanges') confirm?: string,
+  ) {
     assertNotLocked();
     const target = assertAlias(alias);
+    // Turning it off puts everyone back on the role their account carries.
+    const impact = await mappingImpact(this.prisma, this.keycloak, user.orgId, null);
+    this.assertAdminChangesAllowed(user.id, impact, confirm === 'true');
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({
       orgId: user.orgId,
@@ -503,7 +613,11 @@ export class AdminSecurityController {
       targetType: 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'group-mapping-off' },
+      detail: {
+        op: 'group-mapping-off',
+        adminsLosing: impact.admins.filter((a) => a.status !== 'keeps').length,
+        adminsGaining: impact.gains.length,
+      },
     });
     return { ok: true };
   }
@@ -759,4 +873,18 @@ function assertNotLocked(): void {
       'This portal is in public-testing mode; sign-in settings cannot be changed.',
     );
   }
+}
+
+/** The impact as the API and the page read it: no internal ids. */
+function impactBody(impact: MappingImpact, actorId?: string) {
+  return {
+    admins: impact.admins.map(({ id: _id, ...rest }) => rest),
+    adminImpact: impact.admins.filter((a) => a.status !== 'keeps').map(({ username, fullName }) => ({ username, fullName })),
+    gains: impact.gains,
+    gainsUnknown: impact.gainsUnknown,
+    unprovenOnly: impact.unprovenOnly,
+    onlyEmergency: impact.onlyEmergency,
+    noWorkingAdmin: impact.noWorkingAdmin,
+    ...(actorId !== undefined ? { includesYou: impact.admins.some((a) => a.id === actorId && a.status !== 'keeps') } : {}),
+  };
 }

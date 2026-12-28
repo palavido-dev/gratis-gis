@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**461 sites** in 92 files. The guard counts the same 461.
+**462 sites** in 93 files. The guard counts the same 462.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 377 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 378 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -706,6 +706,7 @@ the statement they set up.
 | 371c | `data-layer/move-exposure-warning.service.ts:34` | prisma | `findExposed` | item | none (system sweep, runs as system, read only, log only) | **system** | Finds data layers with an open move whose access is not private and warns in the log with their ids. Returns ids only; no value is user supplied. |
 | 371d | `forms/form-engine-restamp-sql.ts:14` | prisma | `setFormStampSql` | item | form id read by the boot pass itself, written only if the stored form is still the one it read | **system** | Boot and daily pass that brings every form's engine stamp up to date. Runs as system on the elected leader. Writes one key, `requiredEngineVersion`, and leaves the edit time alone. |
 | 371e | `data-layer/features.service.ts:324` | prisma | `mapRulesFor` | item | the layer's own item id, bound; there is no organization filter in the statement: the caller's organization is applied by row-level security on `item` (RB-06) | **org-scoped** | Reads the forms linked to the layer (`data_json @> {linkedLayerId}`) to find its map questions. Nothing from the forms is returned to a caller; the answer only decides how a map answer is cleaned or whether a calculation or rename is refused. It relies on row-level security, so a role without it would also see forms of other organizations. |
+| 371f | `auth/last-admin.ts:12` | prisma | `lockOrgAdmins` | none (pg_advisory_xact_lock) | the organization id from the caller (sign-in or Admin > Users), in the lock key (`org-admins:<id>`), bound as a parameter | **system** | Takes a transaction lock so two changes in one organization (sign-ins, Admin > Users) cannot both remove the last working admin. Takes a lock and reads no table. |
 
 ## Keeping this up to date
 

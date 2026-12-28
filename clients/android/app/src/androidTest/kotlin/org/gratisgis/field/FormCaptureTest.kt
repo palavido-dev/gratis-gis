@@ -99,7 +99,7 @@ class FormCaptureTest {
       {"id":"surveyed","type":"date","label":"Surveyed"},
       {"id":"photo","type":"photo","label":"Photo"},
       {"id":"sig","type":"signature","label":"Signature"},
-      {"id":"clip2","type":"video","label":"Video"},
+      {"id":"clip2","type":"route","label":"Route"},
       {"id":"site","type":"group","label":"Site","children":[{"id":"site_note","type":"text","label":"Site note"}]},
       {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},
         "children":[{"id":"v","type":"text","label":"Visit"}]}

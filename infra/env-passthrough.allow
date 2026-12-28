@@ -217,3 +217,7 @@ ISOLATION_MANAGED_ADMIN both test only; builds the isolation test database with 
 # Upload cap per person (#1896). The VPS stack passes it through; the NAS stack runs the
 # 100 GB default until the NAS compose revision changes (rides with #1710).
 GRATIS_MAX_OPEN_UPLOAD_GB nas default of 100 GB applies on NAS installs; passthrough follows with the NAS compose revision
+
+# Provider account check (off by default). The Admin > Sign-in page switches it per method once
+# the check is wired in; the variable is a test and break-glass override, not an operator setting.
+GRATIS_PROVIDER_CHECK both overrides the Admin page for tests; the page is the setting, so no install passes it

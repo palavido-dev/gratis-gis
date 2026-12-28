@@ -104,6 +104,7 @@ class FormTypesTest {
   private val soilRequired = """{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"pl1","choices":[]}"""
   private val clip = """{"id":"clip","type":"audio","label":"Clip"}"""
   private val doc = """{"id":"doc","type":"file","label":"Document"}"""
+  private val film = """{"id":"film","type":"video","label":"Video"}"""
 
   /** Signed in, the collection on the device with [formJson] bound, offline, a point placed: the form is open. */
   private fun openForm(formJson: String, withPickList: Boolean = false) {
@@ -318,6 +319,34 @@ class FormTypesTest {
     flow.waitFor(what = "both values in the order they were picked") { draftHas("\"elm\",\"oak\"") }
     submit()
     assertEquals(listOf("elm", "oak"), properties()["trees"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
+  private val grid = """{"id":"grid","type":"matrix-single","label":"Grid","rows":[{"id":"pump","label":"Pump"},{"id":"valve","label":"Valve"}],
+    "columns":[{"value":"ok","label":"Working"},{"value":"bad","label":"Broken"}]}"""
+
+  @Test
+  fun aSingleChoiceGridStoresOneValuePerRowAndClearTakesARowOut() {
+    openForm(schema(grid))
+    click("form.matrix.cell.grid.pump.ok")
+    click("form.matrix.cell.grid.valve.bad")
+    click("form.matrix.cell.grid.pump.bad")
+    flow.waitFor(what = "both rows to be stored") { draftHas("\"pump\":\"bad\"") && draftHas("\"valve\":\"bad\"") }
+    click("form.matrix.clear.grid.valve")
+    flow.waitFor(what = "the valve row to be taken out") { draftHas("\"pump\":\"bad\"") && !draftHas("\"valve\"") }
+    submit()
+    assertEquals("bad", properties()["grid"]!!.jsonObject["pump"]!!.jsonPrimitive.content)
+    assertEquals(setOf("pump"), properties()["grid"]!!.jsonObject.keys)
+  }
+
+  @Test
+  fun aRatingGridStoresAWholeNumberPerRow() {
+    openForm(schema("""{"id":"rate","type":"matrix-rating","label":"Rate","max":4,"rows":[{"id":"staff","label":"Staff"},{"id":"site","label":"Site"}]}"""))
+    click("form.matrix.star.rate.staff.3")
+    click("form.matrix.star.rate.site.1")
+    click("form.matrix.star.rate.staff.4")
+    flow.waitFor(what = "the ratings to be stored") { draftHas("\"staff\":4") && draftHas("\"site\":1") }
+    submit()
+    assertEquals(4, properties()["rate"]!!.jsonObject["staff"]!!.jsonPrimitive.content.toDouble().toInt())
   }
 
   @Test
@@ -578,6 +607,32 @@ class FormTypesTest {
     flow.tap("form.blob.remove.clip.$clipId")
     flow.tap("form.blob.discard.confirm.clip")
     flow.waitFor(what = "the add button to come back") { runCatching { node("form.blob.add.clip").assertIsEnabled() }.isSuccess }
+  }
+
+  @Test
+  fun aVideoClipIsListedAndSentAsAnAttachmentAndItsQuestionOpensTheRecorder() {
+    openForm(schema(name, film))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    flow.tapUntil("form.blob.add.film", "the video screen to open", scroll = true) { flow.hasTag("screen.video") }
+    // The clip a recording leaves, as it is stored: an MP4 named .mp4.
+    val clipId = addBlob("film", "mp4", "video/mp4", "video-20261226-120000-ab12.mp4")
+    flow.waitFor(what = "the clip to be listed") { flow.hasTag("video.clip.0") }
+    // Delete asks first: keeping it leaves the clip, confirming removes it from the question.
+    flow.tap("video.delete.0")
+    flow.waitForTag("video.delete.yes")
+    flow.tap("video.delete.no")
+    flow.waitFor(what = "the clip to stay") { flow.hasTag("video.clip.0") }
+    flow.tap("video.done")
+    flow.waitForTag("form.blob.film.$clipId")
+    flow.waitFor(what = "the answer to name the clip") { draftHas(clipId) }
+    submit()
+    flow.waitFor(what = "the record to be queued") { queued().isNotEmpty() }
+    assertFalse("a file is an attachment, not a column", "film" in properties())
+    val row = blobs().single { it.fieldKey == "film" }
+    assertEquals("video/mp4", row.mimeType)
+    assertTrue(row.fileName.endsWith(".mp4"))
+    assertTrue(blobs().none { it.state == BlobStates.HELD })
   }
 
   /** A stored file for [question] of the feature being filled in, as the recorder or picker leaves one. */

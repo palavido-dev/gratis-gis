@@ -144,7 +144,7 @@ web only for now (see the table at the end of this page).
  attachment.
 - **Audio**. Microphone capture or upload.
 - **Video**. Camera capture or upload. Often size-capped per
- org settings.
+ org settings. The phone apps record a clip with the camera (no gallery pick), up to the length the form allows and never over 25 MB.
 - **Signature**. Touch-pad signature capture. Stored as a PNG
  attachment: uploaded as soon as you stop signing when there is a
  connection, otherwise when the response syncs.
@@ -168,8 +168,8 @@ apps. Today a few do not:
 | Question type | Web | Android and iPhone |
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
-| Matrix (all four kinds) | yes | not yet |
-| Video | yes | not yet |
+| Matrix with a choice per row, matrix with a rating per row | yes | yes |
+| Matrix with several choices per row, matrix with a dropdown per cell | yes | not yet |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 

@@ -33,7 +33,7 @@ struct QuestionBody: View {
         let q = question
         let value = scope[q.id]
         let enabled = state?.readOnly != true
-        if [.photo, .signature, .audio, .file].contains(q.kind), fileQuestion,
+        if [.photo, .signature, .audio, .video, .file].contains(q.kind), fileQuestion,
            !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
             let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
             if !names.isEmpty {
@@ -71,6 +71,14 @@ struct QuestionBody: View {
         case .ranking:
             RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
+            }
+        case .matrixSingle:
+            MatrixSingleView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixRating:
+            MatrixRatingView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
             }
         case .imageChoice:
             ImageChoiceView(question: q, path: path, label: label, stored: value, enabled: enabled) {
@@ -135,7 +143,7 @@ struct QuestionBody: View {
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             }
-        case .signature, .audio, .file:
+        case .signature, .audio, .video, .file:
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
                                        fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,

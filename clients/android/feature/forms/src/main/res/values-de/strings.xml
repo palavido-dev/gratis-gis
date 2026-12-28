@@ -4,6 +4,7 @@
     <string name="form_yes">Ja</string>
     <string name="form_no">Nein</string>
     <string name="form_clear">Löschen</string>
+    <string name="form_matrix_clear_row">%1$s zurücksetzen</string>
     <string name="form_slider_unanswered">Zum Antworten schieben</string>
     <string name="form_scale_point">%1$d von %2$d</string>
     <string name="form_nps_low">Überhaupt nicht wahrscheinlich</string>
@@ -83,7 +84,8 @@
     <string name="form_stored_unnamed">Datei</string>
     <string name="form_pick_on_map">Auf Karte wählen</string>
     <string name="voice_start">Sprache</string>
-    <string name="voice_stop">Sprache beenden</string>
+    <string name="voice_stop">Stopp</string>
+    <string name="voice_stop_spoken">Sprache beenden</string>
     <string name="voice_status_listening">Ich höre zu</string>
     <string name="voice_status_hearing">Ich höre dich</string>
     <string name="voice_status_working">Einen Moment</string>
@@ -157,4 +159,13 @@
     <string name="form_sketch_clear_title">Diese Zeichnung löschen?</string>
     <string name="form_sketch_clear_body">Die gespeicherte Zeichnung wird aus dieser Antwort entfernt.</string>
     <string name="form_sketch_keep_it">Behalten</string>
+    <string name="form_no_video">Noch kein Video aufgenommen. Clips bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_video_count">Videoclips: %1$d</string>
+    <string name="form_record_video">Video aufnehmen</string>
+    <string name="form_record_video_again">Weiteres Video aufnehmen</string>
+    <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Sie sagten</string>
+    <string name="voice_not_command">Sie sagten, kein Befehl</string>
+    <string name="voice_just_set">gerade gesetzt</string>
+    <string name="voice_next_question">Nächste Frage</string>
 </resources>

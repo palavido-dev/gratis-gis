@@ -4,6 +4,7 @@
 import { useState } from 'react';
 
 import { useT } from '@/lib/i18n/locale-context';
+import { useFormat } from '@/lib/i18n/format';
 
 interface PermissionRow {
   itemId: string;
@@ -21,6 +22,7 @@ interface PermissionRow {
 
 export function PermissionsView() {
   const t = useT();
+  const fmt = useFormat();
   const [rows, setRows] = useState<PermissionRow[] | null>(null);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +75,7 @@ export function PermissionsView() {
       ) : null}
       {generatedAt ? (
         <p className="mt-4 text-xs text-ink-1">
-          {t('adminPermissions.generated', { at: generatedAt })}
+          {t('adminPermissions.generated', { at: fmt.dateTime(generatedAt) })}
         </p>
       ) : null}
       {rows && rows.length === 0 ? (

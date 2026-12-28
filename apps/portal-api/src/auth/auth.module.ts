@@ -11,6 +11,13 @@ import { EsriTokenService } from './esri-token.service.js';
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
 import { ProviderOnlyService } from './provider-only.service.js';
+import { HttpProviderCheckGateway } from './provider-check.gateway.js';
+import {
+  PROVIDER_CHECK_GATEWAY,
+  PROVIDER_CHECK_STORE,
+  PrismaProviderCheckStore,
+  ProviderCheckService,
+} from './provider-check.service.js';
 import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 
@@ -43,7 +50,10 @@ import { PrintReadCredentialService } from './print-read-credential.service.js';
     AiCallCredentialService,
     EsriTokenService,
     ProviderOnlyService,
+    ProviderCheckService,
+    { provide: PROVIDER_CHECK_STORE, useClass: PrismaProviderCheckStore },
+    { provide: PROVIDER_CHECK_GATEWAY, useClass: HttpProviderCheckGateway },
   ],
-  exports: [ProviderOnlyService, AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
+  exports: [ProviderOnlyService, ProviderCheckService, AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
 })
 export class AuthModule {}

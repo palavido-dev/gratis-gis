@@ -46,6 +46,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/auth/last-admin.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/backup/backup.service.ts": {
       "prisma": 1,
       "pg": 0,

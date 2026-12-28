@@ -4,6 +4,7 @@
     <string name="form_yes">Sí</string>
     <string name="form_no">No</string>
     <string name="form_clear">Borrar</string>
+    <string name="form_matrix_clear_row">Borrar %1$s</string>
     <string name="form_slider_unanswered">Desliza para responder</string>
     <string name="form_scale_point">%1$d de %2$d</string>
     <string name="form_nps_low">Nada probable</string>
@@ -83,7 +84,8 @@
     <string name="form_stored_unnamed">Archivo</string>
     <string name="form_pick_on_map">Elegir en el mapa</string>
     <string name="voice_start">Voz</string>
-    <string name="voice_stop">Detener voz</string>
+    <string name="voice_stop">Detener</string>
+    <string name="voice_stop_spoken">Detener voz</string>
     <string name="voice_status_listening">Escuchando</string>
     <string name="voice_status_hearing">Te escucho</string>
     <string name="voice_status_working">Procesando</string>
@@ -157,4 +159,13 @@
     <string name="form_sketch_clear_title">¿Borrar este dibujo?</string>
     <string name="form_sketch_clear_body">El dibujo guardado se quita de esta respuesta.</string>
     <string name="form_sketch_keep_it">Conservarlo</string>
+    <string name="form_no_video">Aún no hay vídeo grabado. Los clips se guardan en este dispositivo y se suben con el registro.</string>
+    <string name="form_video_count">Clips de vídeo: %1$d</string>
+    <string name="form_record_video">Grabar vídeo</string>
+    <string name="form_record_video_again">Grabar otro vídeo</string>
+    <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Dijiste</string>
+    <string name="voice_not_command">Dijiste, no es un comando</string>
+    <string name="voice_just_set">recién puesto</string>
+    <string name="voice_next_question">Siguiente pregunta</string>
 </resources>

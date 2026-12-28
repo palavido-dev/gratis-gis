@@ -442,6 +442,40 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return `${this.keycloakUrl}/admin/realms/${this.realm}${path}`;
   }
 
+  /**
+   * People whose account carries a user attribute with this exact value, for
+   * a few pages at most. Used to find hand-given admins whose portal role was
+   * lowered by a group mapping.
+   */
+  async findUsersByAttribute(
+    name: string,
+    value: string,
+    limit = 1000,
+  ): Promise<{ users: KeycloakUserRep[]; capped: boolean }> {
+    const token = await this.getAccessToken();
+    const out: KeycloakUserRep[] = [];
+    const PAGE = 200;
+    for (let first = 0; out.length < limit; first += PAGE) {
+      const qs = new URLSearchParams({
+        q: `${name}:${value}`,
+        first: String(first),
+        max: String(PAGE),
+        briefRepresentation: 'false',
+      });
+      const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new BadGatewayException(`Keycloak user search failed: ${res.status} ${res.statusText}`);
+      }
+      const rows = (await res.json()) as KeycloakUserRep[];
+      out.push(...rows);
+      if (rows.length < PAGE) return { users: out, capped: false };
+    }
+    // The limit was reached with more pages possibly left.
+    return { users: out, capped: true };
+  }
+
   /** GET /users or /users?search=... */
   async listUsers(opts: {
     search?: string;
@@ -1576,6 +1610,25 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       if (page.length < PAGE) return { unlinked, checked, partial: false };
     }
     return { unlinked, checked, partial: true };
+  }
+
+  /**
+   * Whether a person's Keycloak account is already linked to a sign-in
+   * method, so they can sign in through it even if the portal has not seen
+   * them do so. Null when it could not be read.
+   */
+  async isLinkedToProvider(userId: string, alias: string): Promise<boolean | null> {
+    try {
+      const token = await this.getAccessToken();
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(userId)}/federated-identity`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const links = (await res.json()) as Array<{ identityProvider?: string }>;
+      return links.some((l) => l.identityProvider === alias);
+    } catch {
+      return null;
+    }
   }
 
   /**

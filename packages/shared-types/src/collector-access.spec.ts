@@ -11,7 +11,12 @@ describe('collector access', () => {
     expect(resolveCollectorAccess({ collectorAccess: {} })).toMatchObject({ canAdd: true, canEdit: true });
   });
   it('none grants nothing', () => {
-    expect(resolveCollectorAccess({ collectorAccess: { actions: 'none' } })).toMatchObject({ canAdd: false });
+    expect(resolveCollectorAccess({ collectorAccess: { actions: 'none' } })).toEqual({
+      canAdd: false,
+      canEdit: false,
+      canDelete: false,
+      rows: 'all',
+    });
   });
   it('reads each action level', () => {
     expect(resolveCollectorAccess({ collectorAccess: { actions: 'add' } })).toMatchObject({ canEdit: false, canDelete: false });

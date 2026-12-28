@@ -4,6 +4,26 @@
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
+interface AdminImpact {
+  username: string;
+  fullName: string;
+}
+
+function namesOf(list: AdminImpact[] | undefined): string[] {
+  return (list ?? []).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
+}
+
+type ProviderState = 'signed-in' | 'linked' | 'never';
+interface AdminRow extends AdminImpact {
+  status?: string;
+  provider?: ProviderState;
+}
+
+/** Admins who stay admin but have no accepted sign-in through the provider, by what is known about them. */
+function unprovenOf(list: AdminRow[] | undefined, state: ProviderState): string[] {
+  return namesOf((list ?? []).filter((a) => a.status === 'keeps' && a.provider === state));
+}
+
 export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 export interface GroupMapping {
@@ -41,15 +61,25 @@ export function GroupMappingEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [outside, setOutside] = useState<string[]>([]);
+  const [loseSelf, setLoseSelf] = useState(false);
+  const [includesYou, setIncludesYou] = useState(false);
+  const [gaining, setGaining] = useState<string[]>([]);
+  const [gainsUnknown, setGainsUnknown] = useState(false);
+  const [linkedOnly, setLinkedOnly] = useState<string[]>([]);
+  const [neverSignedIn, setNeverSignedIn] = useState<string[]>([]);
+  const [onlyEmergency, setOnlyEmergency] = useState(false);
+  const [offConfirm, setOffConfirm] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
   const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
 
-  async function save() {
+  async function save(confirmChanges = false) {
     setBusy(true);
     setError(null);
     setSaved(false);
+    setLoseSelf(false);
     try {
       const res = await fetch(base, {
         method: 'PUT',
@@ -59,16 +89,40 @@ export function GroupMappingEditor({
           defaultRole,
           mappings: rows.filter((r) => r.group.trim() !== ''),
           confirmAdmin: mapsAdmin && confirmAdmin,
+          confirmAdminChanges: confirmChanges,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         message?: string;
         groupMapping?: GroupMapping;
+        code?: string;
+        includesYou?: boolean;
+        adminImpact?: AdminImpact[];
+        gains?: AdminImpact[];
+        gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
       };
+      if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
+        setGainsUnknown(body.gainsUnknown === true);
+        setLinkedOnly(unprovenOf(body.admins, 'linked'));
+        setNeverSignedIn(unprovenOf(body.admins, 'never'));
+        setOnlyEmergency(body.onlyEmergency === true);
+        setOutside(namesOf(body.adminImpact));
+        setGaining(namesOf(body.gains));
+        setLoseSelf(true);
+        setIncludesYou(body.includesYou === true);
+        return;
+      }
       if (!res.ok || !body.groupMapping) {
         setError(body.message || t('adminSecurity.gmErrSave'));
         return;
       }
+      setOutside(namesOf(body.adminImpact));
+      setGaining(namesOf(body.gains));
+      setLinkedOnly([]);
+      setNeverSignedIn([]);
+      setOnlyEmergency(false);
       onSaved(body.groupMapping);
       setSaved(true);
     } catch {
@@ -78,11 +132,37 @@ export function GroupMappingEditor({
     }
   }
 
-  async function turnOff() {
+  async function turnOff(confirmChanges = false) {
     setBusy(true);
     setError(null);
-    const res = await fetch(base, { method: 'DELETE' }).catch(() => null);
+    setOffConfirm(false);
+    const res = await fetch(`${base}?confirmAdminChanges=${confirmChanges ? 'true' : 'false'}`, { method: 'DELETE' }).catch(
+      () => null,
+    );
     setBusy(false);
+    if (res && res.status === 409) {
+      const body = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        code?: string;
+        adminImpact?: AdminImpact[];
+        gains?: AdminImpact[];
+        gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
+      };
+      if (body.code === 'admin_change_needs_confirm') {
+        setGainsUnknown(body.gainsUnknown === true);
+        setLinkedOnly(unprovenOf(body.admins, 'linked'));
+        setNeverSignedIn(unprovenOf(body.admins, 'never'));
+        setOnlyEmergency(body.onlyEmergency === true);
+        setOutside(namesOf(body.adminImpact));
+        setGaining(namesOf(body.gains));
+        setOffConfirm(true);
+        return;
+      }
+      setError(body.message || t('adminSecurity.gmErrSave'));
+      return;
+    }
     if (!res || !res.ok) {
       setError(t('adminSecurity.gmErrSave'));
       return;
@@ -181,13 +261,13 @@ export function GroupMappingEditor({
             <button
               type="button"
               disabled={busy || (mapsAdmin && !confirmAdmin)}
-              onClick={() => void save()}
+              onClick={() => void save(false)}
               className="rounded-md bg-accent px-3 py-1.5 text-accent-foreground disabled:opacity-50"
             >
               {busy ? t('adminSecurity.gmSaving') : t('adminSecurity.gmSave')}
             </button>
             {initial ? (
-              <button type="button" disabled={busy} className="text-accent underline" onClick={() => void turnOff()}>
+              <button type="button" disabled={busy} className="text-accent underline" onClick={() => void turnOff(false)}>
                 {t('adminSecurity.gmOff')}
               </button>
             ) : null}
@@ -197,6 +277,46 @@ export function GroupMappingEditor({
               </span>
             ) : null}
           </div>
+          {outside.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmAdminsOutside', { names: outside.join(', ') })}</p>
+          ) : null}
+          {gaining.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmAdminsGain', { names: gaining.join(', ') })}</p>
+          ) : null}
+          {gainsUnknown ? <p className="text-ink-0">{t('adminSecurity.gmGainsUnknown')}</p> : null}
+          {linkedOnly.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmLinkedNotSignedIn', { names: linkedOnly.join(', ') })}</p>
+          ) : null}
+          {neverSignedIn.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmNeverSignedIn', { names: neverSignedIn.join(', ') })}</p>
+          ) : null}
+          {onlyEmergency ? <p className="text-ink-0">{t('adminSecurity.gmOnlyEmergency')}</p> : null}
+          {offConfirm ? (
+            <div className="space-y-2">
+              <p className="text-ink-0">{t('adminSecurity.gmLoseOthers')}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void turnOff(true)}
+                className="rounded-md border border-border px-3 py-1.5 text-ink-0"
+              >
+                {t('adminSecurity.gmSaveAnyway')}
+              </button>
+            </div>
+          ) : null}
+          {loseSelf ? (
+            <div className="space-y-2">
+              <p className="text-ink-0">{includesYou ? t('adminSecurity.gmLoseSelf') : t('adminSecurity.gmLoseOthers')}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void save(true)}
+                className="rounded-md border border-border px-3 py-1.5 text-ink-0"
+              >
+                {t('adminSecurity.gmSaveAnyway')}
+              </button>
+            </div>
+          ) : null}
           {error ? <p className="text-ink-0">{error}</p> : null}
         </div>
       ) : null}
