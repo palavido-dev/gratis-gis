@@ -83,7 +83,8 @@
     <string name="form_stored_unnamed">File</string>
     <string name="form_pick_on_map">Pick on map</string>
     <string name="voice_start">Voice</string>
-    <string name="voice_stop">Stop voice</string>
+    <string name="voice_stop">Stop</string>
+    <string name="voice_stop_spoken">Stop voice</string>
     <string name="voice_status_listening">Listening</string>
     <string name="voice_status_hearing">Hearing you</string>
     <string name="voice_status_working">Working it out</string>
@@ -160,4 +161,5 @@
     <string name="voice_you_said">You said</string>
     <string name="voice_not_command">You said, not a command</string>
     <string name="voice_just_set">just set</string>
+    <string name="voice_next_question">Next question</string>
 </resources>

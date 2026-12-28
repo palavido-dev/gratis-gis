@@ -83,7 +83,8 @@
     <string name="form_stored_unnamed">Arquivo</string>
     <string name="form_pick_on_map">Escolher no mapa</string>
     <string name="voice_start">Voz</string>
-    <string name="voice_stop">Parar voz</string>
+    <string name="voice_stop">Parar</string>
+    <string name="voice_stop_spoken">Parar voz</string>
     <string name="voice_status_listening">Ouvindo</string>
     <string name="voice_status_hearing">Estou ouvindo</string>
     <string name="voice_status_working">Processando</string>
@@ -160,4 +161,5 @@
     <string name="voice_you_said">Você disse</string>
     <string name="voice_not_command">Você disse, não é um comando</string>
     <string name="voice_just_set">acabou de definir</string>
+    <string name="voice_next_question">Próxima pergunta</string>
 </resources>

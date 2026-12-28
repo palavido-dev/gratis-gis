@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -432,62 +432,64 @@ fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modif
     shape = MaterialTheme.shapes.medium,
     modifier = Modifier.fillMaxWidth().testTag("voice.points.bar"),
   ) {
-    Row(
-      Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
-    ) {
-      Column(Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-          if (status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
-          Text(
-            if (status != null) {
-              stringResource(
-                when (status) {
-                  SpeechStatus.Listening -> FormsR.string.voice_status_listening
-                  SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
-                  SpeechStatus.Working -> FormsR.string.voice_status_working
-                  SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
-                  SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
-                  SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
-                  SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
-                },
-              )
-            } else {
-              ""
-            },
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier
-              .testTag("voice.points.status")
-              // Only a problem that ends listening is announced by itself; "Listening" and "Hearing you" change on every
-              // phrase, and a screen reader speaking them would be heard by the microphone.
-              .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
-          )
-        }
-        // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
-        val partial = state.mic.partial
-        val notCommand = state.mic.notCommand
-        if (partial != null || notCommand != null) {
-          Text(
-            stringResource(if (partial != null) FormsR.string.voice_you_said else FormsR.string.voice_not_command),
-            style = MaterialTheme.typography.labelSmall,
-          )
-          Text("\u201C${partial ?: notCommand}\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
-          if (partial == null) Text(stringResource(R.string.voice_say_point_again), style = MaterialTheme.typography.bodySmall)
-        }
-        val last = state.mic.lines.firstOrNull()
-        if (partial != null || notCommand != null) {
-          Unit
-        } else if (last != null) {
-          Text(last, style = MaterialTheme.typography.bodySmall)
-        } else {
-          Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        if (status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
+        Text(
+          if (status != null) {
+            stringResource(
+              when (status) {
+                SpeechStatus.Listening -> FormsR.string.voice_status_listening
+                SpeechStatus.Hearing -> FormsR.string.voice_status_hearing
+                SpeechStatus.Working -> FormsR.string.voice_status_working
+                SpeechStatus.Unavailable -> FormsR.string.voice_status_unavailable
+                SpeechStatus.NoPermission -> FormsR.string.voice_status_no_permission
+                SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
+                SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
+              },
+            )
+          } else {
+            ""
+          },
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("voice.points.status")
+            // Only a problem that ends listening is announced by itself; "Listening" and "Hearing you" change on every
+            // phrase, and a screen reader speaking them would be heard by the microphone.
+            .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
+        )
+        // A filled button, so it reads as pressable in bright sun and never looks disabled.
+        Button(
+          onClick = state::end,
+          modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
+        ) { Text(stringResource(R.string.voice_points_stop)) }
+      }
+      // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
+      val partial = state.mic.partial
+      val notCommand = state.mic.notCommand
+      val last = state.mic.lines.firstOrNull()
+      Surface(
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8)) {
+          if (partial != null || notCommand != null) {
+            Text(
+              stringResource(if (partial != null) FormsR.string.voice_you_said else FormsR.string.voice_not_command),
+              style = MaterialTheme.typography.labelSmall,
+            )
+            Text("\u201C${partial ?: notCommand}\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
+            if (partial == null) Text(stringResource(R.string.voice_say_point_again), style = MaterialTheme.typography.bodySmall)
+          } else if (last != null) {
+            Text(last, style = MaterialTheme.typography.bodyMedium)
+          } else {
+            Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodyMedium)
+          }
         }
       }
-      OutlinedButton(
-        onClick = state::end,
-        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
-      ) { Text(stringResource(R.string.voice_points_stop)) }
     }
   }
   // After a save: which point of this session it was, whether it was saved by voice or by the button.
