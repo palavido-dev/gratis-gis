@@ -450,6 +450,57 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(finalIds, ["g1", "g2"])
     }
 
+    func testACheckWhoseReadIsRefusedWithNoPortalCodeStartsOverNextTime() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [
+            #"{"type":"FeatureCollection","asOf":"T1","nextCursor":"p2","features":[\#(feature("g1"))]}"#,
+            #"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#,
+        ]
+        api.failSecondPage = true
+        _ = try await d.download(collection, scope: scope) { _ in }
+
+        // The snapshot is gone: a 404 with no portal code. The saved place is dropped and nothing is removed.
+        api.failSecondPage = false
+        api.pageErrors["dl1:pts"] = PortalError.notFound(message: "gone")
+        let refused = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertFalse(refused.shortfalls.isEmpty)
+        let kept = try await ids(db)
+        XCTAssertTrue(kept.contains("g1"), "a 404 with no layer code removes nothing")
+
+        api.pageErrors["dl1:pts"] = nil
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","asOf":"T2","features":[\#(feature("g1"))]}"#]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertNil(api.geoJsonCalls.first?.cursor, "read from the start, not from the dead page")
+    }
+
+    func testAPortalThatSendsNoAccessAnswerReadsNothingWholeAndRemovesNothing() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = nil
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+        XCTAssertFalse(before.isEmpty)
+
+        api.restartPaging()
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g9", "create", version: 9)])]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "no whole read without an access answer")
+        let after = try await ids(db)
+        XCTAssertTrue(before.isSubset(of: after))
+        XCTAssertTrue(after.contains("g9"))
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.first?.syncVersion, 9, "the cursor moved on")
+    }
+
     func testACompletedCheckTakesTheCursorBackSoTheNextSyncReplaysWhatChangedMeanwhile() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()

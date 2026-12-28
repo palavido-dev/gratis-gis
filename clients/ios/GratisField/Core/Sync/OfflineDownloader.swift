@@ -608,7 +608,13 @@ final class OfflineDownloader {
         } catch {
             if Task.isCancelled { throw CancellationError() }
             // A read the server will no longer continue (its snapshot is gone) starts again next time; anything else resumes.
-            if case .validation? = error as? PortalError {
+            let dead: Bool
+            switch error as? PortalError {
+            case .validation?: dead = true
+            case .notFound?: dead = !DownloadRules.noLongerReadable(error)
+            default: dead = false
+            }
+            if dead {
                 try? await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
             }
             throw error

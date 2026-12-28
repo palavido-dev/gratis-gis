@@ -52,6 +52,8 @@ class AccessCheckDownloadTest {
   @Volatile private var fingerprint = "A"
   @Volatile private var serverVersion = 7L
   @Volatile private var deleted = false
+  /** A portal older than 2.7.0: it ignores the request for the access fingerprint. */
+  @Volatile private var noAnswer = false
 
   @Before
   fun downloadOnce() {
@@ -59,10 +61,11 @@ class AccessCheckDownloadTest {
     fingerprint = "A"
     serverVersion = 7L
     deleted = false
+    noAnswer = false
     portal.deltaOverride = { key, since, access ->
       if (key != "points") null
       else delta(
-        serverVersion, fingerprint, access,
+        serverVersion, fingerprint, access && !noAnswer,
         // The delete of f2 is version 9: a read from before it (since 7 or 8) carries it, from 9 on does not.
         if (deleted && since < 9) deleteOf("f2", 9) else "[]",
       )
@@ -187,5 +190,28 @@ class AccessCheckDownloadTest {
     assertEquals(9L, pointsLayer().syncVersion)
     assertNull(runBlocking(Dispatchers.IO) { app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", "f2") })
     assertEquals(1, queued().size)
+  }
+
+  @Test
+  fun aPortalThatSendsNoAccessAnswerReadsNothingWholeAndRemovesNothing() {
+    // Start again as against a portal older than 2.7.0: no fingerprint on any read.
+    FixtureSession.install(signedIn = true)
+    noAnswer = true
+    portal.deltaOverride = { key, since, access ->
+      if (key != "points") null
+      else delta(serverVersion, fingerprint, access && !noAnswer, if (deleted && since < 9) deleteOf("f2", 9) else "[]")
+    }
+    portal.geojsonOverride = { key, cursor -> if (key == "points" && cursor == null) page("f1", "f2", "f3") else null }
+    refresh()
+    assertEquals(setOf("f1", "f2", "f3"), pointIds())
+
+    // A whole read would return only f1 and remove the others; with no answer it must not happen.
+    portal.geojsonOverride = { key, _ -> if (key == "points") page("f1") else null }
+    serverVersion = 8L
+    val before = portal.requestsTo("/geojson").size
+    refresh()
+    assertTrue("no whole read of the layer", portal.requestsTo("/geojson").drop(before).none { "points" in it.path })
+    assertEquals(setOf("f1", "f2", "f3"), pointIds())
+    assertEquals("the cursor moved on", 8L, pointsLayer().syncVersion)
   }
 }
