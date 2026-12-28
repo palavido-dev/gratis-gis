@@ -42,6 +42,17 @@ object DrainAll {
     // A collection cut off once is left alone for the rest of this run: another go would only cost another idle wait,
     // and the worker has a limit. Its rows come back through the normal backoff next time.
     val timedOut = mutableSetOf<String>()
+    // What this account may do now, asked once per collection before anything is sent. Only an answer changes what
+    // the phone holds; a slow or missing one changes nothing and never holds the sync (see FieldAccessRefresh).
+    val toCheck = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds() + ctx.db.attachmentDeletes().sendableCollectionIds()).distinct()
+    for (collectionId in toCheck) {
+      if (!ctx.sessionMatches(ctx.scope)) break
+      FieldAccessRefresh.refresh(
+        collectionId,
+        check = { ctx.portal.checkFieldAccess(it) },
+        keep = { FieldAccessRefresh.keepInDatabase(ctx.db, ctx.scope, collectionId, it) },
+      )
+    }
     repeat(MAX_PASSES) {
       var passSynced = 0
       var failed = 0
