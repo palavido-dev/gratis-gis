@@ -371,6 +371,70 @@ def main() -> int:
     identities = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1]
     check("3d provider sign-in cannot take over an existing local account", not linked_in and not identities, f"signed in {linked_in}, links {identities}")
 
+    # 3e. The provider says the email is NOT verified (Keycloak 26.8.3 and later honor it when
+    # trustEmail is on). A person who signed in before still gets in as the same person, a new
+    # person is not stuck, and nobody lands in another person's account.
+    def portal_users(email: str) -> list:
+        return api("GET", f"/gratis-gis/users?email={urllib.parse.quote(email)}&exact=true")[1] or []
+
+    def set_upstream_verified(username: str, value: bool) -> None:
+        u = api("GET", f"/upstream/users?username={username}&exact=true")[1][0]
+        api("PUT", f"/upstream/users/{u['id']}", {**u, "emailVerified": value})
+
+    def new_upstream(username: str, email: str, verified: bool) -> None:
+        api("POST", "/upstream/users", {
+            "username": username, "enabled": True, "email": email, "emailVerified": verified,
+            "firstName": username.title(), "lastName": "Up", "credentials": [{"type": "password", "value": f"{username}-pass", "temporary": False}],
+        })
+
+    def sign_in_ok(username: str) -> bool:
+        try:
+            return gc.sign_in_via_corp(username=username, password=f"{username}-pass")["access_token"] != ""
+        except SystemExit:
+            return False
+
+    def stuck_free_checks(tag: str) -> None:
+        # someone who signed in before (alice, through the whole test) still gets in, as one person
+        before = [u["id"] for u in portal_users("alice@example.test")]
+        try:
+            alice_in = claims_of(gc.sign_in_via_corp()["access_token"]).get("idp_alias") == "corp"
+        except SystemExit:
+            alice_in = False
+        after = [u["id"] for u in portal_users("alice@example.test")]
+        check(f"{tag} a person who signed in before still gets in", alice_in)
+        check(f"{tag} and is still one person", len(before) == 1 and before == after, f"{before} then {after}")
+        # a new person is created and can sign in again
+        name = f"new-{tag}"
+        new_upstream(name, f"{name}@example.test", tag == "3e")
+        if tag == "3e":
+            set_upstream_verified(name, False)
+        first = sign_in_ok(name)
+        second = sign_in_ok(name)
+        mine = portal_users(f"{name}@example.test")
+        check(f"{tag} a new person can sign in, twice, and is one person", first and second and len(mine) == 1, f"{first} {second} {len(mine)}")
+        # nobody ends up in another person's account: same email as the local account carol
+        thief = f"thief-{tag}"
+        new_upstream(thief, "carol@example.test", False)
+        sign_in_ok(thief)
+        carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
+        check(f"{tag} a provider account with another person's email is not put into that account", not carol_links, str(carol_links))
+
+    set_upstream_verified("alice", False)
+    stuck_free_checks("3e")
+    set_upstream_verified("alice", True)
+
+    # 3f. The provider sends no email_verified claim at all: take the mapper off the upstream realm's
+    # email scope.
+    scopes = api("GET", "/upstream/client-scopes")[1]
+    email_scope = next(sc for sc in scopes if sc["name"] == "email")
+    mappers = api("GET", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models")[1]
+    for m in mappers:
+        if m["name"] == "email verified":
+            api("DELETE", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models/{m['id']}")
+    left = [m["name"] for m in api("GET", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models")[1]]
+    check("3f the provider no longer maps email_verified", "email verified" not in left, str(left))
+    stuck_free_checks("3f")
+
     # 4. "Forgot password" follows the switch.
     reset_marker = "login-actions/reset-credentials"
     check("4 before: sign-in page offers password reset", reset_marker in login_page())
