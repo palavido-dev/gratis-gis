@@ -76,9 +76,12 @@ kcadm update "users/${user_id}" -r gratis-gis -s enabled=true >/dev/null
 [[ "$(refresh_call)" == "200" ]] || { rm -f /tmp/gg-kc-disabled.$$; fail "a re-enabled user's refresh did not work again"; }
 
 # Ending a person's sessions (the provider check, "sessions ended" and "sign in again" answers) must also end the
-# offline sessions the phones and the plugin hold. The admin log-out call alone does not; deleting the person's
-# consent for each client does, and the next refresh then answers invalid_grant "Offline user session not found"
-# (not "User disabled", so the apps sign the person out and clear nothing).
+# offline sessions the phones and the plugin hold. Both calls the portal makes are proven here, each on its own:
+#  - the admin log-out marks every token issued before it stale, so the next refresh answers 400 invalid_grant
+#    "Stale token" (it is timed by the second, so the token must be older than the log-out);
+#  - deleting the person's consent for a client ends that client's offline sessions, and the next refresh answers
+#    invalid_grant "Offline user session not found".
+# Neither says "User disabled", so the apps sign the person out and clear nothing.
 for client in field-app qgis-plugin; do
   kcadm create clients -r gratis-gis -s "clientId=${client}" -s publicClient=true \
     -s directAccessGrantsEnabled=true -s standardFlowEnabled=false >/dev/null
@@ -90,13 +93,27 @@ offline_login() {
 refresh_status() {
   curl -sS -o /tmp/gg-kc-end.$$ -w '%{http_code}' -X POST "$TOKEN_URL" -d "client_id=$1" -d grant_type=refresh_token -d "refresh_token=$2"
 }
+refresh_text() {
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print(d.get("error"), "|", d.get("error_description"))' /tmp/gg-kc-end.$$
+}
 declare -A rt
 for client in field-app qgis-plugin; do rt[$client]="$(offline_login "$client")"; done
-kcadm create "users/${user_id}/logout" -r gratis-gis -b '{}' >/dev/null 2>&1 || true
 for client in field-app qgis-plugin; do
-  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] \
-    || fail "an admin log-out ended the offline session of $client (it did not before; the end-sessions step may now be redundant)"
-  rt[$client]="$(offline_login "$client")"
+  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] || fail "a fresh offline token of $client did not refresh"
+done
+sleep 2
+kcadm create "users/${user_id}/logout" -r gratis-gis -b '{}' >/dev/null 2>&1 || fail "the admin log-out call failed"
+for client in field-app qgis-plugin; do
+  status="$(refresh_status "$client" "${rt[$client]}")"
+  [[ "$status" == "400" ]] || fail "after an admin log-out the $client refresh answered $status, not 400"
+  text="$(refresh_text)"
+  [[ "$text" == "invalid_grant | Stale token" ]] || fail "after an admin log-out the $client refresh said: $text"
+done
+# A sign-in after the log-out works again, and deleting the consent then ends that client's offline session.
+sleep 2
+for client in field-app qgis-plugin; do rt[$client]="$(offline_login "$client")"; done
+for client in field-app qgis-plugin; do
+  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] || fail "a sign-in after the log-out did not work for $client"
 done
 for client in field-app qgis-plugin; do
   kcadm delete "users/${user_id}/consents/${client}" -r gratis-gis >/dev/null || fail "could not delete the consent for $client"
@@ -104,8 +121,8 @@ done
 for client in field-app qgis-plugin; do
   status="$(refresh_status "$client" "${rt[$client]}")"
   [[ "$status" == "400" ]] || fail "after ending sessions the $client refresh answered $status, not 400"
-  desc="$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print(d.get("error"), "|", d.get("error_description"))' /tmp/gg-kc-end.$$)"
-  [[ "$desc" == "invalid_grant | Offline user session not found" ]] || fail "after ending sessions the $client refresh said: $desc"
+  text="$(refresh_text)"
+  [[ "$text" == "invalid_grant | Offline user session not found" ]] || fail "after deleting the consent the $client refresh said: $text"
 done
 rm -f /tmp/gg-kc-end.$$ /tmp/gg-kc-disabled.$$
 
