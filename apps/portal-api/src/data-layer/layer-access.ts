@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
-import type { CollectionWriteGrant } from './collection-grant.js';
+import { combineAreas, type CollectionWriteGrant } from './collection-grant.js';
 import type { ItemShare } from '@prisma/client';
 
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
@@ -275,11 +274,8 @@ export async function resolveV3LayerAccess(
   // A collector who cannot open the layer reads only their own rows of it.
   if (viaCollectorView) scope = { ...scope, rowScope: 'own' };
   if (grant) {
-    const geoLimit =
-      scope.geoLimit && grant.geoLimit
-        ? // Two different areas: refuse rather than guess which one wins.
-          CLOSED_GEO_LIMIT
-        : (scope.geoLimit ?? grant.geoLimit);
+    // The same area passes; two different areas refuse rather than guess which one wins.
+    const geoLimit = combineAreas(scope.geoLimit, grant.geoLimit) as typeof scope.geoLimit;
     scope = {
       ...scope,
       geoLimit,

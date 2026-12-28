@@ -33,6 +33,8 @@ const REVIEWED = [
   'src/admin/admin-branding.controller.ts',
   'src/admin/admin-users.controller.ts',
   'src/area-of-interest/area-of-interest.service.ts',
+  // Reads only boundary items (their geometry), never a layer.
+  'src/data-layer/collection-setter-limits.ts',
   'src/export-ago/export-extras.ts',
   'src/expressions/expression-data.ts',
   'src/featureserver/featureserver-access.service.ts',

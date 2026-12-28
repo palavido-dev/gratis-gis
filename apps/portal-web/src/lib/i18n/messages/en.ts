@@ -3972,6 +3972,14 @@ export const en = {
     hiddenLayers: "{count} waiting layer(s) you cannot open will stay closed to collectors.",
     pageBanner: "New map layers are waiting for your approval, or collecting is off until you review the settings.",
     pageBannerLink: "Review them",
+    narrowedUnknownName: "Someone else",
+    narrowedClosedBanner: "Collecting is off here. {name} chose these settings, and the area they can work in differs from the owner's area or from the area of everyone this collection is shared with, so nothing can be written until the settings are confirmed.",
+    narrowedClosedSomeBanner: "Some people cannot collect here. {name} chose these settings, and the area they can work in differs from the area some people reach this collection through, so nothing can be written for them until the settings are confirmed.",
+    narrowedBanner: "{name} chose these settings and can edit only {what} on the layers crews use, so crews can now edit only that much.",
+    narrowedOwn: "their own records",
+    narrowedArea: "records inside their area",
+    narrowedBoth: "their own records inside their area",
+    narrowedOwnerHint: "Check the settings and confirm them to give crews your full edit right.",
     switchedOff:
       'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:
