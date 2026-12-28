@@ -179,6 +179,10 @@
     <string name="voice_just_set">gerade gesetzt</string>
     <string name="voice_next_question">Nächste Frage</string>
     <string name="form_buffer_none">Noch kein Bereich gesetzt</string>
+    <string name="form_pick_none">Noch kein Objekt gewählt</string>
+    <string name="form_pick_choose">Objekt wählen</string>
+    <string name="form_pick_change">Anderes Objekt wählen</string>
+    <string name="form_pick_gone">Objekt (nicht verfügbar)</string>
     <string name="form_buffer_draw">Bereich setzen</string>
     <string name="form_buffer_change">Bereich ändern</string>
 </resources>

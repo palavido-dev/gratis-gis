@@ -28,8 +28,8 @@ const q = (over: Partial<Question>): Question =>
   ({ id: 'q1', type: 'text', label: 'Q', ...over }) as Question;
 
 describe('uncapturable question types', () => {
-  it('names the two the runtime cannot collect yet', () => {
-    expect([...UNCAPTURABLE_QUESTION_TYPES].sort()).toEqual(['pick-feature', 'route']);
+  it('names the one the runtime cannot collect yet', () => {
+    expect([...UNCAPTURABLE_QUESTION_TYPES].sort()).toEqual(['route']);
   });
 
   it('does not include the spatial type that DOES work', () => {

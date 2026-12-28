@@ -243,6 +243,7 @@ fun FeatureHost(
               sketchDrafts = vm.sketchDrafts,
               onDrawShape = { question -> shapeFor = question },
               describeShape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+              describePick = { _, answer -> vm.pickName(answer) },
               shapeDraftKept = { question -> question in shapeKept },
               currentLocation = vm::currentLocation,
             ),

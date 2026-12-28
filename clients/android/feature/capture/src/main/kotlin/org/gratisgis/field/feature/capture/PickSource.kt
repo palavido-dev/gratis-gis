@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.capture
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapRepository
+
+/**
+ * Where a pick-a-feature question's features come from: the layer as this phone keeps it for the collection, else the
+ * portal with the person's own access when there is a signal, else nowhere (the question says so plainly). The phone only
+ * ever holds, or is sent, what the signed-in person may read.
+ */
+object PickSource {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  sealed interface Search {
+    /** The features of [layerKey]; [kept] is true when they came from the phone's own copy. */
+    data class Found(val layerKey: String, val items: List<PickAnswer.Candidate>, val kept: Boolean) : Search
+
+    /** The layer is not kept on this phone and the portal could not be asked. */
+    data object NotAvailable : Search
+  }
+
+  /** The features to offer for [query], nearest [near] first. [online] says whether the portal can be asked. */
+  suspend fun search(
+    maps: MapRepository,
+    collectionId: String,
+    itemId: String,
+    wantedKey: String?,
+    query: String,
+    near: LatLon?,
+    online: Boolean,
+  ): Search {
+    val like = query.trim().takeIf { it.isNotEmpty() }?.let { PickAnswer.likeText(it) }
+    val kept = maps.pickRows(collectionId, itemId, wantedKey, like)
+    if (kept != null) {
+      val all = kept.rows.mapNotNull { (id, text) -> localCandidate(id, text) }
+      return Search.Found(kept.layerKey, PickAnswer.rank(all, query, near), kept = true)
+    }
+    if (!online) return Search.NotAvailable
+    val answer = maps.pickOnline(itemId, wantedKey, query) ?: return Search.NotAvailable
+    val all = parseOnline(answer.body)
+    return Search.Found(answer.layerKey, PickAnswer.rank(all, "", near), kept = false)
+  }
+
+  /** The name of the feature a stored answer points to, or null when this person cannot read it (or it is gone). */
+  suspend fun nameOf(maps: MapRepository, collectionId: String, pick: PickAnswer.Pick, online: Boolean): String? {
+    if (pick.unavailable || pick.itemId.isEmpty() || pick.layerKey.isEmpty()) return null
+    maps.pickRow(collectionId, pick.itemId, pick.layerKey, pick.featureId)?.let { text ->
+      return localCandidate(pick.featureId, text)?.name
+    }
+    if (!online) return null
+    val body = maps.pickRowOnline(pick.itemId, pick.layerKey, pick.featureId) ?: return null
+    val first = ((runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject)?.get("features") as? JsonArray)?.firstOrNull() as? JsonObject
+    return PickAnswer.label(first?.get("properties") as? JsonObject)
+  }
+
+  internal fun localCandidate(id: String, featureText: String): PickAnswer.Candidate? {
+    val feature = runCatching { json.parseToJsonElement(featureText) }.getOrNull() as? JsonObject ?: return null
+    val props = feature["properties"] as? JsonObject
+    return PickAnswer.Candidate(id, PickAnswer.label(props) ?: "", PickAnswer.representativePoint(feature["geometry"]), haystack(props))
+  }
+
+  /** What the portal answered: a search's `results` (with places) or a page's `features` (without). */
+  internal fun parseOnline(body: String): List<PickAnswer.Candidate> {
+    val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return emptyList()
+    val out = mutableListOf<PickAnswer.Candidate>()
+    for (row in (root["results"] as? JsonArray).orEmpty()) {
+      val o = row as? JsonObject ?: continue
+      val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: continue
+      val props = o["properties"] as? JsonObject
+      val point = (o["point"] as? JsonArray)?.let { p ->
+        val lon = (p.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
+        val lat = (p.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
+        if (lon != null && lat != null) LatLon(lat, lon) else null
+      }
+      out += PickAnswer.Candidate(id, PickAnswer.label(props) ?: "", point, haystack(props))
+    }
+    for (row in (root["features"] as? JsonArray).orEmpty()) {
+      val o = row as? JsonObject ?: continue
+      val props = o["properties"] as? JsonObject
+      val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: (props?.get("_global_id") as? JsonPrimitive)?.contentOrNull ?: continue
+      out += PickAnswer.Candidate(id, PickAnswer.label(props) ?: "", PickAnswer.representativePoint(o["geometry"]), haystack(props))
+    }
+    return out
+  }
+
+  private fun haystack(props: JsonObject?): String =
+    props?.entries?.filter { !it.key.startsWith("_") }?.joinToString(" ") { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty()
+}

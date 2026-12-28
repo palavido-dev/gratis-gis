@@ -23,6 +23,23 @@ struct FormCaptureScreen: View {
     /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
     @State private var finished = false
 
+    /// Where this form's pick-a-feature questions find their features: the phone's copy for the collection, else the portal.
+    private func pickSource() -> PickSource {
+        var source = PickSource(db: app.database, collectionId: model.setup.collection.id)
+        if let client = app.client {
+            source.live = { itemId, wanted, query in
+                guard let item = try? await client.getItem(id: itemId) else { return nil }
+                let subs = item.data?["layers"]?.arrayValue ?? []
+                let key = wanted ?? (subs.first { $0["geometryType"]?.stringValue != nil } ?? subs.first)?["id"]?.stringValue
+                guard let key, let body = try? await client.searchLayerFeatures(dataLayerId: itemId, layerKey: key, query: query, limit: PickAnswer.listLimit) else { return nil }
+                return PickSource.LiveAnswer(layerKey: key, body: body)
+            }
+            let collectionId = model.setup.collection.id
+            source.liveOne = { itemId, key, id in try? await client.featuresByEntity(dataLayerId: itemId, layerKey: key, collectionId: collectionId, globalId: id) }
+        }
+        return source
+    }
+
     /// Back on a new record writes the draft first, and closes only when it is written.
     private func leaveTapped() {
         Task { if await model.saveBeforeLeaving() { finish() } }
@@ -66,6 +83,10 @@ struct FormCaptureScreen: View {
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
                     }, pickOnMap: { key in pickingKey = key }, drawShape: { key in drawingKey = key },
+                       describePick: { answer in
+                           guard let pick = PickAnswer.read(answer) else { return nil }
+                           return await pickSource().name(of: pick, online: true)
+                       },
                        shapeDraftKept: { model.shapeDrafts[$0] != nil }, photos: model.photos, attachments: model.attachments),
                     title: model.setup.editing == nil ? title : String(format: String(localized: "edit_title"), title),
                     submit: { await model.submit() },
@@ -116,6 +137,11 @@ struct FormCaptureScreen: View {
                                                              onChange: { model.holdShapeDraft(key, $0 == model.storedShape(key) ? nil : $0) },
                                                              onDone: { model.shapeDrawn(key, answer: ShapeAnswer.answer(kind, $0)); drawingKey = nil },
                                                              onCancel: { drawingKey = nil })))
+            } else if let key = drawingKey, let q = model.pickQuestion(key) {
+                // A feature of another layer, chosen from a list: nearest first when the receiver has a fix.
+                PickFeatureScreen(question: q, source: pickSource(), near: location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) },
+                                  onPick: { model.shapeDrawn(key, answer: $0); drawingKey = nil },
+                                  onCancel: { drawingKey = nil })
             } else if let key = drawingKey, let q = model.bufferQuestion(key) {
                 // An area buffer: a point and a distance. It opens on the answer, else the receiver's fix.
                 let stored = model.storedAnswer(key)

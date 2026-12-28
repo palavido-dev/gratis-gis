@@ -168,6 +168,7 @@ fun FormCaptureScreen(
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
         onDrawShape = { question -> overlay = FormOverlay.DrawShape(question) },
         describeShape = { type, answer -> ShapeWords.describe(context.resources, type, answer) },
+        describePick = { _, answer -> viewModel.pickName(answer) },
         shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,

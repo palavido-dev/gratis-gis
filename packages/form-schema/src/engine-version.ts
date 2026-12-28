@@ -95,8 +95,13 @@ import type {
  *      buffer, so the form is accepted on the device and then refused by
  *      the server. Only forms with a required area buffer are stamped 11;
  *      the restamp pass runs again at this version.
+ *  12: a required pick a feature is enforced (it left the UNCAPTURABLE
+ *      set once both phones could choose one). A v11 engine skips a
+ *      required pick, so the form is accepted on the device and then
+ *      refused by the server. Only forms with a required pick a feature
+ *      are stamped 12; the restamp pass runs again at this version.
  */
-export const ENGINE_VERSION = 11;
+export const ENGINE_VERSION = 12;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -115,6 +120,8 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'required-map-capture': 10,
   /** An area buffer question with `required` set, once both phones can place one. */
   'required-area-buffer': 11,
+  /** A pick a feature question with `required` set, once both phones can choose one. */
+  'required-pick-feature': 12,
 } as const;
 
 /**
@@ -134,6 +141,7 @@ export const REQUIRED_MAP_CAPTURE_BY_TYPE: Readonly<Record<string, number>> = {
   geotrace: 10,
   geoshape: 10,
   'area-buffer': 11,
+  'pick-feature': 12,
 };
 
 const MAP_QUESTION_TYPES: ReadonlySet<string> = new Set(['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature']);

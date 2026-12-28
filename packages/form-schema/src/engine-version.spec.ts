@@ -222,12 +222,13 @@ describe('a required map question', () => {
     }
   });
 
-  it('is on for path, area and area buffer, each at the version it was switched on', () => {
+  it('is on for path, area, area buffer and pick a feature, each at the version it was switched on', () => {
     expect(UNCAPTURABLE_QUESTION_TYPES.has('geotrace')).toBe(false);
     expect(UNCAPTURABLE_QUESTION_TYPES.has('geoshape')).toBe(false);
     expect(UNCAPTURABLE_QUESTION_TYPES.has('area-buffer')).toBe(false);
-    expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11 });
-    expect(ENGINE_VERSION).toBe(11);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('pick-feature')).toBe(false);
+    expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11, 'pick-feature': 12 });
+    expect(ENGINE_VERSION).toBe(12);
   });
 });
 

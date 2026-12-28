@@ -179,6 +179,10 @@
     <string name="voice_just_set">acabou de definir</string>
     <string name="voice_next_question">Próxima pergunta</string>
     <string name="form_buffer_none">Nenhuma área colocada ainda</string>
+    <string name="form_pick_none">Nenhum item escolhido ainda</string>
+    <string name="form_pick_choose">Escolher um item</string>
+    <string name="form_pick_change">Escolher outro item</string>
+    <string name="form_pick_gone">Item (não disponível)</string>
     <string name="form_buffer_draw">Colocar a área</string>
     <string name="form_buffer_change">Alterar a área</string>
 </resources>

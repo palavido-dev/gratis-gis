@@ -39,6 +39,16 @@ interface ShapeHost {
   fun question(id: String): FormQuestion?
   fun answerAt(path: String): JsonElement?
 
+  /** The features to offer for a pick-a-feature question's [query], nearest [near] first (see [org.gratisgis.field.feature.capture.PickSource]). */
+  suspend fun pickSearch(itemId: String, layerKey: String?, query: String, near: LatLon?): org.gratisgis.field.feature.capture.PickSource.Search =
+    org.gratisgis.field.feature.capture.PickSource.search(mapRepository, mapCollectionId, itemId, layerKey, query, near, online.value)
+
+  /** The name of the feature a pick-a-feature [answer] points to, or null when this person cannot read it (or it is gone). */
+  suspend fun pickName(answer: JsonElement?): String? {
+    val pick = org.gratisgis.field.feature.capture.PickAnswer.read(answer) ?: return null
+    return org.gratisgis.field.feature.capture.PickSource.nameOf(mapRepository, mapCollectionId, pick, online.value)
+  }
+
   /** The finished path or area: it becomes the answer, and the kept points are let go. */
   fun shapeDrawn(questionKey: String, answer: JsonElement?)
 }

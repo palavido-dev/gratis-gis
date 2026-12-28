@@ -102,6 +102,11 @@ class FormCallbacks(
   val onDrawShape: ((questionKey: String) -> Unit)? = null,
   /** "12 points, 124 m" for a path or area answer, in the person's units; null when there is nothing to say. */
   val describeShape: (type: String, answer: kotlinx.serialization.json.JsonElement?) -> String? = { _, _ -> null },
+  /**
+   * The name of the feature a pick-a-feature answer points to, looked up on this phone's own copy of the layer or on the
+   * portal with the person's own access; null when they cannot read it (or it is gone), so the question says so.
+   */
+  val describePick: suspend (q: org.gratisgis.field.feature.forms.model.FormQuestion, answer: kotlinx.serialization.json.JsonElement?) -> String? = { _, _ -> null },
   /** True while a drawing of this question is kept unfinished, so the button says it will be continued. */
   val shapeDraftKept: (questionKey: String) -> Boolean = { false },
   /** An image question's picture at an address, no wider than a size, or null when there is none to show. */
@@ -486,6 +491,11 @@ private fun QuestionBody(
       summary = cb.describeShape(q.type, value),
       draftKept = cb.shapeDraftKept(path),
       onDraw = cb.onDrawShape?.let { draw -> { draw(path) } },
+    ) { cb.onAnswer(path, it, null) }
+    QuestionKind.PICK_FEATURE -> PickQuestion(
+      q, path, label, value, enabled,
+      describe = cb.describePick,
+      onChoose = cb.onDrawShape?.let { open -> { open(path) } },
     ) { cb.onAnswer(path, it, null) }
     QuestionKind.ACKNOWLEDGE -> AcknowledgeQuestion(q, path, label, AnswerCodec.toAcknowledged(value), AnswerCodec.acknowledgedAt(value), enabled) { checked, body, agree ->
       cb.onAnswer(path, AnswerCodec.acknowledge(checked, body, agree), null)

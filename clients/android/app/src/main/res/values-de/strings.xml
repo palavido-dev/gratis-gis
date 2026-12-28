@@ -568,6 +568,16 @@
     <string name="buffer_changed_locked">Die Entfernung ist jetzt %1$s, was diese Frage vorgibt.</string>
     <string name="buffer_at_most">Höchstens %1$s. Die Entfernung wurde darauf gesetzt.</string>
     <string name="buffer_at_least">Mindestens %1$s. Die Entfernung wurde darauf gesetzt.</string>
+    <string name="pick_title">Objekt wählen</string>
+    <string name="pick_search">Nach Name oder Wert suchen</string>
+    <string name="pick_loading">Suche läuft…</string>
+    <string name="pick_none_found">Keine Objekte gefunden.</string>
+    <string name="pick_not_here">Diese Ebene ist nicht auf diesem Telefon, und es gibt kein Signal, um das Portal zu fragen. Versuchen Sie es online erneut. Wenn Sie die Ebene gar nicht öffnen können, bitten Sie den Besitzer des Formulars, sie mit Ihnen zu teilen.</string>
+    <string name="pick_no_source">Für diese Frage gibt es keine Ebene zur Auswahl. Fragen Sie den Besitzer des Formulars.</string>
+    <string name="pick_from_portal">Vom Portal gelesen. Tippen Sie zum Suchen.</string>
+    <string name="pick_unnamed">Objekt ohne Namen</string>
+    <string name="pick_words">Ein Objekt einer anderen Ebene</string>
+    <string name="pick_gone">Objekt (nicht verfügbar)</string>
     <string name="buffer_bad_distance">Geben Sie eine Entfernung über 0 ein.</string>
     <string name="buffer_unreadable">Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern.</string>
     <string name="buffer_accuracy">Standort auf etwa %1$s genau.</string>

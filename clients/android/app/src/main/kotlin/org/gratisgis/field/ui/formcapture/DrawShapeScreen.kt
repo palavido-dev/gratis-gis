@@ -59,6 +59,11 @@ fun DrawShapeScreen(
     DrawBufferScreen(viewModel, questionKey, onDone, modifier)
     return
   }
+  // A feature of another layer is chosen from a list, on its own screen.
+  if (q?.type == "pick-feature") {
+    PickFeatureScreen(viewModel, questionKey, onDone, modifier)
+    return
+  }
   val kind = remember(q) { q?.type?.let { ShapeAnswer.kindOf(it) } }
   if (q == null || kind == null) {
     LaunchedEffect(Unit) { onDone() }

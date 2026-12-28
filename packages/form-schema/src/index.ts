@@ -160,7 +160,6 @@ export type QuestionType = (typeof QUESTION_TYPES)[number];
  */
 export const UNCAPTURABLE_QUESTION_TYPES: ReadonlySet<QuestionType> =
   new Set<QuestionType>([
-    'pick-feature',
     'route',
   ]);
 
