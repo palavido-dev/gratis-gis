@@ -1673,6 +1673,7 @@ export const en = {
     noteBasemapSwap:
       'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
+    noteOutOfRange: 'These layers are not on the pages, because the map hides them at this scale: {layers}. Pick a different scale or change their zoom range on the map.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
       '{count, plural, one {# feature was outside every page and left out of the index.} other {# features were outside every page and left out of the index.}}',
@@ -2491,6 +2492,8 @@ export const en = {
     downloadPdf: 'Download PDF',
     incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
     incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    outOfRangeNotice: 'Left off this PDF: {layers}. The map does not show them at the scale of this layout.',
+    outOfRangeMore: 'Left off this PDF: {layers} and {count} more. The map does not show them at the scale of this layout.',
     incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
     retry: 'Retry',
     downloadIncompletePdf: 'Download incomplete PDF',

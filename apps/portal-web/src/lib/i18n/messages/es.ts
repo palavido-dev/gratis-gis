@@ -1513,6 +1513,7 @@ export const es: Partial<CatalogShape> = {
     noteBasemapSwap:
       'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
+    noteOutOfRange: 'Estas capas no están en las páginas, porque el mapa las oculta a esta escala: {layers}. Elige otra escala o cambia su rango de zoom en el mapa.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
     noteOutside:
@@ -2324,6 +2325,8 @@ export const es: Partial<CatalogShape> = {
     downloadPdf: 'Descargar PDF',
     incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
     incompleteMore: 'Mapa incompleto. No se pudo cargar {layers} ni {count} más, así que al PDF le faltan datos.',
+    outOfRangeNotice: 'Quedan fuera del PDF: {layers}. El mapa no muestra esas capas a la escala de este diseño.',
+    outOfRangeMore: 'Quedan fuera del PDF: {layers} y {count} más. El mapa no muestra esas capas a la escala de este diseño.',
     incompleteGeneric: 'Este PDF puede estar incompleto. Parte del contenido del mapa no terminó de cargarse.',
     retry: 'Reintentar',
     downloadIncompletePdf: 'Descargar PDF incompleto',

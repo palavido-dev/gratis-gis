@@ -1515,6 +1515,7 @@ export const fr: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
+    noteOutOfRange: 'Ces couches ne figurent pas sur les pages, car la carte les masque à cette échelle : {layers}. Choisis une autre échelle ou modifie leur plage de zoom sur la carte.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
     noteOutside:
@@ -2329,6 +2330,8 @@ export const fr: Partial<CatalogShape> = {
     downloadPdf: 'Télécharger le PDF',
     incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
     incompleteMore: 'Carte incomplète. {layers} et {count} autres n\'ont pas pu être chargés, le PDF est donc incomplet.',
+    outOfRangeNotice: "Absent du PDF : {layers}. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
+    outOfRangeMore: "Absent du PDF : {layers} et {count} autres. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
     incompleteGeneric: 'Ce PDF est peut-être incomplet. Une partie du contenu de la carte n\'a pas fini de se charger.',
     retry: 'Réessayer',
     downloadIncompletePdf: 'Télécharger le PDF incomplet',

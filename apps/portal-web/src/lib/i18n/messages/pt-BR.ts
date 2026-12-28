@@ -1511,6 +1511,7 @@ export const ptBR: Partial<CatalogShape> = {
     noteBasemapSwap:
       'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
+    noteOutOfRange: 'Estas camadas não estão nas páginas, porque o mapa as oculta nesta escala: {layers}. Escolha outra escala ou altere o intervalo de zoom delas no mapa.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
     noteOutside:
@@ -2324,6 +2325,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadPdf: 'Baixar PDF',
     incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
     incompleteMore: 'Mapa incompleto. {layers} e mais {count} não puderam ser carregados, então o PDF está sem dados.',
+    outOfRangeNotice: 'Fora do PDF: {layers}. O mapa não mostra essas camadas na escala deste layout.',
+    outOfRangeMore: 'Fora do PDF: {layers} e mais {count}. O mapa não mostra essas camadas na escala deste layout.',
     incompleteGeneric: 'Este PDF pode estar incompleto. Parte do conteúdo do mapa não terminou de carregar.',
     retry: 'Tentar novamente',
     downloadIncompletePdf: 'Baixar PDF incompleto',

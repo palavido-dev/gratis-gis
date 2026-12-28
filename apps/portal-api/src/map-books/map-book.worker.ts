@@ -101,6 +101,8 @@ export interface BookSession {
   ): Promise<{
     pdf: Uint8Array;
     failed: string[];
+    /** Visible layers left out of this page because its scale is outside their zoom range. */
+    outOfRange?: string[];
     incomplete: boolean;
     noBasemap: boolean;
     /** Requests the browser could not complete while the page was drawn (a tile blocked or refused). */
@@ -143,6 +145,7 @@ export class PageBudgetError extends BookError {}
 
 interface BookNotes {
   failedLayers: Set<string>;
+  outOfRangeLayers: Set<string>;
   incompletePages: number[];
   noBasemap: boolean;
   outside: number;
@@ -240,6 +243,8 @@ export class MapBookWorker implements OnModuleInit {
       const notes = await this.make(job, pdfPath);
       const warnings: MapBookWarnings = {};
       if (notes.failedLayers.size > 0) warnings.failedLayers = Array.from(notes.failedLayers);
+      if (notes.outOfRangeLayers.size > 0)
+        warnings.outOfRangeLayers = Array.from(notes.outOfRangeLayers);
       if (notes.incompletePages.length > 0) warnings.incompletePages = notes.incompletePages;
       if (notes.noBasemap) warnings.noBasemap = true;
       if (notes.outside > 0) warnings.outside = notes.outside;
@@ -275,6 +280,7 @@ export class MapBookWorker implements OnModuleInit {
     const pages = job.pages as unknown as PlannedPage[];
     const notes: BookNotes = {
       failedLayers: new Set(),
+      outOfRangeLayers: new Set(),
       incompletePages: [],
       noBasemap: false,
       outside: 0,
@@ -445,6 +451,7 @@ export class MapBookWorker implements OnModuleInit {
         }
         if (result.noBasemap) notes.noBasemap = true;
         for (const t of result.failed) notes.failedLayers.add(t);
+        for (const t of result.outOfRange ?? []) notes.outOfRangeLayers.add(t);
         drawn += 1;
         // A failed reopening is about the page that comes next, not the one just drawn.
         const next = sheets[i + 1];
@@ -579,6 +586,7 @@ export class MapBookWorker implements OnModuleInit {
             }),
           ]).finally(() => clearTimeout(timer))) as {
             failed: string[];
+            outOfRange?: string[];
             incomplete: boolean;
             noBasemap: boolean;
           };
@@ -598,6 +606,7 @@ export class MapBookWorker implements OnModuleInit {
           return {
             pdf,
             failed: shown.failed,
+            outOfRange: shown.outOfRange ?? [],
             incomplete: shown.incomplete,
             noBasemap: shown.noBasemap,
             failedRequests: failedRequests + (budget.failedFetches ?? 0),
