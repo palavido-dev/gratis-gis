@@ -2772,6 +2772,8 @@ function ShapeInput({
     undo: t('shapeInput.undo'),
     clear: t('shapeInput.clear'),
     useLocation: t('shapeInput.useLocation'),
+    addCenter: t('shapeInput.addCenter'),
+    offline: t('shapeInput.offline'),
     pointsText: (n: number) => t('shapeInput.points', { n }),
     noPoints: t('shapeInput.noPoints'),
     needMore: t(kind === 'geotrace' ? 'shapeInput.needPath' : 'shapeInput.needArea'),

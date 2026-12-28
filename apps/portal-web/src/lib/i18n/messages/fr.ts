@@ -30,9 +30,11 @@ export const fr: Partial<CatalogShape> = {
   shapeInput: {
     mapPath: 'Carte pour tracer un parcours',
     mapArea: 'Carte pour tracer une zone',
-    hint: 'Touchez la carte pour ajouter un point. Faites glisser un point pour le déplacer.',
+    hint: 'Touchez la carte pour ajouter un point, ou utilisez Ajouter un point au centre. Faites glisser un point pour le déplacer. Sur un écran tactile, déplacez la carte avec deux doigts.',
     undo: 'Annuler le dernier point',
     clear: 'Effacer',
+    addCenter: 'Ajouter un point au centre',
+    offline: 'Le fond de carte n’est pas disponible hors connexion. Vous pouvez quand même dessiner : utilisez Ajouter ma position ou Ajouter un point au centre.',
     useLocation: 'Ajouter ma position',
     points: '{n, plural, one {# point} other {# points}}',
     noPoints: 'Aucun point pour l’instant',

@@ -14,7 +14,7 @@
  * their location.
  */
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Loader2, LocateFixed, Trash2, Undo2 } from 'lucide-react';
+import { Crosshair, Loader2, LocateFixed, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type * as maplibregl from 'maplibre-gl';
 
@@ -38,6 +38,8 @@ export interface ShapeLabels {
   undo: string;
   clear: string;
   useLocation: string;
+  addCenter: string;
+  offline: string;
   pointsText: (n: number) => string;
   noPoints: string;
   needMore: string;
@@ -92,6 +94,16 @@ function shapeData(kind: ShapeKind, verts: readonly LngLat[]): GeoJSON.FeatureCo
   return { type: 'FeatureCollection', features };
 }
 
+/** A point on the map: a dot to look at, inside a 44 px square to put a finger on. */
+function pointElement(first: boolean, draggable: boolean): HTMLElement {
+  const box = document.createElement('div');
+  box.style.cssText = `width:44px;height:44px;display:flex;align-items:center;justify-content:center;${draggable ? 'cursor:grab;touch-action:none;' : ''}`;
+  const dot = document.createElement('div');
+  dot.style.cssText = `width:20px;height:20px;border-radius:9999px;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);background:${first ? '#16a34a' : '#2563eb'};`;
+  box.appendChild(dot);
+  return box;
+}
+
 export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system, locale, locate }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -101,6 +113,19 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
   const [ready, setReady] = useState(false);
   const [verts, setVerts] = useState<LngLat[]>(() => answerToVertices(kind, value));
   const [busy, setBusy] = useState(false);
+  // Offline there is no map background: the person is told, and can still draw.
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
   const [err, setErr] = useState<string | null>(null);
 
   const vertsRef = useRef(verts);
@@ -149,6 +174,8 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
           zoom: start ? 16 : 1,
           attributionControl: { compact: true },
           cooperativeGestures: true,
+          // A double tap zooms on a map, and fires two clicks first: it would add two points where one zoom was meant.
+          doubleClickZoom: false,
         });
         m.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
         mapRef.current = m;
@@ -163,7 +190,9 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
           if (readOnlyRef.current) return;
           const target = e.originalEvent.target as HTMLElement | null;
           if (target?.closest('.maplibregl-marker')) return;
-          commit(addVertex(vertsRef.current, [e.lngLat.lng, e.lngLat.lat]));
+          // The map draws copies of the world: a tap on one is brought back to the longitude range.
+          const ll = e.lngLat.wrap();
+          commit(addVertex(vertsRef.current, [ll.lng, ll.lat]));
         });
       } catch {
         if (!cancelled) setFailed(true);
@@ -188,11 +217,11 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
     (m.getSource('shape') as maplibregl.GeoJSONSource | undefined)?.setData(shapeData(kind, verts));
     for (const mk of markersRef.current) mk.remove();
     markersRef.current = verts.map((p, i) => {
-      const mk = new lib.Marker({ draggable: !readOnly, color: i === 0 ? '#16a34a' : '#2563eb', scale: 0.6 })
+      const mk = new lib.Marker({ element: pointElement(i === 0, !readOnly), draggable: !readOnly })
         .setLngLat(p)
         .addTo(m);
       mk.on('dragend', () => {
-        const ll = mk.getLngLat();
+        const ll = mk.getLngLat().wrap();
         commit(moveVertex(vertsRef.current, i, [ll.lng, ll.lat]));
       });
       return mk;
@@ -212,6 +241,13 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
     for (const p of verts) b.extend(p);
     m.fitBounds(b, { padding: 40, maxZoom: 18, duration: 0 });
   }, [verts, ready]);
+
+  function addAtCenter() {
+    const m = mapRef.current;
+    if (!m) return;
+    const c = m.getCenter().wrap();
+    commit(addVertex(vertsRef.current, [c.lng, c.lat]));
+  }
 
   async function addMyLocation() {
     setBusy(true);
@@ -239,12 +275,21 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
         <p className="text-xs text-muted">{labels.mapFailed}</p>
       ) : (
         <div className="space-y-1">
-          <div
-            ref={containerRef}
-            role="region"
-            aria-label={labels.mapLabel}
-            className="h-72 w-full overflow-hidden rounded-md border border-border bg-surface-2"
-          />
+          <div className="relative">
+            <div
+              ref={containerRef}
+              role="region"
+              aria-label={labels.mapLabel}
+              className="h-72 w-full overflow-hidden rounded-md border border-border bg-surface-2"
+            />
+            {!readOnly && ready ? (
+              <Crosshair
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 text-ink-1 opacity-70"
+              />
+            ) : null}
+          </div>
+          {!online ? <p className="text-xs text-muted">{labels.offline}</p> : null}
           {!readOnly ? <p className="text-2xs text-muted">{labels.hint}</p> : null}
         </div>
       )}
@@ -267,6 +312,12 @@ export function ShapeMapPicker({ kind, value, readOnly, onChange, labels, system
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
             {labels.useLocation}
           </button>
+          {!failed ? (
+            <button type="button" className={btn} onClick={addAtCenter} disabled={full || !ready}>
+              <Crosshair className="h-4 w-4" />
+              {labels.addCenter}
+            </button>
+          ) : null}
           <button type="button" className={btn} onClick={() => commit(undoVertex(verts))} disabled={verts.length === 0}>
             <Undo2 className="h-4 w-4" />
             {labels.undo}

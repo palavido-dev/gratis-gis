@@ -36,9 +36,11 @@ export const en = {
   shapeInput: {
     mapPath: 'Map for drawing a path',
     mapArea: 'Map for drawing an area',
-    hint: 'Tap the map to add a point. Drag a point to move it.',
+    hint: 'Tap the map to add a point, or use Add point at centre. Drag a point to move it. On a touch screen, use two fingers to move the map.',
     undo: 'Undo last point',
     clear: 'Clear',
+    addCenter: 'Add point at centre',
+    offline: 'The map background is not available offline. You can still draw: use Add my location or Add point at centre.',
     useLocation: 'Add my location',
     points: '{n, plural, one {# point} other {# points}}',
     noPoints: 'No points yet',
