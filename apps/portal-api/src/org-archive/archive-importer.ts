@@ -29,6 +29,7 @@ import {
 } from './archive-format.js';
 import { LAYER_MARKS, collectionUsesLayerMarks, stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
 import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
+import { mapRulesFor, recomputeBuffers } from '../data-layer/map-answer-write.js';
 import { endRepeatForMentionsIn } from '../data-layer/move-repeat-db.js';
 import type {
   ArchiveAttachmentRow,
@@ -1516,6 +1517,16 @@ export class ArchiveImportService {
           where: { id: journal.id },
           data: { created: journal.state as never },
         });
+        // An area buffer's polygon is always worked out here from its point and distance: a file someone uploaded may
+        // carry any polygon, and a genuine archive gets the same one back.
+        const bufferRules = mapRulesFor(
+          (
+            await this.prisma.$queryRaw<Array<{ data: unknown }>>(
+              Prisma.sql`SELECT data_json AS data FROM item WHERE org_id = ${orgId}::uuid AND type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb ORDER BY id LIMIT 200`,
+            )
+          ).map((r) => r.data),
+          layer.id,
+        );
         const writer = new CopyWriter(databaseUrl, { orgId });
         let closed = false;
         let loaded = 0;
@@ -1537,7 +1548,7 @@ export class ArchiveImportService {
                     layerId: layer.id,
                     principal: { sub: ownerRow.ownerId, displayName: '' },
                     globalId: f.globalId,
-                    properties: rewriteJson(f.properties, photoRw),
+                    properties: recomputeBuffers(bufferRules, rewriteJson(f.properties, photoRw) as Record<string, unknown>),
                     geometry: f.geometry as never,
                   })),
                   writer,

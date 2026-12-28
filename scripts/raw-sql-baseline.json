@@ -367,7 +367,7 @@
       "raw": 0
     },
     "apps/portal-api/src/org-archive/archive-importer.ts": {
-      "prisma": 3,
+      "prisma": 4,
       "pg": 0,
       "raw": 0
     },

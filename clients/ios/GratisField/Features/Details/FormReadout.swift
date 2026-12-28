@@ -129,7 +129,7 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
-        case .matrixSingle, .matrixRating:
+        case .matrixSingle, .matrixRating, .matrixMulti, .matrixDropdown:
             shown = matrixText(q, answer)
         case .imageHotspot:
             let placed = HotspotPoints.read(answer)
@@ -154,14 +154,27 @@ enum FormReadout {
         let ordered = q.rows.map { ($0.id, $0.label) } + stored.keys.filter { !known.contains($0) }.sorted().map { ($0, $0) }
         return ordered.compactMap { id, rowLabel -> String? in
             guard let cell = stored[id] else { return nil }
-            let text: String
+            let shown: String
             switch cell {
-            case .string(let s): text = s
-            case .number(let n): text = n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+            case .string(let s):
+                shown = q.kind == .matrixSingle ? (q.columns.first(where: { $0.value == s })?.label ?? s) : s
+            case .number(let n):
+                shown = n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+            case .array(let items):
+                // Several choices: the column labels in the order they were chosen.
+                shown = items.compactMap { $0.stringValue }.map { v in q.columns.first(where: { $0.value == v })?.label ?? v }.joined(separator: ", ")
+            case .object(let cells):
+                // A dropdown per column: "Column: choice" for each column that has one, in the form's column order, then others by value.
+                let known = Set(q.columns.map(\.value))
+                let order = q.columns.map(\.value) + cells.keys.filter { !known.contains($0) }.sorted()
+                shown = order.compactMap { cv -> String? in
+                    guard let chosen = cells[cv]?.stringValue, !chosen.isEmpty else { return nil }
+                    let col = q.columns.first(where: { $0.value == cv })
+                    return "\(col?.label ?? cv): \(col?.choices.first(where: { $0.value == chosen })?.label ?? chosen)"
+                }.joined(separator: "; ")
             default: return nil
             }
-            let shown = q.kind == .matrixSingle ? (q.columns.first(where: { $0.value == text })?.label ?? text) : text
-            return "\(rowLabel): \(shown)"
+            return shown.isEmpty ? nil : "\(rowLabel): \(shown)"
         }.joined(separator: "\n")
     }
 

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
+import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
   COORD_DECIMALS,
+  MAX_BUFFER_DISTANCE_M,
   MAX_GEOMETRY_VERTICES,
   MAX_RECORD_GEOMETRY_CHARS,
   SERVER_OWNED_ANSWER_KEYS,
+  bufferDistanceProblem,
+  bufferDrawProblem,
+  bufferInputProblem,
   ENGLISH_MAP_PHRASE_LABELS,
   describeMapAnswer,
   formatMapArea,
@@ -879,7 +883,7 @@ interface RouteQuestion extends QuestionBase {
  * polygon is derivable from a simpler input.
  *
  * Response shape:
- *   { input: GeoJSON Point | LineString; distanceMeters: number; geometry: GeoJSON Polygon }
+ *   { input: GeoJSON Point; distanceMeters: number; geometry: GeoJSON Polygon }
  *
  * Calling out the parallel to the derived_layer buffer tool: this is
  * the *form-time* version (the polygon lives in a single submission)
@@ -2047,10 +2051,14 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-single': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      // An untouched grid (null or undefined) reads as {} so the per-row
+      // check below names the first missing row, as it does once a row
+      // has been cleared on the web.
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected one choice per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const validValues = new Set(q.columns.map((c) => c.value));
       for (const row of q.rows) {
         const v = map[row.id];
@@ -2134,10 +2142,11 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-rating': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected a rating per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const max = q.max ?? 5;
       for (const row of q.rows) {
         const v = map[row.id];
@@ -2454,21 +2463,19 @@ function validateType(q: Question, value: unknown): string | null {
       ) {
         return 'Capture a location and a buffer distance.';
       }
-      // v1 captures a point; a stored line stays valid.
+      // The input is one point.
       if (bufferInputProblem((value as { input: unknown }).input)) {
         return 'Capture a location and a buffer distance.';
       }
       if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
-      if (
-        q.maxDistanceMeters !== undefined &&
-        (value as { distanceMeters: number }).distanceMeters >
-          q.maxDistanceMeters
-      ) {
-        return `Buffer must be ${q.maxDistanceMeters} meters or less.`;
-      }
-      return null;
+      const meters = (value as { distanceMeters: number }).distanceMeters;
+      const distanceProblem = bufferDistanceProblem(meters, q.maxDistanceMeters);
+      if (distanceProblem) return distanceProblem;
+      // The server draws the buffer, so what it cannot draw is refused here too (not accepted and then lost).
+      const at = (value as { input: { coordinates: number[] } }).input.coordinates;
+      return bufferDrawProblem(at[0] as number, at[1] as number, meters);
     }
     case 'likert': {
       if (typeof value !== 'number' || !Number.isInteger(value)) {

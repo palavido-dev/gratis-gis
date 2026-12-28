@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { ForbiddenException } from '@nestjs/common';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import { collectionLayerSummary } from './collection-layer-summary.js';
 
@@ -44,6 +45,8 @@ type Opts = {
   /** Area each person holds on the layers. */
   area?: Record<string, unknown>;
   sublayer?: Record<string, unknown>;
+  /** The collection's map is deleted or gone. */
+  mapGone?: boolean;
 };
 
 /** The write check's own dependencies, with everyone able to edit everything unless told otherwise. */
@@ -53,6 +56,7 @@ function deps(
   o: Opts = {},
 ) {
   const p = prisma(mapLayers, shares) as never as Record<string, unknown>;
+  if (o.mapGone) (p.item as { findFirst: jest.Mock }).findFirst.mockResolvedValue(null);
   return {
     prisma: p,
     items: {
@@ -67,7 +71,7 @@ function deps(
         },
       })),
       assertCanEditData: jest.fn(async (u: { id: string }, id: string) => {
-        if (o.cannotEdit?.[u.id]?.includes(id)) throw new Error('no');
+        if (o.cannotEdit?.[u.id]?.includes(id)) throw new ForbiddenException();
       }),
     },
     sharing: {
@@ -202,6 +206,12 @@ describe('collectionLayerSummary', () => {
         cannotEdit: { owner: [A] },
       });
       expect(r.rows[0]).toMatchObject({ state: 'paused', pause: 'owner' });
+    });
+
+    it('pauses every layer, and says the map is the reason, when the map is deleted or cannot be opened', async () => {
+      const r = await summary([entry(A, true, 'owner')], { data: marked }, open, { mapGone: true });
+      expect(r.mapGone).toBe(true);
+      expect(r.rows[0]).toMatchObject({ state: 'paused', pause: 'map' });
     });
 
     it('pauses a layer when the person who set collecting can no longer edit it', async () => {

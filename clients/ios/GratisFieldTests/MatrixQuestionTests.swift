@@ -33,9 +33,10 @@ final class MatrixQuestionTests: XCTestCase {
         var next = rows
         next["r1"] = nil
         next["r2"] = .string("b")
-        guard case .object(let back)? = AnswerCodec.fromRows(next) else { return XCTFail("no answer") }
+        guard case .object(let back) = AnswerCodec.fromRows(next) else { return XCTFail("no answer") }
         XCTAssertEqual(Set(back.keys), ["gone", "r2"])
-        XCTAssertNil(AnswerCodec.fromRows([:]))
+        // Clearing the last row leaves {} (as the web does), not no answer.
+        XCTAssertEqual(AnswerCodec.fromRows([:]), .object([:]))
         XCTAssertTrue(AnswerCodec.toRows(nil).isEmpty)
     }
 
@@ -54,5 +55,40 @@ final class MatrixQuestionTests: XCTestCase {
         let rows = FormReadout.rows(questions: model.questions, response: response, states: [:], words: words)
         XCTAssertEqual(rows.first(where: { $0.id == "g" })?.value, "Pump: Working\nValve: Broken\nold: Working")
         XCTAssertEqual(rows.first(where: { $0.id == "h" })?.value, "Staff: 4")
+    }
+
+    func testSeveralChoiceAndDropdownGridsKeepTheirBoundsAndEachColumnsOwnChoices() {
+        let model = parse("""
+        {"title":"T","questions":[
+          {"id":"m","type":"matrix-multi","label":"M","rows":[{"id":"a","label":"A"}],"columns":[{"value":"x","label":"X"}],"perRowMinSelected":1,"perRowMaxSelected":2},
+          {"id":"d","type":"matrix-dropdown","label":"D","rows":[{"id":"a","label":"A"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"},{"value":"b"}]},{"value":"goal","label":"Goal","choices":[]}]},
+          {"id":"d2","type":"matrix-dropdown","label":"D2","rows":[{"id":"a","label":"A"}]},
+          {"id":"m2","type":"matrix-multi","label":"M2","columns":[{"value":"x","label":"X"}]}]}
+        """)
+        XCTAssertEqual(model.find("m")?.kind, .matrixMulti)
+        XCTAssertEqual(model.find("m")?.perRowMin, 1)
+        XCTAssertEqual(model.find("m")?.perRowMax, 2)
+        XCTAssertEqual(model.find("d")?.kind, .matrixDropdown)
+        XCTAssertEqual(model.find("d")?.columns.first?.choices.map(\.label), ["Good", "b"])
+        XCTAssertEqual(model.find("d2")?.kind, .unsupported)
+        XCTAssertEqual(model.find("m2")?.kind, .unsupported)
+    }
+
+    func testSeveralChoiceAndDropdownGridsReadAsLabelsInTheOrderTheyWereChosen() {
+        let model = parse("""
+        {"title":"A","questions":[
+          {"id":"m","type":"matrix-multi","label":"Tools","rows":[{"id":"r1","label":"Crew"}],"columns":[{"value":"s","label":"Shovel"},{"value":"p","label":"Pick"}]},
+          {"id":"d","type":"matrix-dropdown","label":"State","rows":[{"id":"r1","label":"Pump"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"}]},{"value":"goal","label":"Goal","choices":[{"value":"b","label":"Better"}]}]}]}
+        """)
+        let response: JSONObject = [
+            "m": .object(["r1": .array([.string("p"), .string("s")])]),
+            "d": .object(["r1": .object(["goal": .string("b"), "now": .string("g")])]),
+        ]
+        let words = ReadoutWords(yes: "Yes", no: "No", notSet: "Not set", photos: { "\($0)" })
+        let rows = FormReadout.rows(questions: model.questions, response: response, states: [:], words: words)
+        XCTAssertEqual(rows.first(where: { $0.id == "m" })?.value, "Crew: Pick, Shovel")
+        XCTAssertEqual(rows.first(where: { $0.id == "d" })?.value, "Pump: Now: Good; Goal: Better")
     }
 }

@@ -1595,6 +1595,27 @@ export function MapEditor({
     }> | null
   >(null);
   const demLayersLoading = useRef(false);
+  // The data collections that use this map, so the layer panel can ask before an edit that crews would feel.
+  const [collectionUse, setCollectionUse] = useState<{
+    count: number;
+    collections: Array<{ id: string; title: string }>;
+  } | null>(null);
+  useEffect(() => {
+    if (scratch || !canEdit) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/portal/items/${encodeURIComponent(itemId)}/collection-use`);
+        if (r.ok && live) setCollectionUse(await r.json());
+      } catch {
+        // Without the answer the editor simply does not ask.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [itemId, scratch, canEdit]);
+
   const loadDemLayers = useCallback(() => {
     if (demLayers !== null || demLayersLoading.current) return;
     demLayersLoading.current = true;
@@ -2315,6 +2336,7 @@ export function MapEditor({
         setTableOpen(true);
       }}
       onUseLayerElevation={useLayerElevation}
+      collectionUse={collectionUse}
       {...(canEdit
         ? {
             terrain: {

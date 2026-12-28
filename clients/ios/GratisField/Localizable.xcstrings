@@ -17469,6 +17469,41 @@
         }
       }
     },
+    "form_matrix_gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved answer: %1$@ (no longer offered)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponse enregistrée : %1$@ (n'est plus proposée)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuesta guardada: %1$@ (ya no se ofrece)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Antwort: %1$@ (wird nicht mehr angeboten)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resposta salva: %1$@ (não é mais oferecida)"
+          }
+        }
+      }
+    },
     "form_name_first": {
       "extractionState": "manual",
       "localizations": {

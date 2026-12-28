@@ -127,6 +127,57 @@ describe('export builder: answers with no declared field, and long text in a sha
   });
 });
 
+describe('export builder: path and area answers as WKT', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'export-builder-wkt-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('writes the shape as text in GeoJSON and CSV, and leaves it out of the shapefile', async () => {
+    const item = layerItem('44444444-4444-4444-8444-444444444444', 'l', 'Walks');
+    const wkt = 'LINESTRING (' + Array.from({ length: 40 }, (_, i) => `${i / 10} ${i / 10}`).join(', ') + ')';
+    const source: ExportSource = {
+      items: [item],
+      users: [],
+      groups: [],
+      members: [],
+      attachmentCount: 0,
+      layerExtras: async () => [
+        { questionId: 'path', header: 'Path (WKT)', kind: 'wkt', type: 'string', get: () => wkt },
+      ],
+      layerFeatures: () =>
+        (async function* () {
+          yield [point(1)];
+        })(),
+      attachments: () => (async function* () {})(),
+      openObject: async () => {
+        throw new Error('no objects here');
+      },
+    };
+    const zipPath = join(dir, 'out.zip');
+    await buildExport({
+      workDir: join(dir, 'layers'),
+      zipPath,
+      org: { id: 'o1', name: 'Org', slug: 'org' },
+      scope: 'user',
+      formats: ['geojson', 'csv', 'shapefile'],
+      requestedBy: { id: 'u1', username: 'owner' },
+      source,
+      progress: () => undefined,
+    });
+    const names = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    const read = (n: string) => execFileSync('unzip', ['-p', zipPath, n], { encoding: 'utf8' });
+    const geo = names.find((n) => n.endsWith('.geojson'))!;
+    expect(JSON.parse(read(geo)).features[0].properties['Path (WKT)']).toBe(wkt);
+    const csv = names.find((n) => n.endsWith('.csv') && !n.includes('field-'))!;
+    expect(read(csv)).toContain(wkt);
+    const mapping = names.find((n) => n.endsWith('field-name-mapping.csv'));
+    if (mapping) expect(read(mapping)).not.toContain('WKT');
+    expect(read('README.txt')).toContain('left out of the shapefile');
+  });
+});
+
 describe('export builder: a layer that fails partway', () => {
   let dir: string;
   beforeEach(() => {

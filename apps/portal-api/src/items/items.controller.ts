@@ -1115,6 +1115,15 @@ export class ItemsController {
     return this.items.listFolderContents(user, id);
   }
 
+  /** The data collections that use this map, for the map editor's warning before an edit that crews would feel. */
+  @Get(':id/collection-use')
+  collectionUse(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+  ) {
+    return this.items.collectionsUsingMap(user, id);
+  }
+
   /** Items that reference THIS one. Pass ?transitive=true to walk
    *  further (e.g. a layer used by a map used by a dashboard). */
   @Get(':id/dependents')

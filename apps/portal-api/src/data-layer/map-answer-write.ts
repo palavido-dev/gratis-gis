@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  bufferDistanceProblem,
+  bufferInputProblem,
   MAX_GEOMETRY_VERTICES,
   MAX_RECORD_GEOMETRY_CHARS,
   geometryChars,
@@ -38,6 +40,11 @@ export interface MapRules {
   types: ReadonlyMap<string, MapQuestionType>;
   /** For each repeating group (its entries are mirrored on the parent row), the map questions inside it. */
   repeats: ReadonlyMap<string, ReadonlyMap<string, MapQuestionType>>;
+  /**
+   * The widest distance each area-buffer question allows (its `maxDistanceMeters`), by question id, or by
+   * `<group>.<id>` inside a repeating group. Absent or missing: only the server's own cap applies.
+   */
+  limits?: ReadonlyMap<string, number>;
 }
 
 export const NO_MAP_RULES: MapRules = { types: new Map(), repeats: new Map() };
@@ -48,17 +55,21 @@ export function hasMapRules(rules: MapRules): boolean {
 
 type Q = { id?: unknown; type?: unknown; repeat?: unknown; children?: unknown; bindTo?: { layerKey?: unknown } };
 
-function childTypes(qs: unknown, into: Map<string, MapQuestionType>): void {
+function childTypes(qs: unknown, into: Map<string, MapQuestionType>, limits?: Map<string, number>): void {
   if (!Array.isArray(qs)) return;
   for (const raw of qs) {
     if (raw === null || typeof raw !== 'object') continue;
     const q = raw as Q;
     if (q.type === 'group') {
       // A plain group's answers sit beside the others; a nested repeat is not looked into.
-      if (!q.repeat) childTypes(q.children, into);
+      if (!q.repeat) childTypes(q.children, into, limits);
       continue;
     }
-    if (typeof q.id === 'string' && typeof q.type === 'string' && isMapQuestionType(q.type)) into.set(q.id, q.type);
+    if (typeof q.id === 'string' && typeof q.type === 'string' && isMapQuestionType(q.type)) {
+      into.set(q.id, q.type);
+      const max = (raw as { maxDistanceMeters?: unknown }).maxDistanceMeters;
+      if (limits && q.type === 'area-buffer' && typeof max === 'number' && Number.isFinite(max) && max > 0) limits.set(q.id, max);
+    }
   }
 }
 
@@ -71,12 +82,13 @@ function childTypes(qs: unknown, into: Map<string, MapQuestionType>): void {
 export function mapRulesFor(forms: readonly unknown[], layerKey: string): MapRules {
   const types = new Map<string, MapQuestionType>();
   const repeats = new Map<string, Map<string, MapQuestionType>>();
+  const limits = new Map<string, number>();
   for (const f of forms) {
     const d = f as { questions?: unknown; linkedLayerKey?: unknown } | null;
     if (d === null || !Array.isArray(d.questions)) continue;
     const parentKey = typeof d.linkedLayerKey === 'string' ? d.linkedLayerKey : undefined;
     let isChild = false;
-    const groups: Array<{ id: string; target: string; kids: Map<string, MapQuestionType> }> = [];
+    const groups: Array<{ id: string; target: string; kids: Map<string, MapQuestionType>; lim: Map<string, number> }> = [];
     const walk = (qs: unknown[]): void => {
       for (const raw of qs) {
         if (raw === null || typeof raw !== 'object') continue;
@@ -86,11 +98,13 @@ export function mapRulesFor(forms: readonly unknown[], layerKey: string): MapRul
           const bound = q.bindTo?.layerKey;
           const target = typeof bound === 'string' && bound !== parentKey ? bound : q.id;
           const kids = new Map<string, MapQuestionType>();
-          childTypes(q.children, kids);
-          groups.push({ id: q.id, target, kids });
+          const lim = new Map<string, number>();
+          childTypes(q.children, kids, lim);
+          groups.push({ id: q.id, target, kids, lim });
           if (target === layerKey && layerKey !== parentKey) {
             isChild = true;
             for (const [k, v] of kids) types.set(k, v);
+            for (const [k, v] of lim) limits.set(k, v);
           }
         } else if (Array.isArray(q.children)) {
           walk(q.children);
@@ -100,11 +114,15 @@ export function mapRulesFor(forms: readonly unknown[], layerKey: string): MapRul
     walk(d.questions);
     if (isChild) continue;
     if (parentKey === undefined || parentKey === layerKey) {
-      childTypes(d.questions, types);
-      for (const g of groups) if (g.kids.size > 0) repeats.set(g.id, g.kids);
+      childTypes(d.questions, types, limits);
+      for (const g of groups) {
+        if (g.kids.size === 0) continue;
+        repeats.set(g.id, g.kids);
+        for (const [k, v] of g.lim) limits.set(`${g.id}.${k}`, v);
+      }
     }
   }
-  return { types, repeats };
+  return { types, repeats, limits };
 }
 
 /**
@@ -145,11 +163,29 @@ function withDerived(type: MapQuestionType, answer: unknown, fillOnly = false): 
   return { ...(answer as Record<string, unknown>), geometry };
 }
 
+/**
+ * Why a changed area-buffer answer cannot be kept, or null: its point, a distance of 0 or below or past the cap (the
+ * question's own, and the server's hard one), or a circle the server cannot draw (it crosses the antimeridian or reaches
+ * a pole). Refused on every write path instead of stored with no polygon.
+ */
+function bufferRefusal(id: string, answer: unknown, limit: number | undefined): string | null {
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return `"${id}" needs a point and a distance.`;
+  const a = answer as Record<string, unknown>;
+  if (bufferInputProblem(a.input) !== null) return `"${id}" needs one point to buffer.`;
+  const distance = bufferDistanceProblem(a.distanceMeters, limit);
+  if (distance !== null) return `"${id}": ${distance}`;
+  if (bufferGeometry(a) === null) {
+    return `"${id}": a buffer cannot cross the 180 degree line or reach a pole. Move the point or use a smaller distance.`;
+  }
+  return null;
+}
+
 function cleanOne(
   id: string,
   type: MapQuestionType,
   value: unknown,
   stored: unknown,
+  limit?: number,
 ): unknown {
   if (value === null || value === undefined) return value;
   // Unchanged from what the record holds: leave it be (a missing derived value is still filled in).
@@ -164,7 +200,12 @@ function cleanOne(
   if (typeof value !== 'object') {
     throw new MapAnswerError(`"${id}" holds a map answer and cannot be set to plain text, a number or a yes/no.`);
   }
-  const next = withDerived(type, normalizeMapAnswer(type, value));
+  const normalized = normalizeMapAnswer(type, value);
+  if (type === 'area-buffer') {
+    const why = bufferRefusal(id, normalized, limit);
+    if (why !== null) throw new MapAnswerError(why);
+  }
+  const next = withDerived(type, normalized);
   return same(next, value) ? value : next;
 }
 
@@ -200,7 +241,7 @@ export function cleanMapAnswers(
   };
   for (const [id, type] of rules.types) {
     if (!(id in properties)) continue;
-    const next = cleanOne(id, type, properties[id], existing?.[id]);
+    const next = cleanOne(id, type, properties[id], existing?.[id], rules.limits?.get(id));
     if (next !== properties[id]) set(id, next);
   }
   for (const [group, kids] of rules.repeats) {
@@ -216,7 +257,7 @@ export function cleanMapAnswers(
       let copy: Record<string, unknown> | undefined;
       for (const [id, type] of kids) {
         if (!(id in entry)) continue;
-        const next = cleanOne(`${group}.${id}`, type, entry[id], storedEntry?.[id]);
+        const next = cleanOne(`${group}.${id}`, type, entry[id], storedEntry?.[id], rules.limits?.get(`${group}.${id}`));
         if (next !== entry[id]) {
           copy ??= { ...entry };
           copy[id] = next;
@@ -252,6 +293,47 @@ export function cleanMapAnswersBatch(
       throw e;
     }
   });
+}
+
+/**
+ * Every area buffer's polygon worked out again from its own point and distance, for rows that come from a file someone
+ * uploaded (the organization archive): a polygon in such a file is never trusted, and a genuine archive gets back the
+ * same polygon. Nothing is refused here (an archive must restore what it holds): a buffer that cannot be drawn simply
+ * has no polygon. Returns the same object when nothing changes.
+ */
+export function recomputeBuffers(rules: MapRules, properties: Record<string, unknown>): Record<string, unknown> {
+  const redo = (answer: unknown): unknown => {
+    if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return answer;
+    const rest = { ...(answer as Record<string, unknown>) };
+    delete rest.geometry;
+    const geometry = bufferGeometry(rest);
+    const next = geometry === null ? rest : { ...rest, geometry };
+    return same(next, answer) ? answer : next;
+  };
+  let out: Record<string, unknown> | undefined;
+  for (const [id, type] of rules.types) {
+    if (type !== 'area-buffer' || !(id in properties)) continue;
+    const next = redo(properties[id]);
+    if (next !== properties[id]) (out ??= { ...properties })[id] = next;
+  }
+  for (const [group, kids] of rules.repeats) {
+    const entries = properties[group];
+    if (!Array.isArray(entries)) continue;
+    let changed = false;
+    const mapped = entries.map((e) => {
+      if (e === null || typeof e !== 'object' || Array.isArray(e)) return e;
+      let copy: Record<string, unknown> | undefined;
+      for (const [id, type] of kids) {
+        if (type !== 'area-buffer' || !(id in (e as object))) continue;
+        const next = redo((e as Record<string, unknown>)[id]);
+        if (next !== (e as Record<string, unknown>)[id]) (copy ??= { ...(e as Record<string, unknown>) })[id] = next;
+      }
+      if (copy) changed = true;
+      return copy ?? e;
+    });
+    if (changed) (out ??= { ...properties })[group] = mapped;
+  }
+  return out ?? properties;
 }
 
 /** A short-lived cache of the rules per (item, layer), emptied when a form is saved. */
