@@ -297,6 +297,8 @@ struct MapScreen: View {
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
     private let picker: MapPicker?
+    /// The points of the path or area being drawn over a form's map (see `MapPicker.shape`).
+    @State private var shapePoints: [LatLon]
     private let collectionId: String
     /// What the title menu lists; read once when the map opens.
     @State private var switchable: [CollectionSummary] = []
@@ -310,6 +312,7 @@ struct MapScreen: View {
          picker: MapPicker? = nil, provision: @escaping (String) async -> Void = { _ in }) {
         self.openDownload = openDownload
         self.picker = picker
+        _shapePoints = State(initialValue: picker?.shape?.start ?? [])
         self.collectionId = collectionId
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
@@ -356,7 +359,15 @@ struct MapScreen: View {
                     if assistiveTechOn && navigating == nil { zoomStack }
                     captureLayer
                     tracePanel
-                    if let picker { pickerLayer(picker) }
+                    if let picker {
+                        if let shape = picker.shape {
+                            ShapeDrawPanel(draw: shape, vertices: $shapePoints, center: model.center,
+                                           snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                           snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
+                        } else {
+                            pickerLayer(picker)
+                        }
+                    }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
                         if picker == nil && moving == nil && capture?.phase != .placing { modePill(content) }
@@ -1308,6 +1319,8 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        // A path or area being drawn over a form is the only thing on the map's sketch.
+        if let shape = picker?.shape { return CaptureSketch.geoJSON(shape.kind, shapePoints) }
         if let shape = previewDraft?.geometry {
             let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
             return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
@@ -1597,6 +1610,8 @@ struct MapPicker {
     var fix: () -> LatLon? = { nil }
     let onPick: (LatLon) -> Void
     let onCancel: () -> Void
+    /// Set for a path or area question: the map is then for drawing it (see `ShapeDraw`), not for picking one spot.
+    var shape: ShapeDraw?
 }
 
 struct MapLibreView: UIViewRepresentable {

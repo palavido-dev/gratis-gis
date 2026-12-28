@@ -12,8 +12,6 @@
   ],
   "ios": [
     "area-buffer",
-    "geoshape",
-    "geotrace",
     "pick-feature",
     "route"
   ],

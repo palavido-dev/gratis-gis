@@ -116,6 +116,12 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
             .id(path)
+        case .geotrace, .geoshape:
+            ShapeQuestionView(question: q, path: path, label: label, value: value, enabled: enabled,
+                              summary: ShapeAnswer.describe(type: q.type, answer: value), draftKept: host.shapeDraftKept(path),
+                              draw: host.drawShape.map { open in { open(path) } }) {
+                controller.answer(path, $0)
+            }
         case .acknowledge:
             AcknowledgeQuestionView(question: q, path: path, label: label, checked: AnswerCodec.toAcknowledged(value),
                                     at: AnswerCodec.acknowledgedAt(value), enabled: enabled) { checked, body, agree in
@@ -550,6 +556,54 @@ private struct DateTimePickSheet: View {
             Spacer(minLength: 0)
         }
         .background(Contour.surface1.ignoresSafeArea())
+    }
+}
+
+/// A path or an area: what has been drawn ("12 points, 124 m"), and a button that opens the map to draw or change it. An
+/// answer this phone cannot give back whole (a shape with a hole, or a path where an area is asked) is only shown, as it is.
+struct ShapeQuestionView: View {
+    let question: FormQuestion
+    let path: String
+    let label: String
+    let value: JSONValue?
+    let enabled: Bool
+    let summary: String?
+    let draftKept: Bool
+    var draw: (() -> Void)?
+    let onChange: (JSONValue?) -> Void
+
+    private var area: Bool { question.type == "geoshape" }
+    private var has: Bool { if let value, value != .null { return true } else { return false } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            Group {
+                if has, let summary { Text(verbatim: summary) }
+                else if has { Text("form_shape_unreadable") }
+                else { Text(area ? "form_area_none" : "form_path_none") }
+            }
+            .font(FieldFont.body).foregroundStyle(Contour.ink)
+            .accessibilityIdentifier("form.shape.summary.\(path)")
+            if let draw, enabled {
+                HStack(spacing: Spacing.s8) {
+                    Button { draw() } label: { Text(buttonTitle) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.shape.draw.\(path)")
+                    if has {
+                        Button("form_shape_clear") { onChange(nil) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("form.shape.clear.\(path)")
+                    }
+                }
+            }
+        }
+    }
+
+    private var buttonTitle: LocalizedStringKey {
+        if draftKept { return "form_shape_continue" }
+        if has { return area ? "form_area_change" : "form_path_change" }
+        return area ? "form_area_draw" : "form_path_draw"
     }
 }
 

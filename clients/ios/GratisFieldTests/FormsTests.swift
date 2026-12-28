@@ -322,4 +322,40 @@ extension FormsTests {
         let needs = await FieldEngineFormEngine(engine: engine).requirement(form: obj(formText)) ?? Int.max
         XCTAssertEqual(walked != nil, needs > have)
     }
+
+    // MARK: paths and areas
+
+    private let shapeForm = """
+    {"schemaVersion":1,"id":"s","title":"T","questions":[
+      {"id":"area","type":"geoshape","label":"Area","required":true},
+      {"id":"walk","type":"geotrace","label":"Walk"}]}
+    """
+
+    private func polygon(_ corners: [(Double, Double)]) -> JSONValue {
+        let ring = (corners + [corners[0]]).map { JSONValue.array([.number($0.0), .number($0.1)]) }
+        return .object(["type": .string("Polygon"), "coordinates": .array([.array(ring)])])
+    }
+
+    func testAPathAndAnAreaAreQuestionsThePhoneCanAnswer() {
+        let model = FormModelParser.parse(obj(shapeForm))
+        XCTAssertEqual(model.find("area")?.kind, .geoshape)
+        XCTAssertEqual(model.find("walk")?.kind, .geotrace)
+    }
+
+    func testAPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))
+        let bowTie = polygon([(0, 0), (1, 1), (1, 0), (0, 1)])
+        let response: JSONObject = ["area": bowTie, "walk": .string("x")]
+        let issues = [ValidationIssue(path: "area", message: "The outline crosses itself."), ValidationIssue(path: "walk", message: "other")]
+        // A new record has nothing stored: every message stays.
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), issues)
+        session.stored = ["area": bowTie]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), [issues[1]])
+        // A different area is held to the rules, and so is a missing one.
+        session.stored = ["area": polygon([(0, 0), (2, 2), (2, 0), (0, 2)])]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), issues)
+        session.stored = ["area": bowTie]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: [:]), issues)
+    }
 }

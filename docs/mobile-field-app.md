@@ -730,9 +730,10 @@ and not the hash is what is shared.
 Three question types parse but have no capture control on a phone or the web
 today (`UNCAPTURABLE_QUESTION_TYPES` in `packages/form-schema/src/index.ts`):
 `pick-feature`, `route`, `area-buffer`. Path (`geotrace`) and area
-(`geoshape`) can be drawn on the web form; the phones follow in their own
-change, and until then a required one blocks sending from the phone. Closing
-one means a renderer only; the engine already validates them.
+(`geoshape`) can be drawn on the web form and on both phones: tap or move the
+map to add points, add the device location, or walk the line. The phone's own copy
+of the not-yet-capturable list (`WebOnlyQuestions`) is checked against the
+schema's set by a test.
 
 ## Play Store timeline
 

@@ -17,6 +17,8 @@ struct FormCaptureScreen: View {
     @EnvironmentObject private var app: AppModel
     /// The Location question being placed on the map, while the sheet is open.
     @State private var pickingKey: String?
+    /// The path or area question whose map is open.
+    @State private var drawingKey: String?
     /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
     @State private var finished = false
 
@@ -62,7 +64,8 @@ struct FormCaptureScreen: View {
                         guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
-                    }, pickOnMap: { key in pickingKey = key }, photos: model.photos, attachments: model.attachments),
+                    }, pickOnMap: { key in pickingKey = key }, drawShape: { key in drawingKey = key },
+                       shapeDraftKept: { model.shapeDrafts[$0] != nil }, photos: model.photos, attachments: model.attachments),
                     title: model.setup.editing == nil ? title : String(format: String(localized: "edit_title"), title),
                     submit: { await model.submit() },
                     // An edit says what it does ("Save changes"); a new record also offers a quiet "Save draft" under Submit.
@@ -91,6 +94,24 @@ struct FormCaptureScreen: View {
                                             },
                                             onPick: { at in model.pickedOnMap(key, lat: at.lat, lng: at.lon); pickingKey = nil },
                                             onCancel: { pickingKey = nil }))
+            }
+        }
+        // A map to draw a path or area on: opens on the answer, the kept drawing, or the receiver's fix.
+        .fullScreenCover(isPresented: Binding(get: { drawingKey != nil }, set: { if !$0 { drawingKey = nil } })) {
+            if let key = drawingKey, let kind = model.shapeKind(key) {
+                let points = model.shapeDrafts[key] ?? model.storedShape(key)
+                let here: LatLon? = points.first ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
+                MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
+                          picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
+                                            shape: ShapeDraw(kind: kind, start: points,
+                                                             fix: { [location] in
+                                                                 guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                                 return f
+                                                             },
+                                                             // Unchanged from the answer is not a kept drawing.
+                                                             onChange: { model.holdShapeDraft(key, $0 == model.storedShape(key) ? nil : $0) },
+                                                             onDone: { model.shapeDrawn(key, answer: ShapeAnswer.answer(kind, $0)); drawingKey = nil },
+                                                             onCancel: { drawingKey = nil })))
             }
         }
         // "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway.

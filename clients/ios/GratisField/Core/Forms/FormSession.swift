@@ -45,6 +45,10 @@ final class FormSession {
     /// The schema as saved, for the version gate (it walks everything, the location question included).
     private var fullSchema: JSONObject
     private(set) var model: FormModel
+    /// The answers the record holds, for a record being edited. A path or area that is exactly the stored one is not held
+    /// to the shape rules again (see `withoutUnchangedShapes`), so a record whose stored shape the form would no longer
+    /// accept can still be saved with other changes.
+    var stored: JSONObject?
     private let keepGeometryQuestion: Bool
     private let engine: FormEngine
 
@@ -217,17 +221,30 @@ final class FormSession {
         next.states = Dictionary(states.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         // Once the respondent has tried to submit, messages follow edits.
         if snap.submitAttempted {
-            let issues = try await engine.validate(form: engineSchema, response: engineView(calculated))
+            let issues = withoutUnchangedShapes(try await engine.validate(form: engineSchema, response: engineView(calculated)), response: calculated)
             next.errors = Self.messages(issues)
         }
         return next
+    }
+
+    /// `issues` without those for a path or area equal to the one the record already holds. An answer that is missing is
+    /// never "unchanged", so a required path or area still has to be there.
+    func withoutUnchangedShapes(_ issues: [ValidationIssue], response: JSONObject) -> [ValidationIssue] {
+        guard let before = stored else { return issues }
+        return issues.filter { issue in
+            var leaf = issue.path.split(separator: ".").last.map(String.init) ?? issue.path
+            if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+            guard let kind = model.find(leaf)?.kind, kind == .geotrace || kind == .geoshape else { return true }
+            guard let now = ResponsePath.get(response, issue.path), now != .null else { return true }
+            return now != ResponsePath.get(before, issue.path)
+        }
     }
 
     func submit(_ snap: FormSnapshot) async throws -> SubmitOutcome {
         var start = snap
         start.submitAttempted = false
         let settled = try await refresh(start)
-        let issues = try await engine.validate(form: engineSchema, response: engineView(settled.response))
+        let issues = withoutUnchangedShapes(try await engine.validate(form: engineSchema, response: engineView(settled.response)), response: settled.response)
         if !issues.isEmpty {
             var invalid = settled
             invalid.submitAttempted = true

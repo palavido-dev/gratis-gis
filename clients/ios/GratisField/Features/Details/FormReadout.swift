@@ -41,6 +41,10 @@ struct ReadoutWords {
     var points: (Int, Int) -> String = { n, max in "\(n) / \(max)" }
     /// A sketch's answer is a picture, so the readout says only that there is one.
     var drawing = "Drawing"
+    /// A path or area in words ("12 points, 124 m"), or nil when the answer holds no shape this phone can read.
+    var shape: (_ type: String, _ answer: JSONValue) -> String? = { _, _ in nil }
+    /// What stands for a path or area saved in a way this phone cannot read.
+    var shapeUnreadable = "Saved"
     let photos: (Int) -> String
 }
 
@@ -134,6 +138,8 @@ enum FormReadout {
         case .imageHotspot:
             let placed = HotspotPoints.read(answer)
             shown = placed.isEmpty ? "" : words.points(placed.count, HotspotPoints.limit(q))
+        case .geotrace, .geoshape:
+            shown = words.shape(q.type, answer) ?? words.shapeUnreadable
         case .sketch:
             if case .string(let url) = answer, !url.isEmpty { shown = words.drawing } else { shown = "" }
         case .imageChoice:
