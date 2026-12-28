@@ -498,6 +498,9 @@ export const en = {
   },
 
   newItem: {
+    suggestedAppName: '{title} app',
+    optionalDetails: 'Optional details',
+    createAndOpenBuilder: 'Create and open builder',
     templateOmitted:
       'App created. These items from the template could not be found, so the app leaves them out: {ids}',
     pageTitle: 'Create a new item',
@@ -750,7 +753,7 @@ export const en = {
     custom: {
       label: 'Web app',
       desc:
-        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item. Pick a template on the next screen, or start blank.',
+        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item.',
     },
     theme: {
       label: 'Theme',

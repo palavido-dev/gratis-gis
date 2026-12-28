@@ -357,6 +357,9 @@ export const ptBR: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Aplicativo {title}',
+    optionalDetails: 'Detalhes opcionais',
+    createAndOpenBuilder: 'Criar e abrir o construtor',
     templateOmitted:
       'Aplicativo criado. Estes itens do modelo não foram encontrados, então o aplicativo os deixa de fora: {ids}',
     pageTitle: 'Criar um novo item',

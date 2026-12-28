@@ -359,6 +359,9 @@ export const fr: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Application {title}',
+    optionalDetails: 'Détails facultatifs',
+    createAndOpenBuilder: 'Créer et ouvrir le concepteur',
     templateOmitted:
       'Application créée. Ces éléments du modèle sont introuvables, l’application ne les inclut donc pas : {ids}',
     pageTitle: 'Créer un nouvel élément',
