@@ -2705,6 +2705,29 @@ export function pruneHidden(form: FormSchema, response: Response): Response {
 // Designer helpers (used by the form builder UI)
 // ---------------------------------------------------------------------------
 
+/**
+ * The placeholder a form carries until someone names it, in every language the designer
+ * offers. A form saved by an editor in one language and read in another still counts as
+ * unnamed. The web test of the message files keeps this list in step with them.
+ */
+export const UNTITLED_FORM_TITLES: readonly string[] = ['Untitled form', 'Formulario sin título'];
+
+/**
+ * The title to show for a form. A written title is kept. A form with none, or with only the
+ * placeholder, shows its item's title (when the item has one). A form someone really named
+ * "Untitled form" is treated as unnamed too.
+ */
+export function shownFormTitle(
+  formTitle: string | null | undefined,
+  itemTitle: string | null | undefined,
+): string {
+  const own = (formTitle ?? '').trim();
+  const named = (itemTitle ?? '').trim();
+  const unnamed = own === '' || UNTITLED_FORM_TITLES.some((p) => p === own);
+  if (!unnamed) return formTitle as string;
+  return named || own || 'Untitled form';
+}
+
 /** Generate a fresh, empty FormSchema bound to a given form item id. */
 export function emptyForm(id: string, title = 'Untitled form'): FormSchema {
   return {

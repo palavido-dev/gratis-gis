@@ -198,8 +198,7 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
   const fmt = useFormat();
   const confirmDialog = useConfirm();
   const [form, setForm] = useState<FormSchema>(() => {
-    const placeholder = t('formDesigner.shell.untitledDefault');
-    const title = startingFormTitle(initial?.title, itemTitle, placeholder);
+    const title = startingFormTitle(initial?.title, itemTitle);
     return initial ? { ...initial, title } : emptyForm(itemId, title);
   });
   const [selectedId, setSelectedId] = useState<QuestionId | null>(null);
