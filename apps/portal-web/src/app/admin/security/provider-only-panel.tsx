@@ -74,7 +74,7 @@ export function ProviderOnlyPanel({
   tested,
 }: {
   initial: ProviderOnlyState;
-  providers: Array<{ alias: string; displayName: string; enabled: boolean }>;
+  providers: Array<{ alias: string; displayName: string; enabled: boolean; anyTenant?: string | null }>;
   signedInVia: string | null;
   tested: Record<string, boolean>;
 }) {
@@ -206,7 +206,9 @@ export function ProviderOnlyPanel({
 
   if (usable.length === 0) return <p className="text-sm text-ink-1">{t('adminSignIn.reqNeedMethod')}</p>;
 
-  const works = alias !== '' && (tested[alias] ?? false);
+  // A method that lets any Microsoft account in cannot be required, however well it signs people in.
+  const badTenant = usable.find((p) => p.alias === alias)?.anyTenant ? true : false;
+  const works = alias !== '' && (tested[alias] ?? false) && !badTenant;
   const signedIn = alias !== '' && signedInVia === alias && works;
   const candidates = s.emergencyCandidates ?? [];
   const emergencyOk = breakGlass !== '';
@@ -222,7 +224,9 @@ export function ProviderOnlyPanel({
     alias === ''
       ? t('adminSignIn.reqWhyPick')
       : !works
-        ? t('adminSignIn.reqWhyTest')
+        ? badTenant
+          ? t('adminSignIn.reqCheckWorksTenant')
+          : t('adminSignIn.reqWhyTest')
         : !signedIn
           ? t('adminSignIn.reqWhySignIn', { name: chosenName })
           : !emergencyOk
@@ -250,7 +254,7 @@ export function ProviderOnlyPanel({
       <h3 className="mt-4 text-sm font-semibold text-ink-0">{t('adminSignIn.reqBefore')}</h3>
       <ul className="mt-1">
         <Check state={works ? 'ok' : 'todo'} title={t('adminSignIn.reqCheckWorks', { name: chosenName || t('adminSignIn.reqThisMethod') })}>
-          {works ? t('adminSignIn.reqCheckWorksYes') : t('adminSignIn.reqCheckWorksNo')}
+          {works ? t('adminSignIn.reqCheckWorksYes') : badTenant ? t('adminSignIn.reqCheckWorksTenant') : t('adminSignIn.reqCheckWorksNo')}
         </Check>
         <Check state={signedIn ? 'ok' : 'todo'} title={t('adminSignIn.reqCheckSignedIn', { name: chosenName || t('adminSignIn.reqThisMethod') })}>
           {signedIn ? t('adminSignIn.reqYes') : t('adminSignIn.reqCheckSignedInNo')}

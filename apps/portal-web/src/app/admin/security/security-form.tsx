@@ -171,7 +171,9 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                 <b className="text-sm text-ink-0">{p.displayName}</b>
                 {p.domain ? <span className="ml-2 text-xs text-ink-1">{p.domain}</span> : null}
                 <div className="text-xs text-ink-1">
-                  {tested[p.alias]
+                  {p.anyTenant
+                    ? t('adminSignIn.listNeedsChange')
+                    : tested[p.alias]
                     ? p.testedThisSession === true && signedInVia === p.alias
                       ? t('adminSignIn.listTested')
                       : t('adminSignIn.listTestedSomeone')
@@ -179,8 +181,12 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                 </div>
               </div>
               {required === p.alias ? <Badge tone="ok">{t('adminSignIn.badgeRequired')}</Badge> : null}
-              <Badge tone={tested[p.alias] ? 'ok' : 'warn'}>
-                {tested[p.alias] ? t('adminSignIn.badgeWorking') : t('adminSignIn.badgeNotTested')}
+              <Badge tone={tested[p.alias] && !p.anyTenant ? 'ok' : 'warn'}>
+                {p.anyTenant
+                  ? t('adminSignIn.badgeNeedsChange')
+                  : tested[p.alias]
+                    ? t('adminSignIn.badgeWorking')
+                    : t('adminSignIn.badgeNotTested')}
               </Badge>
               <button id={`open-${p.alias}`} type="button" className={SECONDARY} onClick={() => setView({ kind: 'detail', alias: p.alias })}>
                 {t('adminSignIn.viewEdit')}

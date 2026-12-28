@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ForbiddenException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
@@ -83,7 +83,7 @@ describe('AdminSecurityController provider-only switch', () => {
       ConflictException,
     );
     expect(prisma.organization.update).not.toHaveBeenCalled();
-    await ctrl.putProviderOnly(at(t + 60), { enabled: true, alias: 'entra' });
+    await ctrl.putProviderOnly(at(t + 60), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' });
     expect(prisma.organization.update).toHaveBeenCalled();
   });
 
@@ -306,8 +306,8 @@ describe('AdminSecurityController unlinked members', () => {
       unlinkedMembers: jest.fn(async () => ({ unlinked: ['ann', 'bob'], checked: 5, partial: false })),
     };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never);
-    await expect(ctrl.unlinked('entra')).resolves.toEqual({ count: 2, names: ['ann', 'bob'], checked: 5, partial: false });
-    await expect(ctrl.unlinked('nope')).rejects.toThrow(BadRequestException);
+    await expect(ctrl.unlinked({ orgId: 'o', orgSlug: 'o' } as never, 'entra')).resolves.toEqual({ count: 2, names: ['ann', 'bob'], checked: 5, partial: false });
+    await expect(ctrl.unlinked({ orgId: 'o', orgSlug: 'o' } as never, 'nope')).rejects.toThrow(BadRequestException);
   });
 
   it('is not available on a multi-organization install, where the list would cross organizations', async () => {
@@ -316,11 +316,54 @@ describe('AdminSecurityController unlinked members', () => {
     process.env.GRATIS_TENANCY = 'multi';
     resetTenancyModeForTests();
     try {
-      await expect(ctrl.unlinked('entra')).rejects.toThrow(BadRequestException);
+      await expect(ctrl.unlinked({ orgId: 'o', orgSlug: 'o' } as never, 'entra')).rejects.toThrow(BadRequestException);
       expect(kc.unlinkedMembers).not.toHaveBeenCalled();
     } finally {
       delete process.env.GRATIS_TENANCY;
       resetTenancyModeForTests();
     }
+  });
+});
+
+describe('AdminSecurityController methods of other organizations', () => {
+  const me = { id: 'a', orgId: 'o', orgSlug: 'mine' } as never;
+  const build = (owners: Record<string, { state: string; slug?: string }>) => {
+    const kc = {
+      listIdentityProviders: jest.fn(async () => [
+        { alias: 'mine', displayName: 'Mine', enabled: true, domain: null, identityChangedAt: null, acceptedSignInAt: null, anyTenant: null },
+        { alias: 'theirs', displayName: 'Theirs', enabled: true, domain: null, identityChangedAt: null, acceptedSignInAt: null, anyTenant: null },
+        { alias: 'odd', displayName: 'Odd', enabled: true, domain: null, identityChangedAt: null, acceptedSignInAt: null, anyTenant: null },
+      ]),
+      listProviderAddresses: jest.fn(async () => Object.entries(owners).map(([alias, owner]) => ({ alias, enabled: true, urls: [], owner }))),
+      providerOwner: jest.fn(async (alias: string) => owners[alias] ?? { state: 'unknown' }),
+      getOidcProvider: jest.fn(async (alias: string) => ({ alias })),
+      getMfaRequired: jest.fn(async () => false),
+      getOfflineSessionLimits: jest.fn(async () => ({ idleDays: 1, maxDays: 2 })),
+    };
+    const prisma = { organization: { findFirst: jest.fn(async () => ({ idpGroupMappings: null })) } };
+    const providerOnly = { policyFor: jest.fn(async () => null) };
+    return new AdminSecurityController(kc as never, prisma as never, providerOnly as never);
+  };
+  const owners = { mine: { state: 'bound', slug: 'mine' }, theirs: { state: 'bound', slug: 'other' }, odd: { state: 'unknown' } };
+
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+  });
+  afterEach(() => {
+    delete process.env.GRATIS_TENANCY;
+    resetTenancyModeForTests();
+  });
+
+  it('lists only the methods of the admin\'s own organization, and none whose owner is unclear', async () => {
+    const out = (await build(owners).get(me)) as { providers: Array<{ alias: string }> };
+    expect(out.providers.map((p) => p.alias)).toEqual(['mine']);
+  });
+
+  it('reads, and refuses to read, a method by whose it is', async () => {
+    const ctrl = build(owners);
+    await expect(ctrl.getOne(me, 'mine')).resolves.toMatchObject({ alias: 'mine' });
+    await expect(ctrl.getOne(me, 'theirs')).rejects.toThrow(NotFoundException);
+    await expect(ctrl.getOne(me, 'odd')).rejects.toThrow(NotFoundException);
   });
 });

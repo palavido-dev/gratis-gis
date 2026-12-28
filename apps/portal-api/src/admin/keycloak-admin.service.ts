@@ -1292,6 +1292,26 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }));
   }
 
+  /** Which organization one sign-in method belongs to, as far as Keycloak can tell. */
+  async providerOwner(alias: string): Promise<ProviderOwner> {
+    try {
+      const token = await this.getAccessToken();
+      const m = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}/mappers`), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      });
+      if (!m.ok) return { state: 'unknown' };
+      const mappers: unknown = await m.json();
+      if (!Array.isArray(mappers)) return { state: 'unknown' };
+      const org = (mappers as Array<{ config?: Record<string, string> } | null>).find((x) => x?.config?.attribute === 'org');
+      if (!org) return { state: 'none' };
+      const slug = org.config?.['attribute.value'];
+      return typeof slug === 'string' && slug.trim() !== '' ? { state: 'bound', slug: slug.trim() } : { state: 'unknown' };
+    } catch {
+      return { state: 'unknown' };
+    }
+  }
+
   /**
    * Every sign-in method with the addresses Keycloak calls for it, for the
    * scheduled address re-check.
