@@ -275,6 +275,7 @@ export class AdminUsersController {
             lastSeenAt: true,
             autoDisableAt: true,
             isProtected: true,
+            orgRole: true,
           },
         })
       : [];
@@ -289,6 +290,10 @@ export class AdminUsersController {
         const row = u.username ? byUsername.get(u.username) : undefined;
         return {
           ...u,
+          // The role the person really has in the portal. Provider groups
+          // can set it without touching the Keycloak account, so the
+          // account's own attribute may say something else.
+          ...(row ? { attributes: { ...(u.attributes ?? {}), org_role: [row.orgRole] } } : {}),
           lastSeenAt: row?.lastSeenAt?.toISOString() ?? null,
           autoDisableAt: row?.autoDisableAt?.toISOString() ?? null,
           isProtected: row?.isProtected ?? false,

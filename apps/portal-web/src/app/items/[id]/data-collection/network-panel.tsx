@@ -7,6 +7,7 @@ import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { SavedMark, useSavedFlash } from './saved-mark';
 
 /**
  * The utility network the field apps trace on this collection's map
@@ -26,6 +27,7 @@ export function NetworkPanel({
   const [value, setValue] = useState(data.networkId ?? '');
   const [networks, setNetworks] = useState<Pick<Item, 'id' | 'title'>[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savedName, flash] = useSavedFlash();
 
   useEffect(() => {
     let cancelled = false;
@@ -58,7 +60,9 @@ export function NetworkPanel({
     if (!res.ok) {
       setValue(before);
       toast.error(t('collectionNetwork.saveFailed', { status: res.status }));
+      return;
     }
+    flash();
   }
 
   // A saved network this person cannot list still shows, so it is not silently dropped on save.
@@ -72,6 +76,7 @@ export function NetworkPanel({
       </h3>
       <label className="block text-sm">
         <span className="text-ink-1">{t('collectionNetwork.label')}</span>
+        <SavedMark show={savedName !== null} />
         <select
           className="mt-1 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
           value={value}

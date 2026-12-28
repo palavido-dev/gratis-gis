@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -79,6 +80,8 @@ class FormCallbacks(
   val onRecordAudio: (questionKey: String) -> Unit = {},
   /** How many more recordings or files an audio or file question takes (its count less what the record holds), or null for any. */
   val fileRoom: (questionKey: String) -> Int? = { null },
+  /** A video question's Record: the host opens the video recorder for the question. */
+  val onRecordVideo: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
   val onPickFile: (questionKey: String, accept: String?) -> Unit = { _, _ -> },
   /** The names of the files a question already holds on the record (an edit), in order; empty for none. */
@@ -189,6 +192,26 @@ private fun QuestionRow(
       // While voice is listening every question has the same padding and a border (clear unless lit), so lighting one
       // up never changes its size. The "just set" badge sits on the top border and takes no room.
       Box(Modifier.fillMaxWidth().bringIntoViewRequester(inView)) {
+        // Placed first so TalkBack says it before the question; zIndex keeps it drawn on top.
+        if (next) {
+          Text(
+            stringResource(R.string.voice_next_question),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .zIndex(1f)
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
+              }
+              .padding(end = 12.dp)
+              .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+              .border(1.dp, outline, MaterialTheme.shapes.small)
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("form.voice.next"),
+          )
+        }
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -399,7 +422,7 @@ private fun QuestionBody(
         full = ids.size >= (q.maxCount ?: 1).coerceAtLeast(1),
       )
     }
-    QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE -> if (cb.filesWebOnly) {
+    QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE -> if (cb.filesWebOnly) {
       ExistingFilesQuestion(path, label, (value as? kotlinx.serialization.json.JsonArray)?.size ?: 0)
     } else when (q.kind) {
     QuestionKind.SIGNATURE -> SignatureQuestion(
@@ -418,6 +441,18 @@ private fun QuestionBody(
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
         full = cb.fileRoom(path)?.let { ids.size >= it } == true,
+      )
+    }
+    QuestionKind.VIDEO -> {
+      val ids = AnswerCodec.toBlobIds(value)
+      BlobQuestion(
+        path, label, ids, blobs, enabled, tagKind = "blob",
+        emptyText = stringResource(R.string.form_no_video),
+        countText = stringResource(R.string.form_video_count, ids.size),
+        addText = stringResource(if (ids.isEmpty()) R.string.form_record_video else R.string.form_record_video_again),
+        onAdd = { cb.onRecordVideo(path) },
+        onRemove = { blob -> cb.onRemovePhoto(path, blob) },
+        showImages = false,
       )
     }
     QuestionKind.FILE -> {
@@ -459,7 +494,7 @@ private fun QuestionBody(
     else -> UnsupportedQuestion(path, label, required, listMissing = q.type == "select-one" || q.type == "select-many" || q.type == "ranking")
   }
   // What the record already holds for a file question, from before this edit: listed, and removable.
-  if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) {
+  if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.VIDEO || q.kind == QuestionKind.FILE) {
     val stored = cb.storedFiles(path)
     if (stored.isNotEmpty()) StoredFiles(path, stored, enabled) { index -> cb.onRemoveStored(path, index) }
   }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
@@ -278,7 +279,12 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
             .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
         )
         if (state.active) {
-          Button(onClick = state::toggle, modifier = Modifier.heightIn(min = 48.dp).testTag("form.voice.toggle")) {
+          val spoken = stringResource(R.string.voice_stop_spoken)
+          Button(
+            onClick = state::toggle,
+            // On screen it says "Stop" next to the mic; a screen reader says what is being stopped.
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken }.testTag("form.voice.toggle"),
+          ) {
             Text(stringResource(R.string.voice_stop))
           }
         } else {

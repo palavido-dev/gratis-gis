@@ -141,7 +141,7 @@ class FormSession(
 
   /** Blob questions whose engine check needs an attachment object, not an id. */
   private val standInIds: Set<String> =
-    collect(model.questions) { it.kind == QuestionKind.SIGNATURE || it.kind == QuestionKind.AUDIO || it.kind == QuestionKind.FILE }.toSet()
+    collect(model.questions) { it.kind == QuestionKind.SIGNATURE || it.kind == QuestionKind.AUDIO || it.kind == QuestionKind.VIDEO || it.kind == QuestionKind.FILE }.toSet()
 
   /**
    * What the device knows about each attached file, by blob id: its real
@@ -285,7 +285,7 @@ class FormSession(
     var out = response
     for (slot in blobSlots(out)) {
       val kind = slot.question.kind
-      if (kind != QuestionKind.SIGNATURE && kind != QuestionKind.AUDIO && kind != QuestionKind.FILE) continue
+      if (kind != QuestionKind.SIGNATURE && kind != QuestionKind.AUDIO && kind != QuestionKind.VIDEO && kind != QuestionKind.FILE) continue
       val v = ResponsePath.get(out, slot.path) ?: continue
       out = ResponsePath.set(
         out, slot.path,
@@ -331,6 +331,6 @@ class FormSession(
     (schema["geometryQuestionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
   private companion object {
-    val BLOB_KINDS = setOf(QuestionKind.PHOTO, QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE)
+    val BLOB_KINDS = setOf(QuestionKind.PHOTO, QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE)
   }
 }
