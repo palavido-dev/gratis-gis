@@ -405,18 +405,20 @@ describe('downloadDeployment delta refresh', () => {
       geometry: { type: 'Point', coordinates: [0, 0] },
       properties: { _global_id: id },
     });
-    const change = (id: string, version: number) => ({
-      observationId: `o-${id}`,
+    const change = (id: string, version: number, kind = 'create') => ({
+      observationId: `o-${id}-${version}`,
       entity: id,
-      kind: 'create',
+      kind,
       syncVersion: version,
-      geometry: { type: 'Point', coordinates: [0, 0] },
-      properties: { _global_id: id },
+      geometry: kind === 'delete' ? null : { type: 'Point', coordinates: [0, 0] },
+      properties: kind === 'delete' ? null : { _global_id: id },
     });
     interface Opts {
       /** Pages of the whole read, by the cursor that asks for them ('' is the first). */
       pages?: Record<string, { ids: string[]; next?: string }>;
       changes?: Array<ReturnType<typeof change>>;
+      /** The layer's change cursor as the portal reports it (head and delta). */
+      version?: number;
       /** Every read of a layer answers with this status (and body). */
       refuse?: { status: number; body: string };
       /** The read of a page with this cursor fails like a dropped connection. */
@@ -429,7 +431,7 @@ describe('downloadDeployment delta refresh', () => {
         if (opts.refuse) return new Response(opts.refuse.body, { status: opts.refuse.status });
         if (url.includes('/delta')) {
           return jsonResponse({
-            syncVersion: 5,
+            syncVersion: opts.version ?? 5,
             since: 0,
             changes: opts.changes ?? [],
             truncated: false,
@@ -486,12 +488,63 @@ describe('downloadDeployment delta refresh', () => {
       expect(cut.layerSchemas['dl-1:main']?.syncAccess).toBe('aaa');
       expect(cut.layerSchemas['dl-1:main']?.accessCheck?.cursor).toBe('p2');
       // Back online: the read goes on from the saved page, and f3 (not returned) goes at the end.
-      const asked = serve('bbb', [], { pages: { p2: { ids: ['f2'] } } });
+      const asked = serve('bbb', [], { pages: { p2: { ids: ['f2', 'f8'] } } });
       const done = await downloadDeployment(input, () => {});
       expect(asked).toEqual(['p2']);
       expect(done.layerSchemas['dl-1:main']?.syncAccess).toBe('bbb');
       expect(done.layerSchemas['dl-1:main']?.accessCheck).toBeUndefined();
       expect(await idsOf()).toEqual(['f1', 'f2', 'f8']);
+    });
+
+    it('rewinds the change cursor when a check completes, so a delete made between its halves is replayed', async () => {
+      serve('aaa', ['f1', 'f2'], { version: 5 });
+      await downloadDeployment(input, () => {});
+      // The check starts (the portal is at version 7) and is cut off after its first page.
+      serve('bbb', [], { version: 7, pages: { '': { ids: ['f1'], next: 'p2' } }, failAt: 'p2' });
+      await downloadDeployment(input, () => {});
+      // f2 is deleted (version 8) and f1 edited (version 9) while the check is cut off. The check then finishes from its
+      // old snapshot, which still shows f2.
+      serve('bbb', [], { version: 9, pages: { p2: { ids: ['f2'] } }, changes: [change('f2', 8, 'delete'), change('f1', 9, 'update')] });
+      const done = await downloadDeployment(input, () => {});
+      expect(done.layerSchemas['dl-1:main']?.syncAccess).toBe('bbb');
+      expect(done.layerSchemas['dl-1:main']?.syncVersion).toBe(7);
+      // The next sync replays versions 8 and 9: f2 is gone for good.
+      serve('bbb', [], { version: 9, changes: [change('f2', 8, 'delete'), change('f1', 9, 'update')] });
+      const next = await downloadDeployment(input, () => {});
+      expect(await idsOf()).toEqual(['f1']);
+      expect(next.layerSchemas['dl-1:main']?.syncVersion).toBe(9);
+    });
+
+    it('puts off the first check of a copy with no fingerprint yet, and then does it', async () => {
+      // A copy made when the portal sent no fingerprint.
+      const old = jest.fn(async (req: RequestInfo | URL) => {
+        const url = String(req);
+        if (url.includes('/delta')) return jsonResponse({ syncVersion: 5, since: 0, changes: [], truncated: false });
+        return jsonResponse({ type: 'FeatureCollection', features: ['f1', 'f2'].map(feature), nextCursor: null, asOf: 'T' });
+      });
+      globalThis.fetch = old as unknown as typeof fetch;
+      await downloadDeployment(input, () => {});
+      // The portal is upgraded. The first sync only puts the check off (random wait of up to six hours).
+      const random = jest.spyOn(Math, 'random').mockReturnValue(0.5);
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const asked = serve('aaa', ['f1']);
+        const first = await downloadDeployment(input, () => {});
+        expect(asked).toEqual([]);
+        expect(first.layerSchemas['dl-1:main']?.syncAccess).toBeUndefined();
+        expect(await idsOf()).toEqual(['f1', 'f2']);
+        // Three hours later the wait is over.
+        clock.mockReturnValue(now + 3 * 60 * 60 * 1000 + 1000);
+        const later = serve('aaa', ['f1']);
+        const second = await downloadDeployment(input, () => {});
+        expect(later).toEqual(['']);
+        expect(second.layerSchemas['dl-1:main']?.syncAccess).toBe('aaa');
+        expect(await idsOf()).toEqual(['f1']);
+      } finally {
+        random.mockRestore();
+        clock.mockRestore();
+      }
     });
 
     it('keeps the rows when a proxy or an unsettled organization answers 403 or 404, and when the portal sends no code', async () => {

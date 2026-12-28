@@ -180,7 +180,13 @@ export interface CachedLayerSchema {
    * A check of this layer that has not finished: the server's access fingerprint before the read began, when it began, and
    * the page it got to, so a cut-off connection resumes there. Rows are removed only once the read is complete.
    */
-  accessCheck?: { access?: string; startedAt: string; cursor?: string; at?: string };
+  accessCheck?: { access?: string; startedAt: string; cursor?: string; at?: string; version?: number };
+  /**
+   * When a copy with no fingerprint yet (the first sync after an upgrade) should do its first whole check: a random time
+   * within a few hours, so open tabs that reconnect together do not all read their layers whole at once. A fingerprint
+   * that differs from a stored one is a real change and is never delayed.
+   */
+  accessCheckDue?: string;
   /** Approximate bytes of this layer's cached features, carried from
    *  run to run so an incremental refresh does not report only the
    *  size of the changes it fetched. */
@@ -754,12 +760,14 @@ async function forgetFeatureCursors(): Promise<void> {
           syncBbox: _area,
           syncAccess: _access,
           accessCheck: _check,
+          accessCheckDue: _due,
           bytes: _bytes,
           ...rest
         } = schema;
         void _cursor;
         void _access;
         void _check;
+        void _due;
         void _area;
         void _bytes;
         layerSchemas[key] = rest;

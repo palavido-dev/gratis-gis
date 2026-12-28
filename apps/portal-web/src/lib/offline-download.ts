@@ -402,6 +402,7 @@ export async function downloadDeployment(
     }
     if (typeof priorSchema?.syncAccess === 'string') schema.syncAccess = priorSchema.syncAccess;
     if (priorSchema?.accessCheck) schema.accessCheck = { ...priorSchema.accessCheck };
+    if (typeof priorSchema?.accessCheckDue === 'string') schema.accessCheckDue = priorSchema.accessCheckDue;
     if (typeof priorSchema?.bytes === 'number') schema.bytes = priorSchema.bytes;
     layerSchemas[key] = schema;
   }
@@ -411,6 +412,7 @@ export async function downloadDeployment(
   // instead of re-downloading the whole GeoJSON.
   progress.phase = 'fetching-features';
   let totalFeatureBytes = 0;
+  let firstChecksThisRun = 0;
   for (const layer of input.layers) {
     progress.message = {
       code: 'download.fetchingLayer',
@@ -445,7 +447,12 @@ export async function downloadDeployment(
         progress.featuresFetched += deltaResult.applied;
         schema.syncVersion = deltaResult.syncVersion;
         if (!deltaResult.stalled) {
-          if (deltaResult.accessChanged) {
+          // A copy with no fingerprint yet (the first sync after an upgrade) waits a random while, and one layer per sync, so
+          // many copies do not read everything whole together. A different stored fingerprint is a real change: at once.
+          const firstTime = schema.syncAccess === undefined && !schema.accessCheck;
+          const deferred = deltaResult.accessChanged && firstTime && !firstCheckDue(schema, firstChecksThisRun);
+          if (deltaResult.accessChanged && !deferred) {
+            if (firstTime) firstChecksThisRun += 1;
             // After the updates, the layer is read whole once more and what that read does not return goes (resumable,
             // and only when complete).
             const check = await checkAccess({
@@ -467,9 +474,10 @@ export async function downloadDeployment(
               onProgress({ ...progress });
               continue;
             }
-          } else {
+          } else if (!deltaResult.accessChanged) {
             // Nothing to check: an old unfinished check is stale.
             delete schema.accessCheck;
+            delete schema.accessCheckDue;
           }
           progress.message = {
             code: 'download.layerCached',
@@ -524,6 +532,7 @@ export async function downloadDeployment(
             : (schema.bytes ?? 0) + full.bytes;
         schema.syncVersion = full.cursor;
         delete schema.accessCheck;
+        delete schema.accessCheckDue;
         schema.syncBbox = area;
         if (full.access !== undefined) schema.syncAccess = full.access;
         else delete schema.syncAccess;
@@ -1138,6 +1147,17 @@ async function pullLayerDelta(args: {
 /** Pages one refresh will walk before giving up on the delta path. */
 const DELTA_MAX_PAGES = 100;
 
+/** The most a first check may be put off, and how many first checks one sync does. */
+const FIRST_CHECK_MAX_DELAY_MS = 6 * 60 * 60 * 1000;
+const FIRST_CHECKS_PER_SYNC = 1;
+
+/** True when a layer with no fingerprint yet may do its first whole check now (see CachedLayerSchema.accessCheckDue). */
+function firstCheckDue(schema: CachedLayerSchema, doneThisRun: number): boolean {
+  if (doneThisRun >= FIRST_CHECKS_PER_SYNC) return false;
+  schema.accessCheckDue ??= new Date(Date.now() + Math.random() * FIRST_CHECK_MAX_DELAY_MS).toISOString();
+  return Date.now() >= Date.parse(schema.accessCheckDue);
+}
+
 /** A layer the person may no longer read, or that is gone: its rows and cursors go. Edits not yet sent stay in the queue. */
 async function dropLayerRows(
   dataCollectionId: string,
@@ -1149,6 +1169,7 @@ async function dropLayerRows(
   delete schema.syncBbox;
   delete schema.syncAccess;
   delete schema.accessCheck;
+  delete schema.accessCheckDue;
   schema.bytes = 0;
 }
 
@@ -1174,7 +1195,9 @@ async function checkAccess(args: {
   if (!schema.accessCheck) {
     const head = await readSyncVersionHead(layer.dataLayerId, layer.layerKey, args.signal);
     if (head === null || head.access === undefined) return { kind: 'ok', bytes: 0 };
-    schema.accessCheck = { access: head.access, startedAt: new Date().toISOString() };
+    // The change cursor as of when the read starts: the read shows the layer as of then, so when it completes the cursor
+    // goes back here and the next sync replays whatever changed since (a delete, an edit), whenever the read finished.
+    schema.accessCheck = { access: head.access, startedAt: new Date().toISOString(), version: head.syncVersion };
   }
   const check = schema.accessCheck;
   const full = await pullLayerFull({
@@ -1191,7 +1214,11 @@ async function checkAccess(args: {
   });
   if (full.kind !== 'ok') return full;
   if (check.access !== undefined) schema.syncAccess = check.access;
+  if (typeof check.version === 'number' && typeof schema.syncVersion === 'number') {
+    schema.syncVersion = Math.min(schema.syncVersion, check.version);
+  }
   delete schema.accessCheck;
+  delete schema.accessCheckDue;
   schema.bytes = full.bytes;
   return { kind: 'ok', bytes: full.bytes };
 }
