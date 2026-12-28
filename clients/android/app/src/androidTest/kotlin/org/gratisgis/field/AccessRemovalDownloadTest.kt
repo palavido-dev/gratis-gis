@@ -66,10 +66,10 @@ class AccessRemovalDownloadTest {
 
   /** One whole refresh, as the Download button runs it; shortfalls are returned, not thrown. */
   private fun refresh(): List<String> = runBlocking(Dispatchers.IO) {
-    val portal = checkNotNull(app.portal)
-    val item = portal.getItem(ids.COLLECTION)
+    val client = app.portal ?: app.connect(app.discover(FixtureSession.portal.baseUrl))
+    val item = client.getItem(ids.COLLECTION)
     var shortfalls = emptyList<String>()
-    OfflineDownloader(portal, app.db, app.engine.await(), app.packageDir, app.pictures.keeper)
+    OfflineDownloader(client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper)
       .download(item, scope, { shortfalls = it.shortfalls })
     shortfalls
   }

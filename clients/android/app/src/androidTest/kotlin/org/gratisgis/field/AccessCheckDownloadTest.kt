@@ -109,7 +109,7 @@ class AccessCheckDownloadTest {
 
   /** One whole refresh, as the Download button runs it; the run's shortfalls come back instead of being thrown. */
   private fun refresh(): List<String> = runBlocking(Dispatchers.IO) {
-    val client = checkNotNull(app.portal)
+    val client = app.portal ?: app.connect(app.discover(portal.baseUrl))
     val item = client.getItem(ids.COLLECTION)
     var shortfalls = emptyList<String>()
     OfflineDownloader(client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper)
