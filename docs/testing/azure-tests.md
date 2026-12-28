@@ -6,7 +6,7 @@ what they are not.
 
 | Record | Date (UTC) | What | Version it ran on |
 | --- | --- | --- | --- |
-| [A1](#a1-single-vm-install) | 2026-12-23 | Template, install, secrets, backups, restores, logs, VM backup, sign-in return address | Template at PR 2032 (head `4588c7ca`), later updated with PR 2046 (head `e95d72e6`). Application first at `f98512b5` (release 2.6.0 era), later `main` builds up to `81afc2c6` |
+| [A1](#a1-single-vm-install) | 2026-12-23 | Template, install, secrets, backups, restores, logs, VM backup, sign-in return address | Template at PR 2032 (head `4588c7ca`), later updated with PR 2046 (head `e95d72e6`). Application first installed at release 2.6.0, then redeployed to `main` at `f98512b5`, later `main` builds up to `81afc2c6` |
 | [A2](#a2-managed-database) | 2026-12-23 and 24 | Azure Database for PostgreSQL Flexible Server instead of the database on the VM | Images built from `c511c85c3`, then `3545305d`; isolation suite on `3dfeb1f6` |
 | [A3](sign-in-tests.md#s1-real-entra-id-on-a-fresh-azure-install-2026-12-27) | 2026-12-27 | Real Microsoft Entra ID sign-in on a fresh Azure install | `d2881361` |
 

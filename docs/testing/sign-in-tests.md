@@ -56,7 +56,7 @@ which is off by default and which has **not** been run against a real Entra acco
 | With group roles on and the admin in no mapped group, the admin's first Entra sign-in gave a viewer session | Fixed: a hand-made admin is not lowered until a group is mapped to Admin, and saving shows who would lose admin (CHANGELOG) |
 | A person with no email in Entra is asked to type one at first sign-in | Not changed on purpose: rare in a company tenant, documented in [../cloud/azure.md](../cloud/azure.md) |
 | Admin > Sign-in was hard to follow and, once a method was added, offered only Remove | Page rebuilt as four steps with a page for each method (not re-run on Azure) |
-| A person turned off or refused saw a generic error page instead of the message | Fixed in the release after 2.6.3: plain pages for a refused provider sign-in, a turned-off or deleted account and an unavailable organization (PRs 2307 and 2310). Not re-tested against a real Entra account |
+| A person turned off or refused saw a generic error page instead of the message | Fixed in 2.7.0: plain pages for a refused provider sign-in, a turned-off or deleted account and an unavailable organization (PRs 2307 and 2310). Not re-tested against a real Entra account |
 
 **Not tested in S1.** The phone apps, the QGIS plugin and the ArcGIS Pro add-in
 signing in through Entra; two providers at once; Entra groups for a person in more
@@ -68,8 +68,9 @@ These run in CI on every change that touches the sign-in code ([automated-checks
 password reset in isolation, provider group claims, provider-only sign-in,
 the text a disabled user gets on token refresh, and the portal account and install
 step. They use a real Keycloak container, not Entra. Facts learned from
-them on Keycloak 26.8.2: the broker keeps a copy of a person's provider tokens
-in its own database in clear text; an admin logout makes older tokens stale but
+them on Keycloak 26.8.2: when the provider account check is on, the broker keeps a copy of
+each person's provider tokens in its own database, so that disk and its backups
+should be encrypted ([../cloud/azure.md](../cloud/azure.md#connect-microsoft-entra-id-sign-in)); an admin logout makes older tokens stale but
 leaves offline (phone and plugin) sessions alive, and deleting a client's consent
 ends them; the `auth_time` claim is set only on browser sign-ins.
 

@@ -68,7 +68,7 @@ match):
 ```bash
 REG=<registry name, before .azurecr.io>
 TAG=<release tag, for example the one you set in GG_REF>
-for i in portal-api portal-web chromium script-runner routing pointcloud-worker; do
+for i in portal-api portal-web chromium postgres script-runner routing pointcloud-worker; do
   az acr import -n "$REG" --source "ghcr.io/palavido-dev/gratis-gis/$i:$TAG" --image "$i:$TAG"
 done
 ```

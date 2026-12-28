@@ -311,7 +311,9 @@ limits, the file copy and a file restore, and a restore to a chosen minute
 into a scratch directory (the same `pgbackrest --type=time restore` command
 the runbook uses, not the runbook's part B itself) were run on Azure. The
 records are in [../testing/azure-tests.md](../testing/azure-tests.md). Not
-run: items 2, 3 and 5 below, losing the data disk (part B2), and the restore
+run: items 2, 3 and 5 below, the part of item 6 that locks the retention policy
+and opens the restored photos (the copy ran with the policy unlocked and only the
+listing was compared), losing the data disk (part B2), and the restore
 onto a second VM from the template.
 
 1. **Managed identity.** In `infra/.env.pitr` set

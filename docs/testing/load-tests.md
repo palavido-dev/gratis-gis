@@ -36,7 +36,8 @@ tables.
 Reading: the server answered in well under a second at p95 on every route, and the
 multi-second times the load tool saw came mostly from its own network link and
 from 150 phones uploading photos at once. This says the server was not the limit
-at about 45 requests a second with photos. It does not say what the server's limit is.
+at about 45 requests a second with photos, the rate of the comparable run (38,306
+requests in about 14 minutes). The rate of the 150-phone column above was not recorded. It does not say what the server's limit is.
 
 A run with two API processes was slower on the server side (delta p95 882 ms
 against 256 ms, CPU up to 99 percent, database connections 61 against 35, lock waiters

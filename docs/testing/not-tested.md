@@ -40,6 +40,10 @@ mean it is known to fail.
 - The rebuilt Admin > Sign-in pages, the group role rules and the emergency admin
   rules with a real Entra account. The real Entra test ran on an earlier build.
 - The phone apps, the QGIS plugin and the ArcGIS Pro add-in signing in through Entra.
+- A new sign-in length applied to an existing phone or plugin sign-in (check 26 of
+  the first Azure run). It was never run.
+- The phone apps and plugins of the release against this release's server, if the
+  release notes claim compatibility.
 - Two sign-in providers on one install at once.
 - A person in more than about 200 Entra groups, or with no groups claim.
 - Identity providers other than Entra (Okta, Google, Authentik, Authelia, another
