@@ -29,6 +29,18 @@ export const es: Partial<CatalogShape> = {
     featureGone: 'Elemento (no disponible)',
   },
   // The path and area questions on the web form (the drawing controls and the live readout).
+  bufferInput: {
+    map: 'Mapa para colocar un área alrededor de un punto',
+    hint: 'Toque el mapa para fijar el punto, o use Fijar punto en el centro. Arrastre el punto para moverlo. Luego elija hasta dónde llega el área. En una pantalla táctil, use dos dedos para mover el mapa.',
+    useLocation: 'Usar mi ubicación',
+    setCenter: 'Fijar punto en el centro',
+    offline: 'El fondo del mapa no está disponible sin conexión. Aun así puede fijar el punto: use Usar mi ubicación o Fijar punto en el centro.',
+    noPoint: 'Aún no hay punto',
+    about: 'Unos {distance} alrededor del punto',
+    distance: 'Distancia',
+    metres: 'm',
+    feet: 'pies',
+  },
   shapeInput: {
     mapPath: 'Mapa para dibujar un trayecto',
     mapArea: 'Mapa para dibujar un área',

@@ -25,6 +25,18 @@ export const ptBR: Partial<CatalogShape> = {
     featureGone: 'Elemento (indisponível)',
   },
   // The path and area questions on the web form (the drawing controls and the live readout).
+  bufferInput: {
+    map: 'Mapa para colocar uma área ao redor de um ponto',
+    hint: 'Toque no mapa para definir o ponto, ou use Definir ponto no centro. Arraste o ponto para movê-lo. Depois escolha até onde a área chega. Em uma tela de toque, use dois dedos para mover o mapa.',
+    useLocation: 'Usar minha localização',
+    setCenter: 'Definir ponto no centro',
+    offline: 'O fundo do mapa não está disponível off-line. Você ainda pode definir o ponto: use Usar minha localização ou Definir ponto no centro.',
+    noPoint: 'Ainda sem ponto',
+    about: 'Cerca de {distance} ao redor do ponto',
+    distance: 'Distância',
+    metres: 'm',
+    feet: 'pés',
+  },
   shapeInput: {
     mapPath: 'Mapa para desenhar um trajeto',
     mapArea: 'Mapa para desenhar uma área',

@@ -60,7 +60,9 @@ import {
 } from '@/lib/form-attachment-upload';
 import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
+import { BufferMapPicker } from './form-inputs/buffer-map-picker';
 import { ShapeMapPicker } from './form-inputs/shape-map-picker';
+import { bufferMax, bufferStart } from '@/lib/buffer-draw';
 import { SignatureInput } from './form-inputs/signature-input';
 import { useFormat } from '@/lib/i18n/format';
 import {
@@ -1279,9 +1281,10 @@ function Input({
     case 'geotrace':
     case 'geoshape':
       return <ShapeInput kind={q.type} value={value} readOnly={readOnly} onChange={onChange} />;
+    case 'area-buffer':
+      return <BufferInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'pick-feature':
     case 'route':
-    case 'area-buffer':
       return (
         <div className="rounded-md border border-dashed border-border bg-surface-2/30 p-4 text-center text-xs text-muted">
           This kind of answer cannot be collected yet, so you can leave
@@ -2812,6 +2815,69 @@ function ShapeInput({
       labels={labels}
       system={system}
       locale={locale}
+      locate={locate}
+    />
+  );
+}
+
+/** An area buffer: a point and a distance, with the map to place it on (the server draws the stored polygon). */
+function BufferInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'area-buffer' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const max = bufferMax(q.maxDistanceMeters);
+  const labels = {
+    mapLabel: t('bufferInput.map'),
+    hint: t('bufferInput.hint'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('bufferInput.useLocation'),
+    setCenter: t('bufferInput.setCenter'),
+    offline: t('bufferInput.offline'),
+    noPoint: t('bufferInput.noPoint'),
+    aboutText: (distance: string) => t('bufferInput.about', { distance }),
+    distance: t('bufferInput.distance'),
+    distanceUnit: (s: 'metric' | 'imperial') => (s === 'imperial' ? t('bufferInput.feet') : t('bufferInput.metres')),
+    mapFailed: t('shapeInput.mapFailed'),
+  };
+  const locate = (): Promise<[number, number]> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve([pos.coords.longitude, pos.coords.latitude]),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <BufferMapPicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      startMeters={bufferStart(q.defaultDistanceMeters, max)}
+      maxMeters={max}
+      lockDistance={q.lockDistance === true}
       locate={locate}
     />
   );

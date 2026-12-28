@@ -27,6 +27,18 @@ export const de: Partial<CatalogShape> = {
     featureGone: 'Objekt (nicht verfügbar)',
   },
   // The path and area questions on the web form (the drawing controls and the live readout).
+  bufferInput: {
+    map: 'Karte zum Festlegen eines Bereichs um einen Punkt',
+    hint: 'Tippen Sie auf die Karte, um den Punkt zu setzen, oder nutzen Sie Punkt in der Mitte setzen. Ziehen Sie den Punkt, um ihn zu verschieben. Wählen Sie dann, wie weit der Bereich reicht. Auf einem Touchscreen bewegen Sie die Karte mit zwei Fingern.',
+    useLocation: 'Meinen Standort verwenden',
+    setCenter: 'Punkt in der Mitte setzen',
+    offline: 'Der Kartenhintergrund ist offline nicht verfügbar. Sie können den Punkt trotzdem setzen: mit Meinen Standort verwenden oder Punkt in der Mitte setzen.',
+    noPoint: 'Noch kein Punkt',
+    about: 'Etwa {distance} um den Punkt',
+    distance: 'Entfernung',
+    metres: 'm',
+    feet: 'ft',
+  },
   shapeInput: {
     mapPath: 'Karte zum Zeichnen eines Pfads',
     mapArea: 'Karte zum Zeichnen einer Fläche',

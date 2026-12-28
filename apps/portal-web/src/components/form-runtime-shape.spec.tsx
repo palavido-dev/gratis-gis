@@ -26,8 +26,8 @@ describe('path and area questions on the web form', () => {
   it('draw a map to answer on, no longer the "cannot be collected yet" note', () => {
     expect(html).toContain('aria-label="Map for drawing a path"');
     expect(html).toContain('aria-label="Map for drawing an area"');
-    // One note is left, for the area buffer.
-    expect(html.match(/cannot be collected yet/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Map for placing an area around a point"');
+    expect(html).not.toContain('cannot be collected yet');
   });
 
   it('read out the points and the size of a stored answer', () => {
@@ -40,6 +40,33 @@ describe('path and area questions on the web form', () => {
     expect(html).toContain('Add my location');
     expect(html).toContain('Undo last point');
     expect(html).toContain('Clear');
+  });
+});
+
+describe('an area buffer on the web form', () => {
+  const bufferForm = {
+    id: 'f',
+    schemaVersion: 1,
+    title: 'Zone',
+    questions: [{ id: 'buffer', type: 'area-buffer', label: 'Zone', defaultDistanceMeters: 250, maxDistanceMeters: 2000 }],
+  } as unknown as FormSchema;
+  const stored = { input: { type: 'Point', coordinates: [-80, 35] }, distanceMeters: 1500, geometry: { type: 'Polygon', coordinates: [] } };
+
+  it('reads out the distance as "about" and offers the slider', () => {
+    const html = renderToString(<FormRuntime form={bufferForm} initial={{ buffer: stored }} onSubmit={async () => {}} />);
+    expect(html).toContain('About 1.50 km around the point');
+    expect(html).toContain('type="range"');
+    expect(html).toContain('Use my location');
+  });
+
+  it('says there is no point yet, and hides the slider when the distance is locked', () => {
+    const open = renderToString(<FormRuntime form={bufferForm} initial={{}} onSubmit={async () => {}} />);
+    expect(open).toContain('No point yet');
+    const locked = {
+      ...bufferForm,
+      questions: [{ ...bufferForm.questions[0], lockDistance: true }],
+    } as unknown as FormSchema;
+    expect(renderToString(<FormRuntime form={locked} initial={{ buffer: stored }} onSubmit={async () => {}} />)).not.toContain('type="range"');
   });
 });
 

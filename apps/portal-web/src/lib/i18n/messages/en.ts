@@ -33,6 +33,18 @@ export const en = {
     featureGone: 'Feature (not available)',
   },
   // The path and area questions on the web form (the drawing controls and the live readout).
+  bufferInput: {
+    map: 'Map for placing an area around a point',
+    hint: 'Tap the map to set the point, or use Set point at centre. Drag the point to move it. Then choose how far the area reaches. On a touch screen, use two fingers to move the map.',
+    useLocation: 'Use my location',
+    setCenter: 'Set point at centre',
+    offline: 'The map background is not available offline. You can still place the point: use Use my location or Set point at centre.',
+    noPoint: 'No point yet',
+    about: 'About {distance} around the point',
+    distance: 'Distance',
+    metres: 'm',
+    feet: 'ft',
+  },
   shapeInput: {
     mapPath: 'Map for drawing a path',
     mapArea: 'Map for drawing an area',
