@@ -1506,6 +1506,8 @@ export const de: Partial<CatalogShape> = {
       'Fügen Sie eine Ebene hinzu und wählen Sie ein Feld für das Verzeichnis, oder schalten Sie das Verzeichnis aus.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Auf {title} gezoomt',
+    zoomedToFirstLayerUndo: 'Rückgängig',
     legendButton: 'Legende',
     tableButton: 'Attributtabelle',
     markupButton: 'Markierungen',
@@ -2252,7 +2254,8 @@ export const de: Partial<CatalogShape> = {
       'Öffnet den Drucklayout-Designer, in dem diese Karte bereits mit den Elementen Karte, Legende, Maßstab und Nordpfeil verbunden ist.',
     pickSection: 'Vorhandenes Layout verwenden',
     pickEmpty:
-      'Noch keine Drucklayouts verfügbar. Verwenden Sie oben „Neues Layout erstellen", um eins zu erstellen.',
+      'Noch keine Drucklayouts verfügbar. Verwenden Sie unten „Neues Layout erstellen", um eins zu erstellen.',
+    pickEmptyNoCreate: 'Für Sie sind noch keine Drucklayouts verfügbar. Bitten Sie den Eigentümer der Karte oder einen Admin, eines freizugeben.',
     layoutPreview: 'Layout',
     layoutPreviewHint:
       'Fahren Sie mit der Maus über ein Layout, um die Seitenstruktur zu sehen.',
@@ -3273,6 +3276,7 @@ export const de: Partial<CatalogShape> = {
     queryPlaceholder: 'Beliebiges Feld abfragen...',
     loading: 'Wird geladen...',
     rows: '{count, plural, one {# Zeile} other {# Zeilen}}',
+    rowsOfLayer: '{count} von {total} Zeilen in diesem Kartenausschnitt',
     selectedSuffix: ' · {count} ausgewählt',
     inExtent: 'Im Ausschnitt',
     extentUnavailable: 'Kartenausschnitt noch nicht verfügbar',
@@ -7059,6 +7063,7 @@ export const de: Partial<CatalogShape> = {
       showingOnly: "Nur angezeigt:",
       truncatedBins: "Die ersten 250 Bereiche werden angezeigt.",
       truncatedGroups: "Die 50 größten Gruppen werden angezeigt.",
+      truncatedTimeGroups: 'Die 50 größten Zeiträume, in zeitlicher Reihenfolge. Einige Zeiträume fehlen.',
     },
     chrome: {
       addWidgetsFrom: "Fügen Sie eine Karte, eine Ebenenliste und weitere Widgets über die",

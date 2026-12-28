@@ -1503,6 +1503,8 @@ export const fr: Partial<CatalogShape> = {
       'Ajoutez une couche et choisissez un champ pour l’index, ou désactivez l’index.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoom sur {title}',
+    zoomedToFirstLayerUndo: 'Annuler',
     legendButton: 'Légende',
     tableButton: 'Table attributaire',
     markupButton: 'Annotations',
@@ -2249,7 +2251,8 @@ export const fr: Partial<CatalogShape> = {
       'Ouvre le concepteur de mise en page avec cette carte déjà connectée aux éléments Carte, Légende, Échelle et Rose des vents.',
     pickSection: 'Utiliser une mise en page existante',
     pickEmpty:
-      "Aucune mise en page d'impression pour le moment. Utilisez « Créer une nouvelle mise en page » ci-dessus pour en créer une.",
+      "Aucune mise en page d'impression pour le moment. Utilisez « Créer une nouvelle mise en page » ci-dessous pour en créer une.",
+    pickEmptyNoCreate: "Aucune mise en page d'impression n'est disponible pour vous. Demandez au propriétaire de la carte ou à un administrateur d'en partager une.",
     layoutPreview: 'Mise en page',
     layoutPreviewHint:
       'Survolez une mise en page pour voir la structure de la page.',
@@ -3272,6 +3275,7 @@ export const fr: Partial<CatalogShape> = {
     queryPlaceholder: "Interroger n'importe quel champ...",
     loading: 'Chargement...',
     rows: '{count, plural, one {# ligne} other {# lignes}}',
+    rowsOfLayer: '{count} sur {total} lignes dans cette zone de la carte',
     selectedSuffix: ' · {count} sélectionnées',
     inExtent: "Dans l'étendue",
     extentUnavailable: "La vue de la carte n'est pas encore disponible",
@@ -7048,6 +7052,7 @@ export const fr: Partial<CatalogShape> = {
       showingOnly: "Affichage limité à",
       truncatedBins: "Affichage des 250 premières plages.",
       truncatedGroups: "Affichage des 50 plus grands groupes.",
+      truncatedTimeGroups: 'Les 50 plus grandes périodes, dans l\'ordre chronologique. Certaines périodes manquent.',
     },
     chrome: {
       addWidgetsFrom: "Ajoutez une carte, une liste de couches et d'autres widgets depuis la",

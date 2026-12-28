@@ -1658,6 +1658,8 @@ export const en = {
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoomed to {title}',
+    zoomedToFirstLayerUndo: 'Undo',
     legendButton: 'Legend',
     tableButton: 'Attribute table',
     markupButton: 'Markup',
@@ -2412,7 +2414,8 @@ export const en = {
       'Opens the print layout designer with this map already wired up to the Map, Legend, Scalebar, and North arrow elements.',
     pickSection: 'Use an existing layout',
     pickEmpty:
-      'No print layouts to choose from yet. Use "Create a new print layout" above to make one.',
+      'No print layouts to choose from yet. Use "Create a new print layout" below to make one.',
+    pickEmptyNoCreate: "No print layouts are available to you yet. Ask the map's owner or an admin to share one.",
     layoutPreview: 'Layout',
     layoutPreviewHint: 'Hover a layout to preview its page structure.',
     previewTitle: 'Preview: {title}',
@@ -3555,6 +3558,7 @@ export const en = {
     queryPlaceholder: 'Query any field...',
     loading: 'Loading...',
     rows: '{count, plural, one {# row} other {# rows}}',
+    rowsOfLayer: '{count} of {total} rows in this map area',
     selectedSuffix: ' · {count} selected',
     inExtent: 'In extent',
     extentUnavailable: 'Map viewport not available yet',
@@ -7327,6 +7331,7 @@ export const en = {
       showingOnly: "Showing only",
       truncatedBins: "Showing the first 250 ranges.",
       truncatedGroups: "Showing the 50 largest groups.",
+      truncatedTimeGroups: 'Showing the 50 largest periods, in time order. Some periods are missing.',
     },
     chrome: {
       addWidgetsFrom: "Add a map, a layer list, and other widgets from the",

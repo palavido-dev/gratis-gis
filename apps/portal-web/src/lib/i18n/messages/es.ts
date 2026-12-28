@@ -1500,6 +1500,8 @@ export const es: Partial<CatalogShape> = {
     errIndexNeedsField: 'Añada una capa y elija un campo para el índice, o desactive el índice.',
   },
   mapEditor: {
+    zoomedToFirstLayer: 'Se acercó a {title}',
+    zoomedToFirstLayerUndo: 'Deshacer',
     legendButton: 'Leyenda',
     tableButton: 'Tabla de atributos',
     markupButton: 'Anotaciones',
@@ -2244,7 +2246,8 @@ export const es: Partial<CatalogShape> = {
       'Abre el diseñador de impresión con este mapa ya conectado a los elementos de Mapa, Leyenda, Escala y Flecha de norte.',
     pickSection: 'Usar un diseño existente',
     pickEmpty:
-      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" arriba para crear uno.',
+      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" abajo para crear uno.',
+    pickEmptyNoCreate: 'Aún no tienes diseños de impresión disponibles. Pide al propietario del mapa o a un administrador que comparta uno.',
     layoutPreview: 'Diseño',
     layoutPreviewHint:
       'Pasa el cursor sobre un diseño para ver la estructura de la página.',
@@ -3261,6 +3264,7 @@ export const es: Partial<CatalogShape> = {
     queryPlaceholder: 'Consultar cualquier campo...',
     loading: 'Cargando...',
     rows: '{count, plural, one {# fila} other {# filas}}',
+    rowsOfLayer: '{count} de {total} filas en esta zona del mapa',
     selectedSuffix: ' · {count} seleccionadas',
     inExtent: 'En la extensión',
     extentUnavailable: 'La vista del mapa aún no está disponible',
@@ -7117,6 +7121,7 @@ export const es: Partial<CatalogShape> = {
       showingOnly: "Mostrando solo",
       truncatedBins: "Mostrando los primeros 250 rangos.",
       truncatedGroups: "Mostrando los 50 grupos más grandes.",
+      truncatedTimeGroups: 'Se muestran los 50 periodos más grandes, en orden cronológico. Faltan algunos periodos.',
     },
     chrome: {
       addWidgetsFrom: "Añade un mapa, una lista de capas y otros widgets desde la",
