@@ -196,15 +196,12 @@ function genClientId(): string {
  * Queue a fresh submission. Returns the assigned clientId so the
  * caller can show "saved" feedback before any network attempt.
  */
-export async function queueSubmission(opts: {
+function buildRow(opts: {
   formId: string;
   schemaVersion: number;
   response: Record<string, unknown>;
-  /** The capturing account, or null when none is known; a null owner
-   *  is stored as ANONYMOUS_SUBMISSION_OWNER and the row is held. */
   ownerUserId: string | null;
-}): Promise<QueuedSubmission> {
-  const db = await openDb();
+}): QueuedSubmission {
   const row: QueuedSubmission = {
     clientId: genClientId(),
     formId: opts.formId,
@@ -216,10 +213,56 @@ export async function queueSubmission(opts: {
     attempts: 0,
   };
   row.ownerUserId = opts.ownerUserId || ANONYMOUS_SUBMISSION_OWNER;
+  return row;
+}
+
+export async function queueSubmission(opts: {
+  formId: string;
+  schemaVersion: number;
+  response: Record<string, unknown>;
+  /** The capturing account, or null when none is known; a null owner
+   *  is stored as ANONYMOUS_SUBMISSION_OWNER and the row is held. */
+  ownerUserId: string | null;
+}): Promise<QueuedSubmission> {
+  const db = await openDb();
+  const row = buildRow(opts);
   await new Promise<void>((resolve, reject) => {
     const r = tx(db, 'readwrite').add(row);
     r.onsuccess = () => resolve();
     r.onerror = () => reject(r.error);
+  });
+  return row;
+}
+
+/**
+ * Queue the corrected copy of a refused response and remove the
+ * refused one, in one transaction. The old row is deleted only if it
+ * is still 'failed' when the transaction runs; a row something else
+ * has taken (sent, or being sent) is left alone, so the corrected copy
+ * never races a ghost of the old one.
+ */
+export async function queueCorrection(opts: {
+  formId: string;
+  schemaVersion: number;
+  response: Record<string, unknown>;
+  ownerUserId: string | null;
+  /** The clientId of the refused row being replaced. */
+  replaces: string;
+}): Promise<QueuedSubmission> {
+  const db = await openDb();
+  const row = buildRow(opts);
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction(STORE, 'readwrite');
+    const store = t.objectStore(STORE);
+    store.add(row);
+    const get = store.get(opts.replaces);
+    get.onsuccess = () => {
+      const old = get.result as QueuedSubmission | undefined;
+      if (old && effectiveStatus(old) === 'failed') store.delete(opts.replaces);
+    };
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
   });
   return row;
 }
@@ -249,6 +292,27 @@ async function listPending(): Promise<QueuedSubmission[]> {
 }
 
 /**
+ * True for a stored failure that was not a refusal: the reason starts
+ * with a 401, 408, 429 or 5xx status (the background sender writes
+ * "502 ..."), or reads like a network error (older pages stored
+ * "Failed to fetch" as a refusal). Such a row is treated as waiting:
+ * it is sent again with its same id and offers no Edit button.
+ */
+export function failureWasNotARefusal(lastError: string | undefined): boolean {
+  const text = (lastError ?? '').trim();
+  if (!text) return false;
+  if (/^(401|408|429|5\d\d)\b/.test(text)) return true;
+  return /failed to fetch|networkerror|network request failed|load failed|network error|timed? ?out|connection (?:reset|refused|closed)|ERR_(?:INTERNET|NETWORK|CONNECTION)/i.test(text);
+}
+
+/** 'failed' only for a real refusal; a stored failure that was not one counts as waiting. */
+export function effectiveStatus(
+  row: Pick<QueuedSubmission, 'status' | 'lastError'>,
+): QueuedSubmission['status'] {
+  return row.status === 'failed' && failureWasNotARefusal(row.lastError) ? 'queued' : row.status;
+}
+
+/**
  * What to tell the person after a send attempt, from the row as it is
  * stored now. A missing row is treated as sent (it was pruned or
  * removed); a row still waiting is "saved on the device", not a
@@ -259,7 +323,7 @@ export function outcomeOfRow(
   shorten: (raw: string | undefined) => string = (r) => r ?? '',
 ): { kind: 'sent' } | { kind: 'saved'; signIn?: boolean } | { kind: 'failed'; reason: string } {
   if (!row || row.status === 'sent') return { kind: 'sent' };
-  if (row.status === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
+  if (effectiveStatus(row) === 'failed') return { kind: 'failed', reason: shorten(row.lastError) };
   return row.needsSignIn ? { kind: 'saved', signIn: true } : { kind: 'saved' };
 }
 

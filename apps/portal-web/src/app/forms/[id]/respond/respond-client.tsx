@@ -8,9 +8,11 @@ import { FormRuntime, type SubmitOutcome } from '@/components/form-runtime';
 import {
   classifySendStatus,
   drain,
+  effectiveStatus,
   getQueuedRow,
   listQueued,
   queueSubmission,
+  queueCorrection,
   SendRefused,
   SendRetry,
   type QueuedSubmission,
@@ -112,6 +114,13 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
   const rerunRef = useRef(false);
   // Read out by screen readers when the outbox changes (a polite live region).
   const [announcement, setAnnouncement] = useState('');
+  // A response the server refused, opened in the form to be corrected.
+  // Its old copy is removed only after the corrected one is queued.
+  const [editing, setEditing] = useState<QueuedSubmission | null>(null);
+  const editingRef = useRef<QueuedSubmission | null>(null);
+  editingRef.current = editing;
+  // Changes only when a refused response is opened, so the thank-you screen survives the edit being cleared.
+  const [formKey, setFormKey] = useState('new');
 
   const refreshOutbox = useCallback(async () => {
     try {
@@ -211,12 +220,19 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
   }, [drainOnce, refreshOutbox]);
 
   async function handleSubmit(response: Response): Promise<SubmitOutcome> {
-    const queued = await queueSubmission({
+    // A corrected response replaces the refused one it came from, added
+    // and removed in one step (the old row only if it is still refused).
+    const replaced = editingRef.current;
+    const base = {
       formId,
       schemaVersion: form.schemaVersion,
       ownerUserId: await currentIdentity(),
       response,
-    });
+    };
+    const queued = replaced
+      ? await queueCorrection({ ...base, replaces: replaced.clientId })
+      : await queueSubmission(base);
+    if (replaced) setEditing(null);
     // Arm background replay in case the tab closes before we get a
     // network (no-op off Chromium; see strategy note above).
     requestBackgroundSync();
@@ -246,7 +262,19 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
         </div>
       </div>
 
-      <FormRuntime form={form} onSubmit={handleSubmit} />
+      {editing ? (
+        <p
+          role="status"
+          className="mx-auto mt-3 w-full max-w-xl rounded-md border border-border bg-surface-1 px-3 py-2 text-xs text-ink-1"
+        >
+          {t('formOutbox.editingNote')}
+        </p>
+      ) : null}
+      <FormRuntime
+        key={formKey}
+        {...(editing ? { initial: editing.response as Response } : {})}
+        form={form}
+        onSubmit={handleSubmit} />
 
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -283,12 +311,26 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                     {r.needsSignIn ? (
                       <span className="block text-2xs text-warn">{t('formOutbox.signInNote')}</span>
                     ) : null}
-                    {r.status === 'failed' && r.lastError ? (
+                    {effectiveStatus(r) === 'failed' && r.lastError ? (
                       <span className="block break-words text-2xs text-warn">
                         {t('formOutbox.reason', { reason: reasonText(r.lastError) })}
                       </span>
                     ) : null}
                   </span>
+                  {effectiveStatus(r) === 'failed' && !isAnonymousSubmission(r) ? (
+                    <button
+                      type="button"
+                      disabled={draining}
+                      onClick={() => {
+                        setEditing(r);
+                        setFormKey(r.clientId);
+                        window.scrollTo({ top: 0 });
+                      }}
+                      className="shrink-0 rounded-md border border-border bg-surface-1 px-2 py-0.5 text-2xs font-medium text-ink-1 hover:bg-surface-2"
+                    >
+                      {t('formOutbox.editResend')}
+                    </button>
+                  ) : null}
                   {isAnonymousSubmission(r) ? (
                     <span
                       className="inline-flex rounded-full bg-warn/15 px-1.5 text-2xs uppercase tracking-wide text-warn"
@@ -304,7 +346,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                           : 'bg-surface-2 text-muted'
                       }`}
                     >
-                      {r.status === 'failed'
+                      {effectiveStatus(r) === 'failed'
                         ? t('formOutbox.statusFailed')
                         : r.status === 'sending'
                           ? t('formOutbox.statusSending')

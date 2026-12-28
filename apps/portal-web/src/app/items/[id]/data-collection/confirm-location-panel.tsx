@@ -7,6 +7,7 @@ import type { DataCollectionData } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { SavedMark, useSavedFlash } from './saved-mark';
 
 /**
  * Whether the Android and iOS field apps show the map at a new point
@@ -25,6 +26,7 @@ export function ConfirmLocationPanel({
   const t = useT();
   const [on, setOn] = useState(data.confirmLocation === true);
   const [saving, setSaving] = useState(false);
+  const [savedName, flash] = useSavedFlash();
 
   async function toggle(next: boolean) {
     const before = on;
@@ -37,7 +39,9 @@ export function ConfirmLocationPanel({
     if (!res.ok) {
       setOn(before);
       toast.error(t('confirmLocation.saveFailed', { status: res.status }));
+      return;
     }
+    flash();
   }
 
   return (
@@ -56,6 +60,7 @@ export function ConfirmLocationPanel({
         />
         <span>
           <span className="text-ink-1">{t('confirmLocation.label')}</span>
+          <SavedMark show={savedName !== null} />
           <span className="mt-1 block text-xs text-muted">{t('confirmLocation.hint')}</span>
         </span>
       </label>
