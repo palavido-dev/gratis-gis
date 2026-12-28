@@ -18,7 +18,10 @@ function build(
   const row = { disabledAt: localDisabledAt };
   const txRef: { current: unknown } = { current: null };
   const prisma = {
-    organization: { findMany: jest.fn(async () => [{ id: 'org-1', slug: 'acme' }]) },
+    organization: {
+      findMany: jest.fn(async () => [{ id: 'org-1', slug: 'acme' }]),
+      findFirst: jest.fn(async () => ({ signInProviderOnly: null, breakGlassUserId: null })),
+    },
     user: {
       upsert: jest.fn(async () => ({
         id: 'local-1',
@@ -45,6 +48,8 @@ function build(
         },
       ),
       findMany: jest.fn(async () => []),
+      findUnique: jest.fn(async (): Promise<{ orgId: string; username: string; orgRole: string } | null> => null),
+      count: jest.fn(async () => 1),
     },
     apiKey: {
       updateMany: jest.fn(async () => {
@@ -74,7 +79,7 @@ function build(
     kc as unknown as KeycloakAdminService,
     { invalidate: jest.fn() } as unknown as AuthSyncService,
   );
-  return { svc, calls };
+  return { svc, calls, prisma };
 }
 
 const base: KeycloakUserRep = {
@@ -89,6 +94,16 @@ describe('KeycloakSyncService mirrors enabled', () => {
     const { svc, calls } = build({ ...base, enabled: false }, null);
     await svc.reconcileAll();
     expect(calls).toEqual(['disable', 'revoke']);
+  });
+
+  it('still disables, but warns loudly, when that leaves the organization with no admin who can get in', async () => {
+    const { svc, calls, prisma } = build({ ...base, enabled: false }, null);
+    prisma.user.findUnique.mockResolvedValue({ orgId: 'org-1', username: 'ana', orgRole: 'admin' });
+    prisma.user.count.mockResolvedValue(0);
+    const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.reconcileAll();
+    expect(calls).toEqual(['disable', 'revoke']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('last admin who can get in'));
   });
 
   it('clears the marker, and only the marker, when Keycloak enables the user', async () => {

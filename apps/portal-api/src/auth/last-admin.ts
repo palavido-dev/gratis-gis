@@ -168,3 +168,21 @@ export async function withAdminFloor<T>(
     return write(tx);
   });
 }
+
+/**
+ * Whether turning this account off would strand the organization: it is the
+ * emergency admin while the provider is required, or the last admin who can
+ * get in. Reads only. For callers that mirror a decision made elsewhere (the
+ * operator command, the Keycloak sync), which refuse or warn rather than
+ * take the lock.
+ */
+export async function adminAccessRisk(
+  prisma: PrismaService,
+  orgId: string,
+  who: { id: string; username: string; orgRole: OrgRole },
+): Promise<'emergency' | 'last' | null> {
+  if (who.orgRole !== 'admin') return null;
+  const rules = await readAdminRules(prisma, orgId);
+  if (rules.required !== null && isEmergencyAccount(rules, who)) return 'emergency';
+  return (await countOtherWorkingAdmins(prisma, orgId, who.id, rules, rules.required !== null)) === 0 ? 'last' : null;
+}

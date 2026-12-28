@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { lowerAdminUnlessLast, withAdminFloor } from './last-admin.js';
+import { adminAccessRisk, lowerAdminUnlessLast, withAdminFloor } from './last-admin.js';
 
 /** A tiny in-memory user table whose transactions run one at a time, as the advisory lock makes them. */
 function fakeDb(roles: Record<string, string>) {
@@ -154,5 +154,28 @@ describe('withAdminFloor', () => {
     const db = floorDb(roles, { signInProviderOnly: null, breakGlassUserId: 'e' });
     await lowerTo(db, 'e');
     expect(roles.e).toBe('viewer');
+  });
+});
+
+describe('adminAccessRisk', () => {
+  const dbFor = (others: number, org: Record<string, unknown> = {}) => ({
+    organization: { findFirst: jest.fn(async () => ({ signInProviderOnly: null, breakGlassUserId: null, ...org })) },
+    user: { count: jest.fn(async () => others) },
+  });
+  const who = { id: 'a', username: 'a', orgRole: 'admin' as const };
+
+  it('is null for someone who is not an admin', async () => {
+    expect(await adminAccessRisk(dbFor(0) as never, 'o', { ...who, orgRole: 'viewer' })).toBeNull();
+  });
+  it('says last when no other admin can get in', async () => {
+    expect(await adminAccessRisk(dbFor(0) as never, 'o', who)).toBe('last');
+    expect(await adminAccessRisk(dbFor(2) as never, 'o', who)).toBeNull();
+  });
+  it('says emergency for the emergency admin while the provider is required', async () => {
+    const db = dbFor(5, { signInProviderOnly: 'entra', breakGlassUserId: 'a' });
+    expect(await adminAccessRisk(db as never, 'o', who)).toBe('emergency');
+  });
+  it('does not call the emergency admin special when the provider is not required', async () => {
+    expect(await adminAccessRisk(dbFor(5, { breakGlassUserId: 'a' }) as never, 'o', who)).toBeNull();
   });
 });
