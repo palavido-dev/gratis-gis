@@ -68,6 +68,9 @@ describe('print render through the portal proxy', () => {
       body: '{}',
     });
     const res = await POST(req, { params: Promise.resolve({ path: ['print', 'render'] }) });
+    expect(res.status).toBe(200);
     expect(res.headers.get('x-print-incomplete-count')).toBeNull();
+    expect(res.headers.get('x-print-incomplete-unfinished')).toBeNull();
+    expect(res.headers.get('x-print-incomplete-layers')).toBeNull();
   });
 });
