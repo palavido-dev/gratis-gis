@@ -2330,6 +2330,8 @@ export const fr: Partial<CatalogShape> = {
     downloadPdf: 'Télécharger le PDF',
     incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
     incompleteMore: 'Carte incomplète. {layers} et {count} autres n\'ont pas pu être chargés, le PDF est donc incomplet.',
+    outOfRangeNotice: "Absent du PDF : {layers}. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
+    outOfRangeMore: "Absent du PDF : {layers} et {count} autres. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
     incompleteGeneric: 'Ce PDF est peut-être incomplet. Une partie du contenu de la carte n\'a pas fini de se charger.',
     retry: 'Réessayer',
     downloadIncompletePdf: 'Télécharger le PDF incomplet',

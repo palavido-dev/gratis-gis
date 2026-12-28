@@ -2492,6 +2492,8 @@ export const en = {
     downloadPdf: 'Download PDF',
     incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
     incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    outOfRangeNotice: 'Left off this PDF: {layers}. The map does not show them at the scale of this layout.',
+    outOfRangeMore: 'Left off this PDF: {layers} and {count} more. The map does not show them at the scale of this layout.',
     incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
     retry: 'Retry',
     downloadIncompletePdf: 'Download incomplete PDF',

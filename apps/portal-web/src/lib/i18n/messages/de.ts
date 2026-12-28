@@ -2333,6 +2333,8 @@ export const de: Partial<CatalogShape> = {
     downloadPdf: 'PDF herunterladen',
     incompleteNotice: 'Unvollständige Karte. {layers} konnte nicht geladen werden, daher fehlen im PDF Daten.',
     incompleteMore: 'Unvollständige Karte. {layers} und {count} weitere konnten nicht geladen werden, daher fehlen im PDF Daten.',
+    outOfRangeNotice: 'Nicht im PDF: {layers}. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
+    outOfRangeMore: 'Nicht im PDF: {layers} und {count} weitere. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
     incompleteGeneric: 'Dieses PDF ist möglicherweise unvollständig. Einige Karteninhalte wurden nicht fertig geladen.',
     retry: 'Erneut versuchen',
     downloadIncompletePdf: 'Unvollständiges PDF herunterladen',

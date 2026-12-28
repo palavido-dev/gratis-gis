@@ -2325,6 +2325,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadPdf: 'Baixar PDF',
     incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
     incompleteMore: 'Mapa incompleto. {layers} e mais {count} não puderam ser carregados, então o PDF está sem dados.',
+    outOfRangeNotice: 'Fora do PDF: {layers}. O mapa não mostra essas camadas na escala deste layout.',
+    outOfRangeMore: 'Fora do PDF: {layers} e mais {count}. O mapa não mostra essas camadas na escala deste layout.',
     incompleteGeneric: 'Este PDF pode estar incompleto. Parte do conteúdo do mapa não terminou de carregar.',
     retry: 'Tentar novamente',
     downloadIncompletePdf: 'Baixar PDF incompleto',
