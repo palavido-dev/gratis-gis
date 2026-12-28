@@ -37,12 +37,13 @@ export function normalizeLayerForms<T>(nextData: T, mapData: unknown | null): T 
     throw new BadRequestException('layerForms must be an object keyed by layer reference.');
   }
   const used = usedRefs(data as { mapId?: unknown; targets?: unknown }, mapData);
-  const kept: Record<string, { formItemId: string | null }> = {};
+  // Own-property maps, never plain-object writes under a key taken from the request.
+  const kept = new Map<string, { formItemId: string | null }>();
   for (const [ref, v] of Object.entries(forms as Record<string, unknown>)) {
     const [layerId, key = ''] = ref.split('|');
     // A layer with no layer key (a v1 or v2 layer item) has the reference "<id>|", which is refused: such a layer
     // keeps using `formBindings`, which is keyed by layer key alone.
-    if (!layerId || !UUID.test(layerId) || key.length === 0) {
+    if (!layerId || !UUID.test(layerId) || key.length === 0 || key === '__proto__') {
       throw new BadRequestException(`layerForms key "${ref}" is not a layer reference.`);
     }
     const id = (v as { formItemId?: unknown } | null)?.formItemId;
@@ -52,7 +53,7 @@ export function normalizeLayerForms<T>(nextData: T, mapData: unknown | null): T 
       );
     }
     if (used && !used.has(ref)) continue;
-    kept[ref] = { formItemId: id };
+    kept.set(ref, { formItemId: id });
   }
   const { layerForms: _drop, ...rest } = data;
   // A key that only one used layer has is no longer shared: line the older entry by key up with that layer's
@@ -65,13 +66,13 @@ export function normalizeLayerForms<T>(nextData: T, mapData: unknown | null): T 
       if (k) perKey.set(k, [...(perKey.get(k) ?? []), ref]);
     }
     for (const [k, refs] of perKey) {
-      const own = refs.length === 1 ? kept[refs[0]!] : undefined;
+      const own = refs.length === 1 ? kept.get(refs[0]!) : undefined;
       if (!own) continue;
-      formBindings = { ...formBindings };
-      if (own.formItemId) formBindings[k] = { formItemId: own.formItemId };
-      else delete formBindings[k];
+      const entries: Array<[string, unknown]> = Object.entries(formBindings!).filter(([name]) => name !== k);
+      if (own.formItemId) entries.push([k, { formItemId: own.formItemId }]);
+      formBindings = Object.fromEntries(entries);
     }
   }
   const out = formBindings === undefined ? rest : { ...rest, formBindings };
-  return (Object.keys(kept).length > 0 ? { ...out, layerForms: kept } : out) as unknown as T;
+  return (kept.size > 0 ? { ...out, layerForms: Object.fromEntries(kept) } : out) as unknown as T;
 }

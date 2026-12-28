@@ -54,6 +54,15 @@ describe('normalizeLayerForms', () => {
     });
   });
 
+  it('refuses a layer key that names a prototype property', () => {
+    expect(() =>
+      normalizeLayerForms(
+        { targets: [], layerForms: { [`${A}|__proto__`]: { formItemId: null } } },
+        null,
+      ),
+    ).toThrow();
+  });
+
   it('refuses a malformed entry', () => {
     expect(() => normalizeLayerForms({ targets: [], layerForms: [] }, null)).toThrow();
     expect(() =>
