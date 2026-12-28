@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**461 sites** in 93 files. The guard counts the same 461.
+**462 sites** in 93 files. The guard counts the same 462.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 377 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 378 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 228 |
-| system | 138 |
+| system | 139 |
 | external | 9 |
 | org-scoped | 30 |
 | user-scoped | 0 |
@@ -481,7 +481,8 @@ the statement they set up.
 | 154 | `featureserver/featureserver-query.service.ts:334` | prisma | `distinct` | feature_oid, observation | as row 137 | **item-scoped** | As row 137. |
 | 155 | `feedback/feedback.service.ts:122` | prisma | `submit` | none (advisory lock) | hash of the client IP | **system** | Anonymous feedback rate limit lock. Reads no table. |
 | 156 | `forms/forms.service.ts:454` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
-| 156a | `forms/forms.service.ts:859` | prisma | `idsWithHistory` | observation | scope from the linked layer id and sublayer key of a live form; entity ids derived from a submission id | **system** | Repair pass only (leader cron). Reads which repeat entry rows the layer has ever recorded, a delete included, so the repair writes only rows that never existed. No data returned beyond the ids. |
+| 156a | `forms/forms.service.ts:623` | prisma | `repairRepeatRows` | form_submission, item, observation | `org_id` of the organization named with --org (bound as a uuid) on both submission and form; optional form id, checked to belong to it; joins require `l.org_id = f.org_id` | **system** | Operator command `forms:repair-rows`, run by whoever has shell access to the server. Dry run by default. Writes go through assertMirrorTarget and write only rows with no history in the layer. |
+| 156b | `forms/forms.service.ts:1019` | prisma | `idsWithHistory` | observation | scope from the linked layer id and sublayer key of a live form; entity ids derived from a submission id | **system** | Repair pass only (leader cron). Reads which repeat entry rows the layer has ever recorded, a delete included, so the repair writes only rows that never existed. No data returned beyond the ids. |
 | 157 | `geocoding/geocoder-indexes.ts:46` | prisma | `dropGeocoderIndexes` | pg_indexes (catalog); the drops go through gg_drop_observation_index (row 298) | `itemId` prefix | **item-scoped** | ItemsService.tearDownItemBackingStorage: user purge (items.get + canAdmin) or TrashPurgeService (system). |
 | 159 | `geocoding/geocoding.service.ts:343` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |
 | 160 | `geocoding/geocoding.service.ts:344` | prisma | `search` | none (set_config, L342); observation (L343) | scope from `config.sourceLayerId` | **item-scoped** | GeocodingService.search: items.get(geocoder), items.get(source layer), featureScopeFor on the source; own-rows and geo limit applied in SQL. |
