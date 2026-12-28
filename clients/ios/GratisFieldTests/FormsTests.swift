@@ -325,11 +325,11 @@ extension FormsTests {
 
     // MARK: paths and areas
 
-    private let shapeForm = """
+    private var shapeForm: String { """
     {"schemaVersion":1,"id":"s","title":"T","questions":[
       {"id":"area","type":"geoshape","label":"Area","required":true},
       {"id":"walk","type":"geotrace","label":"Walk"}]}
-    """
+    """ }
 
     private func polygon(_ corners: [(Double, Double)]) -> JSONValue {
         let ring = (corners + [corners[0]]).map { JSONValue.array([.number($0.0), .number($0.1)]) }
