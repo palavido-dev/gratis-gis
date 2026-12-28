@@ -97,6 +97,33 @@ export interface PrintRenderNotes {
 const INCOMPLETE_LAYERS_HEADER_MAX = 2000;
 
 /**
+ * As many whole names as fit in the header. A single name too long for it on its own is cut
+ * (with an ellipsis) rather than dropped, so the list is never empty when there is something to name.
+ */
+function fitLayerNames(names: string[]): string[] {
+  const fit: string[] = [];
+  for (const name of names) {
+    if (encodeURIComponent(JSON.stringify([...fit, name])).length <= INCOMPLETE_LAYERS_HEADER_MAX) {
+      fit.push(name);
+      continue;
+    }
+    if (fit.length === 0) {
+      let cut = Array.from(name);
+      while (
+        cut.length > 1 &&
+        encodeURIComponent(JSON.stringify([`${cut.join('')}…`])).length >
+          INCOMPLETE_LAYERS_HEADER_MAX
+      ) {
+        cut = cut.slice(0, Math.max(1, Math.floor(cut.length * 0.9)));
+      }
+      fit.push(`${cut.join('')}…`);
+    }
+    break;
+  }
+  return fit;
+}
+
+/**
  * Says on the response whether the PDF may be missing content: a count
  * of failed layers, a flag for a map captured before it finished, and
  * as many WHOLE layer names as fit (the count covers the rest). The
@@ -111,12 +138,7 @@ export function setIncompleteHeaders(
   const hidden = notes.outOfRangeLayers ?? [];
   if (hidden.length > 0) {
     res.setHeader('x-print-out-of-range-count', String(hidden.length));
-    const fitHidden: string[] = [];
-    for (const name of hidden) {
-      const next = encodeURIComponent(JSON.stringify([...fitHidden, name]));
-      if (next.length > INCOMPLETE_LAYERS_HEADER_MAX) break;
-      fitHidden.push(name);
-    }
+    const fitHidden = fitLayerNames(hidden);
     if (fitHidden.length > 0) {
       res.setHeader('x-print-out-of-range-layers', encodeURIComponent(JSON.stringify(fitHidden)));
     }
@@ -125,12 +147,7 @@ export function setIncompleteHeaders(
   if (layers.length === 0 && !notes.unfinished) return;
   res.setHeader('x-print-incomplete-count', String(layers.length));
   if (notes.unfinished) res.setHeader('x-print-incomplete-unfinished', '1');
-  const fit: string[] = [];
-  for (const name of layers) {
-    const next = encodeURIComponent(JSON.stringify([...fit, name]));
-    if (next.length > INCOMPLETE_LAYERS_HEADER_MAX) break;
-    fit.push(name);
-  }
+  const fit = fitLayerNames(layers);
   if (fit.length > 0) {
     res.setHeader('x-print-incomplete-layers', encodeURIComponent(JSON.stringify(fit)));
   }
@@ -211,6 +228,8 @@ export class PrintRenderService {
     // a permission failure as null so a basemap the user can't
     // read drops back to the OSM raster fallback rather than
     // failing the whole render.
+    // The map as this person may read it, so a layer they cannot open is never drawn or named.
+    const readableMap = (await this.items.filterMapForViewer(authUser, map.data)) as MapData | null;
     let basemap: BasemapData | null = null;
     const basemapId = (map.data as MapData | null)?.basemap ?? '';
     if (basemapId) {
@@ -248,10 +267,10 @@ export class PrintRenderService {
         id: map.id,
         title: map.title,
         type: map.type,
-        data: map.data,
+        data: readableMap,
       },
       basemap,
-      readCredential: this.printRead.mint(user.id, printReadItemIds(map.data as MapData | null)),
+      readCredential: this.printRead.mint(user.id, printReadItemIds(readableMap)),
     };
   }
 

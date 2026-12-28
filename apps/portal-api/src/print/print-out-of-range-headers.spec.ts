@@ -39,4 +39,13 @@ describe('print: layers left off for their zoom range', () => {
   it('adds nothing when no layer was left off', () => {
     expect(headersOf({})).toEqual({});
   });
+
+  it('cuts a single name that is too long, so the list is not empty', () => {
+    const h = headersOf({ outOfRangeLayers: ['樹'.repeat(400)] });
+    const names = JSON.parse(decodeURIComponent(h['x-print-out-of-range-layers']!)) as string[];
+    expect(names).toHaveLength(1);
+    expect(names[0]!.endsWith('…')).toBe(true);
+    expect(h['x-print-out-of-range-layers']!.length).toBeLessThanOrEqual(2000);
+    expect(h['x-print-out-of-range-count']).toBe('1');
+  });
 });

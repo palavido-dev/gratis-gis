@@ -114,6 +114,8 @@ export class MapBooksController {
     if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     // Said here, while the person is still choosing, not after they have filled everything in.
     const swap = await this.checkBasemap(user, map.data as unknown as MapData | null);
+    // The map as this person may read it: a layer they cannot open is not named in a warning.
+    const readable = (await this.items.filterMapForViewer(user, map.data)) as MapData | null;
     let plan;
     try {
       plan = planMapBook(request, undefined, PREVIEW_MILLIS);
@@ -137,7 +139,7 @@ export class MapBooksController {
       warnings: {
         ...plan.warnings,
         ...(swap ? { basemapSwap: swap } : {}),
-        ...outOfRangeWarning(map.data as unknown as MapData | null, plan),
+        ...outOfRangeWarning(readable, plan),
       },
       pages: plan.pages.map((p) => ({
         page: p.page,
@@ -361,6 +363,8 @@ export function fileStem(title: string): string {
 /**
  * The layers a book at this plan's scale leaves off every page, because the map only shows
  * them within a zoom range. Said while the person is choosing the scale, and again with the result.
+ * The scale is read at the first page's latitude, so for a book that spans a wide range of latitude this
+ * preview can differ a little from the finished book's list, which is exact, page by page.
  */
 export function outOfRangeWarning(
   map: MapData | null,
