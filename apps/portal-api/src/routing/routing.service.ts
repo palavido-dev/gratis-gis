@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadGatewayException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -8,6 +10,7 @@ import {
 } from '@nestjs/common';
 
 import { runAsSystem } from '../common/tenant-context.js';
+import { isUuidShape } from '../common/uuid-shape.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   IsochroneCache,
@@ -21,7 +24,7 @@ import {
   type IsochroneInput,
   type IsochroneRing,
 } from './isochrone.js';
-import { parseRoute, valhallaRouteQuery, type RouteInput, type RouteLine } from './route.js';
+import { hasRouteQuestion, parseRoute, valhallaRouteQuery, type RouteInput, type RouteLine } from './route.js';
 import { readRoutingSetting, type RoutingSettings } from './routing-settings.js';
 
 const USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/gratis-gis)';
@@ -35,6 +38,13 @@ const ANSWERS_TTL_MS = 30_000;
  * time out. Beyond it the caller is told to try again.
  */
 export const MAX_IN_FLIGHT = 4;
+
+/** Who asks for a route: one at a time each. Anonymous callers never take the last slot. */
+export interface RouteCaller {
+  key: string;
+  signedIn: boolean;
+}
+
 const OUTSIDE =
   'That place is outside the areas travel time was built for, or has no road or path nearby.';
 
@@ -79,6 +89,7 @@ export class RoutingService {
   private settings: { at: number; value: RoutingSettings } | null = null;
   private answers: { at: number; value: boolean } | null = null;
   private inFlight = 0;
+  private readonly routeCallers = new Set<string>();
   private warnedLocateShape = false;
   private readonly log = new Logger(RoutingService.name);
 
@@ -172,16 +183,26 @@ export class RoutingService {
    * The road line through the stops. Shares the travel-time engine's limit on drawings at once, and gives up after
    * `timeoutMs` (a save never waits long on the engine: the caller keeps the stops and asks again later).
    */
-  async route(input: RouteInput, timeoutMs = REQUEST_TIMEOUT_MS): Promise<RouteLine> {
+  async route(
+    input: RouteInput,
+    caller: RouteCaller = { key: 'system', signedIn: true },
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<RouteLine> {
     const base = routingBase();
     const s = base ? await this.current() : null;
     if (!base || !s || s.status !== 'ready' || s.builtRegions.length === 0) {
       throw new ServiceUnavailableException('Routes are not set up on this portal.');
     }
-    if (this.inFlight >= MAX_IN_FLIGHT) {
+    // One route at a time per caller, so one caller cannot hold every slot; the last slot is kept for signed-in callers
+    // (and for the job that fills in saved lines), so an anonymous caller can never take them all.
+    if (this.routeCallers.has(caller.key)) {
+      throw new HttpException('One route at a time. Wait for the first to finish.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (this.inFlight >= (caller.signedIn ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1)) {
       throw new ServiceUnavailableException('Routing is busy right now. Try again in a moment.');
     }
     this.inFlight += 1;
+    this.routeCallers.add(caller.key);
     try {
       let res: Response;
       try {
@@ -200,6 +221,10 @@ export class RoutingService {
             'No route could be found between those stops, or a stop has no road or path nearby.',
           );
         }
+        // The engine's own limits (too far, too many stops): a sentence, not "could not draw".
+        if (res.status === 400 && [150, 151, 152, 153, 154, 155, 156, 157, 158].includes(body?.error_code ?? 0)) {
+          throw new UnprocessableEntityException('That route is longer than the routing engine draws. Use fewer or closer stops.');
+        }
         throw new BadGatewayException('The routing service could not draw that route.');
       }
       const line = parseRoute(await res.json().catch(() => null));
@@ -207,7 +232,20 @@ export class RoutingService {
       return line;
     } finally {
       this.inFlight -= 1;
+      this.routeCallers.delete(caller.key);
     }
+  }
+
+  /**
+   * Whether an anonymous caller may ask for a route: only for a public form that has this route question, so the
+   * portal is no free routing service. Reads no data of the form beyond its questions.
+   */
+  async isPublicRouteQuestion(formId: unknown, questionId: unknown): Promise<boolean> {
+    if (typeof formId !== 'string' || typeof questionId !== 'string' || !isUuidShape(formId)) return false;
+    const item = await runAsSystem('route-public-form', () =>
+      this.prisma.item.findFirst({ where: { id: formId, type: 'form', access: 'public' }, select: { data: true } }),
+    );
+    return item !== null && hasRouteQuestion(item.data, questionId);
   }
 
   private async requireNearRoad(base: string, input: IsochroneInput): Promise<void> {
