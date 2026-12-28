@@ -246,6 +246,8 @@ def main() -> int:
     refused = []
     saved = 0
     for cl in api("GET", f"{R}/clients")[1]:
+        if cl.get("clientId") == "realm-management":
+            continue  # Keycloak's own client: it refuses every admin write with 403
         try:
             api("PUT", f"{R}/clients/{cl['id']}", api("GET", f"{R}/clients/{cl['id']}")[1], expect=(200, 204))
             saved += 1
