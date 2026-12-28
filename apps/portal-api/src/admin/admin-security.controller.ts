@@ -59,7 +59,7 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException } from '@nestjs/common';
-import { signedInAfterChange } from './sign-in-tested.js';
+import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -216,6 +216,8 @@ export class AdminSecurityController {
         groupMapping: maps[p.alias] ?? null,
         // True when this admin's own sign-in came through the method after its last identity change.
         testedThisSession: signedInAfterChange(user, p.alias, p.identityChangedAt),
+        // The portal accepted a sign-in through it with the settings in place now.
+        tested: acceptedSinceChange(p.acceptedSignInAt, p.identityChangedAt),
       })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
@@ -410,6 +412,12 @@ export class AdminSecurityController {
       throw new ConflictException(
         `Sign out and sign in again with ${provider.displayName}, then turn this on. ` +
           'That proves the method works for you, so you cannot lock yourself out.',
+      );
+    }
+    if (provider.anyTenant) {
+      throw new ConflictException(
+        `${provider.displayName} uses the Microsoft address "${provider.anyTenant}", which lets anyone with a Microsoft account sign in. ` +
+          'Replace it with your own directory (tenant) ID before requiring it.',
       );
     }
     if (!signedInAfterChange(user, alias, provider.identityChangedAt)) {

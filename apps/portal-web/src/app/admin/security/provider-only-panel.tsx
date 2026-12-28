@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY } from './sign-in-ui';
+
+/** Split an address list the way people type it: commas, spaces or new lines. */
+export function splitAddresses(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
 
 /** What Admin > Sign-in knows about the "provider sign-in only" switch. */
 export type ProviderOnlyState =
@@ -85,7 +93,17 @@ export function ProviderOnlyPanel({
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [revoked, setRevoked] = useState(false);
-  const [unlinked, setUnlinked] = useState<Unlinked | null>(null);
+  // null while loading; 'failed' when the list could not be read (never treated as nobody).
+  const [unlinked, setUnlinked] = useState<Unlinked | 'failed' | null>(null);
+  const [recheck, setRecheck] = useState(0);
+  const confirmRef = useRef<HTMLParagraphElement>(null);
+  const turnOnRef = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+    else if (wasConfirming.current) turnOnRef.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -95,13 +113,13 @@ export function ProviderOnlyPanel({
     void fetch(`/api/portal/admin/security/provider-only/unlinked/${encodeURIComponent(alias)}`)
       .then((r) => (r.ok ? (r.json() as Promise<Unlinked>) : null))
       .then((j) => {
-        if (live && j) setUnlinked(j);
+        if (live) setUnlinked(j ?? 'failed');
       })
-      .catch(() => undefined);
+      .catch(() => live && setUnlinked('failed'));
     return () => {
       live = false;
     };
-  }, [alias]);
+  }, [alias, recheck]);
 
   if (!state.available) return null;
   const s = state;
@@ -119,10 +137,7 @@ export function ProviderOnlyPanel({
               enabled: true,
               alias,
               breakGlassUsername: breakGlass.trim() === '' ? null : breakGlass.trim(),
-              allowedIps: ips
-                .split('\n')
-                .map((x) => x.trim())
-                .filter(Boolean),
+              allowedIps: splitAddresses(ips),
             }
           : { enabled: false },
       ),
@@ -162,6 +177,7 @@ export function ProviderOnlyPanel({
         </Notice>
         <div className="mt-3 text-sm text-ink-1">
           <p>{t('adminSignIn.reqBackIn')}</p>
+          {s.allowedIps.length > 0 ? <p className="mt-1">{t('adminSignIn.reqBackInIps', { ips: s.allowedIps.join(', ') })}</p> : null}
           <div className="mt-2 max-w-md">
             <CopyField value={`${origin}/signin?local=1`} label={t('adminSignIn.reqEmergencyPath')} />
           </div>
@@ -194,11 +210,26 @@ export function ProviderOnlyPanel({
   const signedIn = alias !== '' && signedInVia === alias && works;
   const candidates = s.emergencyCandidates ?? [];
   const emergencyOk = breakGlass !== '';
-  const kept = emergencyOk && (unlinked?.names ?? []).includes(breakGlass);
-  const refused = (unlinked?.names ?? []).filter((n) => n !== breakGlass);
-  const refusedCount = (unlinked?.count ?? 0) - (kept ? 1 : 0);
-  const canTurnOn = alias !== '' && works && signedIn && emergencyOk;
-  const why = alias === '' ? t('adminSignIn.reqWhyPick') : !works ? t('adminSignIn.reqWhyTest') : !signedIn ? t('adminSignIn.reqWhySignIn', { name: chosenName }) : !emergencyOk ? t('adminSignIn.reqWhyEmergency') : '';
+  const list = typeof unlinked === 'object' && unlinked !== null ? unlinked : null;
+  const kept = emergencyOk && (list?.names ?? []).includes(breakGlass);
+  const refused = (list?.names ?? []).filter((n) => n !== breakGlass);
+  const refusedCount = (list?.count ?? 0) - (kept ? 1 : 0);
+  // The list holds at most 50 names. When it is cut short the emergency admin may be one of the rest.
+  const maybeKept = emergencyOk && !kept && list !== null && list.count > list.names.length;
+  // Never turn this on without knowing who it will lock out.
+  const canTurnOn = alias !== '' && works && signedIn && emergencyOk && list !== null;
+  const why =
+    alias === ''
+      ? t('adminSignIn.reqWhyPick')
+      : !works
+        ? t('adminSignIn.reqWhyTest')
+        : !signedIn
+          ? t('adminSignIn.reqWhySignIn', { name: chosenName })
+          : !emergencyOk
+            ? t('adminSignIn.reqWhyEmergency')
+            : list === null
+              ? t('adminSignIn.reqWhyAffected')
+              : '';
 
   return (
     <div>
@@ -246,21 +277,46 @@ export function ProviderOnlyPanel({
         </Check>
       </ul>
 
-      {alias !== '' && unlinked ? (
+      {alias !== '' ? (
         <>
           <h3 className="mt-4 text-sm font-semibold text-ink-0">{t('adminSignIn.reqAffected')}</h3>
-          <Notice tone={refusedCount > 0 ? 'warn' : 'ok'}>
-            {refusedCount === 0
-              ? t('adminSignIn.reqAffectedNone', { name: chosenName })
-              : t('adminSignIn.reqAffectedSome', { count: refusedCount, name: chosenName, names: refused.join(', ') })}
-            {unlinked.partial ? ` ${t('adminSignIn.reqAffectedMore')}` : ''}
-            {kept ? ` ${t('adminSignIn.reqAffectedKept', { user: breakGlass })}` : ''}
-          </Notice>
+          {unlinked === 'failed' ? (
+            <Notice tone="bad">
+              {t('adminSignIn.reqAffectedFailed')}{' '}
+              <button
+                type="button"
+                className="text-accent underline"
+                onClick={() => {
+                  setUnlinked(null);
+                  setRecheck((n) => n + 1);
+                }}
+              >
+                {t('adminSignIn.reqAffectedRetry')}
+              </button>
+            </Notice>
+          ) : list === null ? (
+            <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.reqAffectedLoading')}</p>
+          ) : (
+            <Notice tone={refusedCount > 0 ? 'warn' : 'ok'}>
+              {refusedCount <= 0
+                ? t('adminSignIn.reqAffectedNone', { name: chosenName })
+                : t('adminSignIn.reqAffectedSome', { count: refusedCount, name: chosenName, names: refused.join(', ') })}
+              {refusedCount > refused.length && refused.length > 0
+                ? ` ${t('adminSignIn.reqAffectedAndMore', { count: refusedCount - refused.length })}`
+                : ''}
+              {list.partial ? ` ${t('adminSignIn.reqAffectedMore')}` : ''}
+              {kept ? ` ${t('adminSignIn.reqAffectedKept', { user: breakGlass })}` : ''}
+              {maybeKept ? ` ${t('adminSignIn.reqAffectedMaybeKept', { user: breakGlass })}` : ''}
+            </Notice>
+          )}
         </>
       ) : null}
 
       <h3 className="mt-4 text-sm font-semibold text-ink-0">{t('adminSignIn.reqWrongTitle')}</h3>
-      <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.reqWrongBody')}</p>
+      <p className="mt-1 text-sm text-ink-1">
+        {t('adminSignIn.reqWrongBody')}
+        {splitAddresses(ips).length > 0 && breakGlass !== '' ? ` ${t('adminSignIn.reqWrongIps')}` : ''}
+      </p>
 
       {breakGlass !== '' ? (
         <details className="mt-3">
@@ -273,7 +329,7 @@ export function ProviderOnlyPanel({
 
       {confirming ? (
         <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
-          <p className="text-sm font-medium text-ink-0">{t('adminSignIn.reqConfirmTitle', { name: chosenName })}</p>
+          <p ref={confirmRef} tabIndex={-1} className="text-sm font-medium text-ink-0">{t('adminSignIn.reqConfirmTitle', { name: chosenName })}</p>
           <ul className="mt-1 list-disc pl-5 text-sm text-ink-1">
             <li>{t('adminSignIn.reqConfirmA')}</li>
             <li>{t('adminSignIn.reqConfirmB', { count: refusedCount })}</li>
@@ -291,7 +347,7 @@ export function ProviderOnlyPanel({
         </div>
       ) : (
         <p className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy || !canTurnOn} className={PRIMARY} onClick={() => setConfirming(true)}>
+          <button ref={turnOnRef} type="button" disabled={busy || !canTurnOn} className={PRIMARY} onClick={() => setConfirming(true)}>
             {t('adminSignIn.reqTurnOn')}
           </button>
           {!canTurnOn && why ? <span className="text-sm text-ink-1">{why}</span> : null}

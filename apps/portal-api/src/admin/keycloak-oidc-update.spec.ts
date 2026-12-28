@@ -42,31 +42,141 @@ describe('KeycloakAdminService.updateOidcProvider', () => {
     expect(body.config).toMatchObject({ clientId: 'c2', clientSecret: 'fresh' });
   });
 
-  it('moves the issuer, the signing keys and the sign-out address with a changed Microsoft tenant', async () => {
-    const old = 'https://login.microsoftonline.com/old-tenant';
-    const next = 'https://login.microsoftonline.com/new-tenant';
+  const NEW = '11111111-2222-4333-8444-555555555555';
+  const OLD = '99999999-2222-4333-8444-555555555555';
+  const found = {
+    tenantId: NEW,
+    authorizationUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/authorize`,
+    tokenUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/token`,
+    issuer: `https://login.microsoftonline.com/${NEW}/v2.0`,
+    jwksUrl: `https://login.microsoftonline.com/${NEW}/discovery/v2.0/keys`,
+    logoutUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/logout`,
+  };
+  const oldRow = () =>
+    ({
+      clientId: 'c1',
+      clientSecret: '**********',
+      authorizationUrl: `https://login.microsoftonline.com/${OLD}/oauth2/v2.0/authorize`,
+      tokenUrl: `https://login.microsoftonline.com/${OLD}/oauth2/v2.0/token`,
+      issuer: `https://sts.windows.net/${OLD}/`,
+      jwksUrl: `https://login.microsoftonline.com/${OLD}/discovery/v2.0/keys`,
+      logoutUrl: `https://login.microsoftonline.com/${OLD}/oauth2/v2.0/logout`,
+      userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+    }) as never;
+
+  it('takes every address from the new tenant\'s own discovery document and tries the secret there', async () => {
+    row.config = oldRow();
+    const { svc, calls } = build();
+    const readEndpoints = jest.fn(async () => found);
+    const assertSecret = jest.fn(async () => undefined);
+    svc.microsoft = { readEndpoints, assertSecret };
+    // The admin typed a domain name; the server asks Microsoft and gets the real ID.
+    await svc.updateOidcProvider('microsoft', {
+      authorizationUrl: 'https://login.microsoftonline.com/contoso.com/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/contoso.com/oauth2/v2.0/token',
+      clientSecret: 'fresh',
+    });
+    expect(readEndpoints).toHaveBeenCalledWith('contoso.com');
+    expect(assertSecret).toHaveBeenCalledWith(found.tokenUrl, 'c1', 'fresh');
+    const cfg = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config;
+    expect(cfg).toMatchObject({
+      authorizationUrl: found.authorizationUrl,
+      tokenUrl: found.tokenUrl,
+      issuer: found.issuer,
+      jwksUrl: found.jwksUrl,
+      logoutUrl: found.logoutUrl,
+      userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+      clientSecret: 'fresh',
+    });
+  });
+
+  it('saves nothing when Microsoft cannot be read or rejects the secret', async () => {
+    for (const fail of ['read', 'secret'] as const) {
+      row.config = oldRow();
+      const { svc, calls } = build();
+      svc.microsoft = {
+        readEndpoints: jest.fn(async () => {
+          if (fail === 'read') throw new BadRequestException('Microsoft does not know that tenant.');
+          return found;
+        }),
+        assertSecret: jest.fn(async () => {
+          throw new BadRequestException('Microsoft does not accept that client secret for this tenant.');
+        }),
+      };
+      await expect(
+        svc.updateOidcProvider('microsoft', {
+          authorizationUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/authorize`,
+          tokenUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/token`,
+          clientSecret: 'fresh',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    }
+  });
+
+  it('refuses a change to only one of the two addresses when it makes them name different tenants', async () => {
+    row.config = oldRow();
+    const { svc, calls } = build();
+    svc.microsoft = { readEndpoints: jest.fn(async () => found), assertSecret: jest.fn(async () => undefined) };
+    await expect(
+      svc.updateOidcProvider('microsoft', {
+        authorizationUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/authorize`,
+      }),
+    ).rejects.toThrow(/different Microsoft tenants/);
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('refuses the any-account tenants and mismatched tenants, but not an edit that leaves the addresses alone', async () => {
+    for (const t of ['common', 'organizations', 'consumers']) {
+      row.config = oldRow();
+      const { svc, calls } = build();
+      await expect(
+        svc.updateOidcProvider('microsoft', {
+          authorizationUrl: `https://login.microsoftonline.com/${t}/oauth2/v2.0/authorize`,
+          tokenUrl: `https://login.microsoftonline.com/${t}/oauth2/v2.0/token`,
+          clientSecret: 'fresh',
+        }),
+      ).rejects.toThrow(/own directory/);
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    }
+    row.config = oldRow();
+    let b = build();
+    await expect(
+      b.svc.updateOidcProvider('microsoft', {
+        authorizationUrl: `https://login.microsoftonline.com/${OLD}/oauth2/v2.0/authorize`,
+        tokenUrl: `https://login.microsoftonline.com/${NEW}/oauth2/v2.0/token`,
+        clientSecret: 'fresh',
+      }),
+    ).rejects.toThrow(/different Microsoft tenants/);
+    // A method saved with "common" earlier still takes a name change.
     row.config = {
       clientId: 'c1',
       clientSecret: '**********',
-      authorizationUrl: `${old}/oauth2/v2.0/authorize`,
-      tokenUrl: `${old}/oauth2/v2.0/token`,
-      issuer: `${old}/v2.0`,
-      jwksUrl: `${old}/discovery/v2.0/keys`,
-      logoutUrl: `${old}/oauth2/v2.0/logout`,
-      userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+      authorizationUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
     } as never;
-    const { svc, calls } = build();
-    await svc.updateOidcProvider('microsoft', {
-      authorizationUrl: `${next}/oauth2/v2.0/authorize`,
-      tokenUrl: `${next}/oauth2/v2.0/token`,
-      clientSecret: 'fresh',
+    b = build();
+    await b.svc.updateOidcProvider('microsoft', {
+      displayName: 'Work',
+      authorizationUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
     });
-    const cfg = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config;
-    expect(cfg.issuer).toBe(`${next}/v2.0`);
-    expect(cfg.jwksUrl).toBe(`${next}/discovery/v2.0/keys`);
-    expect(cfg.logoutUrl).toBe(`${next}/oauth2/v2.0/logout`);
-    expect(cfg.userInfoUrl).toBe('https://graph.microsoft.com/oidc/userinfo');
-    expect(cfg.clientSecret).toBe('fresh');
+    expect(b.calls.some((c) => c.method === 'PUT')).toBe(true);
+  });
+
+  it('puts the method back when the role for new people cannot be saved', async () => {
+    row.config = oldRow();
+    const { svc, calls } = build();
+    const good = globalThis.fetch as unknown as jest.Mock;
+    const orig = good.getMockImplementation()!;
+    good.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/mappers')) return new Response('nope', { status: 500 });
+      return orig(url, init);
+    });
+    await expect(svc.updateOidcProvider('microsoft', { displayName: 'Work', defaultRole: 'contributor' })).rejects.toThrow();
+    const puts = calls.filter((c) => c.method === 'PUT');
+    expect(puts).toHaveLength(2);
+    expect(JSON.parse(puts[1]!.body!).config.clientId).toBe('c1');
   });
 
   it('leaves the other addresses alone when the tenant does not change', async () => {

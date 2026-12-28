@@ -12,6 +12,7 @@ import {
 } from './jwt-allowed-azp.js';
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
 import { ProviderOnlyService } from './provider-only.service.js';
+import { noteAcceptedSignIn } from './accepted-sign-in.js';
 
 /**
  * Validates Keycloak-issued JWTs against the realm's JWKS endpoint.
@@ -76,6 +77,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
     const at = typeof payload.auth_time === 'number' ? payload.auth_time : typeof payload.iat === 'number' ? payload.iat : null;
+    // Past every check above: the portal accepted this sign-in through the method.
+    noteAcceptedSignIn(via, at);
     return { ...user, signedInVia: via, signedInAt: at };
   }
 }

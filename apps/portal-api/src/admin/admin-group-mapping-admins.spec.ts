@@ -65,7 +65,7 @@ describe('group mapping: who gains and who loses admin', () => {
       { username: 'ann', fullName: 'ANN', status: 'keeps', groups: ['gis-admins'] },
       { username: 'bg', fullName: 'BG', status: 'keeps', groups: [] },
     ]);
-    expect(out.adminImpact).toEqual([{ username: 'me', fullName: 'ME' }]);
+    expect(out.adminImpact).toEqual([{ username: 'me', fullName: 'ME', isYou: true }]);
     expect(out.includesYou).toBe(true);
   });
 
@@ -92,7 +92,7 @@ describe('group mapping: who gains and who loses admin', () => {
 
   it('turning the mapping off lowers a group-made admin: listed, needs confirmation', async () => {
     const out = await ctrl.previewGroupMappingOff(me, 'entra');
-    expect(out.adminImpact).toEqual([{ username: 'ann', fullName: 'ANN' }]);
+    expect(out.adminImpact).toEqual([{ username: 'ann', fullName: 'ANN', isYou: false }]);
     await expect(ctrl.removeGroupMapping(me, 'entra')).rejects.toMatchObject({ response: { code: 'admin_change_needs_confirm' } });
     await expect(ctrl.removeGroupMapping(me, 'entra', 'true')).resolves.toEqual({ ok: true });
   });

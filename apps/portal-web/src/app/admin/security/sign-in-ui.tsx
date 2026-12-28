@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
 /** Shared field style for this page. */
@@ -27,7 +27,11 @@ export function Badge({ tone = 'plain', children }: { tone?: Tone; children: Rea
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>;
 }
 
-/** A boxed message. `bad` and `warn` are announced to screen readers. */
+/**
+ * A boxed message. A `bad` notice is announced at once (an error after an
+ * action); the rest are polite status text, so a note that is simply on the
+ * page is not read out again and again.
+ */
 export function Notice({ tone = 'plain', children }: { tone?: Tone; children: ReactNode }) {
   const cls =
     tone === 'ok'
@@ -38,10 +42,19 @@ export function Notice({ tone = 'plain', children }: { tone?: Tone; children: Re
           ? 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950'
           : 'border-border bg-surface-1';
   return (
-    <div role={tone === 'bad' || tone === 'warn' ? 'alert' : 'status'} className={`mt-3 rounded-md border px-3 py-2 text-sm text-ink-0 ${cls}`}>
+    <div role={tone === 'bad' ? 'alert' : 'status'} className={`mt-3 rounded-md border px-3 py-2 text-sm text-ink-0 ${cls}`}>
       {children}
     </div>
   );
+}
+
+/** Move keyboard focus to an element when it appears, so a screen reader starts at the new content. */
+export function useFocusOnMount<T extends HTMLElement>(): RefObject<T | null> {
+  const ref = useRef<T | null>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return ref;
 }
 
 /** A saved setting as plain text: a small label and its value. */
@@ -81,29 +94,40 @@ export function StepCard({
 export function CopyField({ value, label }: { value: string; label?: string }) {
   const t = useT();
   const [done, setDone] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  function copy() {
+    const ok = () => {
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    };
+    // The clipboard is missing on plain http pages: select the text so Ctrl+C works.
+    if (!navigator.clipboard) {
+      input.current?.select();
+      return;
+    }
+    void navigator.clipboard.writeText(value).then(ok, () => input.current?.select());
+  }
   return (
     <div>
       {label ? <span className="block text-sm font-medium text-ink-0">{label}</span> : null}
       <div className="mt-1 flex gap-2">
-        <input readOnly value={value} aria-label={label} className={`${FIELD} mt-0 font-mono text-xs`} onFocus={(e) => e.currentTarget.select()} />
-        <button
-          type="button"
-          className={SECONDARY}
-          onClick={() => {
-            void navigator.clipboard?.writeText(value).then(() => {
-              setDone(true);
-              setTimeout(() => setDone(false), 1500);
-            });
-          }}
-        >
+        <input ref={input} readOnly value={value} aria-label={label} className={`${FIELD} mt-0 font-mono text-xs`} onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className={SECONDARY} onClick={copy}>
           {done ? t('adminSignIn.copied') : t('adminSignIn.copy')}
         </button>
+        <span role="status" className="sr-only">
+          {done ? t('adminSignIn.copied') : ''}
+        </span>
       </div>
     </div>
   );
 }
 
-/** A labelled input with an optional hint underneath. */
+/**
+ * A labelled input with an optional hint underneath. The hint is tied to the
+ * field with aria-describedby, so it is read as a description and does not
+ * become part of the field's name.
+ */
 export function Labeled({
   label,
   hint,
@@ -113,12 +137,32 @@ export function Labeled({
   hint?: string | undefined;
   children: ReactNode;
 }) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  if (!isValidElement(children)) {
+    return (
+      <label className="mt-4 block text-sm font-medium text-ink-0">
+        {label}
+        {hint ? <span className="mt-0.5 block text-xs font-normal text-ink-1">{hint}</span> : null}
+        {children}
+      </label>
+    );
+  }
   return (
-    <label className="mt-4 block text-sm font-medium text-ink-0">
-      {label}
-      {hint ? <span className="mt-0.5 block text-xs font-normal text-ink-1">{hint}</span> : null}
-      {children}
-    </label>
+    <div className="mt-4">
+      <label htmlFor={id} className="block text-sm font-medium text-ink-0">
+        {label}
+      </label>
+      {hint ? (
+        <span id={hintId} className="mt-0.5 block text-xs font-normal text-ink-1">
+          {hint}
+        </span>
+      ) : null}
+      {cloneElement(children as ReactElement<Record<string, unknown>>, {
+        id,
+        ...(hint ? { 'aria-describedby': hintId } : {}),
+      })}
+    </div>
   );
 }
 

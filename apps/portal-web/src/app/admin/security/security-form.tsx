@@ -21,6 +21,10 @@ export interface SecurityState {
     identityChangedAt?: string | null;
     /** This admin signed in through it after its last change (or it never changed). */
     testedThisSession?: boolean;
+    /** The portal accepted a sign-in through it with the settings in place now. */
+    tested?: boolean;
+    /** Saved with a Microsoft tenant that lets anyone with a Microsoft account in. */
+    anyTenant?: string | null;
   }>;
   mfaRequired: boolean;
   providerOnly?: ProviderOnlyState;
@@ -44,6 +48,14 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
   // Per method: how many people have signed in through it (null until known).
   const [linked, setLinked] = useState<Record<string, number | null>>({});
   const [addMenu, setAddMenu] = useState(false);
+  // After going back to the list, focus goes to the button that opened the method.
+  const [focusAfter, setFocusAfter] = useState<string | null>(null);
+  useEffect(() => {
+    if (view.kind === 'list' && focusAfter) {
+      document.getElementById(focusAfter)?.focus();
+      setFocusAfter(null);
+    }
+  }, [view, focusAfter]);
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
   const [seen, setSeen] = useState<Record<string, Array<{ id: string; label: string | null }>>>({});
@@ -74,15 +86,13 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
     };
   }, [aliases]);
 
+  // Tested means the portal accepted a sign-in through the method with the settings in place
+  // now. The server keeps that record (and the time of the last change to the client ID,
+  // addresses or secret), so it holds for every admin and across visits.
   const tested: Record<string, boolean> = {};
-  // After a change to its client ID, addresses or secret only a sign-in made since then
-  // proves it, so people who signed in before no longer count. The server keeps the time.
-  for (const p of state.providers) {
-    tested[p.alias] = p.identityChangedAt
-      ? p.testedThisSession === true
-      : signedInVia === p.alias || (linked[p.alias] ?? 0) > 0;
-  }
+  for (const p of state.providers) tested[p.alias] = p.tested === true || p.testedThisSession === true;
   const anyTested = state.providers.some((p) => tested[p.alias]);
+  const testedByYou = state.providers.some((p) => tested[p.alias] && p.testedThisSession === true && signedInVia === p.alias);
   const anyRoles = state.providers.some((p) => p.groupMapping);
   const has = state.providers.length > 0;
 
@@ -121,7 +131,12 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
         alias={alias}
         issuer={issuer}
         required={required === alias}
-        onBack={() => setView({ kind: 'list' })}
+        linkedCount={linked[alias] ?? null}
+        signedInVia={signedInVia}
+        onBack={() => {
+          setFocusAfter(`open-${alias}`);
+          setView({ kind: 'list' });
+        }}
         onChanged={(d) => {
           setState((prev) => ({
             ...prev,
@@ -156,19 +171,30 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                 <b className="text-sm text-ink-0">{p.displayName}</b>
                 {p.domain ? <span className="ml-2 text-xs text-ink-1">{p.domain}</span> : null}
                 <div className="text-xs text-ink-1">
-                  {tested[p.alias] ? t('adminSignIn.listTested') : t('adminSignIn.listNotTested')}
+                  {tested[p.alias]
+                    ? p.testedThisSession === true && signedInVia === p.alias
+                      ? t('adminSignIn.listTested')
+                      : t('adminSignIn.listTestedSomeone')
+                    : t('adminSignIn.listNotTested')}
                 </div>
               </div>
               {required === p.alias ? <Badge tone="ok">{t('adminSignIn.badgeRequired')}</Badge> : null}
               <Badge tone={tested[p.alias] ? 'ok' : 'warn'}>
                 {tested[p.alias] ? t('adminSignIn.badgeWorking') : t('adminSignIn.badgeNotTested')}
               </Badge>
-              <button type="button" className={SECONDARY} onClick={() => setView({ kind: 'detail', alias: p.alias })}>
+              <button id={`open-${p.alias}`} type="button" className={SECONDARY} onClick={() => setView({ kind: 'detail', alias: p.alias })}>
                 {t('adminSignIn.viewEdit')}
               </button>
             </li>
           ))}
         </ul>
+        {state.providers
+          .filter((p) => p.anyTenant)
+          .map((p) => (
+            <Notice key={p.alias} tone="bad">
+              {t('adminSignIn.anyTenantWarn', { tenant: p.anyTenant ?? '' })}
+            </Notice>
+          ))}
         {!has ? (
           <p className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={PRIMARY} onClick={() => setView({ kind: 'add', type: 'entra' })}>
@@ -217,6 +243,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
           <li key={s.id}>
             <a
               href={`#${s.id}`}
+              aria-current={s.now ? 'step' : undefined}
               className={`block h-full rounded-lg border px-3 py-2 text-sm ${s.now ? 'border-accent' : 'border-border'} bg-surface-0`}
             >
               <span
@@ -255,7 +282,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
           <p className="text-sm text-ink-1">{t('adminSignIn.addFirstHint')}</p>
         ) : anyTested ? (
           <>
-            <Notice tone="ok">{t('adminSignIn.testedOk')}</Notice>
+            <Notice tone="ok">{testedByYou ? t('adminSignIn.testedOk') : t('adminSignIn.testedOkSomeone')}</Notice>
             {required === null ? <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.testedOthers')}</p> : null}
           </>
         ) : (
@@ -269,6 +296,8 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
         )}
       </StepCard>
 
+      {/* Asking for a test before roles is only guidance in this page. The server does not require it:
+          the group mapping save has its own admin checks (who would lose or gain admin, and never zero admins). */}
       <StepCard id="step-roles" title={`3. ${steps[2]!.title}`} badge={<Badge>{t('adminSignIn.optional')}</Badge>}>
         {!has || !anyTested ? (
           <p className="text-sm text-ink-1">{t('adminSignIn.rolesLater')}</p>

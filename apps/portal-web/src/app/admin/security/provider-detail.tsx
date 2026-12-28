@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
-import { CopyField, DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, redirectAddress } from './sign-in-ui';
+import { CopyField, DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, redirectAddress, useFocusOnMount } from './sign-in-ui';
 
 const ENTRA_URL = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\/oauth2\/v2\.0\/(authorize|token)$/;
 const NOT_A_TENANT = ['common', 'organizations', 'consumers'];
@@ -18,6 +18,8 @@ interface Detail {
   tokenUrl: string;
   defaultRole: 'viewer' | 'contributor';
   secretSet: boolean;
+  /** Saved with a Microsoft tenant that lets anyone with a Microsoft account in. */
+  anyTenant?: string | null;
 }
 
 /**
@@ -30,6 +32,8 @@ export function ProviderDetail({
   alias,
   issuer,
   required,
+  linkedCount,
+  signedInVia,
   onBack,
   onChanged,
   onRemoved,
@@ -38,6 +42,10 @@ export function ProviderDetail({
   issuer: string;
   /** Everyone must use this method, so identity fields are locked and it cannot be removed. */
   required: boolean;
+  /** How many people have signed in with it, when known. */
+  linkedCount: number | null;
+  /** The method this admin's own session came through. */
+  signedInVia: string | null;
   onBack: () => void;
   /** `identityChanged`: the client ID or an address changed, so the method needs testing again. */
   onChanged: (d: { displayName: string; domain: string | null; identityChanged: boolean }) => void;
@@ -56,18 +64,29 @@ export function ProviderDetail({
   const [removing, setRemoving] = useState(false);
   const [typed, setTyped] = useState('');
 
+  const headingRef = useFocusOnMount<HTMLHeadingElement>();
+  const removeRef = useRef<HTMLButtonElement>(null);
+  const typedRef = useRef<HTMLInputElement>(null);
+  const wasRemoving = useRef(false);
+  useEffect(() => {
+    if (removing) typedRef.current?.focus();
+    else if (wasRemoving.current) removeRef.current?.focus();
+    wasRemoving.current = removing;
+  }, [removing]);
+
+  /** Read what is really saved, for the first view and after a save that failed part way. */
+  async function load(): Promise<boolean> {
+    const d = await fetch(base)
+      .then((r) => (r.ok ? (r.json() as Promise<Detail>) : null))
+      .catch(() => null);
+    if (!d) return false;
+    setSaved(d);
+    setDraft(d);
+    return true;
+  }
   useEffect(() => {
     let live = true;
-    void fetch(base)
-      .then((r) => (r.ok ? (r.json() as Promise<Detail>) : null))
-      .then((d) => {
-        if (!live) return;
-        if (d) {
-          setSaved(d);
-          setDraft(d);
-        } else setError(t('adminSignIn.errLoadOne'));
-      })
-      .catch(() => live && setError(t('adminSignIn.errLoadOne')));
+    void load().then((ok) => live && !ok && setError(t('adminSignIn.errLoadOne')));
     return () => {
       live = false;
     };
@@ -131,6 +150,8 @@ export function ProviderDetail({
     if (!res || !res.ok) {
       const j = (await res?.json().catch(() => null)) as { message?: unknown } | null;
       setError(typeof j?.message === 'string' ? j.message : t('adminSignIn.errSave'));
+      // A failure part way through can leave some of it saved: show what the server holds now.
+      void load();
       return;
     }
     const d = (await res.json()) as Detail;
@@ -163,8 +184,9 @@ export function ProviderDetail({
       <button type="button" className="text-sm text-accent underline" onClick={onBack}>
         {t('adminSignIn.backToMethods')}
       </button>
-      <h3 className="mt-2 text-base font-semibold text-ink-0">{saved.displayName}</h3>
+      <h3 ref={headingRef} tabIndex={-1} className="mt-2 text-base font-semibold text-ink-0">{saved.displayName}</h3>
       {message ? <Notice tone="ok">{message}</Notice> : null}
+      {saved.anyTenant ? <Notice tone="bad">{t('adminSignIn.anyTenantWarn', { tenant: saved.anyTenant })}</Notice> : null}
       {required ? <Notice tone="warn">{t('adminSignIn.lockedNote')}</Notice> : null}
 
       <div className="mt-3">
@@ -257,7 +279,8 @@ export function ProviderDetail({
           <input
             className={FIELD}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
+            aria-label={t('adminSignIn.secretNewPlaceholder')}
             placeholder={t('adminSignIn.secretNewPlaceholder')}
             value={newSecret}
             onChange={(e) => setNewSecret(e.target.value)}
@@ -300,12 +323,14 @@ export function ProviderDetail({
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeBody', { name: saved.displayName })}</p>
+      {linkedCount !== null && linkedCount > 0 ? <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeLinked', { count: linkedCount })}</p> : null}
+      {signedInVia === alias ? <p className="mt-1 text-sm font-medium text-ink-0">{t('adminSignIn.removeYours')}</p> : null}
       {required ? (
         <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.removeBlocked')}</p>
       ) : removing ? (
         <div className="mt-2 rounded-md border border-red-300 p-3">
           <p className="text-sm text-ink-0">{t('adminSignIn.removeType', { name: saved.displayName })}</p>
-          <input className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t('adminSignIn.removeType', { name: saved.displayName })} />
+          <input ref={typedRef} className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t('adminSignIn.removeType', { name: saved.displayName })} />
           <div className="mt-2 flex gap-2">
             <button type="button" className={DANGER} disabled={busy || typed.trim() !== saved.displayName} onClick={() => void remove()}>
               {t('adminSignIn.removeConfirm')}
@@ -316,7 +341,7 @@ export function ProviderDetail({
           </div>
         </div>
       ) : (
-        <button type="button" className={`${DANGER} mt-2`} onClick={() => setRemoving(true)}>
+        <button ref={removeRef} type="button" className={`${DANGER} mt-2`} onClick={() => setRemoving(true)}>
           {t('adminSignIn.removeButton', { name: saved.displayName })}
         </button>
       )}

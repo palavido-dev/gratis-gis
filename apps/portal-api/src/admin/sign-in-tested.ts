@@ -20,3 +20,17 @@ export function signedInAfterChange(
   if (typeof user.signedInAt !== 'number') return false;
   return user.signedInAt * 1000 >= changed;
 }
+
+/**
+ * Whether the portal has accepted a sign-in through the method with its
+ * present settings: one is recorded, and it is not older than the last change
+ * to the client ID, addresses or secret.
+ */
+export function acceptedSinceChange(acceptedAt: string | null | undefined, identityChangedAt: string | null | undefined): boolean {
+  if (!acceptedAt) return false;
+  const accepted = Date.parse(acceptedAt);
+  if (Number.isNaN(accepted)) return false;
+  if (!identityChangedAt) return true;
+  const changed = Date.parse(identityChangedAt);
+  return !Number.isNaN(changed) && accepted >= changed;
+}

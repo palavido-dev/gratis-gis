@@ -172,7 +172,7 @@ export function ProviderAdd({
         <input className={FIELD} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
       </Labeled>
       <Labeled label={t('adminSignIn.secretLabel')} hint={t('adminSignIn.secretHint')}>
-        <input className={FIELD} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
+        <input className={FIELD} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" />
       </Labeled>
       <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.nameHint')}>
         <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
