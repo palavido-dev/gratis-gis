@@ -103,3 +103,23 @@ export function parentClipFingerprint(parentIds: readonly string[]): string {
   const sorted = [...parentIds].map((i) => i.toLowerCase()).sort();
   return createHash('sha256').update(sorted.join('\n')).digest('hex').slice(0, 16);
 }
+
+/**
+ * A fingerprint of what this person may read of a layer: the share's area limit, whether they see only their own rows
+ * (and whose), and the parents an area-limited table is read through. A delta only reports rows that CHANGED, so a row
+ * that left the person's reach (an area tightened, own-rows-only switched on, the share narrowed) never comes back as a
+ * delete. A client that keeps a copy asks for this value (`?access=fingerprint`), stores it with its cursor, and reads
+ * the layer whole when it differs. Nothing else goes in: a change to anything else must not force a full read.
+ */
+export function accessFingerprint(scope: {
+  geoLimit?: unknown;
+  ownRowsUserId?: string;
+  parentIds?: readonly string[];
+}): string {
+  const parts = [
+    scope.geoLimit === undefined ? '' : JSON.stringify(scope.geoLimit),
+    scope.ownRowsUserId === undefined ? 'all' : `own:${scope.ownRowsUserId.toLowerCase()}`,
+    scope.parentIds === undefined ? '' : parentClipFingerprint(scope.parentIds),
+  ];
+  return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
+}

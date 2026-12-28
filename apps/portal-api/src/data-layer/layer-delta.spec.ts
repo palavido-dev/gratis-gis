@@ -2,6 +2,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import {
+  accessFingerprint,
   parseDeltaAfterParam,
   parseDeltaBboxParam,
   parseDeltaLimit,
@@ -81,4 +82,18 @@ describe('parseDeltaBboxParam', () => {
       expect(() => parseDeltaBboxParam(raw)).toThrow(BadRequestException);
     },
   );
+});
+
+describe('accessFingerprint', () => {
+  const area = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+  it('is stable for the same reach and moves when the reach narrows', () => {
+    const open = accessFingerprint({});
+    expect(accessFingerprint({})).toBe(open);
+    expect(accessFingerprint({ geoLimit: area })).not.toBe(open);
+    expect(accessFingerprint({ ownRowsUserId: 'U1' })).not.toBe(open);
+    expect(accessFingerprint({ ownRowsUserId: 'u1' })).toBe(accessFingerprint({ ownRowsUserId: 'U1' }));
+    expect(accessFingerprint({ ownRowsUserId: 'u2' })).not.toBe(accessFingerprint({ ownRowsUserId: 'u1' }));
+    expect(accessFingerprint({ parentIds: ['a'] })).not.toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
+    expect(accessFingerprint({ parentIds: ['b', 'a'] })).toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
+  });
 });

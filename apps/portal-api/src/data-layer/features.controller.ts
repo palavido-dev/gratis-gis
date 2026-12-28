@@ -116,6 +116,7 @@ import {
   parseDeltaBboxParam,
   parseDeltaLimit,
   parseSinceParam,
+  accessFingerprint,
 } from './layer-delta.js';
 import {
   featureStreamBudget,
@@ -1648,6 +1649,7 @@ export class DataLayerFeaturesController {
     @Query('limit') limitParam?: string,
     @Query('after') afterParam?: string,
     @Query('bbox') bboxParam?: string,
+    @Query('access') accessParam?: string,
   ) {
     const since = parseSinceParam(sinceParam);
     const limit = parseDeltaLimit(limitParam);
@@ -1674,6 +1676,16 @@ export class DataLayerFeaturesController {
         : {}),
       ...(isTable ? { isTable: true } : {}),
       ...(parentClip ? { parentFkAnyFilter: parentClip } : {}),
+      // Asked for by a client that keeps a copy of a layer it reads by its own access (see accessFingerprint).
+      ...(accessParam === 'fingerprint'
+        ? {
+            accessFingerprint: accessFingerprint({
+              ...(geoLimit ? { geoLimit } : {}),
+              ...(rowScope === 'own' ? { ownRowsUserId: user.id } : {}),
+              ...(parentClip ? { parentIds: parentClip.parentIds } : {}),
+            }),
+          }
+        : {}),
     });
   }
 
