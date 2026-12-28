@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { DEFAULT_MAP } from '@gratis-gis/shared-types';
 import { shouldZoomToFirstLayer } from './auto-zoom';
 
