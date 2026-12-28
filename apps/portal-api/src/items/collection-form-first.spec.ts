@@ -14,6 +14,7 @@ const WIZARD_DATA = {
   entry: 'form',
   targets: [{ dataLayerId: LAYER, layerKey: 'submissions' }],
   formBindings: { submissions: { formItemId: FORM } },
+  layerForms: { [`${LAYER}|submissions`]: { formItemId: FORM } },
 };
 
 describe('a collection created from the New collection page with a form', () => {

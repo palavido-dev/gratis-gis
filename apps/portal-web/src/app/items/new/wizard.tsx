@@ -86,6 +86,7 @@ import { ThumbnailDesigner } from '@/components/thumbnail-designer';
 import { parseApiError } from '@/lib/api-error';
 import { formatBytes } from '@/lib/format-bytes';
 import { presignErrorText, presignUpload } from '@/lib/presign-upload';
+import { formFirstCollectionData } from './data-collection-form-data';
 import type { ThumbnailDesign } from '@gratis-gis/shared-types';
 import {
   describeArcgisService,
@@ -1420,19 +1421,7 @@ export function NewItemWizard({
           setError(t('dataCollectionForm.pickForm'));
           return;
         }
-        const dc: DataCollectionData = {
-          version: 1,
-          entry: 'form',
-          targets: [
-            {
-              dataLayerId: dataCollectionForm.dataLayerId,
-              layerKey: dataCollectionForm.layerKey,
-            },
-          ],
-          formBindings: {
-            [dataCollectionForm.layerKey]: { formItemId: dataCollectionForm.formId },
-          },
-        };
+        const dc: DataCollectionData = formFirstCollectionData(dataCollectionForm);
         data = dc;
       } else if (dataCollectionMode === 'form') {
         if (dataCollectionTargets.length === 0) {
