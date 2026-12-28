@@ -138,7 +138,8 @@ python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "the upgrade ste
 python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" --check >/dev/null || fail "after the upgrade step the check still reports something missing"
 python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "running the upgrade step twice failed"
 default_role="$(kcadm get realms/gratis-gis | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["defaultRole"]["name"])')"
-kcadm get "roles/${default_role}/composites" -r gratis-gis | grep -q '"read-token"' \
+composites="$(kcadm get "roles/${default_role}/composites" -r gratis-gis)"
+grep -q '"read-token"' <<<"$composites" \
   || fail "the realm's default role does not hold read-token after the upgrade step"
 
 echo "keycloak disabled user text, ended offline sessions and the read-token role: passed"
