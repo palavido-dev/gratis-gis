@@ -50,14 +50,16 @@ struct TapScreen: View {
                 VStack(spacing: Spacing.s12) {
                     ForEach(model.buttons) { b in
                         Button { model.tap(b) } label: {
-                            Text(verbatim: b.label)
-                                .font(.title2.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: b.large ? 144 : 72)
+                            VStack(spacing: Spacing.s4) {
+                                Text(verbatim: b.label).font(.title2.weight(.semibold))
+                                if model.noAdd.contains(b.id) { Text("tap_no_add").font(FieldFont.body) }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: b.large ? 144 : 72)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Self.color(b.color))
                         .foregroundStyle(Self.textColor(b.color))
-                        .disabled(model.busy || model.confirming != nil)
+                        .disabled(model.busy || model.confirming != nil || model.noAdd.contains(b.id))
                         .accessibilityIdentifier("tap.button.\(b.id)")
                     }
                 }

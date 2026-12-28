@@ -3214,6 +3214,7 @@ export const en = {
       // "Not downloaded: ..." list a collector reads before leaving
       // signal. They are phrased to work in both.
       layerHttpError: '{layer} failed with HTTP {status}',
+      layerGone: '{layer} is no longer available to you, so its records were removed from this device',
       layerMalformed: '{layer} sent a malformed response',
       layerOutOfSpace: '{layer} ran out of storage space',
       layerFailed: '{layer} failed: {error}',

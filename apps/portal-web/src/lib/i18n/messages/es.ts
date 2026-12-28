@@ -2999,6 +2999,7 @@ export const es: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# entidad guardada} other {# entidades guardadas}} en caché',
       layerHttpError: '{layer} falló con HTTP {status}',
+      layerGone: '{layer} ya no está disponible para usted, así que sus registros se quitaron de este dispositivo',
       layerMalformed: '{layer} envió una respuesta malformada',
       layerOutOfSpace: '{layer} se quedó sin espacio de almacenamiento',
       layerFailed: '{layer} falló: {error}',
