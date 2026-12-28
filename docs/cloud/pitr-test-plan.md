@@ -304,11 +304,15 @@ A drill that has not passed in 35 days is an alert (RB-24).
 
 ## E. Results
 
-### Azure drill (not run yet)
+### Azure drill (partly run)
 
-Run in a real Azure subscription, after the Azure guide's template has
-made the VM, the storage account and the role assignment. Record each
-result in the table below with the part name "E-Azure".
+On 2026-12-23 the database backup with the VM's identity, the backup role's
+limits, the file copy and a file restore, and a restore to a chosen minute
+into a scratch directory (the same `pgbackrest --type=time restore` command
+the runbook uses, not the runbook's part B itself) were run on Azure. The
+records are in [../testing/azure-tests.md](../testing/azure-tests.md). Not
+run: items 2, 3 and 5 below, losing the data disk (part B2), and the restore
+onto a second VM from the template.
 
 1. **Managed identity.** In `infra/.env.pitr` set
    `PGBACKREST_REPO1_AZURE_KEY_TYPE=auto`, run `pitr-setup.sh`. Pass:

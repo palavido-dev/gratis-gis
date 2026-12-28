@@ -139,6 +139,9 @@ Start here:
 - [docs/deployment.md](./docs/deployment.md) — install and operate
 - [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
 - [docs/sign-in-providers.md](./docs/sign-in-providers.md): sign in with Authentik, Entra, Okta, Google, Authelia or another Keycloak
+- [docs/README.md](./docs/README.md): index for reviewers: the Azure guide, test records and what is not tested, security documents, automated checks
+- [docs/cloud/azure.md](./docs/cloud/azure.md): run it on Azure, with Microsoft Entra ID sign-in
+- [docs/testing/README.md](./docs/testing/README.md): what has been tested, on which version, and [what has not](./docs/testing/not-tested.md)
 - [docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md): how AI is used to build GratisGIS
 
 Deeper references live under [`docs/`](./docs/) (architecture, data

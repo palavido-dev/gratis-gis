@@ -1,17 +1,24 @@
 # Running GratisGIS on Azure
 
-> **Status.** The template was deployed to a real subscription on
-> 2026-12-23 and again with a managed database on 2026-12-24. Passed on
-> Azure: first boot, install, reboot and cold-start recovery, Key Vault
-> seeding and an outage fallback, the metadata guard, the database backup to
-> Blob with the VM's identity, the file copy and its restore drill, the VM
-> backup, locks, log shipping and a point-in-time restore of the database.
-> Not yet run on Azure: restoring after losing the whole VM (a rebuild on
-> a new VM from the backups), a real Entra sign-in, a connection through Bastion,
-> alert email delivery, a full day of log volume, and the optional settings in
-> [azure-hardening.md](azure-hardening.md). Those sections still say "Check on
-> first deploy". The template is not in release 2.6.2 or earlier, so use a
-> commit of `main` until the first release that carries it.
+> **Status.** The template was deployed to a real subscription three times
+> (2026-12-23 for the single VM install, 2026-12-23 and 24 with a managed
+> database, 2026-12-27 for a Microsoft Entra sign-in test). Passed on Azure:
+> first boot, install, reboot and cold-start recovery, Key Vault seeding and
+> an outage fallback, the metadata guard, the database backup to Blob with the
+> VM's identity, the file copy and its restore drill, the VM backup, locks,
+> log shipping, a point-in-time restore of the database, and the managed
+> database path (setup, migrations, restore, failed upgrade and rollback).
+> The records, with the version each ran on, are in
+> [../testing/azure-tests.md](../testing/azure-tests.md).
+>
+> Not yet run on Azure: restoring after losing the whole VM (a rebuild on a
+> new VM from the backups), a connection through Bastion, alert email
+> delivery, a full day of log volume, the optional settings in
+> [azure-hardening.md](azure-hardening.md), and the provider account check
+> with a real Entra account (see "Connect Microsoft Entra ID sign-in"). Those
+> sections still say "Check on first deploy". The template is not in release
+> 2.6.3 or earlier, so use a release that lists it in the changelog, or a
+> commit of `main`.
 
 This is Azure support for self-hosted installs. It is the normal
 GratisGIS stack (Docker Compose on one Linux VM, see
@@ -22,6 +29,40 @@ Nothing in the application changes: the same images, the same
 
 The template is `infra/azure/main.bicep`. The example parameters are in
 `infra/azure/main.parameters.example.json`.
+
+## The path, start to finish
+
+Read this list once, then follow each link in order. Each step names where
+the details are.
+
+1. **Decide.** Where the database runs (on the VM, or a managed Azure
+   Database for PostgreSQL server) and which sign-in provider people use.
+   [Choose where the database runs](#choose-where-the-database-runs).
+2. **Prepare.** Subscription rights, the Azure CLI, an SSH key, three DNS
+   names, and a VM size and region that your subscription allows.
+   [Before you deploy](#before-you-deploy).
+3. **Deploy the template.** [Deploy](#deploy).
+4. **Point the three DNS names at the public IP,** and wait until they
+   resolve. [Certificates and DNS](#certificates-and-dns).
+5. **Install GratisGIS** from Bastion. [Install GratisGIS](#install-gratisgis).
+6. **Seed Key Vault** so the install's secrets have one source of truth.
+   [Seed Key Vault](#seed-key-vault).
+7. **Turn on backups.** On the VM: the database backup to Blob and the file
+   copy. With a managed database: the server's own backup, plus the file copy.
+   [Database backup](#database-backup-to-blob-storage),
+   [File backup](#file-backup-to-blob-storage).
+8. **Connect Microsoft Entra ID sign-in.**
+   [Connect Microsoft Entra ID sign-in](#connect-microsoft-entra-id-sign-in).
+9. **Check it.** Run `sudo /opt/gratis-gis/infra/doctor.sh`, sign in from a
+   browser, and, if you use the phone apps, from a phone.
+10. **Run it.** [Updating](#updating), [Rotating a secret](#rotating-a-secret),
+    [Logs and monitoring](#logs-and-monitoring),
+    [Restoring](#restoring).
+11. **Remove it,** if it was a test. [Tearing down a test install](#tearing-down-a-test-install).
+
+The same guide covers cost, access and what is not covered yet. The
+application inside the VM is the normal self-hosted install described in
+[deployment.md](../deployment.md).
 
 ## What it creates
 
@@ -129,6 +170,10 @@ is a different project, not a parameter.
 
 ## Why two backup layers
 
+This section describes `databaseMode` `vm`. With `flexible`, the first layer is
+the managed server's own point-in-time backup and the second layer is the same
+VM backup (which still covers the checkout, the env files and the uploaded files).
+
 1. **Database point-in-time restore is the primary path.** pgBackRest
    archives every write-ahead log segment to the Blob container
    (about a minute behind at most when anything is written). You can
@@ -180,6 +225,28 @@ expire. To lock it once you are sure, use the portal (the vault, Properties,
 Immutability) or `az backup vault update --immutability-state Locked`
 (check `az backup vault update -h` for your CLI version). For a test, leave
 it `Disabled` or `Unlocked`; teardown needs it `Disabled` (see below).
+
+## Choose where the database runs
+
+`databaseMode` in the parameters file decides.
+
+| | `vm` (default) | `flexible` |
+| --- | --- | --- |
+| Database | PostgreSQL in a container on the VM, on the data disk | Azure Database for PostgreSQL Flexible Server, private network only, no public address |
+| Backup | Continuous backup to Blob storage with pgBackRest, restore to a chosen minute | The server's own point-in-time backup, set by `pgBackupRetentionDays` |
+| Patching and failover | You, with the VM | Azure (high availability is the `pgHighAvailability` setting, off by default) |
+| Cost | The VM only | The VM plus the server |
+| Where to read next | This page | [external-database.md](external-database.md), "On Azure: let the template create the server" |
+
+Files (photos and uploads) stay on the VM's data disk in both modes, and are
+copied to Blob storage hourly ([file-backup.md](file-backup.md)).
+
+With `flexible`, three things change in this guide. The database backup to
+Blob section below does not apply (the stack refuses to deploy with
+`infra/.env.pitr` present, see "Limits" in
+[external-database.md](external-database.md)). `pgAdminPassword` is required
+and is not stored in Key Vault. A restored server sits outside the template and
+needs its server settings checked again.
 
 ## Before you deploy
 
@@ -275,6 +342,13 @@ sudo /opt/gratis-gis/infra/doctor.sh
 This is the standard install ([deployment.md](../deployment.md)). It
 writes `infra/.env.prod` with generated secrets and starts the stack.
 
+With `databaseMode` set to `flexible`, install by hand instead of letting the
+installer start the bundled database: clone the repository, run
+`./infra/setup.sh`, then follow the three steps of "On Azure: let the template
+create the server" in [external-database.md](external-database.md)
+(`init-external-db.sh`, the `.env.prod` settings, `./infra/deploy.sh`). The
+step-by-step flow is in [deployment.md](../deployment.md) ("The same flow by hand").
+
 Without `GG_REF` the install uses the newest release tag, which may not
 have everything this guide describes. Choose the version on the first run:
 `GG_REF=<tag or commit>` goes in front of the command, for example
@@ -352,6 +426,8 @@ not built.
 
 ### Database backup to Blob storage
 
+Only for `databaseMode` `vm`. With a managed database, skip to the file copy.
+
 Create `infra/.env.pitr` from the deployment outputs, then run
 `infra/pitr-setup.sh` as described in [backup-design.md](backup-design.md):
 
@@ -396,6 +472,86 @@ root from a systemd unit. That keeps the metadata guard above exactly as it
 is: no container on a Docker network gets the VM's identity, and no extra
 exception is added for it.
 
+## Connect Microsoft Entra ID sign-in
+
+GratisGIS does not keep a password directory of its own for your staff. The
+Keycloak service in the stack sends people to your Entra ID, and the portal
+receives the signed result. Everything is set up in the portal under
+**Admin > Sign-in**, which only admins see. You never need the Keycloak admin
+console. The steps are the four the page lists: add a method, test it, set
+roles, and optionally require it. The general guide, with recipes for other
+providers, is [sign-in-providers.md](../sign-in-providers.md). What follows is
+the Azure and Entra part.
+
+Needs before you start: the portal is open over https at its real name (Entra
+only accepts https redirect addresses), you can sign in to the portal as an
+admin, and you can create an app registration in your Entra tenant.
+
+1. In the portal, open **Admin > Sign-in** and choose **Add Microsoft (Entra
+   ID)**. The page shows the **Redirect address** to register. It has the form
+   `https://<auth name>/realms/gratis-gis/broker/<short name>/endpoint`.
+2. In the Entra admin center, create an app registration for it (single
+   tenant, platform **Web**, that redirect address) and a client secret. Copy
+   the secret value at once, Entra shows it once.
+3. Back in the portal, enter the **Directory (tenant) ID** (a long ID; the
+   page refuses `common`, `organizations` and `consumers`), the **Application
+   (client) ID**, the **Client secret**, the **Button name** people will see
+   and a **Short name**, which cannot be changed later. Choose **Role for new
+   people** (Viewer or Contributor) and add the method.
+4. **Test it** (step 2 of the page). Open the portal in a private window, use
+   the new button, sign in, and come back to the page. The method then shows as
+   tested. Nobody is locked out by adding a method.
+5. Optional, **set roles** (step 3): match Entra groups to roles. Entra sends
+   group IDs, not names, so add a **Groups claim** under Token configuration in
+   the app registration, and enter the IDs. Entra sends no groups at all for a
+   person in more than about 200; that person keeps the role they have and a
+   new person gets the default role.
+6. Optional, **require it** (step 4): then nobody can sign in with a portal
+   password except one **emergency admin**, a local admin account that works
+   if Entra is down. The server refuses to turn this on without an emergency
+   admin, and you must have signed in through the method yourself first. People
+   who already have a portal password must sign in through Entra once before
+   you turn it on, so the two accounts are linked; the page lists who has not
+   yet. Details and the way back are in
+   [sign-in-providers.md](../sign-in-providers.md) ("Require your provider").
+   The phone apps, the QGIS plugin and the ArcGIS Pro add-in are held to the
+   same rule.
+
+If saving group roles or turning on the requirement fails with a 403 on an
+install that was set up before the current release, run `./infra/deploy.sh`
+once: it adds the sign-in claims to the apps, and `infra/doctor.sh` reports if
+that step is missing.
+
+A person whose Entra account has no email address is asked to type one the first
+time they sign in. In a normal company tenant that is rare.
+
+### When someone leaves
+
+Disabling a person in Entra stops new sign-ins. It does not by itself end a
+portal session that is already open: that lasts up to one hour idle or ten
+hours in total, and a phone or plugin sign-in lasts longer
+([auth-model.md](../auth-model.md#when-an-identity-provider-turns-someone-off)).
+Do both, and do them together:
+
+- disable the person in Entra (and use Entra's revoke sessions);
+- turn the member off in **Admin > Users**, which takes effect within about ten
+  seconds.
+
+**Keep checking with the provider** is an optional extra on a saved method's
+page. When on, the portal asks Entra whether a person's account is still on while
+they use it, so a disabled person loses access within minutes instead of at the
+end of the session. It is off by default. Treat it as not yet proven against a
+real Entra account: the pieces were tested against Entra's own responses and
+against a real Keycloak, but the finished feature has not been run with a real
+Entra account yet ([../testing/sign-in-tests.md](../testing/sign-in-tests.md)).
+It needs the app registration's client secret, and turning it on makes Keycloak
+keep each person's Entra tokens in its own database, so keep that disk and its
+backups encrypted (Azure encrypts managed disks at rest with platform keys by
+default; the template does not set customer-managed keys).
+
+The VM needs to reach `login.microsoftonline.com` on 443 for sign-in and for the
+check. See [network-requirements.md](../network-requirements.md).
+
 ## Changing the proxy configuration
 
 Caddy reads its Caddyfile from a single-file bind mount. When a checkout
@@ -429,6 +585,52 @@ has a re-encrypt procedure that must run first
 the backup passphrase once backups exist. Key Vault keeps old versions,
 which helps a rollback. Any rotation schedule is your policy; the stack
 does not enforce one.
+
+## Updating
+
+The application and the Azure resources update separately.
+
+**The application.** From a Bastion session on the VM:
+
+```bash
+cd /opt/gratis-gis
+sudo ./infra/upgrade.sh --check     # look first, changes nothing
+sudo ./infra/upgrade.sh             # newest release
+sudo ./infra/doctor.sh
+```
+
+`upgrade.sh` stops the site, copies the data and files to a safety folder,
+installs the release, checks it, and puts the safety copy back by itself if the
+check fails. It wants about 20 GB of free disk for building. Read the release's
+section of the [CHANGELOG](../../CHANGELOG.md) first, and
+[UPGRADING.md](../UPGRADING.md) for the rest, including how `deploy.sh` checks
+the release signature (it needs the outbound hosts listed below). After an
+upgrade that adds a secret or setting, run the Key Vault seed again (see
+"Seed Key Vault"), or a reboot can undo it. With a managed database, the
+upgrade cannot copy the server: it stops until you confirm the server's own
+backups are on, and a rollback after a database change is a restore of the
+server to a time ([external-database.md](external-database.md), "Limits").
+
+**The template.** A newer template is applied with the same commands as the
+first deploy: `what-if` first, read what it would change, then `deploy`
+(`infra/azure/gg-azure.sh`). The template keeps the VM's first-boot text the
+same between versions so this works on a running install; a release note says
+if it ever cannot.
+
+**The operating system.** Ubuntu security updates follow the image's defaults
+unless you set `patchMode`; see [azure-hardening.md](azure-hardening.md).
+
+## Restoring
+
+| What was lost | Where the steps are |
+| --- | --- |
+| The database, on the VM (`vm` mode), to a chosen minute | [restore-runbook.md](restore-runbook.md), parts A to C |
+| The database, on a managed server | The server's point-in-time restore makes a new server with a new name; what to do next is in [external-database.md](external-database.md), "Limits" (restored server settings, Key Vault, `POSTGRES_HOST`) |
+| Photos and uploaded files | [file-backup.md](file-backup.md), "Restore" |
+| The VM itself | Rebuild from the template, restore the database as above, restore files from the copy or the VM backup. This whole sequence has not been run on Azure. |
+| Everything, as a portal archive | **Admin > Backup**, see [deployment.md](../deployment.md) |
+
+Practise a restore before you need one: [operator-checklist.md](../operations/operator-checklist.md), section 5.
 
 ## Access
 
@@ -480,6 +682,9 @@ additions:
   download hosts (the manifest download redirects to
   `release-assets.githubusercontent.com`, which network-requirements.md
   lists). See [UPGRADING.md](../UPGRADING.md).
+- **Sign-in with Entra.** `login.microsoftonline.com` on 443, from people's browsers
+  and from the VM (Keycloak exchanges the sign-in code, and the optional
+  account check asks Entra again).
 - **File copy.** The rclone and mc images come from Docker Hub, which
   needs `registry-1.docker.io`, `auth.docker.io` and
   `production.cloudflare.docker.com`.
