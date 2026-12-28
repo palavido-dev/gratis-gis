@@ -6847,6 +6847,7 @@ export const ptBR: Partial<CatalogShape> = {
       bufferMaxHint: 'Até 100.000 m. Vazio: 100.000 m.',
       bufferLock: 'Fixar a distância',
       bufferLockHint: 'Todos recebem a distância inicial e não podem alterá-la.',
+      bufferStartAboveMax: 'A distância inicial é maior que a distância máxima, então será reduzida à máxima.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",

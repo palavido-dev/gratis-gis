@@ -7,6 +7,7 @@ import {
   withExpectedUpdatedAt,
 } from '@/lib/item-version';
 import { useFormat } from '@/lib/i18n/format';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { useT } from '@/lib/i18n/locale-context';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -2698,55 +2699,7 @@ function Properties({
       ) : null}
 
       {question.type === 'area-buffer' ? (
-        <>
-          <div className="mb-2 grid grid-cols-2 gap-2">
-            <Field label={t('formDesigner.properties.bufferDefault')} hint={t('formDesigner.properties.bufferDefaultHint')}>
-              <input
-                type="number"
-                min={1}
-                max={question.maxDistanceMeters ?? MAX_BUFFER_DISTANCE_M}
-                value={question.defaultDistanceMeters ?? ''}
-                disabled={!canEdit}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  onChange({
-                    defaultDistanceMeters: e.target.value === '' || !(n > 0) ? undefined : Math.min(n, MAX_BUFFER_DISTANCE_M),
-                  } as Partial<Question>);
-                }}
-                className={inputCls}
-              />
-            </Field>
-            <Field label={t('formDesigner.properties.bufferMax')} hint={t('formDesigner.properties.bufferMaxHint')}>
-              <input
-                type="number"
-                min={1}
-                max={MAX_BUFFER_DISTANCE_M}
-                value={question.maxDistanceMeters ?? ''}
-                disabled={!canEdit}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  onChange({
-                    maxDistanceMeters: e.target.value === '' || !(n > 0) ? undefined : Math.min(n, MAX_BUFFER_DISTANCE_M),
-                  } as Partial<Question>);
-                }}
-                className={inputCls}
-              />
-            </Field>
-          </div>
-          <label className="mb-2 flex items-start gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={question.lockDistance === true}
-              disabled={!canEdit}
-              onChange={(e) => onChange({ lockDistance: e.target.checked ? true : undefined } as Partial<Question>)}
-              className="mt-0.5 h-3.5 w-3.5 cursor-pointer"
-            />
-            <span>
-              <span className="font-medium text-ink-1">{t('formDesigner.properties.bufferLock')}</span>
-              <span className="block text-2xs text-muted">{t('formDesigner.properties.bufferLockHint')}</span>
-            </span>
-          </label>
-        </>
+        <BufferSettings question={question} canEdit={canEdit} onChange={(patch) => onChange(patch as Partial<Question>)} />
       ) : null}
 
       {question.type === 'name' ? (
@@ -3491,6 +3444,72 @@ function Field({
       {children}
       {hint ? <p className="mt-0.5 text-2xs text-muted">{hint}</p> : null}
     </label>
+  );
+}
+
+/** An area buffer question's distances. Authors type metres; where the browser's region uses feet, the feet are shown beside them. */
+function BufferSettings({
+  question,
+  canEdit,
+  onChange,
+}: {
+  question: Extract<Question, { type: 'area-buffer' }>;
+  canEdit: boolean;
+  onChange: (patch: { defaultDistanceMeters?: number | undefined; maxDistanceMeters?: number | undefined; lockDistance?: boolean | undefined }) => void;
+}) {
+  const t = useT();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const feet = (m: number | undefined) => (system === 'imperial' && m !== undefined ? `${Math.round(m * 3.28084).toLocaleString()} ft` : null);
+  const start = question.defaultDistanceMeters;
+  const max = question.maxDistanceMeters;
+  const read = (raw: string, floor: number): number | undefined => {
+    const n = Number(raw);
+    return raw === '' || !(n > 0) ? undefined : Math.min(Math.max(n, floor), MAX_BUFFER_DISTANCE_M);
+  };
+  return (
+    <>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <Field label={t('formDesigner.properties.bufferDefault')} hint={[t('formDesigner.properties.bufferDefaultHint'), feet(start)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={max ?? MAX_BUFFER_DISTANCE_M}
+            value={start ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ defaultDistanceMeters: read(e.target.value, 0) })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label={t('formDesigner.properties.bufferMax')} hint={[t('formDesigner.properties.bufferMaxHint'), feet(max)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={MAX_BUFFER_DISTANCE_M}
+            value={max ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ maxDistanceMeters: read(e.target.value, 1) })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+      {start !== undefined && max !== undefined && start > max ? (
+        <p role="status" className="mb-2 text-2xs text-ink-1">{t('formDesigner.properties.bufferStartAboveMax')}</p>
+      ) : null}
+      <label className="mb-2 flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={question.lockDistance === true}
+          disabled={!canEdit}
+          onChange={(e) => onChange({ lockDistance: e.target.checked ? true : undefined })}
+          className="mt-0.5 h-3.5 w-3.5 cursor-pointer"
+        />
+        <span>
+          <span className="font-medium text-ink-1">{t('formDesigner.properties.bufferLock')}</span>
+          <span className="block text-2xs text-muted">{t('formDesigner.properties.bufferLockHint')}</span>
+        </span>
+      </label>
+    </>
   );
 }
 

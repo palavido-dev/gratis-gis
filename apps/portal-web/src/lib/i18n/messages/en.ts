@@ -7140,6 +7140,7 @@ export const en = {
       bufferMaxHint: 'Up to 100,000 m. Left empty, the limit is 100,000 m.',
       bufferLock: 'Fix the distance',
       bufferLockHint: 'Everyone gets the starting distance and cannot change it.',
+      bufferStartAboveMax: 'The starting distance is above the longest distance, so it will be lowered to the longest.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",

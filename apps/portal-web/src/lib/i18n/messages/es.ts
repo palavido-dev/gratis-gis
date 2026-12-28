@@ -6928,6 +6928,7 @@ export const es: Partial<CatalogShape> = {
       bufferMaxHint: 'Hasta 100.000 m. Vacío: 100.000 m.',
       bufferLock: 'Fijar la distancia',
       bufferLockHint: 'Todos reciben la distancia inicial y no pueden cambiarla.',
+      bufferStartAboveMax: 'La distancia inicial supera la distancia máxima, por lo que se reducirá a la máxima.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",
