@@ -2538,6 +2538,7 @@ export const ptBR: Partial<CatalogShape> = {
     sessionExpiredBody: 'Entre de novo para carregar as implantações. Isto não é um catálogo vazio. O que já foi salvo neste dispositivo permanece e sincroniza depois do acesso.',
     emptyTitle: 'Nenhuma implantação de campo ainda',
     emptyBody: 'Uma implantação aponta para um mapa e para o formulário preenchido ao adicionar feições.',
+    emptyBodyReader: 'Peça a alguém que publica para compartilhar uma implantação com você. Ela aparecerá aqui.',
     createDeployment: 'Criar uma implantação',
     loadFailedTitle: 'Não foi possível carregar as implantações',
     loadFailedBody: 'O catálogo não respondeu. Isto não é uma lista vazia. Tente de novo em instantes.',
@@ -4037,6 +4038,7 @@ export const ptBR: Partial<CatalogShape> = {
     emptySharedDescription:
       'Quando um colega compartilhar conteúdo com você ou seu grupo, ele aparecerá aqui.',
     createAnItem: 'Criar um item',
+    browseAvailable: 'Explorar itens disponíveis',
   },
   trash: {
     restore: 'Restaurar',
@@ -4912,6 +4914,20 @@ export const ptBR: Partial<CatalogShape> = {
     mismatchGo:
       'Ir para a sua organização',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'o provedor de identidade da sua organização',
+    refusedProviderTitle: 'Entre pelo provedor da sua organização',
+    refusedProviderBody: 'Sua organização agora exige login por {provider}. Esta sessão não veio por meio de {provider} e não pode mais ser usada.',
+    refusedEmergencyTitle: 'A conta de emergência não pode ser usada daqui',
+    refusedEmergencyBody: 'A conta de emergência não pode ser usada nesta rede. Entre a partir de uma rede permitida ou pelo provedor da sua organização.',
+    refusedProviderGo: 'Sair e continuar com {provider}',
+    refusedDisabledTitle: 'Sua conta foi desativada',
+    refusedDisabledBody: 'Sua conta foi desativada. Fale com o administrador.',
+    refusedDeletedTitle: 'Sua conta foi excluída',
+    refusedDeletedBody: 'Sua conta foi excluída. Fale com o administrador.',
+    refusedUnavailableTitle: 'Esta organização não está disponível no momento',
+    refusedUnavailableBody: 'Tente novamente mais tarde ou fale com o administrador.',
+    refusedNotAttachedTitle: 'Sua conta não está associada a uma organização',
+    refusedNotAttachedBody: 'Fale com o administrador para ser adicionado.',
     mismatchSignOut:
       'Sair',
     notFoundTitle:

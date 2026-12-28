@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 import { shouldRetryCallback } from '@/lib/signin-retry';
 
 /**
@@ -20,6 +20,7 @@ export function SignInClient({
   providerHint?: string | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const params = useSearchParams();
   const requested = params.get('callbackUrl');
   const callbackUrl =
@@ -59,9 +60,10 @@ export function SignInClient({
     void signIn(
       'keycloak',
       { callbackUrl },
-      providerHint === null ? undefined : { kc_idp_hint: providerHint },
+      // ui_locales makes Keycloak's own pages open in the person's language.
+      providerHint === null ? { ui_locales: locale } : { ui_locales: locale, kc_idp_hint: providerHint },
     );
-  }, [callbackUrl, errorCode, failed, providerHint]);
+  }, [callbackUrl, errorCode, failed, providerHint, locale]);
 
   if (failed) {
     return (

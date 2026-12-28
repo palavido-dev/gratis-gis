@@ -2538,6 +2538,7 @@ export const es: Partial<CatalogShape> = {
     sessionExpiredBody: 'Vuelve a iniciar sesión para cargar los despliegues. Esto no es un catálogo vacío. Lo guardado en este dispositivo permanece y se sincroniza al entrar.',
     emptyTitle: 'Aún no hay despliegues de campo',
     emptyBody: 'Un despliegue apunta a un mapa y al formulario que se rellena al añadir entidades.',
+    emptyBodyReader: 'Pida a alguien que publique que comparta un despliegue con usted. Aparecerá aquí.',
     createDeployment: 'Crear un despliegue',
     loadFailedTitle: 'No se pudieron cargar los despliegues',
     loadFailedBody: 'El catálogo no respondió. Esto no es una lista vacía. Inténtalo de nuevo en un momento.',
@@ -4036,6 +4037,7 @@ export const es: Partial<CatalogShape> = {
     emptySharedDescription:
       'Cuando un compañero comparta contenido contigo o con tu grupo, aparecerá aquí.',
     createAnItem: 'Crear un elemento',
+    browseAvailable: 'Explorar elementos disponibles',
   },
   trash: {
     restore: 'Restaurar',
@@ -4909,6 +4911,20 @@ export const es: Partial<CatalogShape> = {
     mismatchGo:
       'Ir a su organización',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'el proveedor de identidad de su organización',
+    refusedProviderTitle: 'Inicie sesión con el proveedor de su organización',
+    refusedProviderBody: 'Su organización ahora exige iniciar sesión con {provider}. Esta sesión no se inició a través de {provider}, por lo que ya no se puede usar.',
+    refusedEmergencyTitle: 'La cuenta de emergencia no se puede usar desde aquí',
+    refusedEmergencyBody: 'La cuenta de emergencia no se puede usar desde esta red. Inicie sesión desde una red permitida o a través del proveedor de su organización.',
+    refusedProviderGo: 'Cerrar sesión y continuar con {provider}',
+    refusedDisabledTitle: 'Su cuenta se ha desactivado',
+    refusedDisabledBody: 'Su cuenta se ha desactivado. Póngase en contacto con su administrador.',
+    refusedDeletedTitle: 'Su cuenta se ha eliminado',
+    refusedDeletedBody: 'Su cuenta se ha eliminado. Póngase en contacto con su administrador.',
+    refusedUnavailableTitle: 'Esta organización no está disponible en este momento',
+    refusedUnavailableBody: 'Inténtelo de nuevo más tarde o póngase en contacto con su administrador.',
+    refusedNotAttachedTitle: 'Su cuenta no está asociada a una organización',
+    refusedNotAttachedBody: 'Póngase en contacto con su administrador para que lo agregue.',
     mismatchSignOut:
       'Cerrar sesión',
     notFoundTitle:

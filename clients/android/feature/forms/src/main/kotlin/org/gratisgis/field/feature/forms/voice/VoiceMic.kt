@@ -42,6 +42,48 @@ class VoiceMic(private val context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val clearNotCommand = Runnable { notCommand = null }
 
+  /** The answer path of the question the last spoken value went into: the form scrolls to it and highlights it for a moment. */
+  var spotlight by mutableStateOf<String?>(null)
+    private set
+  private val clearSpotlight = Runnable { spotlight = null }
+
+  fun markFilled(path: String) {
+    main.removeCallbacks(clearSpotlight)
+    spotlight = path
+    main.postDelayed(clearSpotlight, SPOTLIGHT_MS)
+  }
+
+  /** Points this session has saved, and the number of the one just saved for a few seconds (else null). */
+  private var savedPoints = 0
+  var savedNotice by mutableStateOf<Int?>(null)
+    private set
+  private val clearSaved = Runnable { savedNotice = null }
+
+  /** A new hands-free session: its points are counted from 1 again. */
+  fun resetSavedPoints() {
+    savedPoints = 0
+    savedNotice = null
+  }
+
+  /** A point of this session was saved, by voice or by the Submit button. */
+  fun markSaved() {
+    savedPoints++
+    savedNotice = savedPoints
+    main.removeCallbacks(clearSaved)
+    main.postDelayed(clearSaved, SAVED_MS)
+  }
+
+  /** Sets what the strips show without a recognizer, so a picture of each state can be taken. Not used by the app. */
+  @androidx.annotation.VisibleForTesting
+  fun showForPreview(status: SpeechStatus?, partial: String?, notCommand: String?, saved: Int?, line: String?) {
+    this.status = status
+    this.partial = partial
+    this.notCommand = notCommand
+    this.savedNotice = saved
+    lines.clear()
+    if (line != null) lines.add(line)
+  }
+
   fun showNotCommand(text: String?) {
     main.removeCallbacks(clearNotCommand)
     notCommand = text?.takeIf { it.isNotBlank() }
@@ -104,6 +146,12 @@ class VoiceMic(private val context: Context) {
     status = null
     partial = null
     showNotCommand(null)
+    main.removeCallbacks(clearSpotlight)
+    spotlight = null
+    // The count of points saved belongs to the session, not to the microphone: it goes on when listening stops
+    // (the screen goes off, the strip's Stop) and starts again at 1 only with a new session.
+    main.removeCallbacks(clearSaved)
+    savedNotice = null
   }
 
   /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */
@@ -166,3 +214,9 @@ class CarriedWords {
 
 /** How long a phrase that was not a command stays on screen. */
 private const val NOT_COMMAND_MS = 3_000L
+
+/** How long the question just filled by voice stays highlighted. */
+private const val SPOTLIGHT_MS = 2_500L
+
+/** How long "Saved. Point N" stays on the map. */
+private const val SAVED_MS = 4_000L
