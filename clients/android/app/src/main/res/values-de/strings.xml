@@ -332,8 +332,8 @@
     <string name="shape_undo">Rückgängig</string>
     <string name="shape_clear_all">Löschen</string>
     <string name="shape_done">Fertig</string>
-    <string name="shape_crosses">Die Fläche überschneidet sich. Verschieben Sie eine Ecke, damit sich die Linien nicht kreuzen.</string>
-    <string name="shape_no_area">Die Ecken müssen eine Fläche einschließen. Verschieben Sie eine Ecke von der Linie weg.</string>
+    <string name="shape_crosses">Die Fläche überschneidet sich. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
+    <string name="shape_no_area">Die Ecken müssen eine Fläche einschließen. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
     <plurals name="shape_fix_crossing">
         <item quantity="one">Letzten Punkt entfernen</item>
         <item quantity="other">Letzte %1$d Punkte entfernen</item>

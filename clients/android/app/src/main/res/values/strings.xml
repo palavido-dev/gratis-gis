@@ -341,8 +341,8 @@
     <string name="shape_undo">Undo</string>
     <string name="shape_clear_all">Clear</string>
     <string name="shape_done">Done</string>
-    <string name="shape_crosses">The area crosses itself. Move a corner so the lines do not cross.</string>
-    <string name="shape_no_area">The corners must enclose some area. Move a corner off the line.</string>
+    <string name="shape_crosses">The area crosses itself. Undo back to the wrong corner, or clear it and draw it again.</string>
+    <string name="shape_no_area">The corners must enclose some area. Undo back to the wrong corner, or clear it and draw it again.</string>
     <plurals name="shape_fix_crossing">
         <item quantity="one">Remove the last point</item>
         <item quantity="other">Remove the last %1$d points</item>

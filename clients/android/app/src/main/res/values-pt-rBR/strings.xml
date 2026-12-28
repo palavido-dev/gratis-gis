@@ -336,8 +336,8 @@
     <string name="shape_undo">Desfazer</string>
     <string name="shape_clear_all">Limpar</string>
     <string name="shape_done">Concluir</string>
-    <string name="shape_crosses">A área se cruza sozinha. Mova um canto para que as linhas não se cruzem.</string>
-    <string name="shape_no_area">Os cantos devem delimitar alguma área. Afaste um canto da linha.</string>
+    <string name="shape_crosses">A área se cruza sozinha. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
+    <string name="shape_no_area">Os cantos devem delimitar alguma área. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
     <plurals name="shape_fix_crossing">
         <item quantity="one">Remover o último ponto</item>
         <item quantity="other">Remover os últimos %1$d pontos</item>

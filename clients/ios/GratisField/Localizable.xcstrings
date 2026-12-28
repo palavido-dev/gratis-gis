@@ -36744,31 +36744,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The area crosses itself. Move a corner so the lines do not cross."
+            "value": "The area crosses itself. Undo back to the wrong corner, or clear it and draw it again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La zone se croise elle-même. Déplacez un coin pour que les lignes ne se croisent pas."
+            "value": "La zone se croise elle-même. Annulez jusqu'au mauvais coin, ou effacez tout et redessinez-la."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El área se cruza consigo misma. Mueva una esquina para que las líneas no se crucen."
+            "value": "El área se cruza consigo misma. Deshaga hasta la esquina equivocada, o bórrela y dibújela de nuevo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Fläche überschneidet sich. Verschieben Sie eine Ecke, damit sich die Linien nicht kreuzen."
+            "value": "Die Fläche überschneidet sich. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A área se cruza sozinha. Mova um canto para que as linhas não se cruzem."
+            "value": "A área se cruza sozinha. Desfaça até o canto errado, ou limpe tudo e desenhe de novo."
           }
         }
       }
@@ -37119,31 +37119,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The corners must enclose some area. Move a corner off the line."
+            "value": "The corners must enclose some area. Undo back to the wrong corner, or clear it and draw it again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les coins doivent délimiter une surface. Écartez un coin de la ligne."
+            "value": "Les coins doivent délimiter une surface. Annulez jusqu'au mauvais coin, ou effacez tout et redessinez-la."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las esquinas deben encerrar algo de área. Aleje una esquina de la línea."
+            "value": "Las esquinas deben encerrar algo de área. Deshaga hasta la esquina equivocada, o bórrela y dibújela de nuevo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Ecken müssen eine Fläche einschließen. Verschieben Sie eine Ecke von der Linie weg."
+            "value": "Die Ecken müssen eine Fläche einschließen. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os cantos devem delimitar alguma área. Afaste um canto da linha."
+            "value": "Os cantos devem delimitar alguma área. Desfaça até o canto errado, ou limpe tudo e desenhe de novo."
           }
         }
       }

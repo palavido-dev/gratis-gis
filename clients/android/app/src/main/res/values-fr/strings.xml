@@ -336,8 +336,8 @@
     <string name="shape_undo">Annuler</string>
     <string name="shape_clear_all">Effacer</string>
     <string name="shape_done">Terminé</string>
-    <string name="shape_crosses">La zone se croise elle-même. Déplacez un coin pour que les lignes ne se croisent pas.</string>
-    <string name="shape_no_area">Les coins doivent délimiter une surface. Écartez un coin de la ligne.</string>
+    <string name="shape_crosses">La zone se croise elle-même. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
+    <string name="shape_no_area">Les coins doivent délimiter une surface. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
     <plurals name="shape_fix_crossing">
         <item quantity="one">Retirer le dernier point</item>
         <item quantity="other">Retirer les %1$d derniers points</item>
