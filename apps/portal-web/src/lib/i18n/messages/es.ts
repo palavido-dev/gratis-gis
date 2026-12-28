@@ -5348,7 +5348,7 @@ export const es: Partial<CatalogShape> = {
     errRemove: 'No se pudo eliminar ese método de inicio de sesión.',
     errMfa: 'No se pudo actualizar la configuración del autenticador.',
     rcTitle: 'Seguir comprobando con el proveedor',
-    rcIntro: 'Cuando alguien usa el portal, preguntamos a su proveedor si la cuenta sigue activa. Quien se desactive allí pierde el acceso aquí en pocos minutos. Creado y probado para Microsoft Entra ID.',
+    rcIntro: 'Cuando alguien usa el portal, preguntamos a su proveedor si la cuenta sigue activa. Quien se desactive allí pierde el acceso aquí en pocos minutos. Creado para Microsoft Entra ID.',
     rcSwitch: 'Comprobar con este proveedor que las cuentas siguen activas',
     rcSecretNeeded: 'Introduzca una vez el secreto de cliente de la aplicación de inicio de sesión para que el portal pueda consultar a su proveedor. Se guarda cifrado y no se vuelve a mostrar.',
     rcSecretLabel: 'Secreto de cliente de la aplicación de inicio de sesión',

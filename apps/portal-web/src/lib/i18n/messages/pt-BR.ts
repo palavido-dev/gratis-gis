@@ -5351,7 +5351,7 @@ export const ptBR: Partial<CatalogShape> = {
     errRemove: 'Não foi possível remover esse método de entrada.',
     errMfa: 'Não foi possível atualizar a configuração do autenticador.',
     rcTitle: 'Continuar verificando com o provedor',
-    rcIntro: 'Quando alguém usa o portal, perguntamos ao provedor se a conta continua ativa. Quem for desativado lá perde o acesso aqui em poucos minutos. Criado e testado para o Microsoft Entra ID.',
+    rcIntro: 'Quando alguém usa o portal, perguntamos ao provedor se a conta continua ativa. Quem for desativado lá perde o acesso aqui em poucos minutos. Criado para o Microsoft Entra ID.',
     rcSwitch: 'Verificar com este provedor se as contas continuam ativas',
     rcSecretNeeded: 'Informe uma vez o segredo do cliente do aplicativo de login para que o portal possa consultar seu provedor. Ele é guardado criptografado e nunca mais é exibido.',
     rcSecretLabel: 'Segredo do cliente do aplicativo de login',

@@ -5363,7 +5363,7 @@ export const fr: Partial<CatalogShape> = {
     errRemove: 'Impossible de supprimer cette méthode de connexion.',
     errMfa: 'Impossible de mettre à jour le paramètre d\'authentificateur.',
     rcTitle: 'Continuer de vérifier auprès du fournisseur',
-    rcIntro: 'Quand quelqu\'un utilise le portail, nous demandons à son fournisseur si le compte est toujours actif. Une personne désactivée là-bas perd l\'accès ici en quelques minutes. Conçu et testé pour Microsoft Entra ID.',
+    rcIntro: 'Quand quelqu\'un utilise le portail, nous demandons à son fournisseur si le compte est toujours actif. Une personne désactivée là-bas perd l\'accès ici en quelques minutes. Conçu pour Microsoft Entra ID.',
     rcSwitch: 'Vérifier auprès de ce fournisseur que les comptes sont toujours actifs',
     rcSecretNeeded: 'Saisissez une fois le secret client de l\'application de connexion pour que le portail puisse interroger votre fournisseur. Il est stocké chiffré et n\'est plus jamais affiché.',
     rcSecretLabel: 'Secret client de l\'application de connexion',

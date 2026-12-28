@@ -227,8 +227,10 @@ uses the portal, the portal redeems the refresh token their own provider gave
 at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
-cannot turn it on. Only Microsoft Entra has been tested, so only Entra is
-supported.
+cannot turn it on. It is built for Microsoft Entra, so only Entra is
+supported. It has not been run against a real Entra tenant yet; run that
+test (disable a user, revoke sessions, expire the client secret) before
+relying on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.

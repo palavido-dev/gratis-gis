@@ -5374,7 +5374,7 @@ export const de: Partial<CatalogShape> = {
     errRemove: 'Diese Anmeldemethode konnte nicht entfernt werden.',
     errMfa: 'Die Authenticator-Einstellung konnte nicht aktualisiert werden.',
     rcTitle: 'Beim Anbieter weiter prüfen',
-    rcIntro: 'Wenn jemand das Portal nutzt, fragen wir beim Anbieter nach, ob das Konto noch aktiv ist. Wer dort abgeschaltet wird, verliert hier binnen weniger Minuten den Zugang. Gebaut und getestet für Microsoft Entra ID.',
+    rcIntro: 'Wenn jemand das Portal nutzt, fragen wir beim Anbieter nach, ob das Konto noch aktiv ist. Wer dort abgeschaltet wird, verliert hier binnen weniger Minuten den Zugang. Gebaut für Microsoft Entra ID.',
     rcSwitch: 'Bei diesem Anbieter prüfen, dass Konten noch aktiv sind',
     rcSecretNeeded: 'Geben Sie einmal das Client-Geheimnis der Anmelde-App ein, damit das Portal Ihren Anbieter fragen kann. Es wird verschlüsselt gespeichert und nie wieder angezeigt.',
     rcSecretLabel: 'Client-Geheimnis der Anmelde-App',

@@ -5743,7 +5743,7 @@ export const en = {
     errRemove: 'Could not remove that sign-in method.',
     errMfa: 'Could not update the authenticator setting.',
     rcTitle: 'Keep checking with the provider',
-    rcIntro: 'When someone uses the portal, ask their provider whether their account is still on. If they are turned off there, they lose access here within a few minutes. This is built and tested for Microsoft Entra ID.',
+    rcIntro: 'When someone uses the portal, ask their provider whether their account is still on. If they are turned off there, they lose access here within a few minutes. This is built for Microsoft Entra ID.',
     rcSwitch: 'Check with this provider that accounts are still on',
     rcSecretNeeded: 'Enter the sign-in app\'s client secret once so the portal can ask your provider. It is stored encrypted and never shown again.',
     rcSecretLabel: 'Client secret of the sign-in app',
