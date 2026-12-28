@@ -17,8 +17,8 @@ I'd love to have you.
 
 ## Project state
 
-GratisGIS is at the version shown on the
-[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest). The core portal, web maps, forms, App
+GratisGIS is at **v2.6.0**
+([latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)). The core portal, web maps, forms, App
 Builder, field PWA, and the observation-log engine with Cedar policy
 authorization are the supported surface (see the status section in the
 [README](./README.md)). Dashboards ship as web-app layouts, including

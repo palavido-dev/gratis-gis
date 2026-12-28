@@ -12,7 +12,8 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** see the [latest release](https://github.com/palavido-dev/gratis-gis/releases/latest).
+**Status:** [v2.6.0](./CHANGELOG.md) (see the
+[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
 The public surface follows [semantic versioning](./docs/VERSIONING.md).
 Releases are moving to a monthly schedule on the second Tuesday of each
 month, starting in January 2027. For what ships today, see
