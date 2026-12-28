@@ -336,6 +336,16 @@
     <string name="shape_undo">Desfazer</string>
     <string name="shape_clear_all">Limpar</string>
     <string name="shape_done">Concluir</string>
+    <string name="shape_walk">Percorrer</string>
+    <string name="shape_walk_stop">Parar de caminhar</string>
+    <string name="shape_walking">Caminhando: um ponto é adicionado conforme você se move. Você pode bloquear o telefone; o percurso continua.</string>
+    <string name="shape_walk_waiting">Aguardando uma posição GPS melhor (é preciso %1$s m ou melhor). Nada está sendo gravado.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d posição ignorada, pior que %2$s m.</item>
+        <item quantity="other">%1$d posições ignoradas, piores que %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">Sem posição GPS. Nada está sendo gravado.</string>
+    <string name="shape_walk_not_kept">Este telefone não conseguiu manter o percurso com a tela apagada. Mantenha a tela ligada enquanto caminha.</string>
     <string name="shape_crosses">A área se cruza sozinha. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
     <string name="shape_no_area">Os cantos devem delimitar alguma área. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
     <plurals name="shape_fix_crossing">

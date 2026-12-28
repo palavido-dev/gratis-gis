@@ -97,7 +97,14 @@ fun FormCaptureScreen(
   var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
   var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
   // Back closes a capture screen, not the form under it (a recording stops and is kept).
-  BackHandler(enabled = overlay != null) { overlay = null }
+  BackHandler(enabled = overlay != null) {
+    // Leaving the map ends a walk (the points stay); the phone locking or another app opening does not.
+    if (overlay is FormOverlay.DrawShape) {
+      viewModel.shapeWalker.stop()
+      viewModel.shapeDrafts.flush()
+    }
+    overlay = null
+  }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     val key = pickingFor
     pickingFor = null

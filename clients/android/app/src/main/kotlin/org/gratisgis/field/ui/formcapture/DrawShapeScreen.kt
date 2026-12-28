@@ -41,7 +41,8 @@ import org.gratisgis.field.feature.map.MapScreen
 
 /**
  * A map over the form for a path or area question. The person moves the map until the cross is on a point and taps Add
- * point, or adds where they stand. Undo takes the last point
+ * point, adds where they stand, or walks the line and a point is added every few metres (the walk is kept by the
+ * form, so it goes on with the phone locked). Undo takes the last point
  * back; Clear starts over; Done makes the answer. Backing out keeps the points, and the question then says
  * "Continue drawing". Same layout on iOS.
  */
@@ -72,11 +73,22 @@ fun DrawShapeScreen(
   var loose by remember { mutableStateOf<ShapeHere?>(null) }
   val scope = rememberCoroutineScope()
 
+  val walk by viewModel.shapeWalker.state.collectAsStateWithLifecycle()
+  val walking = walk.key == questionKey
+  val kept by viewModel.shapeDrafts.drafts.collectAsStateWithLifecycle()
+  val walker = viewModel.shapeWalker
+
   fun change(next: List<LatLon>) {
     removed = null
     vertices = next
     // Keep what is on the map unless it is the same as what the question already holds.
     viewModel.shapeDrafts.hold(questionKey, next.takeIf { it != stored })
+  }
+
+  // Points a walk adds arrive through the form, which keeps them; the map follows.
+  LaunchedEffect(kept[questionKey]) {
+    val held = kept[questionKey]
+    if (walking && held != null && held != vertices) vertices = held
   }
 
   // Frame the collection, then go to the shape or where the person is.
@@ -86,6 +98,11 @@ fun DrawShapeScreen(
   }
   LaunchedEffect(vertices, kind) { controller.setSketch(Geometries.sketch(kind, vertices)) }
   DisposableEffect(controller) { onDispose { controller.clearSketch() } }
+
+  fun stopWalk() {
+    walker.stop()
+    viewModel.shapeDrafts.flush()
+  }
 
   val min = ShapeAnswer.minVertices(kind)
   val full = !ShapeAnswer.hasRoom(vertices)
@@ -102,7 +119,7 @@ fun DrawShapeScreen(
       preferredCollectionId = viewModel.mapCollectionId,
       controller = controller,
       onLocate = { viewModel.currentLocation()?.let { controller.centerOn(LatLon(it.first, it.second), controller.focusZoom(18.0)) } },
-      onBack = onDone,
+      onBack = { stopWalk(); onDone() },
       bottomObstruction = 236.dp,
       rememberCamera = false,
       modifier = Modifier.fillMaxSize(),
@@ -125,9 +142,31 @@ fun DrawShapeScreen(
           modifier = Modifier.testTag("form.shape.readout"),
         )
         Text(
-          stringResource(if (area) R.string.shape_hint_area else R.string.shape_hint_path),
+          stringResource(if (walking) R.string.shape_walking else if (area) R.string.shape_hint_area else R.string.shape_hint_path),
           style = MaterialTheme.typography.bodySmall,
         )
+        if (walking) {
+          // Say plainly when nothing is being recorded, so nobody walks a line that is not being kept.
+          if (walk.waitingForBetterFix) {
+            Text(
+              stringResource(R.string.shape_walk_waiting, formatMetres(walk.requiredM)),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.testTag("form.shape.waiting"),
+            )
+          }
+          if (walk.skipped > 0) {
+            Text(pluralStringResource(R.plurals.shape_walk_skipped, walk.skipped, walk.skipped, formatMetres(walk.requiredM)), style = MaterialTheme.typography.bodySmall)
+          }
+          if (walk.noFix) {
+            Text(stringResource(R.string.shape_walk_no_gps), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.walknofix"))
+          }
+          if (!walk.keptAlive) {
+            Text(stringResource(R.string.shape_walk_not_kept), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+          }
+        } else if (walk.noFix && walk.key == null) {
+          Text(stringResource(R.string.shape_walk_no_gps), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.walknofix"))
+        }
         if (noFix) {
           Text(stringResource(R.string.shape_no_fix), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.nofix"))
         }
@@ -159,7 +198,7 @@ fun DrawShapeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
             onClick = { loose = null; center?.let { c -> controller.snapped(c)?.let { change(vertices + it) } } },
-            enabled = center != null && !full,
+            enabled = center != null && !full && !walking,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.add"),
           ) { Text(stringResource(R.string.shape_add_point)) }
           OutlinedButton(
@@ -176,31 +215,47 @@ fun DrawShapeScreen(
                 }
               }
             },
-            enabled = !full,
+            enabled = !full && !walking,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.here"),
           ) { Text(stringResource(R.string.shape_use_location)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
+            onClick = {
+              loose = null
+              if (walking) {
+                stopWalk()
+              } else {
+                removed = null
+                noFix = false
+                walker.start(questionKey, vertices)
+              }
+            },
+            enabled = walking || !full,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.walk"),
+          ) { Text(stringResource(if (walking) R.string.shape_walk_stop else R.string.shape_walk)) }
+          OutlinedButton(
             onClick = { loose = null; val back = removed; if (back != null) change(back) else change(vertices.dropLast(1)) },
-            enabled = vertices.isNotEmpty(),
+            enabled = vertices.isNotEmpty() && !walking,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.undo"),
           ) { Text(stringResource(R.string.shape_undo)) }
           OutlinedButton(
             onClick = { loose = null; change(emptyList()) },
-            enabled = vertices.isNotEmpty(),
+            enabled = vertices.isNotEmpty() && !walking,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.clear"),
           ) { Text(stringResource(R.string.shape_clear_all)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            onClick = { onDone() },
+            onClick = { stopWalk(); onDone() },
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.back"),
           ) { Text(stringResource(android.R.string.cancel)) }
           Button(
             onClick = {
               // An emptied map clears the answer; fewer points than the minimum cannot be one, so Done waits.
-              val answer = ShapeAnswer.toAnswer(kind, vertices)
+              val points = if (walking) viewModel.shapeDrafts.get(questionKey) ?: vertices else vertices
+              stopWalk()
+              val answer = ShapeAnswer.toAnswer(kind, points)
               viewModel.shapeDrawn(questionKey, answer)
               onDone()
             },

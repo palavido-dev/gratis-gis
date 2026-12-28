@@ -566,6 +566,63 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     func holdShapeDraft(_ path: String, _ vertices: [LatLon]?) {
         if let vertices { shapeDrafts[path] = vertices } else { shapeDrafts.removeValue(forKey: path) }
+        scheduleShapeSave()
+    }
+
+    /// Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open.
+    private(set) var walker: ShapeWalker?
+    private var shapeFile: ShapeDraftFile?
+    private var shapeSave: Task<Void, Never>?
+
+    /// Set up walking once the screen has the receiver and the account: the walk reads fixes itself and keeps background
+    /// location on while it runs, and the drawings are saved as they come so the app being killed does not lose a walk.
+    func attachWalking(location: LocationService, settings: AppSettings, account: String?) {
+        guard walker == nil else { return }
+        walker = ShapeWalker(
+            source: location,
+            startKeepAlive: { [weak location] in location?.startKeepAlive(owner: "shape") ?? false },
+            stopKeepAlive: { [weak location] in location?.stopKeepAlive(owner: "shape") },
+            requiredAccuracyM: { [weak self] in
+                guard let self else { return nil }
+                let collectionM = GpsRequirement.requiredM(dataJson: self.setup.collection.dataJson)
+                return try? await self.gps.judge(accuracyM: nil, collectionM: collectionM, userM: self.userRequiredM()).requiredM
+            },
+            policy: { StreamPolicy(distanceM: settings.streamDistanceM, intervalMs: settings.streamIntervalMs, maxAccuracyM: StreamPolicy.fallbackMaxAccuracyM) },
+            onPoints: { [weak self] key, points in self?.holdShapeDraft(key, points) }
+        )
+        guard let account, let dir = try? FieldDatabase.supportDirectory().appendingPathComponent("shape-drafts", isDirectory: true) else { return }
+        let scope = setup.editing == nil ? "new-\(id)" : "edit-\(setup.collection.id)-\(setup.layer.layerKey)-\(id)"
+        let file = ShapeDraftFile.forScope(dir: dir, scopeId: scope, owner: account)
+        shapeFile = file
+        // What an earlier run left is offered as "Continue drawing"; points drawn since this screen opened win.
+        for (key, points) in file.read() where shapeDrafts[key] == nil { shapeDrafts[key] = points }
+    }
+
+    /// The first point after a quiet spell schedules a save, which writes whatever is held by then.
+    private func scheduleShapeSave() {
+        guard shapeFile != nil, shapeSave == nil else { return }
+        shapeSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self else { return }
+            self.shapeSave = nil
+            self.shapeFile?.write(self.shapeDrafts)
+        }
+    }
+
+    /// Write the drawings now (a walk stopped, the screen is closing).
+    func flushShapeDrafts() {
+        shapeSave?.cancel()
+        shapeSave = nil
+        shapeFile?.write(shapeDrafts)
+    }
+
+    /// Forget the saved drawings for good: the record was sent or its draft deleted.
+    func discardShapeDrafts() {
+        shapeSave?.cancel()
+        shapeSave = nil
+        shapeDrafts = [:]
+        walker?.stop()
+        shapeFile?.delete()
     }
 
     /// The accuracy the collection (or the person's stricter setting) asks for when `fix` is looser than it, else nil
@@ -776,6 +833,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
+        walker?.stop()
+        flushShapeDrafts()
         // A question left open is answered as Go back, so the save does not wait forever.
         chooseParent(nil)
         // A clip just recorded arrives in this form first; one that ends later takes the late path.
@@ -813,6 +872,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Throw the feature away: its draft and the answers. The caller has confirmed.
     func discard() async {
         closed = true
+        discardShapeDrafts()
         if setup.editing != nil { return }
         sub?.cancel()
         await persistTask?.value
@@ -900,6 +960,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             onInserted?(row, WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(controller.model, controller.snapshot)))
             do { try await db.enqueueInsert(row, deletingDraft: setup.featureId) } catch { onInsertFailed?(row); throw error }
             submitted = true
+            discardShapeDrafts()
             return true
         } catch {
             closed = false
@@ -1024,6 +1085,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 if !draftUnreadable { await dropKeptEdit() }
                 closed = true
                 submitted = true
+                discardShapeDrafts()
                 return true
             }
             // No later write of the kept edit may land after the save that removes it (`saving` is already set).

@@ -104,7 +104,22 @@ class FeatureEditViewModel(
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
   /** Paths and areas being drawn: kept here so backing out of the map does not lose the points. */
-  override val shapeDrafts = org.gratisgis.field.ui.formcapture.ShapeDraftStore()
+  override val shapeDrafts = org.gratisgis.field.ui.formcapture.ShapeDraftStore(viewModelScope)
+
+  /** Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open. */
+  override val shapeWalker = org.gratisgis.field.feature.capture.ShapeWalker(
+    scope = viewModelScope,
+    location = app.locationSource,
+    keepAlive = org.gratisgis.field.ui.formcapture.walkKeepAlive(getApplication()),
+    requiredAccuracyM = {
+      runCatching {
+        val collectionM = org.gratisgis.field.ui.GpsRequirement.requiredM(app.db.collections().get(ref.collectionId)?.dataJson)
+        org.gratisgis.field.feature.capture.FieldEnginePlacement { app.engine.await() }.judge(null, collectionM, app.settings.gpsRequiredM).requiredM
+      }.getOrNull()
+    },
+    policy = { org.gratisgis.field.ui.formcapture.walkPolicy(app) },
+    onPoints = { key, points -> shapeDrafts.hold(key, points) },
+  )
   override val mapRepository get() = app.mapRepository
   override val online get() = app.connectivity.online
   override val mapCollectionId: String get() = ref.collectionId
@@ -227,6 +242,13 @@ class FeatureEditViewModel(
   private val answerLock = Mutex()
 
   init {
+    // The drawings of this edit are saved as they come, so a walk survives the app being killed.
+    app.accountScope()?.let { account ->
+      val id = "edit-${ref.collectionId}-${ref.dataLayerId}-${ref.layerKey}-${ref.globalId}"
+      shapeDrafts.attach(
+        org.gratisgis.field.ui.formcapture.ShapeDraftFile.forScope(java.io.File(app.filesDir, "shape-drafts"), id) { "${account.userId}@${account.portal}" },
+      )
+    }
     viewModelScope.launch { load() }
   }
 
@@ -1000,6 +1022,8 @@ class FeatureEditViewModel(
   }
 
   override fun onCleared() {
+    shapeWalker.stop()
+    shapeDrafts.flush()
     openedKey?.let { EditDrafts.markClosed(it) }
     openedKey = null
     clearHolder()

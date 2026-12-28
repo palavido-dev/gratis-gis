@@ -336,6 +336,16 @@
     <string name="shape_undo">Annuler</string>
     <string name="shape_clear_all">Effacer</string>
     <string name="shape_done">Terminé</string>
+    <string name="shape_walk">Le parcourir</string>
+    <string name="shape_walk_stop">Arrêter la marche</string>
+    <string name="shape_walking">En marche : un point est ajouté pendant que vous avancez. Vous pouvez verrouiller le téléphone ; le parcours continue.</string>
+    <string name="shape_walk_waiting">En attente d\'une meilleure position GPS (%1$s m ou mieux requis). Rien n\'est enregistré.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d position ignorée, moins précise que %2$s m.</item>
+        <item quantity="other">%1$d positions ignorées, moins précises que %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">Pas de position GPS. Rien n\'est enregistré.</string>
+    <string name="shape_walk_not_kept">Ce téléphone n\'a pas pu poursuivre le parcours écran éteint. Gardez l\'écran allumé pendant la marche.</string>
     <string name="shape_crosses">La zone se croise elle-même. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
     <string name="shape_no_area">Les coins doivent délimiter une surface. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
     <plurals name="shape_fix_crossing">

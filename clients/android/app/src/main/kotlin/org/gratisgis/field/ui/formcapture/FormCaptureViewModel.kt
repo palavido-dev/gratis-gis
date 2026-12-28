@@ -135,7 +135,24 @@ class FormCaptureViewModel(
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
   /** Paths and areas being drawn (see [ShapeDraftStore]). */
-  override val shapeDrafts = ShapeDraftStore()
+  override val shapeDrafts = ShapeDraftStore(viewModelScope)
+
+  /** Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open. */
+  override val shapeWalker = org.gratisgis.field.feature.capture.ShapeWalker(
+    scope = viewModelScope,
+    location = app.locationSource,
+    keepAlive = walkKeepAlive(getApplication()),
+    requiredAccuracyM = { runCatching { gpsRequiredM(app.engine.await()) }.getOrNull() },
+    policy = { walkPolicy(app) },
+    onPoints = { key, points -> shapeDrafts.hold(key, points) },
+  )
+
+  /** Where this form's drawings are saved, once its draft is known: a walk survives the app being killed. */
+  private fun attachShapeDrafts(id: String) {
+    val account = app.accountScope() ?: return
+    val dir = java.io.File(app.filesDir, "shape-drafts")
+    shapeDrafts.attach(ShapeDraftFile.forScope(dir, "new-$id") { "${account.userId}@${account.portal}" })
+  }
 
   /** The finished path or area: it becomes the answer, and the kept points are let go. */
   override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
@@ -432,6 +449,7 @@ class FormCaptureViewModel(
       _state.update {
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
+      attachShapeDrafts(_state.value.draftId)
       // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
       // the app being killed before then must not lose a line or polygon that took a long walk.
       if (draft == null && geometry != null) runCatching { persist() }
@@ -1021,6 +1039,8 @@ class FormCaptureViewModel(
       waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
+      shapeWalker.stop()
+      shapeDrafts.discard()
       photoWatch?.cancel()
       blobWatch?.cancel()
       val id = _state.value.draftId
@@ -1211,6 +1231,8 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
+    shapeWalker.stop()
+    shapeDrafts.flush()
     parentAnswer?.complete(null)
     // The answers are written after every change; this only covers a change still in flight when the screen is torn
     // down. Off the main thread: a slow disk must never hold the UI.

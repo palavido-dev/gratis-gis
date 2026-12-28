@@ -332,6 +332,16 @@
     <string name="shape_undo">Rückgängig</string>
     <string name="shape_clear_all">Löschen</string>
     <string name="shape_done">Fertig</string>
+    <string name="shape_walk">Abgehen</string>
+    <string name="shape_walk_stop">Gehen beenden</string>
+    <string name="shape_walking">Gehen: Beim Bewegen wird ein Punkt hinzugefügt. Sie können das Telefon sperren; das Abgehen läuft weiter.</string>
+    <string name="shape_walk_waiting">Warte auf eine bessere GPS-Position (%1$s m oder besser nötig). Es wird nichts aufgezeichnet.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d Position übersprungen, ungenauer als %2$s m.</item>
+        <item quantity="other">%1$d Positionen übersprungen, ungenauer als %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">Keine GPS-Position. Es wird nichts aufgezeichnet.</string>
+    <string name="shape_walk_not_kept">Dieses Telefon konnte das Abgehen bei ausgeschaltetem Bildschirm nicht fortsetzen. Lassen Sie den Bildschirm an, während Sie gehen.</string>
     <string name="shape_crosses">Die Fläche überschneidet sich. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
     <string name="shape_no_area">Die Ecken müssen eine Fläche einschließen. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
     <plurals name="shape_fix_crossing">
