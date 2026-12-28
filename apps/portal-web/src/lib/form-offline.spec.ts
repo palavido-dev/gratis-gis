@@ -12,9 +12,18 @@ import {
   ANONYMOUS_SUBMISSION_OWNER,
   countForeignSubmissions,
   countUnsentSubmissions,
+  classifySendStatus,
   drain,
   listQueued,
+  getQueuedRow,
+  markFailed,
   markSent,
+  outcomeOfRow,
+  pruneSent,
+  SendRefused,
+  SendRetry,
+  sendableOffset,
+  withoutLocalBytes,
   queueSubmission,
   removeForeignSubmissions,
   resetFormOfflineDbForTests,
@@ -57,7 +66,8 @@ describe('form outbox ownership', () => {
     });
     expect(sentFor).toEqual(['bob']);
     expect(result).toEqual({ sent: 1, failed: 0, remaining: 0 });
-    expect((await listQueued('bob')).map((r) => r.response.q1)).toEqual(['bob']);
+    // A sent row is no longer listed (the outbox shows what is waiting).
+    expect(await listQueued('bob')).toEqual([]);
   });
 
   it('sends nothing owned while nobody is signed in', async () => {
@@ -129,5 +139,134 @@ describe('updateQueuedResponse', () => {
     await updateQueuedResponse(row!.clientId, { a: 2 });
     const [after] = await listQueued('alice');
     expect(after).toMatchObject({ clientId: row!.clientId, status: 'queued', response: { a: 2 } });
+  });
+});
+
+describe('a finished response gives up its local bytes (M2)', () => {
+  const photo = { name: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 3, url: '/u/a', key: 'k', dataUrl: 'data:image/jpeg;base64,AAAA' };
+
+  it('strips dataUrl everywhere once accepted, keeping the uploaded descriptor', async () => {
+    const row = await queueSubmission({
+      formId: 'f',
+      schemaVersion: 1,
+      response: { photo, visits: [{ photo }] },
+      ownerUserId: 'alice',
+    });
+    await markSent(row.clientId);
+    const after = await getQueuedRow(row.clientId);
+    expect(after!.status).toBe('sent');
+    expect(JSON.stringify(after!.response)).not.toContain('dataUrl');
+    expect(after!.response).toMatchObject({ photo: { url: '/u/a', key: 'k' } });
+    expect(after!.sentAt).toBeTruthy();
+  });
+
+  it('keeps the bytes of a response that failed', async () => {
+    const row = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { photo }, ownerUserId: 'alice' });
+    await markFailed(row.clientId, 'refused');
+    const after = await getQueuedRow(row.clientId);
+    expect(after!.status).toBe('failed');
+    expect(JSON.stringify(after!.response)).toContain('dataUrl');
+    expect(withoutLocalBytes({ a: [{ dataUrl: 'x', b: 1 }] })).toEqual({ a: [{ b: 1 }] });
+  });
+
+  it('lists only unsent rows and prunes sent rows after a week', async () => {
+    const a = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    const b = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    await markSent(a.clientId);
+    expect((await listQueued('alice')).map((r) => r.clientId)).toEqual([b.clientId]);
+    expect(await pruneSent()).toBe(0);
+    expect(await pruneSent(Date.now() + 8 * 24 * 60 * 60 * 1000)).toBe(1);
+    expect(await getQueuedRow(a.clientId)).toBeNull();
+    expect(await getQueuedRow(b.clientId)).not.toBeNull();
+  });
+
+  it('a drain prunes old sent rows by itself', async () => {
+    const a = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    await markSent(a.clientId);
+    jest.useFakeTimers({ now: Date.now() + 8 * 24 * 60 * 60 * 1000, doNotFake: ['setTimeout', 'setImmediate', 'queueMicrotask', 'nextTick'] });
+    try {
+      await drain('f', 'alice', async () => {});
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await getQueuedRow(a.clientId)).toBeNull();
+  });
+});
+
+describe('what the person is told after a send (U1)', () => {
+  it('maps the stored row to an outcome', () => {
+    expect(outcomeOfRow(null)).toEqual({ kind: 'sent' });
+    expect(outcomeOfRow({ status: 'sent' })).toEqual({ kind: 'sent' });
+    expect(outcomeOfRow({ status: 'queued' })).toEqual({ kind: 'saved' });
+    expect(outcomeOfRow({ status: 'sending' })).toEqual({ kind: 'saved' });
+    expect(outcomeOfRow({ status: 'failed', lastError: 'Choice removed' })).toEqual({
+      kind: 'failed',
+      reason: 'Choice removed',
+    });
+  });
+});
+
+describe('the capture offset (S1 follow-up)', () => {
+  it('sends only a whole number of minutes within +/-14 hours', () => {
+    expect(sendableOffset({ utcOffsetMinutes: -420 })).toEqual({ utcOffsetMinutes: -420 });
+    expect(sendableOffset({ utcOffsetMinutes: 0 })).toEqual({ utcOffsetMinutes: 0 });
+    expect(sendableOffset({ utcOffsetMinutes: 840 })).toEqual({ utcOffsetMinutes: 840 });
+    for (const bad of [841, -841, 5.5, NaN, Infinity, '60', null, undefined]) {
+      expect(sendableOffset({ utcOffsetMinutes: bad })).toEqual({});
+    }
+    expect(sendableOffset({})).toEqual({});
+  });
+});
+
+describe('refused is not the same as no answer (M1)', () => {
+  async function one() {
+    return queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+  }
+
+  it('a real refusal marks the row failed with the reason', async () => {
+    const row = await one();
+    await drain('f', 'alice', async () => {
+      throw new SendRefused('Colour is not one of the choices');
+    });
+    const after = await getQueuedRow(row.clientId);
+    expect(after).toMatchObject({ status: 'failed', lastError: 'Colour is not one of the choices', attempts: 1 });
+    expect(outcomeOfRow(after)).toEqual({ kind: 'failed', reason: 'Colour is not one of the choices' });
+  });
+
+  it('no answer, a server error or anything unexpected keeps it waiting', async () => {
+    for (const thrown of [new SendRetry('Failed to fetch'), new TypeError('Failed to fetch'), new Error('boom')]) {
+      const row = await one();
+      await drain('f', 'alice', async () => {
+        throw thrown;
+      });
+      const after = await getQueuedRow(row.clientId);
+      expect(after).toMatchObject({ status: 'queued', attempts: 1 });
+      expect(outcomeOfRow(after)).toEqual({ kind: 'saved' });
+      // It is picked up again on the next drain, and sent when the network is back.
+      const result = await drain('f', 'alice', async () => {});
+      expect(result.sent).toBeGreaterThanOrEqual(1);
+      expect((await getQueuedRow(row.clientId))!.status).toBe('sent');
+    }
+  });
+
+  it('an expired sign-in keeps it waiting and says signing in again sends it', async () => {
+    const row = await one();
+    await drain('f', 'alice', async () => {
+      throw new SendRetry('Sign in again', true);
+    });
+    const after = await getQueuedRow(row.clientId);
+    expect(after).toMatchObject({ status: 'queued', needsSignIn: true });
+    expect(outcomeOfRow(after)).toEqual({ kind: 'saved', signIn: true });
+    await drain('f', 'alice', async () => {});
+    expect((await getQueuedRow(row.clientId))!.needsSignIn).toBeUndefined();
+  });
+});
+
+describe('classifySendStatus', () => {
+  it('only a 4xx with a reason is a refusal', () => {
+    expect([200, 201].map(classifySendStatus)).toEqual(['ok', 'ok']);
+    expect(classifySendStatus(401)).toBe('signin');
+    for (const s of [408, 429, 500, 502, 503, 504]) expect(classifySendStatus(s)).toBe('retry');
+    for (const s of [400, 403, 404, 409, 413, 422]) expect(classifySendStatus(s)).toBe('refused');
   });
 });

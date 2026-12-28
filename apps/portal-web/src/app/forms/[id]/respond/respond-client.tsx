@@ -4,19 +4,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CloudOff, RefreshCcw, Wifi } from 'lucide-react';
 import type { FormSchema, Response } from '@gratis-gis/form-schema';
-import { FormRuntime } from '@/components/form-runtime';
+import { FormRuntime, type SubmitOutcome } from '@/components/form-runtime';
 import {
+  classifySendStatus,
   drain,
+  getQueuedRow,
   listQueued,
   queueSubmission,
+  SendRefused,
+  SendRetry,
   type QueuedSubmission,
   isAnonymousSubmission,
+  outcomeOfRow,
+  sendableOffset,
   updateQueuedResponse,
 } from '@/lib/form-offline';
 import { getOfflineIdentity } from '@/lib/offline-store';
 import { uploadQueuedAttachments } from '@/lib/form-attachment-upload';
 import { requestBackgroundSync } from '@/lib/offline-store';
 import { useFormat } from '@/lib/i18n/format';
+import { useT } from '@/lib/i18n/locale-context';
 import { apiErrorMessage } from '@/lib/api-error';
 
 interface Props {
@@ -74,6 +81,13 @@ async function deviceIdentity(): Promise<string | null> {
   }
 }
 
+/** A failure reason short enough to show, with a fallback. */
+function reasonText(raw: string | undefined): string {
+  const text = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  return text.length > 200 ? `${text.slice(0, 197)}...` : text;
+}
+
 export function RespondClient({ form, formId, formItemTitle, userId = null }: Props) {
   // A response is stamped with, listed for and sent as this account.
   // With no account known it is stored as captured anonymously and
@@ -83,6 +97,7 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
     [userId],
   );
   const fmt = useFormat();
+  const t = useT();
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -95,16 +110,28 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
   // an endless loop. The state copy exists purely for the UI.
   const drainingRef = useRef(false);
   const rerunRef = useRef(false);
+  // Read out by screen readers when the outbox changes (a polite live region).
+  const [announcement, setAnnouncement] = useState('');
 
   const refreshOutbox = useCallback(async () => {
     try {
       const all = await listQueued(await currentIdentity());
-      setOutbox(all.filter((r) => r.formId === formId && r.status !== 'sent'));
+      const mine = all.filter((r) => r.formId === formId && r.status !== 'sent');
+      setOutbox((before) => {
+        if (mine.length !== before.length) {
+          setAnnouncement(
+            mine.length === 0
+              ? t('formOutbox.allSent')
+              : t('formOutbox.waiting', { count: mine.length }),
+          );
+        }
+        return mine;
+      });
     } catch {
       // IndexedDB unavailable (private browsing, etc); runtime still
       // works for online-only submissions.
     }
-  }, [formId, currentIdentity]);
+  }, [formId, currentIdentity, t]);
 
   const drainOnce = useCallback(async () => {
     if (drainingRef.current) {
@@ -125,14 +152,14 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
           // after a partial failure reuses it instead of uploading the
           // same bytes again. The row also keeps the bytes until the
           // POST succeeds (see uploadQueuedAttachments). A failure
-          // throws; the outer drain marks the row failed and the queue
-          // retries on the next online tick.
+          // throws; the drain keeps the row waiting for a network or
+          // server problem and marks it failed only for a refusal.
           const answers = await uploadQueuedAttachments(row.response, (stored) =>
             updateQueuedResponse(row.clientId, stored),
           );
-          const res = await fetch(
-            `/api/portal/forms/${formId}/submissions`,
-            {
+          let res: globalThis.Response;
+          try {
+            res = await fetch(`/api/portal/forms/${formId}/submissions`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({
@@ -140,15 +167,24 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                 schemaVersion: row.schemaVersion,
                 response: answers,
                 capturedAt: row.capturedAt,
-                ...(typeof row.utcOffsetMinutes === 'number'
-                  ? { utcOffsetMinutes: row.utcOffsetMinutes }
-                  : {}),
+                ...sendableOffset(row),
               }),
-            },
-          );
-          if (!res.ok) {
-            throw new Error(await apiErrorMessage(res));
+            });
+          } catch (err) {
+            // No answer at all (offline, dropped, reply lost): not a refusal.
+            throw new SendRetry(err instanceof Error ? err.message : 'No answer');
           }
+          // Only a real refusal marks the row failed. A sign-in that has
+          // run out, a busy or failing server and a slow answer all leave
+          // it waiting; the same clientId makes a retry harmless.
+          const verdict = classifySendStatus(res.status);
+          if (verdict === 'signin') throw new SendRetry(await apiErrorMessage(res), true);
+          if (verdict === 'retry') throw new SendRetry(await apiErrorMessage(res));
+          if (verdict === 'refused') throw new SendRefused(await apiErrorMessage(res));
+          // Only the API's own answer counts as accepted (it carries the
+          // stored id); anything else must not free the photo bytes.
+          const accepted = (await res.json().catch(() => null)) as { id?: unknown } | null;
+          if (typeof accepted?.id !== 'string') throw new SendRetry('Unexpected answer');
         });
       } while (rerunRef.current);
     } finally {
@@ -174,8 +210,8 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
     };
   }, [drainOnce, refreshOutbox]);
 
-  async function handleSubmit(response: Response) {
-    await queueSubmission({
+  async function handleSubmit(response: Response): Promise<SubmitOutcome> {
+    const queued = await queueSubmission({
       formId,
       schemaVersion: form.schemaVersion,
       ownerUserId: await currentIdentity(),
@@ -185,11 +221,13 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
     // network (no-op off Chromium; see strategy note above).
     requestBackgroundSync();
     await refreshOutbox();
-    if (navigator.onLine) {
-      // Best-effort drain. If it fails the row stays queued and the
-      // user sees it in the outbox.
-      await drainOnce();
-    }
+    if (!navigator.onLine) return { kind: 'saved' };
+    // Best-effort drain. If it fails the row stays queued and the
+    // user sees it in the outbox.
+    await drainOnce();
+    // Say what happened to this response, not that it was "submitted".
+    const after = await getQueuedRow(queued.clientId).catch(() => null);
+    return outcomeOfRow(after, reasonText);
   }
 
   return (
@@ -203,19 +241,22 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
             }`}
           >
             {online ? <Wifi className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
-            {online ? 'Online' : 'Offline'}
+            {online ? t('formOutbox.online') : t('formOutbox.offline')}
           </span>
         </div>
       </div>
 
-      <FormRuntime form={form} onSubmit={handleSubmit} submitLabel="Submit" />
+      <FormRuntime form={form} onSubmit={handleSubmit} />
 
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
       {outbox.length > 0 ? (
         <div className="mx-auto w-full max-w-xl px-4 py-4">
           <div className="rounded-md border border-border bg-surface-1 p-3">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-wide text-muted">
-                Outbox ({outbox.length})
+                {t('formOutbox.title', { count: outbox.length })}
               </p>
               <button
                 type="button"
@@ -224,7 +265,11 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-2xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
               >
                 <RefreshCcw className="h-3 w-3" />
-                {draining ? 'Sending...' : online ? 'Try again' : 'Offline'}
+                {draining
+                  ? t('formOutbox.sending')
+                  : online
+                    ? t('formOutbox.retry')
+                    : t('formOutbox.offlineButton')}
               </button>
             </div>
             <ul className="space-y-1.5 text-xs">
@@ -233,15 +278,23 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                   key={r.clientId}
                   className="flex items-start justify-between gap-2 rounded border border-border bg-surface-0 px-2 py-1"
                 >
-                  <span className="truncate">
-                    {fmt.dateTime(r.capturedAt)}
+                  <span className="min-w-0">
+                    <span className="block truncate">{fmt.dateTime(r.capturedAt)}</span>
+                    {r.needsSignIn ? (
+                      <span className="block text-2xs text-warn">{t('formOutbox.signInNote')}</span>
+                    ) : null}
+                    {r.status === 'failed' && r.lastError ? (
+                      <span className="block break-words text-2xs text-warn">
+                        {t('formOutbox.reason', { reason: reasonText(r.lastError) })}
+                      </span>
+                    ) : null}
                   </span>
                   {isAnonymousSubmission(r) ? (
                     <span
                       className="inline-flex rounded-full bg-warn/15 px-1.5 text-2xs uppercase tracking-wide text-warn"
-                      title="Captured while no one was signed in. It is kept on this device and is not sent under another account."
+                      title={t('formOutbox.heldTitle')}
                     >
-                      held
+                      {t('formOutbox.statusHeld')}
                     </span>
                   ) : (
                     <span
@@ -251,7 +304,11 @@ export function RespondClient({ form, formId, formItemTitle, userId = null }: Pr
                           : 'bg-surface-2 text-muted'
                       }`}
                     >
-                      {r.status}
+                      {r.status === 'failed'
+                        ? t('formOutbox.statusFailed')
+                        : r.status === 'sending'
+                          ? t('formOutbox.statusSending')
+                          : t('formOutbox.statusQueued')}
                     </span>
                   )}
                 </li>
