@@ -82,7 +82,11 @@ def claims_of(token: str) -> dict:
 
 
 def sign_in_via_corp(
-    scope: str = "openid", username: str = "alice", password: str = "alice-pass", hint: str | None = "corp"
+    scope: str = "openid",
+    username: str = "alice",
+    password: str = "alice-pass",
+    hint: str | None = "corp",
+    page_out: dict | None = None,
 ) -> dict:
     """Authorization code login on portal-web through the corp broker.
 
@@ -166,6 +170,9 @@ def sign_in_via_corp(
                 continue
         msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]
+        if page_out is not None:
+            # For tests that need to look at the page the sign-in stopped on.
+            page_out.update({"status": status, "url": url, "body": body, "trace": list(trace)})
         raise SystemExit(f"unexpected page during sign-in ({status}): {text}\nsteps: " + " | ".join(trace))
     raise SystemExit("too many redirects during sign-in")
 

@@ -11,8 +11,12 @@ accept changes only from the owner or from someone with a signed [CLA](./CLA.md)
 ## What enforces it
 
 1. `.github/CODEOWNERS` names `@palavido-dev` for every protected path.
-2. Branch protection on `main`: add `Protected paths` to the required status
-   checks. "Require review from Code Owners" is deliberately left off: our own
+2. Branch protection on `main`: `Protected paths` is one of the 19 required
+   status checks (listed in [automated checks](../testing/automated-checks.md#required-on-main)),
+   with one approving review required. Administrators can bypass the rules and
+   the maintainer merges as an administrator, so for those merges waiting for
+   green is the project's own rule. A required job cannot be renamed without
+   changing the setting. "Require review from Code Owners" is deliberately left off: our own
    sessions merge as the owner, and GitHub does not let an author approve
    their own pull request, so it would block every merge that touches the
    engine. CODEOWNERS still requests the owner's review and shows who owns
@@ -21,8 +25,7 @@ accept changes only from the owner or from someone with a signed [CLA](./CLA.md)
    a PR when a commit that touches a protected path was authored, committed or
    co-authored by anyone who is not the owner, one of our own tools, or listed
    in `.github/cla-signers.txt`. It also fails when the field engine starts
-   importing a file that is not on the protected list. Add `Protected paths`
-   to the required status checks.
+   importing a file that is not on the protected list.
 4. A CLA bot for outside contributors. The check reads
    `.github/cla-signers.txt`. Signing can stay manual (comment, then the owner
    adds the login), or use a CLA Assistant app that writes to that file. Keep
