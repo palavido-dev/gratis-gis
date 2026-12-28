@@ -1227,7 +1227,8 @@ extension FieldDatabase {
     /// (same status and attempt time). Returns false when they moved, so the caller reads again.
     @discardableResult
     func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
-                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil) async throws -> Bool {
+                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil,
+                   clearingGuard: DraftGuard? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
                 guard let now = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [row.collectionId, row.id]),
@@ -1241,7 +1242,13 @@ extension FieldDatabase {
                 if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true, only: r.only) }
             }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
-            if let clearingForm { try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm]) }
+            if let clearingForm {
+                if let g = clearingGuard {
+                    _ = try Self.placeEditDraft(db, key: clearingForm, tail: g.tail, known: g.known, text: nil, at: ISO8601DateFormatter().string(from: Date()))
+                } else {
+                    try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm])
+                }
+            }
             if let edit {
                 // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
                 try db.execute(sql: "DELETE FROM submission WHERE id = ?",
