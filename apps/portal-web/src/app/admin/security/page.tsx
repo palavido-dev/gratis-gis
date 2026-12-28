@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { apiFetch, publicApiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
+import { OldAddressLinks } from './old-address-links';
 import { SecurityForm, type SecurityState } from './security-form';
 
 const EMPTY: SecurityState = { providers: [], mfaRequired: false };
@@ -50,6 +51,7 @@ export default async function AdminSecurityPage() {
       <p className="mt-2 mb-6 text-sm text-ink-1">
         {t('adminSignIn.pageIntro', undefined, locale)}
       </p>
+      <OldAddressLinks />
       {error ? (
         <p className="rounded-md border border-border bg-surface-1 px-4 py-3 text-sm text-ink-0">
           {error}

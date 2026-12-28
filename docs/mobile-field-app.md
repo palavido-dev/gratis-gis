@@ -328,7 +328,7 @@ Done 2026-09-13 (checked against the live realm first):
   template gets `field-app` the same way it gets `qgis-plugin`.
 - `offlineSessionIdleTimeout` is 2592000 in both realm templates. The
   reconcile scripts used to pin it on every run; they no longer do, so
-  an admin's choice in Admin > Security survives a deploy.
+  an admin's choice in Admin > Sign-in survives a deploy.
 - The Android redirect URI is therefore `gratisgis://auth-callback`
   (not `gratisgis-field://`, which an earlier draft of this document
   proposed before the existing client was found).

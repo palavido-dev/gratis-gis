@@ -5040,11 +5040,15 @@ export const es: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
+    nothing: 'Aquí no se puede cambiar nada para tu organización.',
+    pageIntroNone: 'Las direcciones de tu organización.',
     pageIntro: 'La dirección web propia de tu organización y los sitios que tus apps pueden incrustar.',
     pageIntroSitesOnly: 'Los sitios que tus apps pueden incrustar.',
     domainsLoadFailed: 'No se pudieron cargar las direcciones web.',
   },
   adminSignIn: {
+    addressesMoved: 'Tu dirección web propia y los sitios que tus apps pueden incrustar ahora están en la página Direcciones.',
+    addressesMovedGo: 'Abrir Direcciones',
     pageIntro: "Elija cómo inician sesión las personas en esta organización. Siga los cuatro pasos en orden. Solo el paso 4 cambia quién puede entrar.",
     stepsLabel: "Pasos",
     step1: "Añadir un método de inicio de sesión",

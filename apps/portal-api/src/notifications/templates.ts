@@ -748,7 +748,7 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     if (payload.kind === 'provider_check_misconfigured') {
       const line =
         `People who sign in with ${alias} cannot be checked against your identity provider, so the check is not working. ` +
-        `The sign-in app's client secret may have expired or been replaced. Enter the current one in Admin, Security. ` +
+        `The sign-in app's client secret may have expired or been replaced. Enter the current one in Admin, Sign-in. ` +
         `Nobody is locked out until their time limit passes, and signing in again always works.`;
       return { subject: `The provider check for ${alias} is not working`, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
     }

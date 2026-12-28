@@ -46,8 +46,13 @@ export default async function AdminAddressesPage() {
   return (
     <div className="w-full max-w-3xl pb-10 pt-4">
       <h1 className="text-xl font-semibold text-ink-0">{t('nav.addresses', undefined, locale)}</h1>
-      <p className="mt-2 mb-6 text-sm text-ink-1">{t(domains || domainsFailed ? 'adminAddresses.pageIntro' : 'adminAddresses.pageIntroSitesOnly', undefined, locale)}</p>
+      <p className="mt-2 mb-6 text-sm text-ink-1">{t(domains || domainsFailed ? 'adminAddresses.pageIntro' : embedOffered ? 'adminAddresses.pageIntroSitesOnly' : 'adminAddresses.pageIntroNone', undefined, locale)}</p>
       {domains ? <CustomDomainsForm initial={domains.domains} /> : domainsFailed ? <CustomDomainsLoadError /> : null}
+      {!domains && !domainsFailed && !embedOffered ? (
+        <p className="rounded-md border border-border bg-surface-1 px-4 py-3 text-sm text-ink-0">
+          {t('adminAddresses.nothing', undefined, locale)}
+        </p>
+      ) : null}
       {embedOffered ? (
         <div className={domains || domainsFailed ? 'mt-8' : undefined}>
           {embed ? <EmbedOriginsForm initial={embed.origins} /> : <EmbedOriginsLoadError />}

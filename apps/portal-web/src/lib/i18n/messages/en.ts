@@ -5430,11 +5430,15 @@ export const en = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
+    nothing: 'Nothing here can be changed for your organization.',
+    pageIntroNone: 'Your organization\'s addresses.',
     pageIntro: 'Your organization\'s own web address, and the sites your apps may show inside them.',
     pageIntroSitesOnly: 'The sites your apps may show inside them.',
     domainsLoadFailed: 'The web addresses could not be loaded.',
   },
   adminSignIn: {
+    addressesMoved: 'Your own web address and the sites your apps may embed are now on the Addresses page.',
+    addressesMovedGo: 'Open Addresses',
     pageIntro: "Choose how people sign in to this organization. Work through the four steps in order. Only step 4 changes who can get in.",
     stepsLabel: "Steps",
     step1: "Add a sign-in method",

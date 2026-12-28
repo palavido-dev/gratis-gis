@@ -5066,11 +5066,15 @@ export const de: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
+    nothing: 'Hier kann für Ihre Organisation nichts geändert werden.',
+    pageIntroNone: 'Die Adressen Ihrer Organisation.',
     pageIntro: 'Die eigene Webadresse Ihrer Organisation und die Websites, die in Ihre Apps eingebettet werden dürfen.',
     pageIntroSitesOnly: 'Die Websites, die in Ihre Apps eingebettet werden dürfen.',
     domainsLoadFailed: 'Die Webadressen konnten nicht geladen werden.',
   },
   adminSignIn: {
+    addressesMoved: 'Die eigene Webadresse und die Websites, die in Ihre Apps eingebettet werden dürfen, finden Sie jetzt auf der Seite Adressen.',
+    addressesMovedGo: 'Adressen öffnen',
     pageIntro: "Legen Sie fest, wie sich Personen bei dieser Organisation anmelden. Gehen Sie die vier Schritte der Reihe nach durch. Nur Schritt 4 ändert, wer hineinkommt.",
     stepsLabel: "Schritte",
     step1: "Anmeldemethode hinzufügen",

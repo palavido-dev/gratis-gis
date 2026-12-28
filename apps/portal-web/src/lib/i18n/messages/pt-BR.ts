@@ -5043,11 +5043,15 @@ export const ptBR: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
+    nothing: 'Nada aqui pode ser alterado para a sua organização.',
+    pageIntroNone: 'Os endereços da sua organização.',
     pageIntro: 'O endereço web próprio da sua organização e os sites que seus apps podem incorporar.',
     pageIntroSitesOnly: 'Os sites que seus apps podem incorporar.',
     domainsLoadFailed: 'Não foi possível carregar os endereços web.',
   },
   adminSignIn: {
+    addressesMoved: 'Seu endereço web próprio e os sites que seus apps podem incorporar agora estão na página Endereços.',
+    addressesMovedGo: 'Abrir Endereços',
     pageIntro: "Escolha como as pessoas entram nesta organização. Siga as quatro etapas em ordem. Somente a etapa 4 altera quem pode entrar.",
     stepsLabel: "Etapas",
     step1: "Adicionar um método de entrada",
