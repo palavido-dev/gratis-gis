@@ -35,6 +35,7 @@ const SAMPLES: OfflineMessage[] = [
   { code: 'download.layerCached', params: { layer: 'Nest', count: 12 } },
   { code: 'download.layerHttpError', params: { layer: 'Nest', status: 500 } },
   { code: 'download.layerMalformed', params: { layer: 'Nest' } },
+  { code: 'download.layerGone', params: { layer: 'Nest' } },
   { code: 'download.layerOutOfSpace', params: { layer: 'Nest' } },
   {
     code: 'download.layerFailed',
