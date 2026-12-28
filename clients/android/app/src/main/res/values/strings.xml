@@ -571,6 +571,10 @@
     <string name="buffer_at_least">At least %1$s. The distance was set to that.</string>
     <string name="pick_title">Choose a feature</string>
     <string name="pick_search">Search by name or value</string>
+    <string name="pick_big_note">%1$s has about %2$d features, more than this phone keeps for pick lists. Questions that pick from it search it on the portal, which does not work without a signal.</string>
+    <string name="pick_big_keep">Download anyway (about %1$d MB)</string>
+    <string name="pick_big_kept">%1$s (%2$d features, about %3$d MB) is kept on this phone for pick lists.</string>
+    <string name="pick_big_stop">Search it online instead</string>
     <string name="pick_loading">Getting the list ready…</string>
     <string name="pick_none_found">No features found.</string>
     <string name="pick_not_here">This layer is not on this phone, and there is no signal to ask the portal. Try again when you are online. If you cannot open the layer at all, ask the form\'s owner to share it with you.</string>

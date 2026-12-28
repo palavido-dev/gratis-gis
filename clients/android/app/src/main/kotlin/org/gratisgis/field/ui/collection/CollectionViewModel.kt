@@ -55,6 +55,9 @@ data class CollectionState(
   val tapButtons: Int = 0,
   /** Photos of this collection the portal refused: nothing else will send them, so the page says so. */
   val refusedPhotos: Int = 0,
+  /** The layers its pick questions choose from that this phone keeps, and the big ones it left out (with the person's choice). */
+  val pickKept: List<org.gratisgis.field.core.database.PickSources.Source> = emptyList(),
+  val pickChoices: org.gratisgis.field.core.database.PickSources.Choices = org.gratisgis.field.core.database.PickSources.Choices(),
 )
 
 data class DiscardAsk(val draft: DraftEntity, val photos: Int)
@@ -144,6 +147,8 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           layerSpecs = specs,
           choiceLabels = if (own) runCatching { org.gratisgis.field.ui.recent.ChoiceLabels.forLayers(app, id, specs) }.getOrDefault(emptyMap()) else emptyMap(),
           featureCount = if (own) app.db.features().countOwnForCollection(id) else 0,
+          pickKept = if (own) org.gratisgis.field.core.database.PickSources.load(app.db, id) else emptyList(),
+          pickChoices = if (own) org.gratisgis.field.core.database.PickSources.loadChoices(app.db, id) else org.gratisgis.field.core.database.PickSources.Choices(),
           downloadedAt = if (own) stored?.downloadedAt else null,
           drafts = if (scope == null) emptyList()
           else app.db.drafts().forCollection(id).filter { d ->
@@ -152,6 +157,36 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           },
         )
       }
+    }
+  }
+
+  /** The person chose to keep a big pick source on this phone anyway: remember it for this collection, then download. */
+  fun keepBigSource(dataLayerId: String, layerKey: String) {
+    viewModelScope.launch {
+      val id = _state.value.collection.id
+      val ps = org.gratisgis.field.core.database.PickSources
+      val c = ps.loadChoices(app.db, id)
+      val key = ps.layerId(dataLayerId, layerKey)
+      ps.saveChoices(app.db, id, c.copy(allowed = (c.allowed + key).distinct(), skipped = c.skipped.filterNot { it.dataLayerId == dataLayerId && it.layerKey == layerKey }), java.time.Instant.now().toString())
+      refresh()
+      download()
+    }
+  }
+
+  /** Undo that: the layer's rows leave the phone and the questions search it on the portal again. */
+  fun stopKeepingBigSource(dataLayerId: String, layerKey: String) {
+    viewModelScope.launch {
+      val id = _state.value.collection.id
+      val ps = org.gratisgis.field.core.database.PickSources
+      val now = java.time.Instant.now().toString()
+      val c = ps.loadChoices(app.db, id)
+      val sources = ps.load(app.db, id)
+      val gone = sources.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
+      app.db.features().deleteForLayer(id, dataLayerId, layerKey)
+      app.db.forms().upsert(ps.entity(id, sources - listOfNotNull(gone).toSet(), now))
+      val note = org.gratisgis.field.core.database.PickSources.Skipped(dataLayerId, layerKey, gone?.label.orEmpty().ifBlank { dataLayerId.take(8) }, gone?.featureCount ?: 0)
+      ps.saveChoices(app.db, id, c.copy(allowed = c.allowed - ps.layerId(dataLayerId, layerKey), skipped = c.skipped + note), now)
+      refresh()
     }
   }
 

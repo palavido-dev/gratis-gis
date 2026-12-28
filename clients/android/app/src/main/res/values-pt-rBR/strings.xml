@@ -574,6 +574,10 @@
     <string name="buffer_at_least">No mínimo %1$s. A distância foi definida para esse valor.</string>
     <string name="pick_title">Escolher um item</string>
     <string name="pick_search">Buscar por nome ou valor</string>
+    <string name="pick_big_note">%1$s tem cerca de %2$d objetos, mais do que este telefone guarda para as listas de escolha. As perguntas que escolhem dela a pesquisam no portal, o que não funciona sem sinal.</string>
+    <string name="pick_big_keep">Baixar mesmo assim (cerca de %1$d MB)</string>
+    <string name="pick_big_kept">%1$s (%2$d objetos, cerca de %3$d MB) é mantida neste telefone para as listas de escolha.</string>
+    <string name="pick_big_stop">Pesquisar online em vez disso</string>
     <string name="pick_loading">Preparando a lista…</string>
     <string name="pick_none_found">Nenhum item encontrado.</string>
     <string name="pick_not_here">Esta camada não está neste telefone e não há sinal para consultar o portal. Tente de novo quando estiver online. Se você não consegue abrir a camada, peça ao dono do formulário para compartilhá-la com você.</string>

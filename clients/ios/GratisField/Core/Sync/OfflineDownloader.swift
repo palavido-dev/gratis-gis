@@ -155,6 +155,7 @@ final class OfflineDownloader {
             try await db.deleteFeatures(collectionId: collection.id)
             try await db.deleteLayers(collectionId: collection.id)
             try await db.deleteForm(id: PickSources.key(collection.id))
+            try await db.deleteForm(id: PickSources.choicesKey(collection.id))
         }
         let own = stored.map(scope.ownsCollection) ?? false
         var priorLayers: [LayerRecord] = []
@@ -351,10 +352,14 @@ final class OfflineDownloader {
         // Forms unknown this time: carry on with what was kept.
         guard let wanted else { return prior }
         var kept: [PickSources.Source] = []
+        var choices = await PickSources.loadChoices(db: db, collectionId: collectionId)
+        var skipped: [PickSources.Skipped] = []
         for w in wanted {
             // The collection's own layers are read through the collection already.
             if layersAfter.contains(where: { $0.dataLayerId == w.dataLayerId && (w.layerKey == nil || $0.layerKey == w.layerKey) }) { continue }
             let before = prior.first { $0.dataLayerId == w.dataLayerId && (w.layerKey == nil || $0.layerKey == w.layerKey) }
+            var seenKey: String? = w.layerKey
+            var seenLabel: String? = before.flatMap { $0.label.isEmpty ? nil : $0.label }
             do {
                 let item = try await api.getItem(id: w.dataLayerId)
                 let subs = item.data.flatMap { $0["version"]?.intValue == 3 ? $0["layers"]?.arrayValue : nil }
@@ -366,16 +371,20 @@ final class OfflineDownloader {
                     continue
                 }
                 let label = sub["label"]?.stringValue ?? subId
+                seenKey = subId
+                seenLabel = label
+                let allowed = choices.allowed.contains(PickSources.layerId(w.dataLayerId, subId))
                 let count = sub["featureCount"]?.doubleValue.flatMap { $0.isFinite && $0 >= 0 ? Int64($0) : nil }
-                if let count, count > PickSources.largeFeatures {
-                    // Too big to keep on a phone: no rows (an older copy is dropped by the prune step), searched on the portal instead.
-                    shortfall("\(label): \(count) features is more than a phone keeps for a pick list; it is searched on the portal when online")
+                if !allowed, let count, count > PickSources.largeFeatures {
+                    // Too big to keep unless the person says so: no rows (an older copy is dropped by the prune step).
+                    skipped.append(PickSources.Skipped(dataLayerId: w.dataLayerId, layerKey: subId, label: label, featureCount: count))
                     continue
                 }
                 var src = before ?? PickSources.Source(dataLayerId: w.dataLayerId, layerKey: subId)
                 src.label = label
                 src.fieldsJson = (sub["fields"] ?? .array([])).jsonString
                 let layer = src.asLayer(collectionId: collectionId)
+                let limit: Int? = allowed ? nil : Int(PickSources.largeFeatures)
                 let pulled: (LayerRecord, Int)
                 if let have = layer.syncVersion {
                     do {
@@ -383,29 +392,30 @@ final class OfflineDownloader {
                     } catch {
                         try Task.checkCancellation()
                         guard DownloadRules.shouldFallbackToFull(error) else { throw error }
-                        pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: Int(PickSources.largeFeatures))
+                        pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: limit)
                     }
                 } else {
-                    pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: Int(PickSources.largeFeatures))
+                    pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false, maxRows: limit)
                 }
                 // A layer that grew past the limit since the last read goes too.
                 let held = (try? await db.featureCount(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)) ?? 0
-                if Int64(held) > PickSources.largeFeatures {
+                if let limit, held > limit {
                     try await db.deleteFeatures(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)
                     throw TooLargeToKeep(atLeast: held)
                 }
                 src.syncVersion = pulled.0.syncVersion
                 src.syncBboxJson = nil
                 src.syncClipFingerprint = pulled.0.syncClipFingerprint
-                src.featureCount = count ?? Int64((try? await db.featureCount(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)) ?? 0)
+                src.featureCount = Int64(held)
                 kept.append(src)
             } catch {
                 try Task.checkCancellation()
-                let dropKey = before?.layerKey ?? w.layerKey
-                if error is TooLargeToKeep {
+                let dropKey = seenKey ?? before?.layerKey
+                if let big = error as? TooLargeToKeep {
                     // Counted while reading: too big to keep, and nothing of it left (the older copy is gone too).
-                    let label = before.flatMap { $0.label.isEmpty ? nil : $0.label } ?? String(w.dataLayerId.prefix(8))
-                    shortfall("\(label): more than \(PickSources.largeFeatures) features is more than a phone keeps for a pick list; it is searched on the portal when online")
+                    if let dropKey {
+                        skipped.append(PickSources.Skipped(dataLayerId: w.dataLayerId, layerKey: dropKey, label: seenLabel ?? String(w.dataLayerId.prefix(8)), featureCount: Int64(big.atLeast)))
+                    }
                 } else if DownloadRules.noLongerReadable(error) {
                     // Unshared, access removed, or deleted: the rows go now (they were read under access the person no longer has).
                     if let dropKey { try await db.deleteFeatures(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: dropKey) }
@@ -417,6 +427,9 @@ final class OfflineDownloader {
                 }
             }
         }
+        // What was left out is said on the collection page, with the choice to keep it anyway (and to undo that).
+        choices.skipped = skipped
+        try await PickSources.saveChoices(db: db, collectionId: collectionId, choices: choices, now: runStamp)
         try await db.upsert(PickSources.record(collectionId: collectionId, sources: kept, now: runStamp))
         return kept
     }

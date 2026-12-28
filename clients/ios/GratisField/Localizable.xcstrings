@@ -35933,6 +35933,146 @@
         }
       }
     },
+    "pick_big_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download anyway (about %1$lld MB)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger quand même (environ %1$lld Mo)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar de todos modos (unos %1$lld MB)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trotzdem herunterladen (etwa %1$lld MB)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar mesmo assim (cerca de %1$lld MB)"
+          }
+        }
+      }
+    },
+    "pick_big_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$lld features, about %3$lld MB) is kept on this phone for pick lists."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$lld objets, environ %3$lld Mo) est gardée sur ce téléphone pour les listes de choix."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$lld objetos, unos %3$lld MB) se guarda en este teléfono para las listas de selección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$lld Objekte, etwa %3$lld MB) wird für Auswahllisten auf diesem Telefon behalten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$lld objetos, cerca de %3$lld MB) é mantida neste telefone para as listas de escolha."
+          }
+        }
+      }
+    },
+    "pick_big_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ has about %2$lld features, more than this phone keeps for pick lists. Questions that pick from it search it on the portal, which does not work without a signal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ compte environ %2$lld objets, plus que ce téléphone n'en garde pour les listes de choix. Les questions qui y puisent la cherchent sur le portail, ce qui ne fonctionne pas sans signal."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ tiene unos %2$lld objetos, más de lo que este teléfono guarda para las listas de selección. Las preguntas que eligen de ella la buscan en el portal, lo que no funciona sin señal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hat etwa %2$lld Objekte, mehr als dieses Telefon für Auswahllisten behält. Fragen, die daraus wählen, durchsuchen es im Portal, was ohne Signal nicht funktioniert."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ tem cerca de %2$lld objetos, mais do que este telefone guarda para as listas de escolha. As perguntas que escolhem dela a pesquisam no portal, o que não funciona sem sinal."
+          }
+        }
+      }
+    },
+    "pick_big_stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search it online instead"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La chercher en ligne à la place"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscarla en línea en su lugar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stattdessen online durchsuchen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesquisar online em vez disso"
+          }
+        }
+      }
+    },
     "pick_from_portal": {
       "extractionState": "manual",
       "localizations": {

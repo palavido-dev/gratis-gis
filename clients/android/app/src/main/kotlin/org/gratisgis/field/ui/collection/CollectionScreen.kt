@@ -124,6 +124,8 @@ fun CollectionScreen(
     tapMode = s.tapButtons > 0 && s.layers.isNotEmpty(),
     phoneDetail = phoneDetail,
     shortfalls = if (s.busy) s.progress?.shortfalls.orEmpty() else emptyList(),
+    pickSkipped = if (s.busy) emptyList() else s.pickChoices.skipped,
+    pickAllowed = if (s.busy) emptyList() else s.pickKept.filter { org.gratisgis.field.core.database.PickSources.layerId(it.dataLayerId, it.layerKey) in s.pickChoices.allowed },
     error = s.error,
   )
   val actions = CollectionPageActions(
@@ -139,6 +141,8 @@ fun CollectionScreen(
     // chosen there come down together. The sheet needs the map, so it opens there.
     download = { if (!downloaded && online && s.hasMap) onOpenDownloadArea() else askNotifications { viewModel.download() } },
     remove = viewModel::askRemove,
+    keepBigSource = viewModel::keepBigSource,
+    stopKeepingBigSource = viewModel::stopKeepingBigSource,
   )
   draftToDownload?.let {
     org.gratisgis.field.ui.DraftNeedsDownloadDialog(

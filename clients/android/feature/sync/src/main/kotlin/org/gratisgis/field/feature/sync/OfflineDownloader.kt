@@ -169,6 +169,7 @@ class OfflineDownloader(
       db.features().deleteForCollection(collection.id)
       db.layers().deleteForCollection(collection.id)
       db.forms().delete(PickSources.key(collection.id))
+      db.forms().delete(PickSources.choicesKey(collection.id))
     }
     val own = stored != null && scope.ownsCollection(stored)
 
@@ -361,6 +362,7 @@ class OfflineDownloader(
       db.features().deleteForCollection(collection.id)
       db.layers().deleteForCollection(collection.id)
       db.forms().delete(PickSources.key(collection.id))
+      db.forms().delete(PickSources.choicesKey(collection.id))
     }
     val own = stored != null && scope.ownsCollection(stored)
     val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
@@ -501,11 +503,15 @@ class OfflineDownloader(
     // Forms unknown this time: carry on with what was kept.
     if (wanted == null) return prior
     val kept = mutableListOf<PickSources.Source>()
+    val choices = PickSources.loadChoices(db, collectionId)
+    val skipped = mutableListOf<PickSources.Skipped>()
     var progress = start
     for (w in wanted) {
       // The collection's own layers are read through the collection already.
       if (layersAfter.any { it.dataLayerId == w.dataLayerId && (w.layerKey == null || it.layerKey == w.layerKey) }) continue
       val before = prior.firstOrNull { it.dataLayerId == w.dataLayerId && (w.layerKey == null || it.layerKey == w.layerKey) }
+      var seenKey: String? = w.layerKey
+      var seenLabel: String? = before?.label?.takeIf { it.isNotBlank() }
       try {
         val item = portal.getItem(w.dataLayerId)
         val sublayers = item.data?.takeIf { it["version"]?.jsonPrimitive?.intOrNull == 3 }?.get("layers") as? JsonArray
@@ -519,47 +525,50 @@ class OfflineDownloader(
           continue
         }
         val label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId
+        seenKey = subId
+        seenLabel = label
         progress = progress.copy(detail = label)
         emit(progress)
+        val allowed = PickSources.layerId(w.dataLayerId, subId) in choices.allowed
         val count = (sub["featureCount"] as? JsonPrimitive)?.longOrNull
-        if (count != null && count > PickSources.LARGE_FEATURES) {
-          // Too big to keep on a phone: no rows (an older copy is dropped by the prune step), searched on the portal instead.
-          shortfalls += "$label: $count features is more than a phone keeps for a pick list; it is searched on the portal when online"
+        if (!allowed && count != null && count > PickSources.LARGE_FEATURES) {
+          // Too big to keep unless the person says so: no rows (an older copy is dropped by the prune step).
+          skipped += PickSources.Skipped(w.dataLayerId, subId, label, count)
           continue
         }
         val fields = sub["fields"] ?: JsonArray(emptyList())
         var src = (before ?: PickSources.Source(w.dataLayerId, subId)).copy(label = label, fieldsJson = fields.toString())
         val layer = src.asLayer(collectionId)
+        val limit = if (allowed) null else PickSources.LARGE_FEATURES
         val have = layer.syncVersion
         val pulled = if (have != null) {
           try {
             pullLayerDelta(collectionId, layer, have, now, null, access = true)
           } catch (t: Throwable) {
             rethrowIfCancelled()
-            if (OfflineDownloadRules.shouldFallbackToFull(t)) pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = PickSources.LARGE_FEATURES) else throw t
+            if (OfflineDownloadRules.shouldFallbackToFull(t)) pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = limit) else throw t
           }
         } else {
-          pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = PickSources.LARGE_FEATURES)
+          pullFullAndSeed(collectionId, layer, now, null, withCollection = false, maxRows = limit)
         }
         // A layer that grew past the limit since the last read goes too.
         val held = db.features().countForLayer(collectionId, w.dataLayerId, subId).toLong()
-        if (held > PickSources.LARGE_FEATURES) {
+        if (limit != null && held > limit) {
           db.features().deleteForLayer(collectionId, w.dataLayerId, subId)
           throw TooLargeToKeep(held)
         }
         src = src.copy(
           syncVersion = pulled.layer.syncVersion, syncBboxJson = null, syncClipFingerprint = pulled.layer.syncClipFingerprint,
-          featureCount = count ?: db.features().countForLayer(collectionId, w.dataLayerId, subId).toLong(),
+          featureCount = held,
         )
         kept += src
       } catch (t: Throwable) {
         rethrowIfCancelled()
-        val dropKey = before?.layerKey ?: w.layerKey
+        val dropKey = seenKey ?: before?.layerKey
         when {
           t is TooLargeToKeep -> {
             // Counted while reading: too big to keep, and nothing of it left (the older copy is gone too).
-            val label = before?.label?.takeIf { it.isNotBlank() } ?: w.dataLayerId.take(8)
-            shortfalls += "$label: more than ${PickSources.LARGE_FEATURES} features is more than a phone keeps for a pick list; it is searched on the portal when online"
+            if (dropKey != null) skipped += PickSources.Skipped(w.dataLayerId, dropKey, seenLabel ?: w.dataLayerId.take(8), t.atLeast)
           }
           OfflineDownloadRules.noLongerReadable(t) -> {
             // Unshared, access removed, or deleted: the rows go now (they were read under access the person no longer has).
@@ -575,6 +584,8 @@ class OfflineDownloader(
         emit(progress.copy(shortfalls = shortfalls.toList()))
       }
     }
+    // What was left out is said on the collection page, with the choice to keep it anyway (and to undo that).
+    PickSources.saveChoices(db, collectionId, choices.copy(skipped = skipped), now)
     db.forms().upsert(PickSources.entity(collectionId, kept, now))
     return kept
   }

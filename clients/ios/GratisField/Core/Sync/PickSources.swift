@@ -78,4 +78,36 @@ enum PickSources {
         let own = (try? await db.layers(collectionId: collectionId)) ?? []
         return own + asLayers(collectionId: collectionId, sources: await load(db: db, collectionId: collectionId))
     }
+
+    /// A layer too big to keep by default: the note on the collection offers to keep it anyway.
+    struct Skipped: Codable, Equatable {
+        var dataLayerId: String
+        var layerKey: String
+        var label: String
+        var featureCount: Int64
+    }
+
+    /// What the person chose about big layers, kept per collection on this phone: `skipped` is what the last download left
+    /// out (with its size, for the note), `allowed` the layers ("item:layer") they chose to keep anyway.
+    struct Choices: Codable, Equatable {
+        var skipped: [Skipped] = []
+        var allowed: [String] = []
+    }
+
+    static func layerId(_ dataLayerId: String, _ layerKey: String) -> String { "\(dataLayerId):\(layerKey)" }
+
+    static func choicesKey(_ collectionId: String) -> String { "picksrcmore:" + collectionId }
+
+    static func loadChoices(db: FieldDatabase, collectionId: String) async -> Choices {
+        guard let text = (try? await db.form(id: choicesKey(collectionId)))?.schemaJson, let data = text.data(using: .utf8) else { return Choices() }
+        return (try? JSONDecoder().decode(Choices.self, from: data)) ?? Choices()
+    }
+
+    static func saveChoices(db: FieldDatabase, collectionId: String, choices: Choices, now: String) async throws {
+        let text = (try? JSONEncoder().encode(choices)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        try await db.upsert(FormRecord(id: choicesKey(collectionId), schemaJson: text, requiredEngineVersion: nil, cachedAt: now))
+    }
+
+    /// About how much a layer of `features` takes on the phone, in megabytes (a feature with its place is about 2 KB).
+    static func approxMegabytes(_ features: Int64) -> Int64 { max(1, features * 2 / 1024) }
 }

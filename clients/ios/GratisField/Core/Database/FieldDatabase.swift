@@ -353,6 +353,7 @@ final class FieldDatabase {
             }
             // The layers its pick questions choose from were kept with it (their rows went just above).
             _ = try FormRecord.deleteOne(db, key: PickSources.key(id))
+            _ = try FormRecord.deleteOne(db, key: PickSources.choicesKey(id))
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }

@@ -37,4 +37,12 @@ class PickSourcesTest {
     assertEquals(emptyList<PickSources.Source>(), PickSources.decode("not json"))
     assertEquals(emptyList<PickSources.Source>(), PickSources.decode(null))
   }
+
+  @Test
+  fun aBigLayerIsNamedByItemAndLayerAndSizedInWholeMegabytes() {
+    assertEquals("a:parcels", PickSources.layerId("a", "parcels"))
+    assertEquals("picksrcmore:c1", PickSources.choicesKey("c1"))
+    assertEquals(1L, PickSources.approxMegabytes(10))
+    assertEquals(97L, PickSources.approxMegabytes(50_000))
+  }
 }

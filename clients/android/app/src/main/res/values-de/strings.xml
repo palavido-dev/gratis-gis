@@ -570,6 +570,10 @@
     <string name="buffer_at_least">Mindestens %1$s. Die Entfernung wurde darauf gesetzt.</string>
     <string name="pick_title">Objekt wählen</string>
     <string name="pick_search">Nach Name oder Wert suchen</string>
+    <string name="pick_big_note">%1$s hat etwa %2$d Objekte, mehr als dieses Telefon für Auswahllisten behält. Fragen, die daraus wählen, durchsuchen es im Portal, was ohne Signal nicht funktioniert.</string>
+    <string name="pick_big_keep">Trotzdem herunterladen (etwa %1$d MB)</string>
+    <string name="pick_big_kept">%1$s (%2$d Objekte, etwa %3$d MB) wird für Auswahllisten auf diesem Telefon behalten.</string>
+    <string name="pick_big_stop">Stattdessen online durchsuchen</string>
     <string name="pick_loading">Liste wird vorbereitet…</string>
     <string name="pick_none_found">Keine Objekte gefunden.</string>
     <string name="pick_not_here">Diese Ebene ist nicht auf diesem Telefon, und es gibt kein Signal, um das Portal zu fragen. Versuchen Sie es online erneut. Wenn Sie die Ebene gar nicht öffnen können, bitten Sie den Besitzer des Formulars, sie mit Ihnen zu teilen.</string>

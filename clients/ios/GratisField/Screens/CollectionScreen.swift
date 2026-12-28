@@ -56,6 +56,34 @@ private struct CollectionContent: View {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, icon: FieldIcons.alertTriangle)
                 }
+                // A big layer a pick question chooses from: left out unless the person says to keep it, and the choice can be undone here.
+                if !download.running {
+                    ForEach(download.pickChoices.skipped, id: \.layerKey) { s in
+                        VStack(alignment: .leading, spacing: Spacing.s8) {
+                            Text(verbatim: String(format: String(localized: "pick_big_note"), s.label, s.featureCount))
+                                .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                                .accessibilityIdentifier("collection.pickbig.note")
+                            Button { Task { await download.keepBigSource(dataLayerId: s.dataLayerId, layerKey: s.layerKey) } } label: {
+                                Text(verbatim: String(format: String(localized: "pick_big_keep"), PickSources.approxMegabytes(s.featureCount)))
+                                    .frame(maxWidth: .infinity, minHeight: 56)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!connectivity.online)
+                            .accessibilityIdentifier("collection.pickbig.keep")
+                        }
+                    }
+                    ForEach(download.pickKept.filter { download.pickChoices.allowed.contains(PickSources.layerId($0.dataLayerId, $0.layerKey)) }, id: \.layerKey) { s in
+                        VStack(alignment: .leading, spacing: Spacing.s8) {
+                            Text(verbatim: String(format: String(localized: "pick_big_kept"), s.label, s.featureCount, PickSources.approxMegabytes(s.featureCount)))
+                                .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            Button { Task { await download.stopKeepingBigSource(dataLayerId: s.dataLayerId, layerKey: s.layerKey) } } label: {
+                                Text("pick_big_stop").frame(maxWidth: .infinity, minHeight: 56)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("collection.pickbig.stop")
+                        }
+                    }
+                }
                 if let shortfalls = download.progress?.shortfalls, !shortfalls.isEmpty {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         Text("offline_shortfalls_title").font(FieldFont.label).foregroundStyle(Contour.ink)

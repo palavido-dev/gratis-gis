@@ -574,6 +574,10 @@
     <string name="buffer_at_least">Como mínimo %1$s. La distancia se fijó en ese valor.</string>
     <string name="pick_title">Elegir un elemento</string>
     <string name="pick_search">Buscar por nombre o valor</string>
+    <string name="pick_big_note">%1$s tiene unos %2$d objetos, más de lo que este teléfono guarda para las listas de selección. Las preguntas que eligen de ella la buscan en el portal, lo que no funciona sin señal.</string>
+    <string name="pick_big_keep">Descargar de todos modos (unos %1$d MB)</string>
+    <string name="pick_big_kept">%1$s (%2$d objetos, unos %3$d MB) se guarda en este teléfono para las listas de selección.</string>
+    <string name="pick_big_stop">Buscarla en línea en su lugar</string>
     <string name="pick_loading">Preparando la lista…</string>
     <string name="pick_none_found">No se encontraron elementos.</string>
     <string name="pick_not_here">Esta capa no está en este teléfono y no hay señal para consultar el portal. Inténtelo de nuevo con conexión. Si no puede abrir la capa, pida al propietario del formulario que la comparta con usted.</string>

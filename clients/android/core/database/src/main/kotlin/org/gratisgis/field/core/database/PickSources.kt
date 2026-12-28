@@ -80,4 +80,29 @@ object PickSources {
 
   /** The reference layers as the layer rows the prune step keeps (it deletes the rows of any layer it does not know). */
   fun asLayers(collectionId: String, sources: List<Source>): List<LayerEntity> = sources.map { it.asLayer(collectionId) }
+
+  /** A layer too big to keep by default: the note on the collection offers to keep it anyway. */
+  @Serializable
+  data class Skipped(val dataLayerId: String, val layerKey: String, val label: String, val featureCount: Long)
+
+  /**
+   * What the person chose about big layers, kept per collection on this phone: [skipped] is what the last download left
+   * out (with its size, for the note), [allowed] the layers ("item:layer") they chose to keep anyway.
+   */
+  @Serializable
+  data class Choices(val skipped: List<Skipped> = emptyList(), val allowed: List<String> = emptyList())
+
+  fun layerId(dataLayerId: String, layerKey: String): String = "$dataLayerId:$layerKey"
+
+  fun choicesKey(collectionId: String): String = "picksrcmore:$collectionId"
+
+  suspend fun loadChoices(db: FieldDatabase, collectionId: String): Choices =
+    db.forms().get(choicesKey(collectionId))?.schemaJson?.let { runCatching { json.decodeFromString<Choices>(it) }.getOrNull() } ?: Choices()
+
+  suspend fun saveChoices(db: FieldDatabase, collectionId: String, choices: Choices, now: String) {
+    db.forms().upsert(FormEntity(id = choicesKey(collectionId), schemaJson = json.encodeToString(choices), requiredEngineVersion = null, cachedAt = now))
+  }
+
+  /** About how much a layer of [features] takes on the phone, in megabytes (a feature with its place is about 2 KB). */
+  fun approxMegabytes(features: Long): Long = maxOf(1L, features * 2 / 1024)
 }

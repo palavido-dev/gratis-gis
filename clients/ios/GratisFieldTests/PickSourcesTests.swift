@@ -68,4 +68,22 @@ final class PickSourcesTests: XCTestCase {
         XCTAssertEqual(own, 2)
         XCTAssertEqual(all, 5)
     }
+
+    func testABigLayerChoiceIsRememberedPerCollectionAndGoesWithIt() async throws {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "T", mapId: "", dataJson: "{}", downloadedAt: nil, ownerUserId: "u", portal: "p"))
+        var c = PickSources.Choices()
+        c.allowed = [PickSources.layerId("a", "parcels")]
+        c.skipped = [PickSources.Skipped(dataLayerId: "b", layerKey: "roads", label: "Roads", featureCount: 90_000)]
+        try await PickSources.saveChoices(db: db, collectionId: "c1", choices: c, now: "2026-12-28T00:00:00Z")
+        let back = await PickSources.loadChoices(db: db, collectionId: "c1")
+        XCTAssertEqual(back, c)
+        let other = await PickSources.loadChoices(db: db, collectionId: "c2")
+        XCTAssertEqual(other, PickSources.Choices())
+        XCTAssertEqual(PickSources.approxMegabytes(10), 1)
+        XCTAssertEqual(PickSources.approxMegabytes(50_000), 97)
+        try await db.deleteCollection(id: "c1")
+        let gone = await PickSources.loadChoices(db: db, collectionId: "c1")
+        XCTAssertEqual(gone, PickSources.Choices())
+    }
 }

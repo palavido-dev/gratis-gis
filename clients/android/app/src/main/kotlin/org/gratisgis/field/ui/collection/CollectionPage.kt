@@ -68,6 +68,9 @@ internal data class CollectionPageState(
   /** The line under "On this phone": counts and date, progress, or why nothing is there yet. */
   val phoneDetail: String? = null,
   val shortfalls: List<String> = emptyList(),
+  /** Big layers the pick questions choose from that this phone left out (offering to keep them), and ones it keeps because the person chose. */
+  val pickSkipped: List<org.gratisgis.field.core.database.PickSources.Skipped> = emptyList(),
+  val pickAllowed: List<org.gratisgis.field.core.database.PickSources.Source> = emptyList(),
   val error: String? = null,
 )
 
@@ -82,6 +85,8 @@ internal data class CollectionPageActions(
   val openTap: () -> Unit = {},
   val download: () -> Unit = {},
   val remove: () -> Unit = {},
+  val keepBigSource: (String, String) -> Unit = { _, _ -> },
+  val stopKeepingBigSource: (String, String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -287,6 +292,37 @@ internal fun CollectionPageContent(
       ),
     )
     p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    // A big layer a pick question chooses from: left out unless the person says to keep it, and the choice can be undone here.
+    p.pickSkipped.forEach { s ->
+      val mb = org.gratisgis.field.core.database.PickSources.approxMegabytes(s.featureCount)
+      Text(
+        stringResource(R.string.pick_big_note, s.label, s.featureCount),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.muted,
+        modifier = Modifier.testTag("collection.pickbig.note"),
+      )
+      SecondaryButton(
+        text = stringResource(R.string.pick_big_keep, mb),
+        onClick = { a.keepBigSource(s.dataLayerId, s.layerKey) },
+        enabled = !p.busy && p.online,
+        contentColor = Contour.colors.accent,
+        modifier = Modifier.fillMaxWidth().testTag("collection.pickbig.keep"),
+      )
+    }
+    p.pickAllowed.forEach { s ->
+      Text(
+        stringResource(R.string.pick_big_kept, s.label, s.featureCount, org.gratisgis.field.core.database.PickSources.approxMegabytes(s.featureCount)),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.muted,
+      )
+      SecondaryButton(
+        text = stringResource(R.string.pick_big_stop),
+        onClick = { a.stopKeepingBigSource(s.dataLayerId, s.layerKey) },
+        enabled = !p.busy,
+        contentColor = Contour.colors.accent,
+        modifier = Modifier.fillMaxWidth().testTag("collection.pickbig.stop"),
+      )
+    }
     if (p.busy) Text(stringResource(R.string.collection_download_continues), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
     SecondaryButton(
       text = stringResource(if (p.downloaded) R.string.collection_update else R.string.collection_download),

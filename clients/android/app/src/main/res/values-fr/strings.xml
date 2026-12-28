@@ -574,6 +574,10 @@
     <string name="buffer_at_least">Au moins %1$s. La distance a été fixée à cette valeur.</string>
     <string name="pick_title">Choisir un élément</string>
     <string name="pick_search">Rechercher par nom ou valeur</string>
+    <string name="pick_big_note">%1$s compte environ %2$d objets, plus que ce téléphone n\'en garde pour les listes de choix. Les questions qui y puisent la cherchent sur le portail, ce qui ne fonctionne pas sans signal.</string>
+    <string name="pick_big_keep">Télécharger quand même (environ %1$d Mo)</string>
+    <string name="pick_big_kept">%1$s (%2$d objets, environ %3$d Mo) est gardée sur ce téléphone pour les listes de choix.</string>
+    <string name="pick_big_stop">La chercher en ligne à la place</string>
     <string name="pick_loading">Préparation de la liste…</string>
     <string name="pick_none_found">Aucun élément trouvé.</string>
     <string name="pick_not_here">Cette couche n\'est pas sur ce téléphone et il n\'y a pas de signal pour interroger le portail. Réessayez en ligne. Si vous ne pouvez pas ouvrir la couche, demandez au propriétaire du formulaire de la partager avec vous.</string>

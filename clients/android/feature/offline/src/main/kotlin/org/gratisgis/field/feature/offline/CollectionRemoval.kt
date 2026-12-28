@@ -169,6 +169,7 @@ class CollectionRemoval(
     db.features().deleteForCollection(collectionId)
     // The layers its pick questions choose from were kept with it (their rows went just above).
     db.forms().delete(org.gratisgis.field.core.database.PickSources.key(collectionId))
+    db.forms().delete(org.gratisgis.field.core.database.PickSources.choicesKey(collectionId))
     val held = db.layers().forCollection(collectionId)
     val pickLists = org.gratisgis.field.feature.sync.PickListRefs.namedBy(db, collectionId)
     db.layers().deleteForCollection(collectionId)
