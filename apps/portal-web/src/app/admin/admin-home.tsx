@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
+  Globe,
   Activity,
   Archive,
   ArrowRightLeft,
@@ -44,6 +45,7 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   sharing: ListChecks,
   audit: ScrollText,
   signIn: KeyRound,
+  addresses: Globe,
   landing: Paintbrush,
   ai: Bot,
   feedback: MessageSquarePlus,

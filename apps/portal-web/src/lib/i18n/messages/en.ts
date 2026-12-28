@@ -238,7 +238,8 @@ export const en = {
       users: { title: 'Users', desc: 'Invite people, change roles, reset passwords and turn off access.' },
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
-      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites that may embed your apps.' },
+      signIn: { title: 'Sign-in', desc: 'Sign-in accounts and how people prove who they are.' },
+      addresses: { title: 'Addresses', desc: 'Your own web address for the organization and the sites that may embed your apps.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
       geocoding: { title: 'Geocoding', desc: 'Pick the regions address search covers. The portal downloads the map data and keeps it up to date.' },
@@ -284,6 +285,7 @@ export const en = {
     build: 'Build',
     buildHint: 'Describe a layer, map, form, or app',
     security: 'Sign-in',
+    addresses: 'Addresses',
     fieldQueues: 'Field queues',
     migrations: 'Migrations',
     feedback: 'Feedback',
@@ -5278,6 +5280,10 @@ export const en = {
     findSignIn: 'Already have an account? Sign in',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'Your organization\'s own web address, and the sites that may show your apps inside their pages.',
+    errLoad: 'The addresses could not be loaded. Reload the page to try again.',
+  },
   adminSignIn: {
     pageIntro: "Choose how people sign in to this organization. Work through the four steps in order. Only step 4 changes who can get in.",
     stepsLabel: "Steps",

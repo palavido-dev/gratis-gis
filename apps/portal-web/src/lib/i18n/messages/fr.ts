@@ -177,7 +177,8 @@ export const fr: Partial<CatalogShape> = {
       users: { title: 'Utilisateurs', desc: 'Inviter des personnes, changer les rôles, réinitialiser les mots de passe et couper l’accès.' },
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
-      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
+      signIn: { title: 'Connexion', desc: 'Comptes de connexion et façon dont les personnes prouvent leur identité.' },
+      addresses: { title: 'Adresses', desc: 'Une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },
@@ -222,6 +223,7 @@ export const fr: Partial<CatalogShape> = {
     build: 'Créer',
     buildHint: 'Décrire une couche, une carte, un formulaire ou une app',
     security: 'Connexion',
+    addresses: 'Adresses',
     fieldQueues: 'Files de terrain',
     migrations: 'Migrations',
     feedback: 'Commentaires',
@@ -4959,6 +4961,10 @@ export const fr: Partial<CatalogShape> = {
     findSignIn: 'Vous avez déjà un compte ? Se connecter',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'L\'adresse web propre à votre organisation et les sites autorisés à afficher vos applications dans leurs pages.',
+    errLoad: 'Les adresses n\'ont pas pu être chargées. Rechargez la page pour réessayer.',
+  },
   adminSignIn: {
     pageIntro: "Choisissez comment les personnes se connectent à cette organisation. Suivez les quatre étapes dans l’ordre. Seule l’étape 4 change qui peut entrer.",
     stepsLabel: "Étapes",

@@ -179,7 +179,8 @@ export const es: Partial<CatalogShape> = {
       users: { title: 'Usuarios', desc: 'Invitar personas, cambiar roles, restablecer contraseñas y retirar el acceso.' },
       sharing: { title: 'Revisión de uso compartido', desc: 'Quién puede abrir cada elemento ahora, incluido el acceso de personas o grupos que ya no existen.' },
       audit: { title: 'Registro de auditoría', desc: 'Cambios con privilegios: usuarios, roles, uso compartido, propiedad, copias y ajustes.' },
-      signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que pueden incrustar tus apps.' },
+      signIn: { title: 'Inicio de sesión', desc: 'Cuentas de inicio de sesión y cómo las personas demuestran quiénes son.' },
+      addresses: { title: 'Direcciones', desc: 'Una dirección web propia para la organización y los sitios que pueden incrustar tus apps.' },
       landing: { title: 'Página de inicio', desc: 'Lo que ven los visitantes en la portada antes de iniciar sesión.' },
       ai: { title: 'Asistente de IA', desc: 'Conectar un proveedor de IA para redactar y crear. Desactivado hasta que añada uno.' },
       geocoding: { title: 'Geocodificación', desc: 'Elegir las regiones que cubre la búsqueda de direcciones. El portal descarga los datos del mapa y los mantiene al día.' },
@@ -224,6 +225,7 @@ export const es: Partial<CatalogShape> = {
     build: 'Crear',
     buildHint: 'Describe una capa, un mapa, un formulario o una app',
     security: 'Acceso',
+    addresses: 'Direcciones',
     fieldQueues: 'Colas de campo',
     migrations: 'Migraciones',
     feedback: 'Comentarios',
@@ -4944,6 +4946,10 @@ export const es: Partial<CatalogShape> = {
     findSignIn: '¿Ya tiene una cuenta? Iniciar sesión',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'La dirección web propia de tu organización y los sitios que pueden mostrar tus apps dentro de sus páginas.',
+    errLoad: 'No se pudieron cargar las direcciones. Recarga la página para intentarlo de nuevo.',
+  },
   adminSignIn: {
     pageIntro: "Elija cómo inician sesión las personas en esta organización. Siga los cuatro pasos en orden. Solo el paso 4 cambia quién puede entrar.",
     stepsLabel: "Pasos",

@@ -175,7 +175,8 @@ export const ptBR: Partial<CatalogShape> = {
       users: { title: 'Usuários', desc: 'Convidar pessoas, mudar funções, redefinir senhas e bloquear o acesso.' },
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
-      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
+      signIn: { title: 'Login', desc: 'Contas de login e como as pessoas provam quem são.' },
+      addresses: { title: 'Endereços', desc: 'Um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
       geocoding: { title: 'Geocodificação', desc: 'Escolher as regiões cobertas pela busca de endereços. O portal baixa os dados do mapa e os mantém atualizados.' },
@@ -220,6 +221,7 @@ export const ptBR: Partial<CatalogShape> = {
     build: 'Criar',
     buildHint: 'Descreva uma camada, um mapa, um formulário ou um app',
     security: 'Acesso',
+    addresses: 'Endereços',
     fieldQueues: 'Filas de campo',
     migrations: 'Migrações',
     feedback: 'Feedback',
@@ -4947,6 +4949,10 @@ export const ptBR: Partial<CatalogShape> = {
     findSignIn: 'Já tem uma conta? Entrar',
   },
   /** Admin → Sign-in page (redesign). */
+  adminAddresses: {
+    pageIntro: 'O endereço web próprio da sua organização e os sites que podem mostrar seus apps dentro das páginas deles.',
+    errLoad: 'Não foi possível carregar os endereços. Recarregue a página para tentar de novo.',
+  },
   adminSignIn: {
     pageIntro: "Escolha como as pessoas entram nesta organização. Siga as quatro etapas em ordem. Somente a etapa 4 altera quem pode entrar.",
     stepsLabel: "Etapas",
