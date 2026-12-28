@@ -12,8 +12,10 @@ import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
   readIdpGroupMappings,
-  resolveMappedRole,
+  resolveSignInRole,
 } from './idp-group-roles.js';
+import { lowerAdminUnlessLast } from './last-admin.js';
+import { envProviderAlias } from './provider-only.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
@@ -539,11 +541,15 @@ export class AuthSyncService {
       typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
         ? mappings[claims.idp_alias]
         : undefined;
+    // Taken before the groups decide, because it is the role that was
+    // given by hand or by the installer (groups never write it).
+    const tokenRole = normalisedRole;
     if (typeof claims.idp_alias === 'string') {
       void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
     }
     if (mapping !== undefined) {
-      normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
+      const decided = resolveSignInRole(mapping, groupsFromClaim(claims.idp_groups), tokenRole);
+      normalisedRole = decided.role;
     }
     // A role the portal does not know is refused with a plain sentence, before anything is
     // written for it (a group mapping above always yields a known role).
@@ -629,6 +635,30 @@ export class AuthSyncService {
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
       normalisedRole = existing.orgRole;
+    } else if (
+      existing !== null &&
+      existing.orgRole === 'admin' &&
+      normalisedRole !== 'admin' &&
+      typeof claims.idp_alias === 'string'
+    ) {
+      // A move away from admin at a provider sign-in, whatever caused it
+      // (a group mapping, one that was removed, or the account's own
+      // role). Never lowers the last working admin. The emergency admin
+      // signs in with a password and does not count as that one.
+      const outcome = await lowerAdminUnlessLast(this.prisma, {
+        orgId: org.id,
+        userId: existing.id,
+        newRole: normalisedRole,
+        emergencyUserId: org.breakGlassUserId ?? null,
+        emergencyUsername: process.env.GRATIS_BREAK_GLASS_USER?.trim() || undefined,
+        requiredProvider: envProviderAlias() ?? org.signInProviderOnly ?? null,
+      });
+      if (outcome === 'kept') {
+        normalisedRole = 'admin';
+        this.log.warn(
+          `Sign-in would remove admin from ${JSON.stringify(claims.preferred_username)}, the last working admin. Role kept; give someone else admin first.`,
+        );
+      }
     }
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);
@@ -660,6 +690,8 @@ export class AuthSyncService {
     // existed, and on a fresh install the user table is empty at that
     // point, so without this no install made later ever had a
     // protected account.
+    // Which method this sign-in came through; empty for a password.
+    const providerAlias = typeof claims.idp_alias === 'string' ? claims.idp_alias : null;
     const protectNow =
       isMasterAdminAccount(claims.preferred_username, normalisedRole) &&
       (existing === null || !existing.isProtected);
@@ -669,6 +701,7 @@ export class AuthSyncService {
       existing.email !== email ||
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
+      (existing.lastProviderAlias ?? null) !== providerAlias ||
       existing.orgId !== org.id ||
       existing.username !== claims.preferred_username ||
       existing.subject !== claims.sub;
@@ -692,6 +725,7 @@ export class AuthSyncService {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
+                    lastProviderAlias: providerAlias,
                     subject: claims.sub,
                     username: claims.preferred_username,
                     // Multi mode never writes orgId on an update: the
@@ -713,6 +747,7 @@ export class AuthSyncService {
               email,
               fullName: claims.name,
               orgRole: normalisedRole,
+              lastProviderAlias: providerAlias,
               isProtected: protectNow,
               lastSeenAt: new Date(),
             },

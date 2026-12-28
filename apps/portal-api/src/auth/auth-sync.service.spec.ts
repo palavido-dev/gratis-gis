@@ -870,6 +870,70 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
   });
 });
 
+describe('AuthSyncService group mapping and admins', () => {
+  const mapping = (adminGroup: boolean) => ({
+    corp: {
+      claim: 'groups',
+      defaultRole: 'viewer',
+      adminConfirmed: adminGroup,
+      mappings: [
+        { group: 'editors', role: 'contributor' },
+        ...(adminGroup ? [{ group: 'gis-admins', role: 'admin' }] : []),
+      ],
+    },
+  });
+  const setup = (adminGroup: boolean, otherAdmins: number, user = makeUserRow({ orgRole: 'viewer' })) => {
+    const prisma = makePrisma({ user });
+    prisma.organization.findFirst = jest.fn(async () => ({
+      ...ORG,
+      breakGlassUserId: 'bg-1',
+      idpGroupMappings: mapping(adminGroup),
+    })) as never;
+    const user_ = prisma.user as unknown as { count: jest.Mock; update: jest.Mock };
+    user_.count = jest.fn(async () => otherAdmins);
+    user_.update = jest.fn(async () => ({}));
+    (prisma as unknown as { $transaction: unknown }).$transaction = async (fn: (tx: unknown) => unknown) =>
+      fn({ $queryRaw: async () => [], user: prisma.user });
+    return prisma;
+  };
+
+  it('restores an admin made by hand when no group maps to admin', async () => {
+    // The row was lowered by an earlier sign-in; the Keycloak account still says admin.
+    const prisma = setup(false, 0);
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('admin');
+  });
+
+  it('lowers an admin outside the admin group when another working admin exists', async () => {
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'admin' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+  });
+
+  it('never lowers the last working admin, and does not count the emergency admin', async () => {
+    const prisma = setup(true, 0, makeUserRow({ orgRole: 'admin' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('admin');
+    const where = ((prisma.user as unknown as { count: jest.Mock }).count.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where.NOT).toEqual({ id: 'bg-1' });
+    expect(where.orgRole).toBe('admin');
+  });
+
+  it('makes a member of the admin group admin', async () => {
+    const prisma = setup(true, 1);
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: ['gis-admins'] }),
+    );
+    expect(user.orgRole).toBe('admin');
+  });
+});
+
 describe('AuthSyncService.upsertFromClaims unknown role', () => {
   it('refuses a role the portal does not know with a plain 401 and writes nothing for the user', async () => {
     const prisma = makePrisma();
