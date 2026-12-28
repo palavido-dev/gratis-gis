@@ -43,6 +43,7 @@ struct FormCaptureScreen: View {
     /// Where this form's pick-a-feature questions find their features: the phone's copy for the collection, else the portal.
     private func pickSource() -> PickSource {
         var source = PickSource(db: app.database, collectionId: model.setup.collection.id)
+        source.account = app.signedInAs ?? ""
         if let client = app.client {
             source.live = { itemId, wanted, query, bbox in
                 guard let sub = await Self.sublayer(client, itemId, wanted), let key = sub["id"]?.stringValue,

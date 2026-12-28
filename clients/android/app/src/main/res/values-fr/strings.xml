@@ -574,7 +574,7 @@
     <string name="buffer_at_least">Au moins %1$s. La distance a été fixée à cette valeur.</string>
     <string name="pick_title">Choisir un élément</string>
     <string name="pick_search">Rechercher par nom ou valeur</string>
-    <string name="pick_loading">Recherche…</string>
+    <string name="pick_loading">Préparation de la liste…</string>
     <string name="pick_none_found">Aucun élément trouvé.</string>
     <string name="pick_not_here">Cette couche n\'est pas sur ce téléphone et il n\'y a pas de signal pour interroger le portail. Réessayez en ligne. Si vous ne pouvez pas ouvrir la couche, demandez au propriétaire du formulaire de la partager avec vous.</string>
     <string name="pick_no_source">Cette question n\'a pas de couche à choisir. Demandez au propriétaire du formulaire.</string>

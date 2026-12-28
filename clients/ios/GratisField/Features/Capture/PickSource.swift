@@ -7,6 +7,8 @@ import Foundation
 struct PickSource {
     let db: FieldDatabase
     let collectionId: String
+    /// Who is signed in, so an index built from their copy is never used for another account.
+    var account = ""
     /// Asks the portal, or nil with no sign-in: the search answer for a layer (`layerKey` nil takes the first sublayer).
     var live: ((_ itemId: String, _ layerKey: String?, _ query: String, _ bbox: String?) async -> LiveAnswer?)?
     /// One feature as the portal has it (a GeoJSON collection), or nil when it answers no or cannot be reached.
@@ -32,7 +34,7 @@ struct PickSource {
         let layer = (wanted ?? "").isEmpty ? layers.first : layers.first { $0.layerKey == wanted }
         if let layer {
             let order = PickAnswer.fieldNames(json: layer.fieldsJson)
-            let index = await PickIndexCache.shared.index(db: db, collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, order: order)
+            let index = await PickIndexCache.shared.index(db: db, account: account, collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, order: order)
             if index.count > 0 { return .found(layerKey: layer.layerKey, items: index.query(query, near: near), kept: true) }
         }
         guard online, let live else { return .notAvailable }
@@ -57,7 +59,7 @@ struct PickSource {
         if online { return true }
         let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
         guard let layer = (wanted ?? "").isEmpty ? layers.first : layers.first(where: { $0.layerKey == wanted }) else { return false }
-        return ((try? await db.featureSignature(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey))?.count ?? 0) > 0
+        return (try? await db.featureHasRows(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey)) ?? false
     }
 
     /// The name of the feature a stored answer points to, or nil when this person cannot read it (or it is gone).

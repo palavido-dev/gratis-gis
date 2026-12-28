@@ -191,6 +191,12 @@ class FieldApplication : Application() {
   var portal: PortalClient? = null
     private set
 
+  /** A search index of a big layer is megabytes: when memory runs low it is let go and read again when next needed. */
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
+  }
+
   override fun onCreate() {
     super.onCreate()
     org.gratisgis.field.feature.offline.DownloadKeepAliveHost.jobs = offlineJobs
@@ -730,6 +736,8 @@ class FieldApplication : Application() {
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    // The pick list's search indexes are built from this account's copy of a layer.
+    org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
     pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
     org.gratisgis.field.ui.details.AttachedFiles.clear(this)

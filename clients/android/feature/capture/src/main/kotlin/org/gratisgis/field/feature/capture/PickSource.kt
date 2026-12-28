@@ -38,7 +38,7 @@ object PickSource {
     online: Boolean,
   ): Search {
     val kept = maps.pickLayer(collectionId, itemId, wantedKey)
-    if (kept != null && kept.count > 0) {
+    if (kept != null && kept.hasRows) {
       return Search.Found(kept.layerKey, indexOf(maps, collectionId, itemId, kept).query(query, near), kept = true)
     }
     if (!online) return Search.NotAvailable
@@ -59,43 +59,61 @@ object PickSource {
 
   /** Whether a layer's features can be offered now: kept on this phone with rows, or the portal can be asked. */
   suspend fun reachable(maps: MapRepository, collectionId: String, itemId: String, wantedKey: String?, online: Boolean): Boolean =
-    online || (maps.pickLayer(collectionId, itemId, wantedKey)?.count ?: 0) > 0
+    online || maps.pickLayer(collectionId, itemId, wantedKey)?.hasRows == true
 
-  private class Built(val signature: List<Any?>, val index: kotlinx.coroutines.Deferred<PickIndex>)
+  private class Built(val writes: Long, val index: kotlinx.coroutines.Deferred<PickIndex>, var used: Long)
 
-  private val built = java.util.concurrent.ConcurrentHashMap<String, Built>()
+  /** At most this many layers' indexes are kept (the ones used last); a big layer's index is megabytes. */
+  private const val KEEP = 2
+  private val built = java.util.LinkedHashMap<String, Built>()
   private val builder = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
   private const val PAGE = 300
+  private var clock = 0L
+
+  /** True while the index of this layer is being read, so the screen can say it is getting ready. */
+  fun isBuilding(maps: MapRepository, collectionId: String, itemId: String, layerKey: String, account: String): Boolean = synchronized(built) {
+    built["$account|$collectionId|$itemId|$layerKey"]?.let { it.writes == maps.featureWrites() && !it.index.isCompleted } == true
+  }
 
   /**
-   * The index of a kept layer: read once, a page of rows at a time, and kept until the layer's rows change (checked on every
-   * use). It is built on its own scope, so a search that is typed over does not throw the work away.
+   * The index of a kept layer: read once, a page of rows at a time, off the main thread, and kept until a write to the feature
+   * table (any write, counted by the table itself) makes it out of date. It is built on its own scope, so a search that is
+   * typed over, or a screen left with Back, does not throw the work away or wait for it.
    */
   private suspend fun indexOf(maps: MapRepository, collectionId: String, itemId: String, layer: MapRepository.PickLayer): PickIndex {
-    val key = "$collectionId|$itemId|${layer.layerKey}"
-    val signature = listOf(layer.count, layer.newest, layer.bytes, layer.order)
-    val current = built.compute(key) { _, old ->
-      if (old != null && old.signature == signature) old
-      else Built(
-        signature,
-        builder.async {
-          val b = PickIndex.Builder(layer.order)
-          var after = ""
-          while (true) {
-            val rows = maps.pickPage(collectionId, itemId, layer.layerKey, after, PAGE)
-            if (rows.isEmpty()) break
-            for ((id, text) in rows) b.add(id, text)
-            after = rows.last().first
-          }
-          b.build()
-        },
-      )
-    }!!
+    val key = "${maps.accountKey()}|$collectionId|$itemId|${layer.layerKey}"
+    val writes = maps.featureWrites()
+    val current = synchronized(built) {
+      var have = built[key]
+      if (have == null || have.writes != writes) {
+        have?.index?.cancel()
+        have = Built(
+          writes,
+          builder.async {
+            val b = PickIndex.Builder(layer.order)
+            var after = ""
+            while (true) {
+              val rows = maps.pickPage(collectionId, itemId, layer.layerKey, after, PAGE)
+              if (rows.isEmpty()) break
+              for ((id, text) in rows) b.add(id, text)
+              after = rows.last().first
+            }
+            b.build()
+          },
+          0,
+        )
+        built[key] = have
+      }
+      have.used = ++clock
+      // Keep the most recently used few; the rest are let go.
+      while (built.size > KEEP) built.entries.minByOrNull { it.value.used }?.let { built.remove(it.key) } ?: break
+      have
+    }
     return current.index.await()
   }
 
   /** Forgets every index built (when the phone's copies are cleared). */
-  fun forgetIndexes() = built.clear()
+  fun forgetIndexes() = synchronized(built) { built.clear() }
 
   /** The name of the feature a stored answer points to, or null when this person cannot read it (or it is gone). */
   suspend fun nameOf(maps: MapRepository, collectionId: String, pick: PickAnswer.Pick, online: Boolean): String? {

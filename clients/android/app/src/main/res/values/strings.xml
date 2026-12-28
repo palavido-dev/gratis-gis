@@ -571,7 +571,7 @@
     <string name="buffer_at_least">At least %1$s. The distance was set to that.</string>
     <string name="pick_title">Choose a feature</string>
     <string name="pick_search">Search by name or value</string>
-    <string name="pick_loading">Looking…</string>
+    <string name="pick_loading">Getting the list ready…</string>
     <string name="pick_none_found">No features found.</string>
     <string name="pick_not_here">This layer is not on this phone, and there is no signal to ask the portal. Try again when you are online. If you cannot open the layer at all, ask the form\'s owner to share it with you.</string>
     <string name="pick_no_source">This question has no layer to choose from. Ask the form\'s owner.</string>

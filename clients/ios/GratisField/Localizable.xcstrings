@@ -36009,31 +36009,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Looking…"
+            "value": "Getting the list ready…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recherche…"
+            "value": "Préparation de la liste…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscando…"
+            "value": "Preparando la lista…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suche läuft…"
+            "value": "Liste wird vorbereitet…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscando…"
+            "value": "Preparando a lista…"
           }
         }
       }

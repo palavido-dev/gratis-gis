@@ -448,8 +448,8 @@ class MapRepository(
     return out
   }
 
-  /** A layer kept on this phone for a collection: its key, field order and a signature that changes when its rows change. */
-  data class PickLayer(val layerKey: String, val order: List<String>, val count: Int, val newest: String?, val bytes: Long)
+  /** A layer kept on this phone for a collection: its key, field order and whether it holds any rows. */
+  data class PickLayer(val layerKey: String, val order: List<String>, val hasRows: Boolean)
 
   /** What the portal answered for a search of a layer that is not kept on this phone. */
   data class PickOnline(val layerKey: String, val order: List<String>, val body: String)
@@ -462,9 +462,14 @@ class MapRepository(
   suspend fun pickLayer(collectionId: String, dataLayerId: String, wantedKey: String?): PickLayer? = withContext(Dispatchers.IO) {
     val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == dataLayerId }
     val layer = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull() else layers.firstOrNull { it.layerKey == wantedKey }) ?: return@withContext null
-    val sig = db.features().signature(collectionId, dataLayerId, layer.layerKey)
-    PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), sig.n, sig.newest, sig.bytes ?: 0L)
+    PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), db.features().hasRows(collectionId, dataLayerId, layer.layerKey))
   }
+
+  /** Goes up every time any row of the feature table is written (an edit, a sync, a clear), so a search index knows it is out of date. */
+  fun featureWrites(): Long = org.gratisgis.field.core.database.FeatureWrites.of(db)
+
+  /** Who the signed-in person is, for keeping what is built from their copy apart from another account's. */
+  fun accountKey(): String = scope()?.let { "${it.userId}|${it.portal}" } ?: "-"
 
   /** The next [limit] features of a kept layer after [after] (feature id and GeoJSON text), in id order. */
   suspend fun pickPage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int): List<Pair<String, String>> =

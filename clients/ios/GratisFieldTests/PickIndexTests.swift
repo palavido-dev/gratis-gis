@@ -45,4 +45,31 @@ final class PickIndexTests: XCTestCase {
         XCTAssertEqual(index.query("", near: nil).map(\.name), ["Alpha", "Bravo", "Charlie"])
         XCTAssertEqual(index.query("", near: LatLon(lat: 35, lon: -80)).map(\.name), ["Charlie", "Alpha", "Bravo"])
     }
+
+    /// A cache that checked sizes would call a same-length edit unchanged: the write count sees it.
+    func testASameLengthEditChangesTheNameInTheList() async throws {
+        let db = try FieldDatabase()
+        func row(_ name: String) -> FeatureRecord {
+            FeatureRecord(collectionId: "c1", dataLayerId: "dl1", layerKey: "points", globalId: "f1",
+                          featureJson: #"{"type":"Feature","geometry":null,"properties":{"name":"\#(name)"}}"#, cachedAt: "2026-12-05T04:30:00Z")
+        }
+        try await db.insertFeatures([row("Elm")])
+        let cache = PickIndexCache()
+        let first = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        XCTAssertEqual(first.query("", near: nil).map(\.name), ["Elm"])
+        try await db.insertFeatures([row("Oak")])
+        let second = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        XCTAssertEqual(second.query("", near: nil).map(\.name), ["Oak"])
+    }
+
+    func testAnotherAccountNeverGetsTheIndexOfThisOne() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl1", layerKey: "points", globalId: "f1",
+                                                   featureJson: #"{"type":"Feature","geometry":null,"properties":{"name":"Elm"}}"#, cachedAt: "2026-12-05T04:30:00Z")])
+        let cache = PickIndexCache()
+        _ = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        await cache.forget()
+        let building = await cache.isBuilding(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        XCTAssertFalse(building)
+    }
 }

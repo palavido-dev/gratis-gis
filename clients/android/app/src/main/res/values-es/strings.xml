@@ -574,7 +574,7 @@
     <string name="buffer_at_least">Como mínimo %1$s. La distancia se fijó en ese valor.</string>
     <string name="pick_title">Elegir un elemento</string>
     <string name="pick_search">Buscar por nombre o valor</string>
-    <string name="pick_loading">Buscando…</string>
+    <string name="pick_loading">Preparando la lista…</string>
     <string name="pick_none_found">No se encontraron elementos.</string>
     <string name="pick_not_here">Esta capa no está en este teléfono y no hay señal para consultar el portal. Inténtelo de nuevo con conexión. Si no puede abrir la capa, pida al propietario del formulario que la comparta con usted.</string>
     <string name="pick_no_source">Esta pregunta no tiene capa para elegir. Pregunte al propietario del formulario.</string>

@@ -97,9 +97,6 @@ data class FeatureEntity(
   val cachedAt: String,
 )
 
-/** What a layer's rows add up to; it changes when a row is added, removed or rewritten. */
-data class FeatureSignature(val n: Int, val newest: String?, val bytes: Long?)
-
 /** The key of a cached feature, read without its JSON. */
 data class FeatureKey(val collectionId: String, val dataLayerId: String, val layerKey: String, val globalId: String)
 

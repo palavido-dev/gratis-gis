@@ -46,12 +46,11 @@ interface FeatureDao {
       "AND featureJson LIKE '%' || :text || '%' ESCAPE '\\'",
   )
   suspend fun forLayerMentioning(collectionId: String, dataLayerId: String, layerKey: String, text: String): List<FeatureEntity>
-  /** How many rows a layer holds, when the newest was cached and their size in bytes: changes when the layer's rows change. */
+  /** Whether a layer holds any row (reads no JSON). */
   @Query(
-    "SELECT COUNT(*) AS n, MAX(cachedAt) AS newest, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature " +
-      "WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey",
+    "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey)",
   )
-  suspend fun signature(collectionId: String, dataLayerId: String, layerKey: String): FeatureSignature
+  suspend fun hasRows(collectionId: String, dataLayerId: String, layerKey: String): Boolean
 
   /** The next [limit] rows of a layer after [after], in id order, for reading a big layer a page at a time. */
   @Query(

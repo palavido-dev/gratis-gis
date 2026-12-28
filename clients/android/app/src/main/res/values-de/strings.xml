@@ -570,7 +570,7 @@
     <string name="buffer_at_least">Mindestens %1$s. Die Entfernung wurde darauf gesetzt.</string>
     <string name="pick_title">Objekt wählen</string>
     <string name="pick_search">Nach Name oder Wert suchen</string>
-    <string name="pick_loading">Suche läuft…</string>
+    <string name="pick_loading">Liste wird vorbereitet…</string>
     <string name="pick_none_found">Keine Objekte gefunden.</string>
     <string name="pick_not_here">Diese Ebene ist nicht auf diesem Telefon, und es gibt kein Signal, um das Portal zu fragen. Versuchen Sie es online erneut. Wenn Sie die Ebene gar nicht öffnen können, bitten Sie den Besitzer des Formulars, sie mit Ihnen zu teilen.</string>
     <string name="pick_no_source">Für diese Frage gibt es keine Ebene zur Auswahl. Fragen Sie den Besitzer des Formulars.</string>

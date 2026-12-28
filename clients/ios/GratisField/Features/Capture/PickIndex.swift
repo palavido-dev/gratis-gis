@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import UIKit
 
 /// A compact, searchable index of one layer's features for the pick-a-feature list: for each feature its id, its name, the
 /// words of its field values (never its coordinates, so a search for "12" does not match a place) and one point. A layer of
@@ -75,26 +76,53 @@ struct PickIndex {
     }
 }
 
-/// The indexes built for kept layers: each is read once and kept until the layer's rows change (checked on every use). A
-/// build runs as its own task, so a search that is typed over does not throw the work away.
+/// The indexes built for kept layers: each is read once and kept until a write to the feature table (counted by the table
+/// itself, so even an edit that keeps a value the same length is seen). At most `keep` layers are held, the ones used last;
+/// all are let go on a memory warning and on sign-out. A build runs as its own detached task, so a search that is typed over,
+/// or a screen left with Back, does not throw the work away or wait for it.
 actor PickIndexCache {
     static let shared = PickIndexCache()
     private struct Entry {
-        let signature: String
+        let writes: Int64
+        let order: [String]
         let task: Task<PickIndex, Never>
+        var used: Int
+        var done = false
     }
     private var entries: [String: Entry] = [:]
+    private var clock = 0
     private static let pageSize = 300
+    private static let keep = 2
 
-    func index(db: FieldDatabase, collectionId: String, dataLayerId: String, layerKey: String, order: [String]) async -> PickIndex {
-        let sig = (try? await db.featureSignature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey)) ?? (0, nil, 0)
-        let signature = "\(sig.count)|\(sig.newest ?? "")|\(sig.bytes)|\(order.joined(separator: ","))"
-        let key = "\(collectionId)|\(dataLayerId)|\(layerKey)"
-        if let have = entries[key], have.signature == signature { return await have.task.value }
+    init() {
+        // A big layer's index is megabytes: on a memory warning it is let go and read again when next needed.
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+            Task { await self?.forget() }
+        }
+    }
+
+    /// True while this layer's index is being read, so the screen can say it is getting ready.
+    func isBuilding(db: FieldDatabase, account: String, collectionId: String, dataLayerId: String, layerKey: String) -> Bool {
+        guard let e = entries["\(account)|\(collectionId)|\(dataLayerId)|\(layerKey)"] else { return false }
+        return e.writes == db.featureWrites.value && !e.done
+    }
+
+    func index(db: FieldDatabase, account: String, collectionId: String, dataLayerId: String, layerKey: String, order: [String]) async -> PickIndex {
+        let key = "\(account)|\(collectionId)|\(dataLayerId)|\(layerKey)"
+        let writes = db.featureWrites.value
+        clock += 1
+        if var have = entries[key], have.writes == writes, have.order == order {
+            have.used = clock
+            entries[key] = have
+            let built = await have.task.value
+            if entries[key]?.writes == writes { entries[key]?.done = true }
+            return built
+        }
+        entries[key]?.task.cancel()
         let task = Task.detached(priority: .userInitiated) { () -> PickIndex in
             var built = PickIndex()
             var after = ""
-            while true {
+            while !Task.isCancelled {
                 guard let rows = try? await db.featurePage(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, after: after, limit: Self.pageSize),
                       let last = rows.last else { break }
                 for row in rows { built.add(id: row.globalId, featureText: row.featureJson, order: order) }
@@ -102,9 +130,18 @@ actor PickIndexCache {
             }
             return built
         }
-        entries[key] = Entry(signature: signature, task: task)
-        return await task.value
+        entries[key] = Entry(writes: writes, order: order, task: task, used: clock)
+        while entries.count > Self.keep, let oldest = entries.min(by: { $0.value.used < $1.value.used })?.key {
+            entries[oldest]?.task.cancel()
+            entries[oldest] = nil
+        }
+        let built = await task.value
+        if entries[key]?.writes == writes { entries[key]?.done = true }
+        return built
     }
 
-    func forget() { entries.removeAll() }
+    func forget() {
+        for e in entries.values { e.task.cancel() }
+        entries.removeAll()
+    }
 }

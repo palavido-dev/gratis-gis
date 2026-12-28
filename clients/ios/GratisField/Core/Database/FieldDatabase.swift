@@ -8,6 +8,10 @@ import GRDB
 final class FieldDatabase {
     let queue: DatabaseQueue
 
+    /// Goes up every time a transaction commits a write to the feature table, so anything built from the rows (the pick
+    /// list's search index) knows it is out of date, whoever made the write. Android `FeatureWrites`.
+    let featureWrites = FeatureWriteCounter()
+
     /// A file at `path`, or an in-memory database when `path` is nil (tests).
     init(path: String? = nil) throws {
         var config = Configuration()
@@ -18,6 +22,7 @@ final class FieldDatabase {
             queue = try DatabaseQueue(configuration: config)
         }
         try Self.migrator.migrate(queue)
+        queue.add(transactionObserver: featureWrites)
     }
 
     /// The app's database: `Application Support/GratisGIS/field.sqlite`, excluded from iCloud backup
@@ -553,16 +558,11 @@ final class FieldDatabase {
         }
     }
 
-    /// What a layer's rows add up to (count, newest cache time, size in bytes): it changes when a row is added, removed or
-    /// rewritten. Android `signature`.
-    func featureSignature(collectionId: String, dataLayerId: String, layerKey: String) async throws -> (count: Int, newest: String?, bytes: Int64) {
+    /// Whether a layer holds any row (reads no JSON). Android `hasRows`.
+    func featureHasRows(collectionId: String, dataLayerId: String, layerKey: String) async throws -> Bool {
         try await queue.read { db in
-            let row = try Row.fetchOne(db, sql: "SELECT COUNT(*) AS n, MAX(cachedAt) AS newest, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
-                                       arguments: [collectionId, dataLayerId, layerKey])
-            let n: Int = row?["n"] ?? 0
-            let newest: String? = row?["newest"]
-            let bytes: Int64 = row?["bytes"] ?? 0
-            return (n, newest, bytes)
+            try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?)",
+                              arguments: [collectionId, dataLayerId, layerKey]) ?? false
         }
     }
 
@@ -1325,4 +1325,22 @@ extension FieldDatabase {
             for f in files { try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [f.id]) }
         }
     }
+}
+
+
+/// Counts committed writes to the `feature` table (insert, update or delete, by any code).
+final class FeatureWriteCounter: TransactionObserver {
+    private let lock = NSLock()
+    private var count: Int64 = 0
+    private var touched = false
+
+    var value: Int64 { lock.lock(); defer { lock.unlock() }; return count }
+
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { eventKind.tableName == "feature" }
+    func databaseDidChange(with event: DatabaseEvent) { lock.lock(); touched = true; lock.unlock() }
+    func databaseDidCommit(_ db: Database) {
+        lock.lock(); defer { lock.unlock() }
+        if touched { count += 1; touched = false }
+    }
+    func databaseDidRollback(_ db: Database) { lock.lock(); touched = false; lock.unlock() }
 }

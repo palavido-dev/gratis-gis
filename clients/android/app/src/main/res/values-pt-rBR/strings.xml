@@ -574,7 +574,7 @@
     <string name="buffer_at_least">No mínimo %1$s. A distância foi definida para esse valor.</string>
     <string name="pick_title">Escolher um item</string>
     <string name="pick_search">Buscar por nome ou valor</string>
-    <string name="pick_loading">Buscando…</string>
+    <string name="pick_loading">Preparando a lista…</string>
     <string name="pick_none_found">Nenhum item encontrado.</string>
     <string name="pick_not_here">Esta camada não está neste telefone e não há sinal para consultar o portal. Tente de novo quando estiver online. Se você não consegue abrir a camada, peça ao dono do formulário para compartilhá-la com você.</string>
     <string name="pick_no_source">Esta pergunta não tem camada para escolher. Pergunte ao dono do formulário.</string>
