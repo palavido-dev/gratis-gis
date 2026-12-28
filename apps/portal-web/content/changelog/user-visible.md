@@ -24,7 +24,7 @@ new release banner when cutting a version tag.
 ## [2.7.0] - 2026-12-28
 
 ## 2026-12-28 - More question types on the phone
-Android and iPhone forms can now be answered with sketches, image hotspots, ranking, pictures, video, grids, consent, name and address questions. Path, area and route questions still wait for a later release.
+With the next Android and iPhone app releases, forms can be answered with sketches, image hotspots, ranking, pictures, video, grids, consent, name and address questions. Path, area and route questions still wait for a later release.
 
 ## 2026-12-28 - Sign-in settings in four steps
 Admin sign-in is rebuilt as four steps, with view, edit and remove for a saved method. Your own web address and embed sites moved to a new Addresses page, and every admin has an Organization settings page.
