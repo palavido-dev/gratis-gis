@@ -124,4 +124,24 @@ class HeldSweepTest {
     assertEquals(0, db.drafts().forCollection("c1").size)
     assertEquals(0, db.drafts().all().size)
   }
+
+  @Test
+  fun anOldHalfWrittenVideoWithNoRowGoesAndNothingElseDoes() = runBlocking {
+    val dir = File(root, "blobs/test").apply { mkdirs() }
+    val unfinished = File(dir, "cut-off.mp4").apply { writeBytes(byteArrayOf(1)); setLastModified(Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()) }
+    val justNow = File(dir, "recording-now.mp4").apply { writeBytes(byteArrayOf(1)) }
+    val kept = File(dir, "has-row.mp4").apply { writeBytes(byteArrayOf(1)); setLastModified(Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()) }
+    val photo = File(dir, "unlisted.jpg").apply { writeBytes(byteArrayOf(1)); setLastModified(Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()) }
+    db.blobs().upsert(
+      BlobEntity("has-row", "c1", "dl1", "points", "rec-1", "q", "has-row.mp4", "video/mp4", 1, kept.path, "2026-12-01T00:00:00Z", "u1", "p", BlobStates.HELD, 0, null, null, null, null),
+    )
+
+    val removed = store.sweepUnfinishedRecordings(Instant.now().minusSeconds(3600))
+
+    assertEquals(1, removed)
+    assertEquals(false, unfinished.exists())
+    assertEquals(true, justNow.exists())
+    assertEquals(true, kept.exists())
+    assertEquals(true, photo.exists())
+  }
 }

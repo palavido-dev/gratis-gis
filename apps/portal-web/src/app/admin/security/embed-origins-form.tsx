@@ -2,6 +2,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useT } from '@/lib/i18n/locale-context';
 
 /**
@@ -44,7 +45,7 @@ export function EmbedOriginsForm({ initial }: { initial: string[] }) {
   }
 
   return (
-    <section className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
+    <section id="embed-sites" className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
       <h2 className="text-sm font-semibold text-ink-0">
         {t('adminSecurity.embedTitle')}
       </h2>
@@ -68,6 +69,28 @@ export function EmbedOriginsForm({ initial }: { initial: string[] }) {
         </button>
         {note ? <span className="text-sm text-ink-1">{note}</span> : null}
       </div>
+    </section>
+  );
+}
+
+/**
+ * Shown in place of the form when the allow-list could not be loaded,
+ * so the section does not simply vanish. Retry loads the page again.
+ */
+export function EmbedOriginsLoadError() {
+  const t = useT();
+  const router = useRouter();
+  return (
+    <section id="embed-sites" className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
+      <h2 className="text-sm font-semibold text-ink-0">{t('adminSecurity.embedTitle')}</h2>
+      <p role="alert" className="text-sm text-ink-1">{t('adminSecurity.embedLoadFailed')}</p>
+      <button
+        type="button"
+        onClick={() => router.refresh()}
+        className="inline-flex h-9 items-center rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+      >
+        {t('adminSecurity.embedRetry')}
+      </button>
     </section>
   );
 }

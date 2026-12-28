@@ -127,7 +127,7 @@ export function GpsAccuracyPanel({
             onChange={(e) => setText(e.target.value)}
             placeholder={t('gpsAccuracy.none')}
             aria-invalid={!valid}
-            className="h-9 w-28 rounded-md border border-border bg-surface-0 px-2 text-sm"
+            className="h-9 w-40 rounded-md border border-border bg-surface-0 px-2 text-sm"
           />
           <span className="text-muted">{t('gpsAccuracy.unit')}</span>
         </label>

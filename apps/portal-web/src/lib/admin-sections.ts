@@ -31,7 +31,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'users', href: '/admin/users', group: 'people', keywords: 'invite role password disable account member people' },
   { id: 'sharing', href: '/admin/permissions', group: 'people', keywords: 'permissions access share public organization orphaned' },
   { id: 'audit', href: '/admin/audit', group: 'people', keywords: 'history log events changes who' },
-  { id: 'signIn', href: '/admin/security', group: 'people', keywords: 'security sso identity provider authenticator mfa 2fa login domain address dns cname custom web address own url embed' },
+  { id: 'signIn', href: '/admin/security', group: 'people', keywords: 'security sso identity provider authenticator mfa 2fa login domain address dns cname custom web address own url embed iframe embedding' },
   { id: 'landing', href: '/admin/branding', group: 'portal', keywords: 'branding logo colors home front page theme' },
   { id: 'ai', href: '/admin/ai', group: 'portal', keywords: 'llm openai claude ollama provider key model' },
   { id: 'feedback', href: '/admin/feedback', group: 'portal', operatorOnly: true, keywords: 'messages reports bugs suggestions' },
@@ -81,4 +81,42 @@ export function sectionForPath(pathname: string): AdminSection | null {
       (s) => pathname === s.href || pathname.startsWith(`${s.href}/`),
     ) ?? null
   );
+}
+
+/**
+ * One setting inside a page, so the admin search can name it and open
+ * the page at it. `anchor` is the id of the control on that page.
+ */
+export interface AdminSetting {
+  id: string;
+  /** The section (page) it lives on. */
+  sectionId: string;
+  /** Page address plus the control's anchor. */
+  href: string;
+  /** Extra English words to match, beyond the title and description. */
+  keywords: string;
+}
+
+export const ADMIN_SETTINGS: readonly AdminSetting[] = [
+  { id: 'orgName', sectionId: 'landing', href: '/admin/branding#org-name', keywords: 'organization organisation name company display' },
+  { id: 'timeZone', sectionId: 'landing', href: '/admin/branding#org-time-zone', keywords: 'time zone timezone clock date today utc' },
+  { id: 'defaultBasemap', sectionId: 'landing', href: '/admin/branding#org-default-basemap', keywords: 'default basemap base map background new maps' },
+  { id: 'embedSites', sectionId: 'signIn', href: '/admin/security#embed-sites', keywords: 'embed embedding iframe frame sites allow list allowlist origin csp' },
+];
+
+/** The settings this admin can reach whose page they can see, matching every word of the query. */
+export function searchSettings(
+  settings: readonly AdminSetting[],
+  visible: readonly AdminSection[],
+  query: string,
+  text: (s: AdminSetting) => string,
+): AdminSetting[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const ids = new Set(visible.map((v) => v.id));
+  return settings.filter((s) => {
+    if (!ids.has(s.sectionId)) return false;
+    const hay = `${text(s)} ${s.keywords}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
 }
