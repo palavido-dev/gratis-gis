@@ -158,6 +158,14 @@ export const de: Partial<CatalogShape> = {
   },
 
   adminHome: {
+    settingsHeading: 'Einstellungen',
+    settingsOn: 'Auf {page}',
+    settings: {
+      orgName: { title: 'Name der Organisation', desc: 'Der Name in Kopfzeilen, Navigation und E-Mails.' },
+      timeZone: { title: 'Zeitzone', desc: 'Welcher Tag in Filtern, Vorschauen und den Feld-Apps als „heute“ gilt.' },
+      defaultBasemap: { title: 'Standard-Basiskarte für neue Karten', desc: 'Die Basiskarte, mit der neue Karten beginnen.' },
+      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites Ihre Apps in einem Frame anzeigen dürfen.' },
+    },
     title: 'Admin',
     intro: 'Einstellungen und Werkzeuge für den Betrieb dieses Portals, nach Aufgaben gruppiert.',
     searchLabel: 'Admin durchsuchen',
@@ -5034,6 +5042,8 @@ export const de: Partial<CatalogShape> = {
       'Die DNS-Einträge sind nicht korrekt. Beheben Sie das vor dem {date}, sonst wird diese Adresse freigegeben.',
     domainsErr:
       'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
+    embedLoadFailed: 'Die Websites, die Ihre Apps einbetten dürfen, konnten nicht geladen werden.',
+    embedRetry: 'Erneut versuchen',
     embedTitle:
       'Websites, die Apps einbetten dürfen',
     embedIntro:
