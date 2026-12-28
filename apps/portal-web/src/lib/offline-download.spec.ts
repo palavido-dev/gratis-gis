@@ -393,8 +393,58 @@ describe('downloadDeployment delta refresh', () => {
     // The head is read before the snapshot, so a write during the
     // download is newer than the stored cursor and arrives next time.
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
-    expect(urls[0]).toBe('/api/portal/items/dl-1/layers/main/delta?since=0&limit=1');
+    expect(urls[0]).toBe('/api/portal/items/dl-1/layers/main/delta?since=0&limit=1&access=fingerprint');
     expect(urls.filter((u) => u.includes('/geojson'))).toHaveLength(2);
+  });
+
+  describe('access changes', () => {
+    const input = { dataCollectionId: DC, title: 'Delta Test', mapId: 'map-1', layers: [LAYER], pickListIds: [] };
+    const feature = (id: string) => ({
+      type: 'Feature',
+      id,
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      properties: { _global_id: id },
+    });
+    function serve(access: string, ids: string[], status = 200) {
+      const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/delta')) {
+          if (status !== 200) return new Response('{}', { status });
+          return jsonResponse({ syncVersion: 5, since: 0, changes: [], truncated: false, accessFingerprint: access });
+        }
+        if (url.includes('/geojson')) {
+          if (status !== 200) return new Response('{}', { status });
+          return jsonResponse({ type: 'FeatureCollection', features: ids.map(feature), nextCursor: null, asOf: '2026-11-08T00:00:00.000Z' });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+    }
+
+    it('reads the layer whole again and drops rows that left the reach', async () => {
+      serve('aaa', ['f1', 'f2']);
+      const first = await downloadDeployment(input, () => {});
+      expect(first.layerSchemas['dl-1:main']?.syncAccess).toBe('aaa');
+      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(2);
+      // Same access: a delta, rows stay.
+      serve('aaa', ['f1']);
+      await downloadDeployment(input, () => {});
+      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(2);
+      // Narrower access: the whole layer is read and f2 goes.
+      serve('bbb', ['f1']);
+      const third = await downloadDeployment(input, () => {});
+      expect(third.layerSchemas['dl-1:main']?.syncAccess).toBe('bbb');
+      expect((await listFeaturesForLayer(DC, 'dl-1', 'main')).map((f) => f.id)).toEqual(['f1']);
+    });
+
+    it('removes the rows of a layer the person may no longer read', async () => {
+      serve('aaa', ['f1', 'f2']);
+      await downloadDeployment(input, () => {});
+      serve('aaa', [], 403);
+      const again = await downloadDeployment(input, () => {});
+      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(0);
+      expect(again.layerSchemas['dl-1:main']?.syncVersion).toBeUndefined();
+    });
   });
 
   // The test environment is node, which has no localStorage. A plain

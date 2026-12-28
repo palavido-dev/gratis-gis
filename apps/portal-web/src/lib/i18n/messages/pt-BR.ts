@@ -3037,6 +3037,7 @@ export const ptBR: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# feição em cache} other {# feições em cache}}',
       layerHttpError: '{layer} falhou com HTTP {status}',
+      layerGone: '{layer} não está mais disponível para você, então os registros foram removidos deste dispositivo',
       layerMalformed: '{layer} enviou uma resposta malformada',
       layerOutOfSpace: '{layer} ficou sem espaço de armazenamento',
       layerFailed: '{layer} falhou: {error}',

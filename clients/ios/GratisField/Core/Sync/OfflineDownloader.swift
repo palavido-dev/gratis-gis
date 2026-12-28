@@ -211,16 +211,16 @@ final class OfflineDownloader {
                 var pulled: (LayerRecord, Int)
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
-                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have)
+                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have, access: true, ownLayer: true)
                     } catch {
                         // A corrupt or unknown cursor, or an older server: fall back to a full pull once and
                         // re-seed. A transient failure is not one of those and stays a shortfall.
                         try Task.checkCancellation()
                         guard DownloadRules.shouldFallbackToFull(error) else { throw error }
-                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want, access: true)
                     }
                 } else {
-                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want, access: true)
                 }
                 let (updated, written) = pulled
                 layersAfter[index] = updated
@@ -234,7 +234,20 @@ final class OfflineDownloader {
                 report { $0.features = featureCount }
             } catch {
                 try Task.checkCancellation()
-                shortfall("\(layer.label): \(AppModel.describe(error))")
+                if DownloadRules.noLongerReadable(error) {
+                    // Not allowed, or gone: the rows were read under access the person no longer has, so they go.
+                    // Records not yet sent stay in the Outbox and say why they cannot be sent.
+                    try await db.deleteFeatures(collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                    var cleared = layer
+                    cleared.syncVersion = nil
+                    cleared.syncBboxJson = nil
+                    cleared.syncClipFingerprint = nil
+                    try await db.upsert(cleared)
+                    layersAfter[index] = cleared
+                    shortfall("\(layer.label): no longer available to you, so its records were removed from this phone")
+                } else {
+                    shortfall("\(layer.label): \(AppModel.describe(error))")
+                }
             }
         }
 
@@ -579,7 +592,8 @@ final class OfflineDownloader {
     /// transaction). Each truncated page names its last row in `nextSince` / `nextAfter`; the engine's
     /// `sync.deltaNext` decides the next request, so a write batch larger than a page arrives whole. Stopping
     /// early stores the last version applied completely, never a cursor past rows not yet applied.
-    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?, access: Bool = false) async throws -> (LayerRecord, Int) {
+    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?, access: Bool = false,
+                                ownLayer: Bool = false) async throws -> (LayerRecord, Int) {
         var since = sinceStart
         var after: String?
         var applied = 0
@@ -599,7 +613,11 @@ final class OfflineDownloader {
             // visible; when that is not what this copy was pulled for, pull the table whole.
             if access {
                 // A layer read by the person's own access: a missing or different fingerprint means rows may have left their reach.
-                if DownloadRules.accessChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.accessFingerprint) { throw DeltaStalled() }
+                // One of the collection's own layers on a server that sends no access fingerprint: judged by the clip one, as before.
+                let stalled = ownLayer && body.accessFingerprint == nil
+                    ? DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint)
+                    : DownloadRules.accessChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.accessFingerprint)
+                if stalled { throw DeltaStalled() }
             } else if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
@@ -641,8 +659,8 @@ final class OfflineDownloader {
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
     private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?, withCollection: Bool = true,
-                                 maxRows: Int? = nil) async throws -> (LayerRecord, Int) {
-        let access = !withCollection
+                                 maxRows: Int? = nil, access: Bool? = nil) async throws -> (LayerRecord, Int) {
+        let access = access ?? !withCollection
         let head = try await seedCursor(layer, access: access)
         let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
@@ -677,7 +695,7 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = seeded
         updated.syncBboxJson = DownloadRules.encodeBox(bbox)
-        updated.syncClipFingerprint = access ? head?.accessFingerprint : head?.clipFingerprint
+        updated.syncClipFingerprint = access ? (head?.accessFingerprint ?? (withCollection ? head?.clipFingerprint : nil)) : head?.clipFingerprint
         return (updated, written)
     }
 

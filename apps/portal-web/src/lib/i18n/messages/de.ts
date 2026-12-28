@@ -3046,6 +3046,7 @@ export const de: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# Feature} other {# Features}} zwischengespeichert',
       layerHttpError: '{layer} ist mit HTTP {status} fehlgeschlagen',
+      layerGone: '{layer} ist für Sie nicht mehr verfügbar, daher wurden die Datensätze von diesem Gerät entfernt',
       layerMalformed: '{layer} hat eine fehlerhafte Antwort gesendet',
       layerOutOfSpace: 'Für {layer} ist der Speicherplatz ausgegangen',
       layerFailed: '{layer} ist fehlgeschlagen: {error}',

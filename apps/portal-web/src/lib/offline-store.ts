@@ -170,6 +170,12 @@ export interface CachedLayerSchema {
    * before this field; those fall back to the manifest's `bbox`.
    */
   syncBbox?: [number, number, number, number] | null;
+  /**
+   * The server's access fingerprint taken before the layer was last read in full (see docs/sync-protocol.md). A delta
+   * only reports changed rows, so rows that left the person's reach never come back as deletes; when the server's
+   * value differs the layer is read whole and the rows that read did not return are removed. Absent: read whole once.
+   */
+  syncAccess?: string;
   /** Approximate bytes of this layer's cached features, carried from
    *  run to run so an incremental refresh does not report only the
    *  size of the changes it fetched. */
@@ -741,10 +747,12 @@ async function forgetFeatureCursors(): Promise<void> {
         const {
           syncVersion: _cursor,
           syncBbox: _area,
+          syncAccess: _access,
           bytes: _bytes,
           ...rest
         } = schema;
         void _cursor;
+        void _access;
         void _area;
         void _bytes;
         layerSchemas[key] = rest;
@@ -1013,6 +1021,27 @@ export async function deleteFeatures(
   await withStore(STORES.features, 'readwrite', (s) => {
     for (const globalId of globalIds) {
       s.delete([dataCollectionId, dataLayerId, layerKey, globalId]);
+    }
+  });
+}
+
+/**
+ * Drop a layer's cached rows that were written before `before` (an ISO time). After a whole re-read this removes what
+ * the read did not return; with no time it removes every row of the layer. Rows not yet sent live in the queue, not here.
+ */
+export async function deleteLayerFeaturesBefore(
+  dataCollectionId: string,
+  dataLayerId: string,
+  layerKey: string,
+  before?: string,
+): Promise<void> {
+  await withStore(STORES.features, 'readwrite', async (s) => {
+    const idx = s.index('by_layer');
+    const r = await reqAsPromise(idx.getAll(IDBKeyRange.only([dataCollectionId, dataLayerId, layerKey])));
+    for (const row of (r as CachedFeature[] | undefined) ?? []) {
+      if (before === undefined || row.cachedAt < before) {
+        s.delete([dataCollectionId, dataLayerId, layerKey, row.globalId]);
+      }
     }
   });
 }

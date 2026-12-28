@@ -238,7 +238,7 @@ class OfflineDownloader(
         val want = OfflineDownloadRules.wantBox(layer.geometryType != null, count, have, envelope, clipBox)
         val updated = if (cursor != null && OfflineDownloadRules.covers(have, want)) {
           try {
-            pullLayerDelta(collection.id, layer, cursor, now, have)
+            pullLayerDelta(collection.id, layer, cursor, now, have, access = true, ownLayer = true)
           } catch (t: Throwable) {
             // Corrupt / unknown cursor or an older server: fall back
             // to a full GeoJSON once and re-seed (research
@@ -246,13 +246,13 @@ class OfflineDownloader(
             // of those and stays a shortfall.
             rethrowIfCancelled()
             if (OfflineDownloadRules.shouldFallbackToFull(t)) {
-              pullFullAndSeed(collection.id, layer, now, want)
+              pullFullAndSeed(collection.id, layer, now, want, access = true)
             } else {
               throw t
             }
           }
         } else {
-          pullFullAndSeed(collection.id, layer, now, want)
+          pullFullAndSeed(collection.id, layer, now, want, access = true)
         }
         layersAfter[index] = updated.layer
         if (updated.layer.syncBboxJson != null) {
@@ -265,7 +265,16 @@ class OfflineDownloader(
         report(progress.copy(features = featureCount))
       } catch (t: Throwable) {
         rethrowIfCancelled()
-        shortfalls += "${layer.label}: ${t.message}"
+        if (OfflineDownloadRules.noLongerReadable(t)) {
+          // Not allowed, or gone: the rows were read under access the person no longer has, so they go. Records not
+          // yet sent stay in the Outbox and say why they cannot be sent.
+          db.features().deleteForLayer(collection.id, layer.dataLayerId, layer.layerKey)
+          db.layers().upsertAll(listOf(layer.copy(syncVersion = null, syncBboxJson = null, syncClipFingerprint = null)))
+          layersAfter[index] = layer.copy(syncVersion = null, syncBboxJson = null, syncClipFingerprint = null)
+          shortfalls += "${layer.label}: no longer available to you, so its records were removed from this phone"
+        } else {
+          shortfalls += "${layer.label}: ${t.message}"
+        }
         report(progress.copy(shortfalls = shortfalls.toList()))
       }
     }
@@ -809,6 +818,8 @@ class OfflineDownloader(
     bbox: Box?,
     /** True for a pick source: the access fingerprint is asked for and kept (see [PickSources]). */
     access: Boolean = false,
+    /** One of the collection's own layers: a server that sends no access fingerprint is judged by its clip fingerprint, as before. */
+    ownLayer: Boolean = false,
   ): LayerPull {
     var since = sinceStart
     var after: String? = null
@@ -830,7 +841,12 @@ class OfflineDownloader(
       // that is not what this copy was pulled for, pull the table whole.
       if (access) {
         // A layer read by the person's own access: a missing or different fingerprint means rows may have left their reach.
-        if (OfflineDownloadRules.accessChanged(layer.syncClipFingerprint, body.accessFingerprint)) throw DeltaStalled()
+        val stalled = if (ownLayer && body.accessFingerprint == null) {
+          OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)
+        } else {
+          OfflineDownloadRules.accessChanged(layer.syncClipFingerprint, body.accessFingerprint)
+        }
+        if (stalled) throw DeltaStalled()
       } else if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
@@ -927,8 +943,9 @@ class OfflineDownloader(
     withCollection: Boolean = true,
     /** A pick source stops at this many rows (it is then too big to keep): what was written is removed and [TooLargeToKeep] thrown. */
     maxRows: Long? = null,
+    /** Ask for and keep the access fingerprint: always for a pick source, and for the collection's own layers. */
+    access: Boolean = !withCollection,
   ): LayerPull {
-    val access = !withCollection
     val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey, access)
     val seeded = head?.syncVersion
     val stamp = OfflineDownloadRules.fullPullStamp(Instant.now(), now)
@@ -969,7 +986,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = if (access) head?.accessFingerprint else head?.clipFingerprint), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = if (access) head?.accessFingerprint ?: (if (withCollection) head?.clipFingerprint else null) else head?.clipFingerprint), written)
   }
 
   /**
