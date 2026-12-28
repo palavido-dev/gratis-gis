@@ -5,6 +5,7 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { exactNameForms } from './username-forms.js';
 import {
   judge,
   parseAllowedIps,
@@ -118,7 +119,7 @@ export class ProviderOnlyService implements OnApplicationBootstrap {
       const row = await runAsSystem('auth-sync', async () =>
         by === 'id'
           ? await this.prisma.user.findFirst({ where: { orgId, id: value }, select })
-          : await this.prisma.user.findFirst({ where: { orgId, username: { equals: value, mode: 'insensitive' } }, select }),
+          : await this.prisma.user.findFirst({ where: { orgId, username: { in: exactNameForms(value) } }, select }),
       );
       return row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
     };

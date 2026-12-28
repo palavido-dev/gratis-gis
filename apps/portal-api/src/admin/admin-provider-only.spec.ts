@@ -31,9 +31,9 @@ describe('AdminSecurityController provider-only switch', () => {
       findMany: jest.fn(async () =>
         users.filter((u) => u.orgRole === 'admin' && !u.deletedAt && !u.disabledAt).map((u) => ({ id: u.id, subject: null, username: u.username })),
       ),
-      findFirst: jest.fn(async ({ where }: { where: { username?: string | { equals: string }; id?: string } }) => {
-        const name = typeof where.username === 'object' ? where.username.equals : where.username;
-        return users.find((u) => (name !== undefined && String(u.username).toLowerCase() === name.toLowerCase()) || u.id === where.id) ?? null;
+      findFirst: jest.fn(async ({ where }: { where: { username?: string | { in: string[] }; id?: string } }) => {
+        const forms = typeof where.username === 'object' ? where.username.in : where.username !== undefined ? [where.username] : [];
+        return users.find((u) => forms.includes(String(u.username)) || u.id === where.id) ?? null;
       }),
     },
   };
@@ -96,6 +96,19 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(state.emergencyCandidates).toEqual([]);
     expect(state.emergencyNoLongerValid).toBe('rescue');
     prisma.organization.findFirst.mockImplementation(async () => ({ breakGlassUserId: null }) as never);
+  });
+
+  it('looks the emergency admin up by exact name, so an underscore is not a wildcard', async () => {
+    users = [{ id: 'x', username: 'mattxadmin', orgRole: 'admin', deletedAt: null, disabledAt: null }];
+    process.env.GRATIS_BREAK_GLASS_USER = 'Matt_Admin';
+    try {
+      await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(/must be an active admin/);
+      const where = (prisma.user.findFirst.mock.calls as unknown as Array<[{ where: unknown }]>).map((c) => JSON.stringify(c[0].where));
+      expect(where.some((w) => w.includes('"in":["Matt_Admin","matt_admin"]'))).toBe(true);
+      expect(where.join()).not.toContain('insensitive');
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
   });
 
   it('warns when the emergency admin named by the operator has lost its password', async () => {
