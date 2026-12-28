@@ -27,6 +27,7 @@ import {
   CollectionLayerSwitchReportService,
   summarizeLayerSwitchReport,
 } from '../data-layer/collection-layer-switch-report.service.js';
+import { CollectionSharedFormKeyReportService } from '../data-layer/collection-shared-form-key-report.service.js';
 import { CollectionSetterLimitReportService } from '../data-layer/collection-setter-limit-report.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
@@ -56,6 +57,7 @@ const USAGE = `Usage:
   operator collections:grant-report [--org <org id>]
   operator collections:layer-switch-report [--org <org id>]
   operator collections:setter-limit-report [--org <org id>]
+  operator collections:shared-form-key-report [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
 
@@ -91,6 +93,11 @@ tier when the collection is shared with the organization), and closesSome: true 
 cannot write. The owner gets the whole lend back
 by opening the collection settings and confirming them once. It only reads. A single-org install uses its
 only organization; a hosted install needs --org. Works on any install.
+
+collections:shared-form-key-report lists the collections where two or more layers have the same layer key and
+a form is saved under that key. Every layer with that key shows the same form today, which may be wrong for
+some of them. It only reads and prints JSON, then a count. A single-org install uses its only organization; a
+hosted install needs --org. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -143,7 +150,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report' && command !== 'collections:setter-limit-report') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report' && command !== 'collections:setter-limit-report' && command !== 'collections:shared-form-key-report') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -260,7 +267,7 @@ async function main(): Promise<number> {
       );
       return 0;
     }
-    if (command === 'collections:layer-switch-report' || command === 'collections:setter-limit-report') {
+    if (command === 'collections:layer-switch-report' || command === 'collections:setter-limit-report' || command === 'collections:shared-form-key-report') {
       const { values } = parseArgs({ args: rest, options: { org: { type: 'string' } } });
       let orgId = values.org;
       if (!orgId) {
@@ -284,6 +291,15 @@ async function main(): Promise<number> {
         console.error(
           `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
             `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
+        );
+        return 0;
+      }
+      if (command === 'collections:shared-form-key-report') {
+        const reporter = app.get(CollectionSharedFormKeyReportService);
+        const rows = await runAsOrg(target, () => reporter.report(target));
+        console.log(JSON.stringify(rows, null, 2));
+        console.error(
+          `${rows.length} layer key(s) shared by two or more layers with a form saved under it, in ${new Set(rows.map((r) => r.collectionId)).size} collection(s). Nothing was changed.`,
         );
         return 0;
       }

@@ -262,6 +262,7 @@ import {
   stampCollectorMapLayers,
   stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
+import { normalizeLayerForms } from '../data-layer/collection-layer-forms.js';
 import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import {
   layerDataHasRules,
@@ -3547,7 +3548,7 @@ export class ItemsService {
       typeof mapId === 'string' && mapId.length > 0
         ? await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { data: true } })
         : null;
-    return stampCollectorMapLayers(data, map ? map.data : null);
+    return normalizeLayerForms(stampCollectorMapLayers(data, map ? map.data : null), map ? map.data : null);
   }
 
   /** Record which table each rule source resolved to (#1659); see `savePins`. */
@@ -4025,6 +4026,8 @@ export class ItemsService {
         mapData: mapRow ? mapRow.data : null,
         confirmedLayers,
       }) as Prisma.InputJsonValue;
+      // The form each layer collects with: shape-checked, and entries for layers no longer used are dropped.
+      nextData = normalizeLayerForms(nextData, mapRow ? mapRow.data : null) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({
