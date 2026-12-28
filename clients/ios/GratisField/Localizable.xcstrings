@@ -38619,31 +38619,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vertices keep dropping while the screen is off. Open the app to pause or finish."
+            "value": "Points keep being added while the screen is off. Open the app to stop or finish."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les sommets continuent d'être ajoutés écran éteint. Ouvrez l'app pour mettre en pause ou terminer."
+            "value": "Les points continuent d'être ajoutés écran éteint. Ouvrez l'app pour arrêter ou terminer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los vértices siguen añadiéndose con la pantalla apagada. Abre la app para pausar o terminar."
+            "value": "Los puntos siguen añadiéndose con la pantalla apagada. Abre la app para detener o terminar."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stützpunkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu pausieren oder zu beenden."
+            "value": "Punkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu beenden oder abzuschließen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os vértices continuam sendo adicionados com a tela apagada. Abra o app para pausar ou concluir."
+            "value": "Os pontos continuam sendo adicionados com a tela apagada. Abra o app para parar ou concluir."
           }
         }
       }
@@ -38654,31 +38654,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Streaming a line"
+            "value": "Recording a path or area"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flux d'une ligne en cours"
+            "value": "Enregistrement d'un tracé ou d'une zone"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transmitiendo una línea"
+            "value": "Grabando una ruta o un área"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Linie wird gestreamt"
+            "value": "Pfad oder Fläche wird aufgezeichnet"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transmitindo uma linha"
+            "value": "Gravando um percurso ou uma área"
           }
         }
       }
