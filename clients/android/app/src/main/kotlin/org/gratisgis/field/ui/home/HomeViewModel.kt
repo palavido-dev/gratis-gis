@@ -18,6 +18,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.CollectionEntity
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.CollectionEntryRules
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
@@ -554,10 +555,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
           val scope = app.accountScope()
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
-          val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
+          val layers = if (row != null) CollectionFieldAccess.lowerAdd(app.db, item.id, scope, app.db.layers().forCollection(item.id)) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
-          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data)
+          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data) &&
+            // A board where no button can add opens on the map instead: a page of unavailable buttons is no place to land.
+            org.gratisgis.field.ui.tap.TapBoard.buttons(data).any { b -> layers.firstOrNull { it.dataLayerId == b.dataLayerId && it.layerKey == b.layerKey }?.addable ?: true }
           Triple(
             row?.downloadedAt != null,
             CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,

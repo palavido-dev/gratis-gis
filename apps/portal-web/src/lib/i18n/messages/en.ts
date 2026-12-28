@@ -3197,6 +3197,7 @@ export const en = {
       // "Not downloaded: ..." list a collector reads before leaving
       // signal. They are phrased to work in both.
       layerHttpError: '{layer} failed with HTTP {status}',
+      layerGone: '{layer} is no longer available to you, so its records were removed from this device',
       layerMalformed: '{layer} sent a malformed response',
       layerOutOfSpace: '{layer} ran out of storage space',
       layerFailed: '{layer} failed: {error}',
@@ -7134,6 +7135,13 @@ export const en = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Starting distance (metres)',
+      bufferDefaultHint: 'Used when the point is placed. 100 m when left empty.',
+      bufferMax: 'Longest distance (metres)',
+      bufferMaxHint: 'Up to 100,000 m. Left empty, the limit is 100,000 m.',
+      bufferLock: 'Fix the distance',
+      bufferLockHint: 'Everyone gets the starting distance and cannot change it.',
+      bufferStartAboveMax: 'The starting distance is above the longest distance, so it will be lowered to the longest.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",

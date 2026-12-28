@@ -781,6 +781,17 @@ final class FieldDatabase {
         }
     }
 
+    /// The collections with something this person can still send, for the access check at the start of a sync.
+    func collectionsToCheck(scope: AccountScope) async throws -> [String] {
+        try await queue.read { db in
+            FieldAccessRefresh.collectionsWithWork(
+                scope: scope,
+                queue: try QueueRecord.fetchAll(db),
+                blobs: try BlobRecord.fetchAll(db),
+                deletes: try AttachmentDeleteRecord.fetchAll(db))
+        }
+    }
+
     /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows (a row already failed keeps its own, more specific reason).
     func noteDrainFailure(collectionId: String, scope: AccountScope, reason: String) async throws {
         try await queue.write { db in

@@ -4,6 +4,7 @@ package org.gratisgis.field.ui.tap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,11 +94,14 @@ fun TapScreen(app: FieldApplication, viewModel: TapViewModel, modifier: Modifier
         val bg = parseColor(b.color) ?: MaterialTheme.colorScheme.primary
         Button(
           onClick = { viewModel.tap(b) },
-          enabled = !s.busy && s.confirming == null,
+          enabled = !s.busy && s.confirming == null && b.id !in s.noAdd,
           colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = onColor(bg)),
           modifier = Modifier.fillMaxWidth().heightIn(min = if (b.large) 144.dp else 72.dp).testTag("tap.button.${b.id}"),
         ) {
-          Text(b.label, style = MaterialTheme.typography.headlineSmall)
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(b.label, style = MaterialTheme.typography.headlineSmall)
+            if (b.id in s.noAdd) Text(stringResource(R.string.tap_no_add), style = MaterialTheme.typography.bodySmall)
+          }
         }
       }
     }
