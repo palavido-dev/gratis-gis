@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: on Android and iPhone, rows of a downloaded layer that left a person's reach (their area, own-rows-only or share changed) no longer stay on the phone after a change-only sync. The phone reads the layer whole once, resumes it if the signal drops, removes rows only when it is complete, and replays changes made meanwhile. A layer the portal says is no longer readable or is gone has its rows removed; a proxy's error page or an outage keeps them. Records not yet sent are never removed.
 - Added: the form designer sets an area buffer question's starting distance, its longest distance and whether the distance is fixed, in metres. These questions cannot be answered in any app yet.
 
 ## [2.7.0] - 2026-12-28

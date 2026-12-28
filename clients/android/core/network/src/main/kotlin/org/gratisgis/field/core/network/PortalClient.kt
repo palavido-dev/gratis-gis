@@ -403,12 +403,15 @@ class PortalClient(
     /** Only changes inside this box, `[west, south, east, north]`;
      *  used for a layer whose cache is limited to the offline areas. */
     bbox: List<Double>? = null,
+    /** Also ask for the access fingerprint (see [LayerDeltaResponse.accessFingerprint]). */
+    access: Boolean = false,
   ): LayerDeltaResponse =
     http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/delta") {
       parameter("since", since)
       if (bbox != null) parameter("bbox", bbox.joinToString(","))
       if (after != null) parameter("after", after)
       if (limit != null) parameter("limit", limit)
+      if (access) parameter("access", "fingerprint")
     }.body()
 
   /**

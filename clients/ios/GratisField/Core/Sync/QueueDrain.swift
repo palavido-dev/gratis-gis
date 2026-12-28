@@ -665,7 +665,7 @@ final class QueueDrain {
         let data: Data
         do {
             data = try await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId)
-        } catch PortalError.notFound(_) { return false }
+        } catch PortalError.notFound { return false }
         guard let text = String(data: data, encoding: .utf8), case .array(let features)? = JSONValue.parse(text)?["features"] else { return false }
         return !features.isEmpty
     }

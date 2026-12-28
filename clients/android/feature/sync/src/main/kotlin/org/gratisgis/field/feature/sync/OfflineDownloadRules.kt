@@ -131,6 +131,23 @@ internal object OfflineDownloadRules {
   fun clipChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
     storedFingerprint != serverFingerprint
 
+  /**
+   * For a layer read by the person's own access (a pick source): true when a delta may not be trusted because what the
+   * person may read could have narrowed. A delta only reports changed rows, so a row that left their reach never comes
+   * back as a delete; the server's access fingerprint says so. A server that sends none cannot say, so the layer is read whole.
+   */
+  fun accessChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
+    serverFingerprint == null || serverFingerprint != storedFingerprint
+
+  /**
+   * True only for the portal's own refusal of a layer read: `layer_not_readable` (this person may no longer read it) or
+   * `layer_not_found` (it is gone). The status alone is not enough: a proxy or firewall in front of the portal can
+   * answer 403 or 404 with its own page, and a suspended or read-only organization answers 403 with its own code. All
+   * of those, an older portal that sends no code, a 401 and any network or server failure keep the copy.
+   */
+  fun noLongerReadable(t: Throwable): Boolean =
+    (t is PortalError.Auth && t.code == "layer_not_readable") || (t is PortalError.NotFound && t.code == "layer_not_found")
+
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }
 
