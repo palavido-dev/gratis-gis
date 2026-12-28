@@ -162,7 +162,7 @@ export const ptBR: Partial<CatalogShape> = {
       orgName: { title: 'Nome da organização', desc: 'O nome exibido em cabeçalhos, navegação e e-mails.' },
       timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
       defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
-      embedSites: { title: 'Sites que podem incorporar seus apps', desc: 'Quais sites podem exibir seus apps em um quadro.' },
+      embedSites: { title: 'Sites que seus apps podem incorporar', desc: 'Quais sites o widget Incorporar pode mostrar dentro dos seus apps.' },
       customAddress: { title: 'Endereço web próprio', desc: 'Um endereço web próprio para a organização, por exemplo mapas.exemplo.org.' },
     },
     title: 'Administração',
@@ -185,7 +185,7 @@ export const ptBR: Partial<CatalogShape> = {
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
       signIn: { title: 'Login', desc: 'Contas de login e como as pessoas provam quem são.' },
-      addresses: { title: 'Endereços', desc: 'Um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
+      addresses: { title: 'Endereços', desc: 'Um endereço web próprio e os sites que seus apps podem incorporar.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
       geocoding: { title: 'Geocodificação', desc: 'Escolher as regiões cobertas pela busca de endereços. O portal baixa os dados do mapa e os mantém atualizados.' },
@@ -4959,7 +4959,8 @@ export const ptBR: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
-    pageIntro: 'O endereço web próprio da sua organização e os sites que podem mostrar seus apps dentro das páginas deles.',
+    pageIntro: 'O endereço web próprio da sua organização e os sites que seus apps podem incorporar.',
+    pageIntroSitesOnly: 'Os sites que seus apps podem incorporar.',
     domainsLoadFailed: 'Não foi possível carregar os endereços web.',
   },
   adminSignIn: {
@@ -5211,7 +5212,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
-    embedLoadFailed: 'Não foi possível carregar os sites que podem incorporar seus apps.',
+    embedLoadFailed: 'Não foi possível carregar os sites que seus apps podem incorporar.',
     embedRetry: 'Tentar novamente',
     embedTitle:
       'Sites que os apps podem incorporar',

@@ -225,7 +225,7 @@ export const en = {
       orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
-      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
       customAddress: { title: 'Your own web address', desc: 'A web address of your own for the organization, such as maps.example.org.' },
     },
     title: 'Admin',
@@ -248,7 +248,7 @@ export const en = {
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
       signIn: { title: 'Sign-in', desc: 'Sign-in accounts and how people prove who they are.' },
-      addresses: { title: 'Addresses', desc: 'Your own web address for the organization and the sites that may embed your apps.' },
+      addresses: { title: 'Addresses', desc: 'Your own web address and the sites your apps may embed.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
       geocoding: { title: 'Geocoding', desc: 'Pick the regions address search covers. The portal downloads the map data and keeps it up to date.' },
@@ -5290,7 +5290,8 @@ export const en = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
-    pageIntro: 'Your organization\'s own web address, and the sites that may show your apps inside their pages.',
+    pageIntro: 'Your organization\'s own web address, and the sites your apps may show inside them.',
+    pageIntroSitesOnly: 'The sites your apps may show inside them.',
     domainsLoadFailed: 'The web addresses could not be loaded.',
   },
   adminSignIn: {
@@ -5547,7 +5548,7 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
-    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedLoadFailed: 'The sites your apps may embed could not be loaded.',
     embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',

@@ -164,7 +164,7 @@ export const de: Partial<CatalogShape> = {
       orgName: { title: 'Name der Organisation', desc: 'Der Name in Kopfzeilen, Navigation und E-Mails.' },
       timeZone: { title: 'Zeitzone', desc: 'Welcher Tag in Filtern, Vorschauen und den Feld-Apps als „heute“ gilt.' },
       defaultBasemap: { title: 'Standard-Basiskarte für neue Karten', desc: 'Die Basiskarte, mit der neue Karten beginnen.' },
-      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites Ihre Apps in einem Frame anzeigen dürfen.' },
+      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites das Einbetten-Widget in Ihren Apps anzeigen darf.' },
       customAddress: { title: 'Eigene Webadresse', desc: 'Eine eigene Webadresse für die Organisation, zum Beispiel karten.beispiel.de.' },
     },
     title: 'Admin',
@@ -187,7 +187,7 @@ export const de: Partial<CatalogShape> = {
       sharing: { title: 'Freigabeprüfung', desc: 'Wer jedes Element gerade öffnen kann, auch Zugriffe von gelöschten Personen oder Gruppen.' },
       audit: { title: 'Prüfprotokoll', desc: 'Privilegierte Änderungen: Benutzer, Rollen, Freigaben, Besitz, Sicherung und Einstellungen.' },
       signIn: { title: 'Anmeldung', desc: 'Anmeldekonten und wie sich Personen ausweisen.' },
-      addresses: { title: 'Adressen', desc: 'Eine eigene Webadresse für die Organisation und die Seiten, die Ihre Apps einbetten dürfen.' },
+      addresses: { title: 'Adressen', desc: 'Eine eigene Webadresse und die Websites, die Ihre Apps einbetten dürfen.' },
       landing: { title: 'Startseite', desc: 'Was Besucher vor der Anmeldung auf der Startseite sehen.' },
       ai: { title: 'KI-Assistent', desc: 'Einen KI-Anbieter für Entwürfe und das Erstellen verbinden. Aus, bis einer hinzugefügt wird.' },
       geocoding: { title: 'Geokodierung', desc: 'Regionen für die Adresssuche wählen. Das Portal lädt die Kartendaten herunter und hält sie aktuell.' },
@@ -4982,7 +4982,8 @@ export const de: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
-    pageIntro: 'Die eigene Webadresse Ihrer Organisation und die Seiten, die Ihre Apps in ihre Seiten einbetten dürfen.',
+    pageIntro: 'Die eigene Webadresse Ihrer Organisation und die Websites, die Ihre Apps einbetten dürfen.',
+    pageIntroSitesOnly: 'Die Websites, die Ihre Apps einbetten dürfen.',
     domainsLoadFailed: 'Die Webadressen konnten nicht geladen werden.',
   },
   adminSignIn: {

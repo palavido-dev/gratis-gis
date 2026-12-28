@@ -164,7 +164,7 @@ export const fr: Partial<CatalogShape> = {
       orgName: { title: 'Nom de l\'organisation', desc: 'Le nom affiché dans les en-têtes, la navigation et les e-mails.' },
       timeZone: { title: 'Fuseau horaire', desc: 'Quel jour signifie « aujourd\'hui » dans les filtres, les aperçus et les apps de terrain.' },
       defaultBasemap: { title: 'Fond de carte par défaut pour les nouvelles cartes', desc: 'Le fond de carte des nouvelles cartes.' },
-      embedSites: { title: 'Sites autorisés à intégrer vos apps', desc: 'Quels sites web peuvent afficher vos apps dans un cadre.' },
+      embedSites: { title: 'Sites que vos applications peuvent intégrer', desc: 'Les sites web que le widget Intégrer peut afficher dans vos applications.' },
       customAddress: { title: 'Adresse web propre', desc: 'Une adresse web propre à l\'organisation, par exemple cartes.exemple.org.' },
     },
     title: 'Administration',
@@ -187,7 +187,7 @@ export const fr: Partial<CatalogShape> = {
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
       signIn: { title: 'Connexion', desc: 'Comptes de connexion et façon dont les personnes prouvent leur identité.' },
-      addresses: { title: 'Adresses', desc: 'Une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
+      addresses: { title: 'Adresses', desc: 'Une adresse web propre et les sites que vos applications peuvent intégrer.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },
@@ -4971,7 +4971,8 @@ export const fr: Partial<CatalogShape> = {
   },
   /** Admin → Sign-in page (redesign). */
   adminAddresses: {
-    pageIntro: 'L\'adresse web propre à votre organisation et les sites autorisés à afficher vos applications dans leurs pages.',
+    pageIntro: 'L\'adresse web propre à votre organisation et les sites que vos applications peuvent intégrer.',
+    pageIntroSitesOnly: 'Les sites que vos applications peuvent intégrer.',
     domainsLoadFailed: 'Les adresses web n\'ont pas pu être chargées.',
   },
   adminSignIn: {
@@ -5223,7 +5224,7 @@ export const fr: Partial<CatalogShape> = {
       'Les enregistrements DNS sont incorrects. Corrigez-les avant le {date}, sinon cette adresse sera libérée.',
     domainsErr:
       'Une erreur s\'est produite. Réessayez.',
-    embedLoadFailed: 'Les sites autorisés à intégrer vos apps n\'ont pas pu être chargés.',
+    embedLoadFailed: 'Les sites que vos applications peuvent intégrer n\'ont pas pu être chargés.',
     embedRetry: 'Réessayer',
     embedTitle:
       'Sites que les applications peuvent intégrer',

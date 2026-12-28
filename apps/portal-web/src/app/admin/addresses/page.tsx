@@ -8,8 +8,9 @@ import { CustomDomainsForm, CustomDomainsLoadError, type CustomDomain } from './
 import { EmbedOriginsForm, EmbedOriginsLoadError } from './embed-origins-form';
 
 /**
- * Where the organization is reached: its own web address and the sites
- * that may show its apps inside their pages. Admins only, like the other
+ * Where the organization is reached: its own web address, and the sites
+ * its apps may show inside them (the Embed widget; this does not let other
+ * sites frame the portal). Admins only, like the other
  * admin pages.
  */
 export default async function AdminAddressesPage() {
@@ -38,7 +39,7 @@ export default async function AdminAddressesPage() {
   return (
     <div className="w-full max-w-3xl pb-10 pt-4">
       <h1 className="text-xl font-semibold text-ink-0">{t('nav.addresses', undefined, locale)}</h1>
-      <p className="mt-2 mb-6 text-sm text-ink-1">{t('adminAddresses.pageIntro', undefined, locale)}</p>
+      <p className="mt-2 mb-6 text-sm text-ink-1">{t(domains || domainsFailed ? 'adminAddresses.pageIntro' : 'adminAddresses.pageIntroSitesOnly', undefined, locale)}</p>
       {domains ? <CustomDomainsForm initial={domains.domains} /> : domainsFailed ? <CustomDomainsLoadError /> : null}
       <div className={domains || domainsFailed ? 'mt-8' : undefined}>
         {embed ? <EmbedOriginsForm initial={embed.origins} /> : <EmbedOriginsLoadError />}
