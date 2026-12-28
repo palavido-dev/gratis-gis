@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { lineStringProblem, normalizeMapAnswer, polygonProblem } from '@gratis-gis/form-schema';
+import { describeMapAnswer, lineStringProblem, normalizeMapAnswer, polygonProblem } from '@gratis-gis/form-schema';
 
 /**
  * Convert a form-runtime geo answer into a GeoJSON geometry suitable
@@ -40,20 +40,5 @@ export function responseValueToGeoJson(
 
 /** A one-line description of a path, area, buffer, route or picked feature, or null for any other answer. */
 export function mapAnswerPhrase(type: string, value: object): string | null {
-  // An older list of {lat, lng} points (before the shapes were fixed) reads the same way.
-  if (Array.isArray(value) && (type === 'geotrace' || type === 'geoshape')) {
-    return type === 'geotrace' ? `Path, ${value.length} points` : `Area, ${value.length} corners`;
-  }
-  const v = value as Record<string, unknown>;
-  if (type === 'geotrace' && v.type === 'LineString' && Array.isArray(v.coordinates)) {
-    return `Path, ${v.coordinates.length} points`;
-  }
-  if (type === 'geoshape' && v.type === 'Polygon' && Array.isArray(v.coordinates) && Array.isArray(v.coordinates[0])) {
-    return `Area, ${Math.max(0, v.coordinates[0].length - 1)} corners`;
-  }
-  if (type === 'route' && Array.isArray(v.waypoints)) return `Route, ${v.waypoints.length} stops`;
-  if (type === 'area-buffer' && typeof v.distanceMeters === 'number') return `Buffer of ${v.distanceMeters} m`;
-  if (type === 'pick-feature' && typeof v.featureId === 'string') return 'A feature on the map';
-  return null;
+  return describeMapAnswer(value, type);
 }
-

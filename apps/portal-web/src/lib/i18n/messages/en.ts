@@ -21,6 +21,17 @@ import { EXPORT_AGO_MESSAGES } from '@gratis-gis/shared-types';
  * replace the values.
  */
 export const en = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Path, {n} points, {size}',
+    pathNoSize: 'Path, {n} points',
+    area: 'Area, {n} corners, {size}',
+    areaNoSize: 'Area, {n} corners',
+    route: 'Route, {n} stops',
+    buffer: 'Buffer of {size}',
+    feature: 'A feature on the map',
+    featureGone: 'Feature (not available)',
+  },
   common: {
     itemChangedElsewhere:
       'Someone else saved this item after you opened it, so your save was not applied. Your changes are still on screen. Reload to see the latest version, then make your changes again.',
@@ -225,7 +236,7 @@ export const en = {
       orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
-      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
     },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
@@ -246,7 +257,8 @@ export const en = {
       users: { title: 'Users', desc: 'Invite people, change roles, reset passwords and turn off access.' },
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
-      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites that may embed your apps.' },
+      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites your apps may embed.' },
+      organization: { title: 'Organization settings', desc: 'Name, time zone and the default basemap for new maps.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
       geocoding: { title: 'Geocoding', desc: 'Pick the regions address search covers. The portal downloads the map data and keeps it up to date.' },
@@ -497,6 +509,9 @@ export const en = {
   },
 
   newItem: {
+    suggestedAppName: '{title} app',
+    optionalDetails: 'Optional details',
+    createAndOpenBuilder: 'Create and open builder',
     templateOmitted:
       'App created. These items from the template could not be found, so the app leaves them out: {ids}',
     pageTitle: 'Create a new item',
@@ -744,12 +759,12 @@ export const en = {
     data_collection: {
       label: 'Data collection',
       desc:
-        'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+        "People in the field open this to collect data, with a form or on a map.",
     },
     custom: {
       label: 'Web app',
       desc:
-        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item. Pick a template on the next screen, or start blank.',
+        'A web app made of a map and widgets. A dashboard is a starter template for this type, not a separate item.',
     },
     theme: {
       label: 'Theme',
@@ -1313,12 +1328,33 @@ export const en = {
     needsLocation: 'Asks for a location',
     count: '{count} selected',
   },
+  dataCollectionForm: {
+    createCollection: "Create collection",
+    backToForms: "Back to choosing a form",
+    pickForm: "Choose a form for this collection.",
+    title: 'Choose a form',
+    answersGoTo: 'Answers go to: {form} › Submissions',
+    preview: 'Preview form',
+    change: 'Change form',
+    searchPlaceholder: 'Search forms by name',
+    loadFailed: 'Could not load your forms.',
+    loading: 'Loading forms...',
+    none: 'No forms found.',
+    keep: 'Keep this form',
+    noCustomForm: 'No custom form?',
+    useLayers: 'Use a layer without a form',
+    noAnswersTable: 'This form has no answers table yet, so a collection cannot collect into it. Open the form and save it once.',
+    loadFormFailed: 'Could not load that form.',
+    noEditAnswers: 'You can use this form, but you can\'t add to its answers. Ask its owner for edit access, or pick another form.',
+    noEditAnswersNamed: 'You can use this form, but you can\'t add to its answers. Ask {owner} for edit access, or pick another form.',
+    checkFailed: 'Could not check whether you can add to this form\'s answers. Try again.',
+  },
   dataCollectionMode: {
     label: 'How will people collect data?',
     map: 'On a map',
     mapHelp: 'Collectors open a map, tap a layer and place a feature.',
     form: 'With a form',
-    formHelp: 'Collectors open a form and submit it. A location is asked for only when a layer has a shape.',
+    formHelp: "Collectors open a form and submit it. A location is asked for only when the form needs one.",
     pickTargets: 'Pick at least one table or layer for this collection.',
   },
   tapButtons: {
@@ -1657,7 +1693,21 @@ export const en = {
     errBestFit: 'Could not work out the best fit. Pick a closeness yourself.',
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
   },
+  adminOrganization: {
+    title: 'Organization settings',
+    pageIntro: 'Defaults that apply across maps and field work.',
+    mapDefaultsTitle: 'Map defaults',
+  },
+  appSuggestions: {
+    heading: 'Suggested from your data',
+    hint: 'Fields this layer has. A click fills the next empty tile or chart.',
+    countBy: 'Count by {field}',
+    average: 'Average {field}',
+    total: 'Total {field}',
+  },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoomed to {title}',
+    zoomedToFirstLayerUndo: 'Undo',
     legendButton: 'Legend',
     tableButton: 'Attribute table',
     markupButton: 'Markup',
@@ -2412,7 +2462,8 @@ export const en = {
       'Opens the print layout designer with this map already wired up to the Map, Legend, Scalebar, and North arrow elements.',
     pickSection: 'Use an existing layout',
     pickEmpty:
-      'No print layouts to choose from yet. Use "Create a new print layout" above to make one.',
+      'No print layouts to choose from yet. Use "Create a new print layout" below to make one.',
+    pickEmptyNoCreate: "No print layouts are available to you yet. Ask the map's owner or an admin to share one.",
     layoutPreview: 'Layout',
     layoutPreviewHint: 'Hover a layout to preview its page structure.',
     previewTitle: 'Preview: {title}',
@@ -3555,6 +3606,7 @@ export const en = {
     queryPlaceholder: 'Query any field...',
     loading: 'Loading...',
     rows: '{count, plural, one {# row} other {# rows}}',
+    rowsOfLayer: '{count} of {total} rows in this map area',
     selectedSuffix: ' · {count} selected',
     inExtent: 'In extent',
     extentUnavailable: 'Map viewport not available yet',
@@ -4052,6 +4104,7 @@ export const en = {
     mapLoading: "Loading map...",
     mapMissing: "The map is missing, or you do not have access to it.",
     formsSharedKey: "Another layer here uses the same layer name, so it uses this form too.",
+    formsNeedsUpdate: "Phones need the next app version to use this form.",
   },
   ownEditWindow: {
     title: 'Editing your own records',
@@ -5253,6 +5306,8 @@ export const en = {
     redirecting: 'Redirecting to sign in...',
     redirectFallback: 'If nothing happens,',
     continueToKeycloak: 'continue to Keycloak',
+    signInCallbackTitle: 'Your sign-in could not be finished',
+    signInCallbackBody: 'Close any other sign-in tabs and try again. If it keeps happening, tell your administrator.',
     signInFailedTitle: 'Sign-in did not start',
     signInFailedBody:
       'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check that the portal server can reach its sign-in service (the server firewall is a common cause) and the sign-in settings.',
@@ -5420,7 +5475,7 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
-    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedLoadFailed: 'The sites your apps may embed could not be loaded.',
     embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',
@@ -5470,12 +5525,39 @@ export const en = {
     errAdd: 'Could not add that sign-in method.',
     errRemove: 'Could not remove that sign-in method.',
     errMfa: 'Could not update the authenticator setting.',
+    rcTitle: 'Keep checking with the provider',
+    rcIntro: 'When someone uses the portal, ask their provider whether their account is still on. If they are turned off there, they lose access here within a few minutes. This is built and tested for Microsoft Entra ID.',
+    rcSwitch: 'Check with this provider that accounts are still on',
+    rcSecretNeeded: 'Enter the sign-in app\'s client secret once so the portal can ask your provider. It is stored encrypted and never shown again.',
+    rcSecretLabel: 'Client secret of the sign-in app',
+    rcSecretSaved: 'The client secret is stored.',
+    rcSecretChange: 'Enter a new client secret',
+    rcStoredNote: 'Turning this on makes the sign-in service keep each person\'s provider tokens, so keep its disk and backups encrypted. To cut someone off, turn them off at the provider and also select Revoke sessions there.',
+    rcAdvanced: 'Advanced',
+    rcLimitLabel: 'Hours someone may go without a good answer from the provider',
+    rcLimitHelp: 'If the provider cannot be reached for longer than this, the person is asked to sign in again. From 12 hours to 14 days.',
+    rcNoLimit: 'No limit',
+    rcSave: 'Save',
+    rcSaved: 'Saved.',
+    rcErr: 'Could not save this setting.',
+    rcLastChecked: 'Last checked {when}',
+    rcNeverChecked: 'Nobody has been checked yet.',
+    rcAmber: 'The provider has not answered for a while. People keep working until the limit.',
+    rcRed: 'The provider has not answered for over an hour. People keep working until the limit.',
+    rcForcedOn: 'Your operator has switched this on for every method.',
+    rcForcedOff: 'Your operator has switched this off for every method.',
+    rcPeople: '{ok} people checked, {signin} asked to sign in again, {off} turned off.',
+    rcCaptured: '{n} people have a captured provider token. The check can only cover them.',
+    rcKeyOwners: '{n} people own an API key but cannot be checked yet, because no provider token was captured for them.',
+    rcMisconfigured: 'The check is not working: people are being answered "cannot ask the provider". Enter the sign-in app\'s current client secret. Nobody is locked out, and signing in again always works.',
+    rcPhoneWarn: 'Older phone apps may show a plain "session expired" when someone must sign in again, and need them to sign out and in by hand until the apps are updated.',
+    rcReenable: 'Turning someone back on at the provider does not turn their portal account back on. An admin does that in Users.',
     poTitle: 'Require your identity provider',
     poIntro: 'Turn this on so everyone signs in through one sign-in method, such as your company\'s Microsoft Entra ID. A portal password then stops working, so your provider\'s two-step sign-in and access rules cannot be skipped.',
     poChoose: 'Sign-in method everyone must use',
     poPick: 'Choose a method',
     poBreakGlass: 'Emergency admin (optional)',
-    poBreakGlassHelp: 'One admin who can still sign in with a password if the provider is down. Everything this account does is written to the audit log.',
+    poBreakGlassHelp: 'This account signs in with its password, so it still works if the provider is down. Everything this account does is written to the audit log.',
     poIps: 'Allowed addresses for the emergency admin (optional)',
     poIpsHelp: 'One address or range per line, for example 203.0.113.7 or 10.0.0.0/8. Empty means any address.',
     poTurnOn: 'Turn on',
@@ -5496,6 +5578,7 @@ export const en = {
     poBreakGlassNone: 'No emergency admin',
     poUnlinkedKept: '{name} is the emergency admin and keeps signing in with a password, so it is not counted here.',
     poBreakGlassStale: 'The emergency admin you chose earlier ({name}) can no longer be used: the account is no longer an admin, or has no portal password. Pick another.',
+    poBreakGlassMissing: 'No emergency admin is named, so nobody can sign in with a password if the provider is down. Ask the person who runs the server to set GRATIS_BREAK_GLASS_USER to an admin who has a password.',
     poBreakGlassNobody: 'No admin has a portal password, so none can be the emergency admin.',
     poBreakGlassNoneWarn: 'With no emergency admin, nobody can sign in if the provider is down until the server operator turns this off.',
     poBreakGlassCheckFailed: 'Could not check which admins have a password. Try again in a moment. Your saved choice is kept.',
@@ -5529,6 +5612,9 @@ export const en = {
     gmLoseSelf: 'You are one of them, so saving takes admin from you at your next sign-in through this provider. Add yourself to the admin group first, or save anyway.',
     gmLoseOthers: 'Saving needs your confirmation because admin roles would change for the people listed above. Save anyway to apply it.',
     gmGainsUnknown: 'Could not check who would get admin back, so the list above may be incomplete.',
+    gmLinkedNotSignedIn: '{names}: linked to the provider, but has not signed in through it yet.',
+    gmNeverSignedIn: '{names}: has not signed in through the provider yet.',
+    gmOnlyEmergency: 'After this, nobody except the emergency admin would be known to be able to sign in as an admin through the provider. If the provider is down or the groups are wrong, only the emergency admin can run the organization.',
     gmAdminsGain: 'These people would become admin: {names}. They were made admin by hand earlier, and the groups had lowered them.',
     gmSaveAnyway: 'Save anyway',
     gmOff: 'Turn off',
@@ -5537,7 +5623,7 @@ export const en = {
   /** Admin → Landing page / branding (#162). */
   adminBranding: {
     pageIntro:
-      'What unauthenticated visitors see at the root of the portal. Changes apply immediately.',
+      'What unauthenticated visitors see at the root of the portal. Changes go live when you save.',
     errLoadTitle: 'Could not load branding config',
     errLoad: 'Could not load branding config.',
     orgNameLabel: 'Organization name',
@@ -7327,6 +7413,7 @@ export const en = {
       showingOnly: "Showing only",
       truncatedBins: "Showing the first 250 ranges.",
       truncatedGroups: "Showing the 50 largest groups.",
+      truncatedTimeGroups: 'Showing the 50 largest periods, in time order. Some periods are missing.',
     },
     chrome: {
       addWidgetsFrom: "Add a map, a layer list, and other widgets from the",

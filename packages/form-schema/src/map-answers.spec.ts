@@ -4,6 +4,11 @@ import {
   SERVER_OWNED_ANSWER_KEYS,
   normalizeMapAnswer,
   validate,
+  ENGLISH_MAP_PHRASE_LABELS,
+  describeMapAnswer,
+  formatMapArea,
+  formatMapLength,
+  polygonAreaSquareMeters,
   withoutServerOwnedKeys,
   type FormSchema,
 } from './index.js';
@@ -81,6 +86,17 @@ describe('what a client sends is cleaned before it is stored', () => {
       layerKey: 'l',
       featureId: 'f',
     });
+    // A client never sets the server's mark, and a comparison ignores it.
+    expect(normalizeMapAnswer('pick-feature', { itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toEqual({
+      itemId: 'i',
+      layerKey: 'l',
+      featureId: 'f',
+    });
+    expect(withoutServerOwnedKeys('pick-feature', { itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toEqual({
+      itemId: 'i',
+      layerKey: 'l',
+      featureId: 'f',
+    });
   });
 
   it('lists the server-owned keys once, and a comparison ignores them', () => {
@@ -88,5 +104,76 @@ describe('what a client sends is cleaned before it is stored', () => {
     expect(SERVER_OWNED_ANSWER_KEYS['area-buffer']).toEqual(['geometry']);
     const input = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5 };
     expect(withoutServerOwnedKeys('area-buffer', { ...input, geometry: { type: 'Polygon' } })).toEqual(input);
+  });
+});
+
+describe('describeMapAnswer', () => {
+  const line = { type: 'LineString', coordinates: [[0, 0], [0, 0.001]] };
+  const square = { type: 'Polygon', coordinates: [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]] };
+  const small = { type: 'Polygon', coordinates: [[[0, 0], [0.0001, 0], [0.0001, 0.0001], [0, 0.0001], [0, 0]]] };
+
+  it('says how long a path is and how big an area is, never the coordinates', () => {
+    expect(describeMapAnswer(line)).toBe('Path, 2 points, 111 m');
+    expect(describeMapAnswer(square)).toBe('Area, 4 corners, 1.24 ha');
+    expect(describeMapAnswer(small)).toBe('Area, 4 corners, 124 m\u00b2');
+    expect(describeMapAnswer({ type: 'LineString', coordinates: [[0, 0], [0, 1]] })).toBe('Path, 2 points, 111.20 km');
+  });
+
+  it('measures an area across the antimeridian as the small area it is', () => {
+    const across = { type: 'Polygon', coordinates: [[[179.995, 0], [-179.995, 0], [-179.995, 0.01], [179.995, 0.01], [179.995, 0]]] };
+    const beside = { type: 'Polygon', coordinates: [[[10, 0], [10.01, 0], [10.01, 0.01], [10, 0.01], [10, 0]]] };
+    expect(describeMapAnswer(across)).toBe('Area, 4 corners, 1.24 km\u00b2');
+    expect(describeMapAnswer(across)).toBe(describeMapAnswer(beside));
+  });
+
+  it('takes the holes out of the area', () => {
+    const outer = [[0, 0], [0.002, 0], [0.002, 0.002], [0, 0.002], [0, 0]];
+    const hole = [[0.0005, 0.0005], [0.0015, 0.0005], [0.0015, 0.0015], [0.0005, 0.0015], [0.0005, 0.0005]];
+    expect(polygonAreaSquareMeters([outer])).toBeCloseTo(49_457, -1);
+    expect(polygonAreaSquareMeters([outer, hole])).toBeCloseTo(37_093, -1);
+    expect(describeMapAnswer({ type: 'Polygon', coordinates: [outer, hole] })).toBe('Area, 4 corners, 3.71 ha');
+  });
+
+  it('uses the reader\'s units, words and digits', () => {
+    expect(describeMapAnswer(line, undefined, { system: 'imperial' })).toBe('Path, 2 points, 365 ft');
+    expect(describeMapAnswer(square, undefined, { system: 'imperial' })).toBe('Area, 4 corners, 3.06 ac');
+    expect(describeMapAnswer(square, undefined, { locale: 'de-DE' })).toBe('Area, 4 corners, 1,24 ha');
+    const de = { ...ENGLISH_MAP_PHRASE_LABELS, area: 'Fl\u00e4che, {n} Ecken, {size}', route: 'Route, {n} Haltepunkte' };
+    expect(describeMapAnswer(square, 'geoshape', { labels: de, locale: 'de-DE' })).toBe('Fl\u00e4che, 4 Ecken, 1,24 ha');
+    expect(describeMapAnswer({ waypoints: [[0, 0], [1, 1]] }, undefined, { labels: de })).toBe('Route, 2 Haltepunkte');
+  });
+
+  it('knows the kind from the shape, or from the question when it is told', () => {
+    expect(describeMapAnswer(line, 'geotrace')).toBe('Path, 2 points, 111 m');
+    expect(describeMapAnswer(line, 'geoshape')).toBeNull();
+    expect(describeMapAnswer({ waypoints: [[0, 0], [1, 1]], profile: 'walking' })).toBe('Route, 2 stops');
+    expect(describeMapAnswer({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 250 })).toBe('Buffer of 250 m');
+    expect(describeMapAnswer({ itemId: 'i', layerKey: 'l', featureId: 'f' })).toBe('A feature on the map');
+    expect(describeMapAnswer({ itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toBe('Feature (not available)');
+  });
+
+  it('reads an older list of points, and gives null for anything that is not a map answer', () => {
+    const pts = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }];
+    expect(describeMapAnswer(pts, 'geotrace')).toBe('Path, 2 points');
+    expect(describeMapAnswer(pts, 'geoshape')).toBe('Area, 2 corners');
+    expect(describeMapAnswer('text')).toBeNull();
+    expect(describeMapAnswer(['a', 'b'])).toBeNull();
+    expect(describeMapAnswer({ note: 1 })).toBeNull();
+    expect(describeMapAnswer(null)).toBeNull();
+  });
+});
+
+describe('formatMapLength and formatMapArea', () => {
+  it('follow the Android thresholds', () => {
+    expect(formatMapLength(850)).toBe('850 m');
+    expect(formatMapLength(1240)).toBe('1.24 km');
+    expect(formatMapLength(127.4, 'imperial')).toBe('418 ft');
+    expect(formatMapLength(1000, 'imperial')).toBe('0.62 mi');
+    expect(formatMapArea(420)).toBe('420 m\u00b2');
+    expect(formatMapArea(12_500)).toBe('1.25 ha');
+    expect(formatMapArea(2_400_000)).toBe('2.40 km\u00b2');
+    expect(formatMapArea(300, 'imperial')).toBe('3,229 ft\u00b2');
+    expect(formatMapArea(12_500, 'imperial')).toBe('3.09 ac');
+    expect(formatMapArea(3_108_000, 'imperial')).toBe('1.20 mi\u00b2');
   });
 });

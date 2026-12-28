@@ -119,3 +119,23 @@ export function rewriteJson<T>(value: T, r: Rewriter, depth = 0): T {
   }
   return out as T;
 }
+
+/**
+ * A data collection's `layerForms` is keyed by `<data layer item id>|<layer key>`. `rewriteJson` leaves object
+ * keys alone, so the item id in each key is translated here to the id the layer has in the importing portal.
+ * A key whose layer is not in the archive keeps its old id and is dropped by the next save, as any entry for a
+ * layer the collection does not use.
+ */
+export function withLayerFormKeysRewritten<T>(data: T, r: Rewriter): T {
+  const d = data as unknown as Record<string, unknown> | null;
+  const forms = d?.layerForms;
+  if (!d || forms === null || typeof forms !== 'object' || Array.isArray(forms)) return data;
+  const next: Record<string, unknown> = {};
+  for (const [ref, v] of Object.entries(forms as Record<string, unknown>)) {
+    const bar = ref.indexOf('|');
+    const id = bar === -1 ? ref : ref.slice(0, bar);
+    const moved = r.ids.get(id.toLowerCase());
+    next[moved ? (bar === -1 ? moved : `${moved}${ref.slice(bar)}`) : ref] = v;
+  }
+  return { ...d, layerForms: next } as unknown as T;
+}

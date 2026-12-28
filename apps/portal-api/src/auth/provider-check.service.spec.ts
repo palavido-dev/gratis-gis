@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { decryptCredential } from '../items/credential-cipher.js';
-import {
-  ProviderCheckService,
-  secretAad,
-  tokenAad,
-  type ProviderCheckGateway,
-  type ProviderCheckStore,
-  type RefreshResult,
-  type StoredToken,
-} from './provider-check.service.js';
+import { ProviderCheckService, secretAad, tokenAad, type RefreshResult } from './provider-check.service.js';
+import { MemStore, makeGateway } from './provider-check.testing.js';
 
 process.env.CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
@@ -18,69 +11,26 @@ const ORG = '22222222-2222-4222-8222-222222222222';
 const ALIAS = 'entra';
 const T0 = new Date('2026-12-27T12:00:00Z');
 
-class MemStore implements ProviderCheckStore {
-  token: StoredToken | null = null;
-  secret: { ciphertext: string; iv: string } | null = null;
-  async getToken(): Promise<StoredToken | null> {
-    return this.token;
-  }
-  async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
-    this.token = { ...r, lastOkAt: null, lastTryAt: null, lastState: 'new' };
-  }
-  async rotateToken(_u: string, expected: string, ciphertext: string, iv: string): Promise<void> {
-    if (this.token && this.token.ciphertext === expected) this.token = { ...this.token, ciphertext, iv };
-  }
-  async recordResult(_u: string, state: string, at: Date, ok: boolean): Promise<void> {
-    if (this.token) this.token = { ...this.token, lastState: state, lastTryAt: at, lastOkAt: ok ? at : this.token.lastOkAt };
-  }
-  async getSecret(): Promise<{ ciphertext: string; iv: string } | null> {
-    return this.secret;
-  }
-  async putSecret(_o: string, _a: string, ciphertext: string, iv: string): Promise<void> {
-    this.secret = { ciphertext, iv };
-  }
-}
-
-function makeGateway(refresh: () => Promise<RefreshResult>) {
-  const gw = {
-    fetchStoredToken: jest.fn(async (): Promise<{ refreshToken: string } | null> => ({ refreshToken: 'RT-1' })),
-    endpoint: jest.fn(async () => ({ clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid email profile offline_access' })),
-    refresh: jest.fn(refresh),
-  };
-  return gw satisfies ProviderCheckGateway;
-}
-
 async function setup(refresh: () => Promise<RefreshResult>) {
   const store = new MemStore();
   const gw = makeGateway(refresh);
   const svc = new ProviderCheckService(store, gw);
   svc.now = () => T0;
+  store.clock = () => T0;
   await svc.saveClientSecret(ORG, ALIAS, 'client-secret-value');
   return { store, gw, svc };
 }
 
 describe('ProviderCheckService', () => {
-  beforeEach(() => {
-    process.env.GRATIS_PROVIDER_CHECK = 'on';
-  });
-
-  it('does nothing while the feature is off', async () => {
-    delete process.env.GRATIS_PROVIDER_CHECK;
-    const { svc, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
-    expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(false);
-    expect(await svc.check({ userId: USER, orgId: ORG })).toEqual({ kind: 'disabled' });
-    expect(gw.fetchStoredToken).not.toHaveBeenCalled();
-  });
-
   it('stores the captured token and the client secret encrypted, bound to their owners', async () => {
     const { svc, store } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     expect(await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' })).toBe(true);
     expect(store.token!.ciphertext).not.toContain('RT-1');
     expect(store.secret!.ciphertext).not.toContain('client-secret-value');
-    expect(decryptCredential(store.token!.ciphertext, store.token!.iv, tokenAad(USER, ALIAS))).toBe('RT-1');
+    expect(decryptCredential(store.token!.ciphertext!, store.token!.iv!, tokenAad(USER, ALIAS))).toBe('RT-1');
     expect(decryptCredential(store.secret!.ciphertext, store.secret!.iv, secretAad(ORG, ALIAS))).toBe('client-secret-value');
     // Another person's AAD cannot open it.
-    expect(() => decryptCredential(store.token!.ciphertext, store.token!.iv, tokenAad('other', ALIAS))).toThrow();
+    expect(() => decryptCredential(store.token!.ciphertext!, store.token!.iv!, tokenAad('other', ALIAS))).toThrow();
   });
 
   it('does not count a 200 web page as a good answer', async () => {
@@ -104,7 +54,7 @@ describe('ProviderCheckService', () => {
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
     const r = await svc.check({ userId: USER, orgId: ORG });
     expect(r).toEqual({ kind: 'verdict', verdict: { kind: 'ok' }, lastOkAt: T0, groups: { state: 'none' } });
-    expect(decryptCredential(store.token!.ciphertext, store.token!.iv, tokenAad(USER, ALIAS))).toBe('RT-2');
+    expect(decryptCredential(store.token!.ciphertext!, store.token!.iv!, tokenAad(USER, ALIAS))).toBe('RT-2');
     expect(gw.refresh).toHaveBeenCalledWith(
       { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid email profile offline_access' },
       'client-secret-value',
@@ -167,5 +117,50 @@ describe('ProviderCheckService', () => {
     release();
     await Promise.all([a, b]);
     expect(gw.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ProviderCheckService under failure', () => {
+  it('counts any unexpected error as the provider being unreachable', async () => {
+    const store = new MemStore();
+    const gw = makeGateway(async () => {
+      throw new Error('network exploded');
+    });
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    const res = await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(res.kind === 'verdict' && res.verdict.kind).toBe('unreachable');
+    expect(store.leases.size).toBe(0);
+  });
+
+  it('clears an unreadable stored token and holds no lease afterwards', async () => {
+    const store = new MemStore();
+    const gw = makeGateway(async () => ({ status: 200, body: { access_token: 'a' } }));
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    store.token = { ...store.token!, ciphertext: 'v2.0000000000000000.AAAA', iv: 'AAAAAAAAAAAAAAAA' };
+    const res = await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(res.kind).toBe('no_token');
+    expect(store.token!.ciphertext).toBeNull();
+    expect(store.leases.size).toBe(0);
+  });
+
+  it('reads the endpoint and the secret before it takes the lease', async () => {
+    const store = new MemStore();
+    const order: string[] = [];
+    const gw = makeGateway(async () => ({ status: 200, body: { access_token: 'a' } }));
+    gw.endpoint.mockImplementation(async () => {
+      order.push('endpoint');
+      return { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid offline_access' };
+    });
+    const lease = store.acquireLease.bind(store);
+    store.acquireLease = async (u, n, ms) => (order.push('lease'), lease(u, n, ms));
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(order).toEqual(['endpoint', 'lease']);
   });
 });

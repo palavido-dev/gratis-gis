@@ -16,6 +16,7 @@ import { HousekeepingCronService } from './housekeeping-cron.service.js';
 import { ImportedInviteService } from './imported-invite.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { ProviderAddressCheckService } from './provider-address-check.service.js';
+import { ProviderCheckHealthService } from './provider-check-health.service.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AdminAuditController } from './admin-audit.controller.js';
@@ -32,6 +33,7 @@ import { ResourceQuotaModule } from './resource-quota.module.js';
 import { PermissionsReportService } from './permissions-report.service.js';
 import { AdminOnboardingController } from './onboarding.controller.js';
 import { AdminSecurityController } from './admin-security.controller.js';
+import { AdminProviderCheckController } from './admin-provider-check.controller.js';
 import { OnboardingService } from './onboarding.service.js';
 import { DataLayerTablesModule } from '../data-layer/tables.module.js';
 import { ItemsModule } from '../items/items.module.js';
@@ -84,6 +86,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     PermissionsReportController,
     ReadinessController,
     AdminSecurityController,
+    AdminProviderCheckController,
     HousekeepingController,
     NotificationsAdminController,
     FieldQueueAdminController,
@@ -100,6 +103,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     HousekeepingScheduleService,
     HousekeepingCronService,
     ProviderAddressCheckService,
+    ProviderCheckHealthService,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

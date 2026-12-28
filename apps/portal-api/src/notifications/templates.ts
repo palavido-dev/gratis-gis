@@ -399,7 +399,7 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     {
       name: 'kind',
       label: 'Kind',
-      description: 'sign_in_address, sign_in_address_cannot_check or sign_in_address_ok.',
+      description: 'sign_in_address, sign_in_address_cannot_check, sign_in_address_ok or provider_check_misconfigured.',
     },
     { name: 'alias', label: 'Sign-in method' },
     { name: 'host', label: 'Sign-in address host' },
@@ -745,6 +745,13 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
   sign_in_address: ((payload: { kind?: string; alias?: string; host?: string; turnedOff?: boolean }) => {
     const alias = typeof payload.alias === 'string' ? payload.alias : '';
     const host = typeof payload.host === 'string' ? payload.host : '';
+    if (payload.kind === 'provider_check_misconfigured') {
+      const line =
+        `People who sign in with ${alias} cannot be checked against your identity provider, so the check is not working. ` +
+        `The sign-in app's client secret may have expired or been replaced. Enter the current one in Admin, Security. ` +
+        `Nobody is locked out until their time limit passes, and signing in again always works.`;
+      return { subject: `The provider check for ${alias} is not working`, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
+    }
     const subject =
       payload.kind === 'sign_in_address_ok'
         ? `Sign-in method ${alias} is back on a public address`

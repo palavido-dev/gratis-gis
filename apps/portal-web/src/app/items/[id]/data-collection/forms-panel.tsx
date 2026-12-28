@@ -4,10 +4,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FileText } from 'lucide-react';
+import { boundFormFor, layerFormRef } from '@gratis-gis/shared-types';
 import type { DataCollectionData, DataCollectionFormBinding, Item } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { withLayerForm } from './layer-form-change';
 import { SavedMark, useSavedFlash } from './saved-mark';
 
 type FormName = { title: string } | 'unavailable';
@@ -30,13 +32,32 @@ export function FormsPanel({
   layers: Array<{ ref: string; title: string }>;
 }) {
   const t = useT();
-  const [bindings, setBindings] = useState<Record<string, DataCollectionFormBinding>>(data.formBindings ?? {});
+  const rows = layers.map((l) => ({
+    ...l,
+    id: l.ref.split('|')[0] ?? '',
+    key: l.ref.split('|')[1] ?? '',
+  }));
+  // The older binding is saved under the layer's key alone, so two layers with the same key share it.
+  const keyCount = new Map<string, number>();
+  for (const r of rows) if (r.key) keyCount.set(r.key, (keyCount.get(r.key) ?? 0) + 1);
+  const sharedKeys = new Set([...keyCount].filter(([, n]) => n > 1).map(([k]) => k));
+  const [saved, setSaved] = useState<Pick<DataCollectionData, 'formBindings' | 'layerForms'>>({
+    formBindings: data.formBindings ?? {},
+    layerForms: data.layerForms ?? {},
+  });
   const [names, setNames] = useState<Record<string, FormName>>({});
   const [forms, setForms] = useState<Array<Pick<Item, 'id' | 'title'>> | null>(null);
   const [changing, setChanging] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedName, flash] = useSavedFlash();
-  const boundIds = [...new Set(Object.values(bindings).map((b) => b.formItemId))];
+  const boundIds = [
+    ...new Set(
+      [
+        ...Object.values(saved.formBindings ?? {}).map((b) => b.formItemId),
+        ...Object.values(saved.layerForms ?? {}).map((b) => b.formItemId),
+      ].filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ];
   const boundKey = boundIds.join(',');
 
   useEffect(() => {
@@ -52,7 +73,10 @@ export function FormsPanel({
               return;
             }
             const item = (await res.json()) as Item;
-            next[id] = item.type === 'form' && !('deletedAt' in item && item.deletedAt) ? { title: item.title } : 'unavailable';
+            next[id] =
+              item.type === 'form' && !('deletedAt' in item && item.deletedAt)
+                ? { title: item.title }
+                : 'unavailable';
           } catch {
             next[id] = 'unavailable';
           }
@@ -81,40 +105,39 @@ export function FormsPanel({
     }
   }
 
-  async function choose(key: string, formItemId: string) {
-    const before = bindings;
+  async function choose(layerRef: string, formItemId: string) {
+    const before = saved;
+    const [layerId = '', key = ''] = layerRef.split('|');
     setSaving(true);
-    // Start from the bindings as saved now, so a change someone else made to another layer's form is kept.
-    let latest = bindings;
+    // Start from what is saved now, so a change someone else made to another layer's form is kept.
+    let latest = saved;
     try {
       const res = await fetch(`/api/portal/items/${itemId}`);
       if (res.ok) {
         const fresh = (await res.json()) as Item;
-        latest = ((fresh.data as DataCollectionData | null)?.formBindings ?? {}) as Record<string, DataCollectionFormBinding>;
+        const d = (fresh.data as DataCollectionData | null) ?? ({} as DataCollectionData);
+        latest = { formBindings: d.formBindings ?? {}, layerForms: d.layerForms ?? {} };
       }
     } catch {
       // Fall back to what this page loaded.
     }
-    const next = { ...latest };
-    if (formItemId) next[key] = { formItemId };
-    else delete next[key];
-    setBindings(next);
-    const res = await patchCollectionData(itemId, { formBindings: Object.keys(next).length > 0 ? next : undefined });
+    const { formBindings, layerForms } = withLayerForm(latest, layerId, key, formItemId, sharedKeys.has(key));
+    const next = { formBindings, layerForms };
+    setSaved(next);
+    const res = await patchCollectionData(itemId, {
+      formBindings: Object.keys(formBindings).length > 0 ? formBindings : undefined,
+      layerForms: Object.keys(layerForms).length > 0 ? layerForms : undefined,
+    });
     setSaving(false);
     if (!res.ok) {
-      setBindings(before);
+      setSaved(before);
       toast.error(t('collectorAccess.saveFailed'));
       return;
     }
     setChanging(null);
-    flash(key);
+    flash(layerRef);
   }
 
-  const rows = layers.map((l) => ({ ...l, key: l.ref.split('|')[1] ?? '' }));
-  // A form is saved under the layer's key alone, so two layers with the same key use the same form.
-  const keyCount = new Map<string, number>();
-  for (const r of rows) if (r.key) keyCount.set(r.key, (keyCount.get(r.key) ?? 0) + 1);
-  const sharedKeys = new Set([...keyCount].filter(([, n]) => n > 1).map(([k]) => k));
   if (rows.length === 0) return null;
   return (
     <section className="rounded-md border border-border bg-surface-1 p-4">
@@ -124,8 +147,15 @@ export function FormsPanel({
       </h3>
       <ul className="divide-y divide-border text-sm">
         {rows.map((r) => {
-          const bound = r.key ? bindings[r.key] : undefined;
+          const boundId = r.key ? boundFormFor(saved, r.id, r.key) : null;
+          const bound = boundId ? { formItemId: boundId } : undefined;
           const name = bound ? names[bound.formItemId] : undefined;
+          // Still on the older binding that every layer with this key shares: say so until it is chosen here.
+          const usesSharedBinding =
+            !!r.key &&
+            sharedKeys.has(r.key) &&
+            !saved.layerForms?.[layerFormRef(r.id, r.key)] &&
+            !!saved.formBindings?.[r.key];
           return (
             <li key={r.ref} className="py-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -140,31 +170,43 @@ export function FormsPanel({
                           : name.title
                       : t('collectorAccess.formsFromFields')}
                   </span>
-                  <SavedMark show={savedName === r.key} />
-                  {r.key && sharedKeys.has(r.key) ? (
-                    <span className="mt-0.5 block text-2xs text-muted">{t('collectorAccess.formsSharedKey')}</span>
+                  <SavedMark show={savedName === r.ref} />
+                  {r.key && sharedKeys.has(r.key) && saved.layerForms?.[layerFormRef(r.id, r.key)]?.formItemId ? (
+                    <span className="mt-0.5 block text-2xs text-muted">{t('collectorAccess.formsNeedsUpdate')}</span>
+                  ) : null}
+                  {usesSharedBinding ? (
+                    <span className="mt-0.5 block text-2xs text-muted">
+                      {t('collectorAccess.formsSharedKey')}
+                    </span>
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3 text-xs">
                   {bound && name !== undefined && name !== 'unavailable' ? (
-                    <Link href={`/items/${bound.formItemId}`} className="text-accent hover:underline">
+                    <Link
+                      href={`/items/${bound.formItemId}`}
+                      className="text-accent hover:underline"
+                    >
                       {t('collectorAccess.formsPreview')}
                     </Link>
                   ) : null}
                   {canEdit && r.key ? (
-                    <button type="button" onClick={() => void openChange(r.key)} className="text-accent hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => void openChange(r.ref)}
+                      className="text-accent hover:underline"
+                    >
                       {t('collectorAccess.formsChange')}
                     </button>
                   ) : null}
                 </div>
               </div>
-              {changing === r.key && (
+              {changing === r.ref && (
                 <select
                   aria-label={t('collectorAccess.formsChoose', { layer: r.title })}
                   className="mt-2 h-9 w-full max-w-md rounded-md border border-border bg-surface-1 px-2 text-sm"
                   value={bound?.formItemId ?? ''}
                   disabled={saving || forms === null}
-                  onChange={(e) => void choose(r.key, e.target.value)}
+                  onChange={(e) => void choose(r.ref, e.target.value)}
                 >
                   <option value="">{t('collectorAccess.formsUseFields')}</option>
                   {bound && !(forms ?? []).some((f) => f.id === bound.formItemId) ? (

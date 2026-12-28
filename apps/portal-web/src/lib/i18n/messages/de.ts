@@ -15,6 +15,17 @@
 import type { CatalogShape } from '../locales';
 
 export const de: Partial<CatalogShape> = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Pfad, {n} Punkte, {size}',
+    pathNoSize: 'Pfad, {n} Punkte',
+    area: 'Fläche, {n} Ecken, {size}',
+    areaNoSize: 'Fläche, {n} Ecken',
+    route: 'Route, {n} Haltepunkte',
+    buffer: 'Puffer von {size}',
+    feature: 'Ein Objekt auf der Karte',
+    featureGone: 'Objekt (nicht verfügbar)',
+  },
   common: {
     itemChangedElsewhere:
       'Jemand anderes hat dieses Element gespeichert, nachdem Sie es geöffnet haben. Ihre Änderungen wurden daher nicht gespeichert, sind aber noch sichtbar. Laden Sie die Seite neu, um die aktuelle Version zu sehen, und nehmen Sie Ihre Änderungen erneut vor.',
@@ -164,7 +175,7 @@ export const de: Partial<CatalogShape> = {
       orgName: { title: 'Name der Organisation', desc: 'Der Name in Kopfzeilen, Navigation und E-Mails.' },
       timeZone: { title: 'Zeitzone', desc: 'Welcher Tag in Filtern, Vorschauen und den Feld-Apps als „heute“ gilt.' },
       defaultBasemap: { title: 'Standard-Basiskarte für neue Karten', desc: 'Die Basiskarte, mit der neue Karten beginnen.' },
-      embedSites: { title: 'Websites, die Ihre Apps einbetten dürfen', desc: 'Welche Websites Ihre Apps in einem Frame anzeigen dürfen.' },
+      embedSites: { title: 'Websites, die in Ihre Apps eingebettet werden dürfen', desc: 'Welche Websites das Einbetten-Widget in Ihren Apps anzeigen darf.' },
     },
     title: 'Admin',
     intro: 'Einstellungen und Werkzeuge für den Betrieb dieses Portals, nach Aufgaben gruppiert.',
@@ -185,7 +196,8 @@ export const de: Partial<CatalogShape> = {
       users: { title: 'Benutzer', desc: 'Personen einladen, Rollen ändern, Passwörter zurücksetzen und Zugriff sperren.' },
       sharing: { title: 'Freigabeprüfung', desc: 'Wer jedes Element gerade öffnen kann, auch Zugriffe von gelöschten Personen oder Gruppen.' },
       audit: { title: 'Prüfprotokoll', desc: 'Privilegierte Änderungen: Benutzer, Rollen, Freigaben, Besitz, Sicherung und Einstellungen.' },
-      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Seiten, die Ihre Apps einbetten dürfen.' },
+      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Websites, die in Ihre Apps eingebettet werden dürfen.' },
+      organization: { title: 'Organisationseinstellungen', desc: 'Name, Zeitzone und die Standard-Basiskarte für neue Karten.' },
       landing: { title: 'Startseite', desc: 'Was Besucher vor der Anmeldung auf der Startseite sehen.' },
       ai: { title: 'KI-Assistent', desc: 'Einen KI-Anbieter für Entwürfe und das Erstellen verbinden. Aus, bis einer hinzugefügt wird.' },
       geocoding: { title: 'Geokodierung', desc: 'Regionen für die Adresssuche wählen. Das Portal lädt die Kartendaten herunter und hält sie aktuell.' },
@@ -358,6 +370,9 @@ export const de: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: '{title} App',
+    optionalDetails: 'Weitere Angaben (optional)',
+    createAndOpenBuilder: 'Erstellen und Builder öffnen',
     templateOmitted:
       'App erstellt. Diese Elemente aus der Vorlage wurden nicht gefunden, daher fehlen sie in der App: {ids}',
     pageTitle: 'Neues Element erstellen',
@@ -585,11 +600,11 @@ export const de: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "Mitarbeitende im Feld öffnen dies, um Daten zu erfassen, mit einem Formular oder auf einer Karte.",
   },
   custom: {
     label: 'Web app',
-    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element. Wählen Sie danach eine Vorlage oder beginnen Sie leer.',
+    desc: 'Web-App aus Karte und Widgets. Ein Dashboard ist eine Vorlage dieses Typs, kein eigenes Element.',
   },
   theme: {
     label: 'Theme',
@@ -1146,12 +1161,33 @@ export const de: Partial<CatalogShape> = {
     needsLocation: 'Fragt nach einem Standort',
     count: '{count} ausgewählt',
   },
+  dataCollectionForm: {
+    createCollection: "Sammlung erstellen",
+    backToForms: "Zurück zur Formularauswahl",
+    pickForm: "Wählen Sie ein Formular für diese Sammlung.",
+    title: 'Formular wählen',
+    answersGoTo: 'Antworten gehen an: {form} › Einreichungen',
+    preview: 'Formular ansehen',
+    change: 'Formular wechseln',
+    searchPlaceholder: 'Formulare nach Namen suchen',
+    loadFailed: 'Ihre Formulare konnten nicht geladen werden.',
+    loading: 'Formulare werden geladen ...',
+    none: 'Keine Formulare gefunden.',
+    keep: 'Dieses Formular behalten',
+    noCustomForm: 'Kein eigenes Formular?',
+    useLayers: 'Eine Ebene ohne Formular verwenden',
+    noAnswersTable: 'Dieses Formular hat noch keine Antworttabelle, daher kann eine Sammlung nicht darin erfassen. Öffnen Sie das Formular und speichern Sie es einmal.',
+    loadFormFailed: 'Das Formular konnte nicht geladen werden.',
+    noEditAnswers: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie den Eigentümer um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    noEditAnswersNamed: 'Sie können dieses Formular verwenden, aber keine Antworten dazu hinzufügen. Bitten Sie {owner} um Bearbeitungszugriff oder wählen Sie ein anderes Formular.',
+    checkFailed: 'Es konnte nicht geprüft werden, ob Sie Antworten zu diesem Formular hinzufügen können. Bitte versuchen Sie es erneut.',
+  },
   dataCollectionMode: {
     label: 'Wie sollen Daten erfasst werden?',
     map: 'Auf einer Karte',
     mapHelp: 'Mitarbeitende öffnen eine Karte, tippen einen Layer an und setzen ein Objekt.',
     form: 'Mit einem Formular',
-    formHelp: 'Mitarbeitende öffnen ein Formular und senden es ab. Ein Standort wird nur abgefragt, wenn ein Layer eine Geometrie hat.',
+    formHelp: "Mitarbeitende öffnen ein Formular und senden es ab. Ein Standort wird nur abgefragt, wenn das Formular einen braucht.",
     pickTargets: 'Wählen Sie mindestens eine Tabelle oder einen Layer für diese Erfassung.',
   },
   tapButtons: {
@@ -1505,7 +1541,21 @@ export const de: Partial<CatalogShape> = {
     errIndexNeedsField:
       'Fügen Sie eine Ebene hinzu und wählen Sie ein Feld für das Verzeichnis, oder schalten Sie das Verzeichnis aus.',
   },
+  adminOrganization: {
+    title: 'Organisationseinstellungen',
+    pageIntro: 'Standardwerte für Karten und Feldarbeit.',
+    mapDefaultsTitle: 'Kartenstandards',
+  },
+  appSuggestions: {
+    heading: 'Vorschläge aus Ihren Daten',
+    hint: 'Felder dieses Layers. Ein Klick füllt die nächste leere Kachel oder das nächste Diagramm.',
+    countBy: 'Anzahl nach {field}',
+    average: 'Durchschnitt {field}',
+    total: 'Summe {field}',
+  },
   mapEditor: {
+    zoomedToFirstLayer: 'Auf {title} gezoomt',
+    zoomedToFirstLayerUndo: 'Rückgängig',
     legendButton: 'Legende',
     tableButton: 'Attributtabelle',
     markupButton: 'Markierungen',
@@ -2252,7 +2302,8 @@ export const de: Partial<CatalogShape> = {
       'Öffnet den Drucklayout-Designer, in dem diese Karte bereits mit den Elementen Karte, Legende, Maßstab und Nordpfeil verbunden ist.',
     pickSection: 'Vorhandenes Layout verwenden',
     pickEmpty:
-      'Noch keine Drucklayouts verfügbar. Verwenden Sie oben „Neues Layout erstellen", um eins zu erstellen.',
+      'Noch keine Drucklayouts verfügbar. Verwenden Sie unten „Neues Layout erstellen", um eins zu erstellen.',
+    pickEmptyNoCreate: 'Für Sie sind noch keine Drucklayouts verfügbar. Bitten Sie den Eigentümer der Karte oder einen Admin, eines freizugeben.',
     layoutPreview: 'Layout',
     layoutPreviewHint:
       'Fahren Sie mit der Maus über ein Layout, um die Seitenstruktur zu sehen.',
@@ -3273,6 +3324,7 @@ export const de: Partial<CatalogShape> = {
     queryPlaceholder: 'Beliebiges Feld abfragen...',
     loading: 'Wird geladen...',
     rows: '{count, plural, one {# Zeile} other {# Zeilen}}',
+    rowsOfLayer: '{count} von {total} Zeilen in diesem Kartenausschnitt',
     selectedSuffix: ' · {count} ausgewählt',
     inExtent: 'Im Ausschnitt',
     extentUnavailable: 'Kartenausschnitt noch nicht verfügbar',
@@ -4891,6 +4943,8 @@ export const de: Partial<CatalogShape> = {
     redirecting: 'Weiterleitung zur Anmeldung...',
     redirectFallback: 'Wenn nichts passiert,',
     continueToKeycloak: 'weiter zu Keycloak',
+    signInCallbackTitle: 'Ihre Anmeldung konnte nicht abgeschlossen werden',
+    signInCallbackBody: 'Schließen Sie andere Anmelde-Tabs und versuchen Sie es erneut. Wenn es weiterhin passiert, informieren Sie Ihre Administratorin oder Ihren Administrator.',
     signInFailedTitle: 'Die Anmeldung ist nicht gestartet',
     signInFailedBody:
       'Der Anmeldedienst war nicht erreichbar oder hat die Anfrage abgelehnt. Versuchen Sie es gleich noch einmal. Wenn es weiter auftritt, bitten Sie Ihre Administration, die Anmeldeeinstellungen zu prüfen.',
@@ -5053,10 +5107,10 @@ export const de: Partial<CatalogShape> = {
       'Die DNS-Einträge sind nicht korrekt. Beheben Sie das vor dem {date}, sonst wird diese Adresse freigegeben.',
     domainsErr:
       'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
-    embedLoadFailed: 'Die Websites, die Ihre Apps einbetten dürfen, konnten nicht geladen werden.',
+    embedLoadFailed: 'Die Websites, die in Ihre Apps eingebettet werden dürfen, konnten nicht geladen werden.',
     embedRetry: 'Erneut versuchen',
     embedTitle:
-      'Websites, die Apps einbetten dürfen',
+      'Websites, die in Ihre Apps eingebettet werden dürfen',
     embedIntro:
       'Das Einbetten-Widget in eigenen Apps kann Seiten dieser Websites anzeigen. Geben Sie pro Zeile eine Adresse ein, z. B. https://dashboards.example.org. Mit https://*.example.org sind alle Subdomains erlaubt. Andere Seiten des Portals betten weiterhin nichts von außen ein.',
     embedSave:
@@ -5103,12 +5157,39 @@ export const de: Partial<CatalogShape> = {
     errAdd: 'Diese Anmeldemethode konnte nicht hinzugefügt werden.',
     errRemove: 'Diese Anmeldemethode konnte nicht entfernt werden.',
     errMfa: 'Die Authenticator-Einstellung konnte nicht aktualisiert werden.',
+    rcTitle: 'Beim Anbieter weiter prüfen',
+    rcIntro: 'Wenn jemand das Portal nutzt, fragen wir beim Anbieter nach, ob das Konto noch aktiv ist. Wer dort abgeschaltet wird, verliert hier binnen weniger Minuten den Zugang. Gebaut und getestet für Microsoft Entra ID.',
+    rcSwitch: 'Bei diesem Anbieter prüfen, dass Konten noch aktiv sind',
+    rcSecretNeeded: 'Geben Sie einmal das Client-Geheimnis der Anmelde-App ein, damit das Portal Ihren Anbieter fragen kann. Es wird verschlüsselt gespeichert und nie wieder angezeigt.',
+    rcSecretLabel: 'Client-Geheimnis der Anmelde-App',
+    rcSecretSaved: 'Das Client-Geheimnis ist gespeichert.',
+    rcSecretChange: 'Neues Client-Geheimnis eingeben',
+    rcStoredNote: 'Mit dieser Option speichert der Anmeldedienst die Anbieter-Token jeder Person. Halten Sie seinen Datenträger und die Backups verschlüsselt. Um jemanden abzuschneiden, schalten Sie die Person beim Anbieter ab und wählen dort auch Sitzungen widerrufen.',
+    rcAdvanced: 'Erweitert',
+    rcLimitLabel: 'Stunden, die jemand ohne gute Antwort des Anbieters bleiben darf',
+    rcLimitHelp: 'Ist der Anbieter länger als das nicht erreichbar, muss sich die Person neu anmelden. Von 12 Stunden bis 14 Tage.',
+    rcNoLimit: 'Kein Limit',
+    rcSave: 'Speichern',
+    rcSaved: 'Gespeichert.',
+    rcErr: 'Diese Einstellung konnte nicht gespeichert werden.',
+    rcLastChecked: 'Zuletzt geprüft {when}',
+    rcNeverChecked: 'Noch niemand wurde geprüft.',
+    rcAmber: 'Der Anbieter hat länger nicht geantwortet. Alle arbeiten bis zum Limit weiter.',
+    rcRed: 'Der Anbieter hat über eine Stunde nicht geantwortet. Alle arbeiten bis zum Limit weiter.',
+    rcForcedOn: 'Ihr Betreiber hat dies für alle Methoden eingeschaltet.',
+    rcForcedOff: 'Ihr Betreiber hat dies für alle Methoden ausgeschaltet.',
+    rcPeople: '{ok} Personen geprüft, {signin} zur erneuten Anmeldung aufgefordert, {off} abgeschaltet.',
+    rcCaptured: 'Bei {n} Personen wurde ein Anbieter-Token erfasst. Die Prüfung kann nur sie abdecken.',
+    rcKeyOwners: '{n} Personen besitzen einen API-Schlüssel, können aber noch nicht geprüft werden, weil für sie kein Anbieter-Token erfasst wurde.',
+    rcMisconfigured: 'Die Prüfung funktioniert nicht: Personen erhalten die Antwort "Anbieter nicht erreichbar". Geben Sie das aktuelle Client-Geheimnis der Anmelde-App ein. Niemand wird ausgesperrt, und erneutes Anmelden funktioniert immer.',
+    rcPhoneWarn: 'Ältere Handy-Apps zeigen bei einer nötigen erneuten Anmeldung evtl. nur "Sitzung abgelaufen" und verlangen, dass sich die Person von Hand ab- und anmeldet, bis die Apps aktualisiert sind.',
+    rcReenable: 'Wenn Sie jemanden beim Anbieter wieder einschalten, wird das Portalkonto nicht wieder eingeschaltet. Das erledigt ein Admin unter Benutzer.',
     poTitle: 'Ihren Identitätsanbieter vorschreiben',
     poIntro: 'Schalten Sie dies ein, damit sich alle über eine Anmeldemethode anmelden, zum Beispiel über Microsoft Entra ID Ihres Unternehmens. Ein Portal-Passwort funktioniert dann nicht mehr, sodass die Zwei-Faktor-Anmeldung und die Zugriffsregeln Ihres Anbieters nicht umgangen werden können.',
     poChoose: 'Anmeldemethode, die alle nutzen müssen',
     poPick: 'Methode wählen',
     poBreakGlass: 'Notfall-Admin (optional)',
-    poBreakGlassHelp: 'Ein Admin, der sich mit einem Passwort anmelden kann, falls der Anbieter ausfällt. Alles, was dieses Konto tut, wird im Prüfprotokoll festgehalten.',
+    poBreakGlassHelp: 'Dieses Konto meldet sich mit seinem Passwort an und funktioniert daher auch, wenn der Anbieter ausfällt. Alles, was dieses Konto tut, wird im Prüfprotokoll festgehalten.',
     poIps: 'Erlaubte Adressen für den Notfall-Admin (optional)',
     poIpsHelp: 'Eine Adresse oder ein Bereich pro Zeile, zum Beispiel 203.0.113.7 oder 10.0.0.0/8. Leer bedeutet jede Adresse.',
     poTurnOn: 'Einschalten',
@@ -5129,6 +5210,7 @@ export const de: Partial<CatalogShape> = {
     poBreakGlassNone: 'Kein Notfall-Admin',
     poUnlinkedKept: '{name} ist der Notfall-Admin und meldet sich weiterhin mit einem Passwort an, daher wird das Konto hier nicht mitgezählt.',
     poBreakGlassStale: 'Der zuvor gewählte Notfall-Admin ({name}) kann nicht mehr verwendet werden: Das Konto ist kein Admin mehr oder hat kein Portal-Passwort. Wählen Sie einen anderen.',
+    poBreakGlassMissing: 'Es ist kein Notfall-Administrator benannt. Fällt der Anbieter aus, kann sich niemand mit einem Passwort anmelden. Bitten Sie die Person, die den Server betreibt, GRATIS_BREAK_GLASS_USER auf einen Administrator mit Passwort zu setzen.',
     poBreakGlassNobody: 'Kein Admin hat ein Portal-Passwort, daher kann keiner der Notfall-Admin sein.',
     poBreakGlassNoneWarn: 'Ohne Notfall-Admin kann sich niemand anmelden, wenn der Anbieter ausfällt, bis der Server-Betreiber dies ausschaltet.',
     poBreakGlassCheckFailed: 'Es konnte nicht geprüft werden, welche Admins ein Passwort haben. Versuchen Sie es gleich noch einmal. Ihre gespeicherte Auswahl bleibt erhalten.',
@@ -5164,6 +5246,9 @@ export const de: Partial<CatalogShape> = {
     gmLoseSelf: 'Sie gehören dazu: Beim Speichern verlieren Sie die Administratorrolle bei Ihrer nächsten Anmeldung über diesen Anbieter. Nehmen Sie sich zuerst in die Administratorgruppe auf oder speichern Sie trotzdem.',
     gmLoseOthers: 'Zum Speichern ist Ihre Bestätigung nötig, weil sich die Administratorrollen der oben genannten Personen ändern. Speichern Sie trotzdem, um es anzuwenden.',
     gmGainsUnknown: 'Es konnte nicht geprüft werden, wer die Administratorrolle zurückbekäme. Die Liste oben ist möglicherweise unvollständig.',
+    gmLinkedNotSignedIn: '{names}: mit dem Anbieter verknüpft, hat sich aber noch nicht darüber angemeldet.',
+    gmNeverSignedIn: '{names}: hat sich noch nicht über den Anbieter angemeldet.',
+    gmOnlyEmergency: 'Danach wäre niemand außer dem Notfall-Administrator bekannt, der sich über den Anbieter als Administrator anmelden kann. Ist der Anbieter gestört oder sind die Gruppen falsch, kann nur der Notfall-Administrator die Organisation verwalten.',
     gmAdminsGain: 'Diese Personen würden Administrator: {names}. Sie wurden früher von Hand zu Administratoren gemacht, und die Gruppen hatten sie herabgestuft.',
     gmSaveAnyway: 'Trotzdem speichern',
     gmOff: 'Ausschalten',
@@ -5171,7 +5256,7 @@ export const de: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten sofort.',
+      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten, sobald Sie speichern.',
     errLoadTitle: 'Branding-Konfiguration konnte nicht geladen werden',
     errLoad: 'Branding-Konfiguration konnte nicht geladen werden.',
     orgNameLabel: 'Organisationsname',
@@ -7059,6 +7144,7 @@ export const de: Partial<CatalogShape> = {
       showingOnly: "Nur angezeigt:",
       truncatedBins: "Die ersten 250 Bereiche werden angezeigt.",
       truncatedGroups: "Die 50 größten Gruppen werden angezeigt.",
+      truncatedTimeGroups: 'Die 50 größten Zeiträume, in zeitlicher Reihenfolge. Einige Zeiträume fehlen.',
     },
     chrome: {
       addWidgetsFrom: "Fügen Sie eine Karte, eine Ebenenliste und weitere Widgets über die",
@@ -8544,6 +8630,7 @@ export const de: Partial<CatalogShape> = {
     mapLoading: "Karte wird geladen...",
     mapMissing: "Die Karte fehlt oder Sie haben keinen Zugriff darauf.",
     formsSharedKey: "Eine andere Ebene hier hat denselben Ebenennamen und verwendet daher auch dieses Formular.",
+    formsNeedsUpdate: "Telefone brauchen die nächste App-Version, um dieses Formular zu verwenden.",
   },
   landingSignedIn: {
     publicItemsEmpty: 'Noch nichts ist öffentlich freigegeben. Ihre eigenen Karten und Daten finden Sie unter Meine Elemente.',

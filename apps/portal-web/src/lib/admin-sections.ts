@@ -32,6 +32,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'sharing', href: '/admin/permissions', group: 'people', keywords: 'permissions access share public organization orphaned' },
   { id: 'audit', href: '/admin/audit', group: 'people', keywords: 'history log events changes who' },
   { id: 'signIn', href: '/admin/security', group: 'people', keywords: 'security sso identity provider authenticator mfa 2fa login domain address dns cname custom web address own url embed iframe embedding' },
+  { id: 'organization', href: '/admin/organization', group: 'portal', keywords: 'organization organisation name time zone timezone default basemap defaults settings' },
   { id: 'landing', href: '/admin/branding', group: 'portal', keywords: 'branding logo colors home front page theme' },
   { id: 'ai', href: '/admin/ai', group: 'portal', keywords: 'llm openai claude ollama provider key model' },
   { id: 'feedback', href: '/admin/feedback', group: 'portal', operatorOnly: true, keywords: 'messages reports bugs suggestions' },
@@ -98,9 +99,9 @@ export interface AdminSetting {
 }
 
 export const ADMIN_SETTINGS: readonly AdminSetting[] = [
-  { id: 'orgName', sectionId: 'landing', href: '/admin/branding#org-name', keywords: 'organization organisation name company display' },
-  { id: 'timeZone', sectionId: 'landing', href: '/admin/branding#org-time-zone', keywords: 'time zone timezone clock date today utc' },
-  { id: 'defaultBasemap', sectionId: 'landing', href: '/admin/branding#org-default-basemap', keywords: 'default basemap base map background new maps' },
+  { id: 'orgName', sectionId: 'organization', href: '/admin/organization#org-name', keywords: 'organization organisation name company display' },
+  { id: 'timeZone', sectionId: 'organization', href: '/admin/organization#org-time-zone', keywords: 'time zone timezone clock date today utc' },
+  { id: 'defaultBasemap', sectionId: 'organization', href: '/admin/organization#org-default-basemap', keywords: 'default basemap base map background new maps' },
   { id: 'embedSites', sectionId: 'signIn', href: '/admin/security#embed-sites', keywords: 'embed embedding iframe frame sites allow list allowlist origin csp' },
 ];
 

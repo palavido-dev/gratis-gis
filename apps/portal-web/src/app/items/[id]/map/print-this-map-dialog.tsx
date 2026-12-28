@@ -36,6 +36,8 @@ interface Props {
   onClose: () => void;
   /** UUID of the map the author triggered the print from. */
   mapId: string;
+  /** The person may create items, so "Start a new layout" is offered. */
+  canCreate?: boolean;
 }
 
 interface IncompleteReport {
@@ -82,7 +84,7 @@ type Step =
       incomplete: IncompleteReport | null;
     };
 
-export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
+export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: Props) {
   const t = useT();
   const locale = useLocale();
   const [templates, setTemplates] = useState<PrintTemplateSummary[]>([]);
@@ -294,22 +296,6 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         {step.kind === 'pick' ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="min-w-0 flex-1 overflow-y-auto px-4 py-3">
-              <section className="mb-4">
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                  {t('print.startSection')}
-                </h3>
-                <Link
-                  href={`/items/new?type=print_template&map=${encodeURIComponent(mapId)}`}
-                  className="flex items-center gap-2 rounded border border-border bg-surface-1 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
-                >
-                  <Plus className="h-4 w-4 text-muted" />
-                  {t('print.startAction')}
-                </Link>
-                <p className="mt-1 text-2xs text-muted">
-                  {t('print.startHint')}
-                </p>
-              </section>
-
               <section>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
                   {t('print.pickSection')}
@@ -322,7 +308,7 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                   </p>
                 ) : templates.length === 0 ? (
                   <p className="text-xs text-muted">
-                    {t('print.pickEmpty')}
+                    {canCreate ? t('print.pickEmpty') : t('print.pickEmptyNoCreate')}
                   </p>
                 ) : (
                   <ul className="space-y-1">
@@ -361,6 +347,23 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                   </ul>
                 )}
               </section>
+              {canCreate ? (
+              <section className="mt-4">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t('print.startSection')}
+                </h3>
+                <Link
+                  href={`/items/new?type=print_template&map=${encodeURIComponent(mapId)}`}
+                  className="flex items-center gap-2 rounded border border-border bg-surface-1 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
+                >
+                  <Plus className="h-4 w-4 text-muted" />
+                  {t('print.startAction')}
+                </Link>
+                <p className="mt-1 text-2xs text-muted">
+                  {t('print.startHint')}
+                </p>
+              </section>
+              ) : null}
             </div>
 
             <aside className="hidden w-48 shrink-0 border-l border-border bg-surface-0/60 p-3 sm:block">

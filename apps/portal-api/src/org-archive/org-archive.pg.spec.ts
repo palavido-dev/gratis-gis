@@ -1187,6 +1187,46 @@ d('org archive', () => {
     expect(collection.data_json.collectorMapLayers).toContain(`${TICKED}|sites`);
   });
 
+  it('an imported collection keeps its per-layer forms: the layer id inside each key follows the layer when ids are remapped', async () => {
+    const forged = join(work, 'forged-layer-forms.zip');
+    const COLLECTION = '88888888-8888-4888-8888-888888888892';
+    let layerTitle = '';
+    await forge(archivePath, forged, (files) => {
+      const folder = JSON.parse(files.get(`items/${FOLDER_A}/item.json`)!.toString('utf8'));
+      layerTitle = folder.title;
+      const base = { ...folder, ownerId: ALICE_A, shares: [], layers: [] };
+      files.set(
+        `items/${COLLECTION}/item.json`,
+        Buffer.from(
+          JSON.stringify({
+            ...base,
+            id: COLLECTION,
+            type: 'data_collection',
+            title: 'Layer forms collection',
+            // The folder stands in for a layer item: any item of the archive is renumbered the same way.
+            data: {
+              targets: [{ dataLayerId: FOLDER_A, layerKey: 'sites' }],
+              collectorAccess: { actions: 'add', rows: 'all' },
+              layerForms: { [`${FOLDER_A}|sites`]: { formItemId: null }, [`${FOLDER_A}|valves`]: { formItemId: null } },
+            },
+          }),
+        ),
+      );
+    });
+    // The second run clashes with the first on every id, so every item is renumbered.
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    const copies = (await dst.query(`SELECT id, data_json FROM item WHERE title = 'Layer forms collection'`)).rows;
+    expect(copies).toHaveLength(2);
+    const second = copies.find((c: { id: string }) => c.id !== COLLECTION)!;
+    const layers = (await dst.query(`SELECT id FROM item WHERE title = $1 AND id <> $2`, [layerTitle, FOLDER_A])).rows;
+    const target = second.data_json.targets[0].dataLayerId as string;
+    expect(target).not.toBe(FOLDER_A);
+    expect(layers.map((l: { id: string }) => l.id)).toContain(target);
+    // The keys moved with the layer, and nothing is left pointing at the old id.
+    expect(Object.keys(second.data_json.layerForms).sort()).toEqual([`${target}|sites`, `${target}|valves`]);
+  });
+
   it('a killed import is removed by the next run, which then imports once', async () => {
     const forged = join(work, 'forged-killed.zip');
     await forge(archivePath, forged, (_files, manifest) => {

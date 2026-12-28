@@ -2082,6 +2082,26 @@ services:
                     status, _ = call(mbase, "POST", body, jhdr)
                 if status not in (200, 201, 204):
                     fail(f"could not add the groups-overage mapper to the sign-in method {alias} (HTTP {status}).")
+            # The broker client's read-token role goes into the realm's default role, so people can read their own stored
+            # provider token (Admin > Sign-in "Keep checking with the provider"). The same step as read_token_role in
+            # infra/keycloak/reconcile-sign-in.py.
+            status, found = call("/clients?clientId=broker")
+            if status != 200:
+                fail(f"could not look up the broker client (HTTP {status}).")
+            elif found:
+                status, role = call(f"/clients/{found[0]['id']}/roles/read-token")
+                status2, realm_rep = call("")
+                default_id = ((realm_rep or {}).get("defaultRole") or {}).get("id")
+                if status == 200 and role and status2 == 200 and default_id:
+                    status, rows = call(f"/roles-by-id/{default_id}/composites")
+                    if status != 200:
+                        fail(f"could not read the composites of the default role (HTTP {status}).")
+                    elif not any(r.get("id") == role["id"] for r in rows or []):
+                        status, _ = call(f"/roles-by-id/{default_id}/composites", "POST", [role], jhdr)
+                        if status not in (200, 201, 204, 409):
+                            fail(f"could not add the read-token role to the default role (HTTP {status}).")
+                elif status != 404:
+                    fail("could not read the read-token role or the realm's default role.")
             status, found = call("/clients?clientId=account")
             if status != 200:
                 fail(f"could not look up the account client (HTTP {status}).")

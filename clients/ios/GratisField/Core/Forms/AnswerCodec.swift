@@ -27,6 +27,22 @@ enum AnswerCodec {
         return d
     }
 
+    /// A grid answer as it is stored: row id to that row's value (a column's value as text, or a rating as a whole number).
+    /// Rows the person never touched are absent. Nil when no row has an answer.
+    static func fromRows(_ rows: [String: JSONValue]) -> JSONValue? {
+        rows.isEmpty ? nil : .object(rows)
+    }
+
+    /// A stored grid answer as row id to value, every key kept (also a row the form no longer has).
+    static func toRows(_ value: JSONValue?) -> [String: JSONValue] {
+        guard case .object(let o)? = value else { return [:] }
+        return o.filter { _, v in
+            if v == .null { return false }
+            if case .string(let s) = v, s.isEmpty { return false }
+            return true
+        }
+    }
+
     /// A number picked on a slider, a rating, a likert or an NPS scale. A whole value reads as a whole number in the
     /// answer (`4`, not `4.0`). Nil clears the answer.
     static func fromNumber(_ value: Double?) -> JSONValue? {

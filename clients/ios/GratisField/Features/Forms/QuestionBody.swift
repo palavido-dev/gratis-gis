@@ -72,6 +72,14 @@ struct QuestionBody: View {
             RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
+        case .matrixSingle:
+            MatrixSingleView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixRating:
+            MatrixRatingView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
         case .imageChoice:
             ImageChoiceView(question: q, path: path, label: label, stored: value, enabled: enabled) {
                 controller.answer(path, $0)
