@@ -243,14 +243,20 @@ describe('resolveV3LayerAccess write through a data collection', () => {
     ).rejects.toThrow('frozen');
   });
 
-  it('keeps an area from either side, and closes the grant when both differ', async () => {
+  it('keeps an area from either side, and closes the grant when they differ', async () => {
     const one = await resolveV3LayerAccess(noEdit({ geoLimit: polygon, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
       viaCollection: async () => grant(),
     });
     expect(one.geoLimit).toEqual(polygon);
+    const elsewhere = { type: 'Polygon', coordinates: [[[7, 7], [8, 7], [8, 8], [7, 7]]] };
     const both = await resolveV3LayerAccess(noEdit({ geoLimit: polygon, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
-      viaCollection: async () => grant({ geoLimit: polygon }),
+      viaCollection: async () => grant({ geoLimit: elsewhere }),
     });
     expect(isClosedGeoLimit(both.geoLimit)).toBe(true);
+    // The same area on both sides is no conflict.
+    const same = await resolveV3LayerAccess(noEdit({ geoLimit: polygon, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
+      viaCollection: async () => grant({ geoLimit: polygon }),
+    });
+    expect(same.geoLimit).toEqual(polygon);
   });
 });

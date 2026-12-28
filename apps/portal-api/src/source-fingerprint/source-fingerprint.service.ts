@@ -84,7 +84,7 @@ export class SourceFingerprintService {
     if (item.type !== 'data_layer') throw new BadRequestException('Only a data layer has a source.');
     await this.prisma.itemSourceFingerprint.upsert({
       where: { itemId },
-      create: { itemId, orgId: user.orgId, fingerprint, keyId, setBy: user.id },
+      create: { itemId, orgId: item.orgId, fingerprint, keyId, setBy: user.id },
       update: { fingerprint, keyId, setBy: user.id, copiedAt: new Date() },
     });
   }

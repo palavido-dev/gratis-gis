@@ -25,6 +25,7 @@ import {
 import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-trace';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { OrgSlots } from '../common/org-slots.js';
 import { currentTenant, tenantOrgId } from '../common/tenant-context.js';
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
 import { DataLayerTablesService } from '../data-layer/tables.service.js';
@@ -113,6 +114,8 @@ export class NetworkService {
   /** Instance fields so a spec can shrink them. */
   protected cacheBudget = CACHE_FEATURE_BUDGET;
   protected maxBuilds = MAX_CONCURRENT_BUILDS;
+  /** On a server that hosts several orgs no org holds more than half the places, so it cannot use up the others'. Counts are per API process. */
+  private readonly buildsByOrg = new OrgSlots(MAX_CONCURRENT_BUILDS);
   /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
   private readonly building = new Map<string, Promise<Built>>();
   private activeBuilds = 0;
@@ -131,7 +134,8 @@ export class NetworkService {
   private async networkItem(user: AuthUser, id: string, mode: 'read' | 'edit') {
     const item = await this.items.get(user, id);
     if (item.type !== 'network') throw new NotFoundException('Network not found.');
-    if (mode === 'edit' && !this.sharing.canEdit(user, item, item.shares)) {
+    // Links are stored in the network item's own data, and saving that needs the right to configure the item.
+    if (mode === 'edit' && !this.sharing.canConfigure(user, item, item.shares)) {
       throw new ForbiddenException('You can view this network but not change it.');
     }
     return item;
@@ -199,14 +203,17 @@ export class NetworkService {
     const flightKey = `${key}|${stamp}`;
     const running = this.building.get(flightKey);
     if (running) return running;
-    if (this.activeBuilds >= this.maxBuilds) {
+    const orgKey = tenantOrgId(currentTenant()) ?? user.orgId;
+    if (this.activeBuilds >= this.maxBuilds || this.buildsByOrg.atShare(orgKey)) {
       throw new ServiceUnavailableException(
         'The network is being prepared. Try again in a moment.',
       );
     }
     this.activeBuilds += 1;
+    this.buildsByOrg.take(orgKey);
     const flight = this.build(key, stamp, data).finally(() => {
       this.activeBuilds -= 1;
+      this.buildsByOrg.release(orgKey);
       this.building.delete(flightKey);
     });
     this.building.set(flightKey, flight);

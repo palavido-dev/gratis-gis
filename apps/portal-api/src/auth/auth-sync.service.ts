@@ -8,6 +8,7 @@ import {
   THEME_STARTERS,
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
   readIdpGroupMappings,
@@ -172,6 +173,11 @@ export function isMasterAdminAccount(
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
 
+/** The 401 for an account that belongs to no organization at this address (multi mode). */
+export function notAttachedError(): UnauthorizedException {
+  return new UnauthorizedException({ statusCode: 401, code: 'not_attached', message: NOT_ATTACHED_MESSAGE });
+}
+
 const KNOWN_ORG_ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
 
 /** The sign-in answer for an account whose role is not one the portal knows. It grants nothing. */
@@ -221,6 +227,11 @@ export class LoginWithoutAddressException extends NotAMemberHereException {
 
 /** Sign-in refused because the org's state does not allow it (RB-12). */
 export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
+
+/** The 401 for an organization whose state does not allow sign-in right now. */
+export function orgUnavailableError(): UnauthorizedException {
+  return new UnauthorizedException({ statusCode: 401, code: 'org_unavailable', message: ORG_UNUSABLE_MESSAGE });
+}
 
 @Injectable()
 export class AuthSyncService {
@@ -496,7 +507,7 @@ export class AuthSyncService {
       });
       if (!org) {
         this.warnUnknownOrg(orgSlug);
-        throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+        throw notAttachedError();
       }
     }
     if (!org) {
@@ -528,6 +539,9 @@ export class AuthSyncService {
       typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
         ? mappings[claims.idp_alias]
         : undefined;
+    if (typeof claims.idp_alias === 'string') {
+      void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
+    }
     if (mapping !== undefined) {
       normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
     }
@@ -609,7 +623,7 @@ export class AuthSyncService {
       this.log.error(
         `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     // The protected master account keeps its own role: a provider group
     // never demotes it.
@@ -636,7 +650,7 @@ export class AuthSyncService {
       this.log.error(
         `Refused sign-in: user ${existing.id} (${JSON.stringify(existing.username)}) belongs to org ${existing.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     // fullName only counts as changed when the token carries a name:
     // Prisma skips undefined fields, so the old upsert also left
@@ -726,7 +740,7 @@ export class AuthSyncService {
       this.log.error(
         `Refused sign-in: user ${user.id} (${JSON.stringify(user.username)}) belongs to org ${user.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
 
     // Auto-disable enforcement (#85). When auto_disable_at is in
@@ -859,7 +873,7 @@ export class AuthSyncService {
     key: string,
   ): Promise<{ user: AuthUser; autoDisableAt: Date | null }> {
     const org = await this.prisma.organization.findFirst({ where: { id: host.orgId } });
-    if (!org) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    if (!org) throw notAttachedError();
 
     let member = await this.prisma.user.findFirst({
       where: { orgId: org.id, subject: claims.sub },
@@ -930,7 +944,7 @@ export class AuthSyncService {
       if (writeLastSeen) this.lastSeenWrittenAt.set(key, now);
     }
     if (row.deletedAt !== null || (row.disabledAt ?? null) !== null || row.orgId !== org.id) {
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     assertNotAutoDisabled(row.autoDisableAt, row.orgRole);
 
@@ -955,14 +969,14 @@ export class AuthSyncService {
    */
   private assertOrgUsable(org: Organization, role: OrgRole): void {
     // An org still being set up is not usable: nobody signs in until
-    // provisioning has finished every step. Same wording as before.
+    // provisioning has finished every step.
     if (org.state === 'provisioning') {
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw orgUnavailableError();
     }
     if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
       return;
     }
-    throw new UnauthorizedException(ORG_UNUSABLE_MESSAGE);
+    throw orgUnavailableError();
   }
 
   /**

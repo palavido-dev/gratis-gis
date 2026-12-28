@@ -19,6 +19,19 @@ function asData(v: unknown): Data {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Data) : {};
 }
 
+/**
+ * Server-owned marker on a data collection created after layers carry the map's "Editable in field
+ * deployments" switch: `'map'` means a collection lends the owner's right only on layers the map marks
+ * editable. A collection without it keeps the rule it had (the layers recorded when its settings were saved).
+ * Whatever a client sends for it is discarded.
+ */
+export const LAYER_MARKS = 'layerMarks';
+
+/** Whether the collection lends only on layers its map marks editable. */
+export function collectionUsesLayerMarks(data: unknown): boolean {
+  return asData(data)[LAYER_MARKS] === 'map';
+}
+
 const GRANT_KEYS = ['collectorAccess', 'targets', 'mapId'] as const;
 
 /** JSON text with object keys in sorted order, so stored key order never counts as a change. */
@@ -45,11 +58,62 @@ export function collectorAccessSetBy(data: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** Name of the field a save carries to confirm a change of collector settings someone else chose. Never stored. */
+export const CONFIRM_COLLECTOR_ACCESS = 'confirmCollectorAccess';
+
+/**
+ * Name of the field a settings save carries with the map layers (`itemId|layerKey`) the owner was shown
+ * as waiting. Never stored. It approves those layers when the owner saves; without it an owner's save
+ * leaves every waiting layer waiting.
+ */
+export const COLLECTOR_LAYERS_SHOWN = 'collectorLayersShown';
+
+/**
+ * The layers a save says the owner was shown: from `confirmCollectorAccess: { layers }` and from
+ * `collectorLayersShown`. Undefined when the save carries neither (a bare `confirmCollectorAccess: true`
+ * names no layers, so it gives an empty list).
+ */
+export function confirmedCollectorLayers(data: unknown): string[] | undefined {
+  const d = asData(data);
+  const c = d[CONFIRM_COLLECTOR_ACCESS];
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
+  const fromConfirm = c === true ? [] : strings(asData(c).layers);
+  const fromShown = strings(d[COLLECTOR_LAYERS_SHOWN]);
+  if (!fromConfirm && !fromShown) return undefined;
+  return [...new Set([...(fromConfirm ?? []), ...(fromShown ?? [])])];
+}
+
+/** Whether a save confirms the settings someone else chose (the confirm field, in either form). */
+function confirmsSettings(data: unknown): boolean {
+  const c = asData(data)[CONFIRM_COLLECTOR_ACCESS];
+  return c === true || Array.isArray(asData(c).layers);
+}
+
+/** Thrown when the owner changes collector settings that someone else chose, without confirming. */
+export class CollectorSettingsConfirmRequired extends Error {
+  constructor() {
+    super(
+      'These collector settings were chosen by someone else. Check them, then confirm to change them.',
+    );
+  }
+}
+
 /**
  * The collection data to store after `editorId` writes `nextData` over
- * `prevData` (`prevData` null on create). The owner saving marks the
- * settings as theirs; anyone else who changes them becomes their author;
- * anyone else who saves without changing them keeps the previous author.
+ * `prevData` (`prevData` null on create).
+ *
+ * - On create the creator is the setter.
+ * - Someone other than the owner who changes the access, the targets or the
+ *   map choice becomes the setter; if they change none of them the previous
+ *   setter stays.
+ * - The owner, when the settings were chosen by someone else (a previous owner or a
+ *   co-manager): a save that changes none of the three keeps the previous setter, and a
+ *   save that changes one needs `confirmCollectorAccess: true`, without which it is
+ *   refused. With `confirmCollectorAccess: true` the owner becomes the setter, whether or
+ *   not anything changed (the owner looked the settings over and approves them as they are).
+ * - The owner otherwise is the setter.
+ *
+ * `confirmCollectorAccess` is `true` or `{ layers }` (see confirmedCollectorLayers). It is removed here.
  */
 export function stampCollectorAccessProvenance(input: {
   ownerId: string;
@@ -60,16 +124,32 @@ export function stampCollectorAccessProvenance(input: {
   const prev = asData(input.prevData);
   const next: Data = { ...asData(input.nextData) };
   delete next[COLLECTOR_ACCESS_SET_BY];
-  if (input.editorId === input.ownerId || input.prevData === null) {
+  // The marker is set on create and carried on every later save, never taken from the client.
+  delete next[LAYER_MARKS];
+  if (input.prevData === null) next[LAYER_MARKS] = 'map';
+  else if (collectionUsesLayerMarks(prev)) next[LAYER_MARKS] = 'map';
+  const confirmed = confirmsSettings(next);
+  delete next[CONFIRM_COLLECTOR_ACCESS];
+  delete next[COLLECTOR_LAYERS_SHOWN];
+  if (input.prevData === null) {
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
     return next;
   }
-  if (!sameGrantSettings(prev, next)) {
+  const was = collectorAccessSetBy(prev);
+  const changed = !sameGrantSettings(prev, next);
+  if (input.editorId === input.ownerId) {
+    if (was && was !== input.ownerId && !confirmed) {
+      if (!changed) {
+        next[COLLECTOR_ACCESS_SET_BY] = was;
+        return next;
+      }
+      throw new CollectorSettingsConfirmRequired();
+    }
     next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
-  } else {
-    const was = collectorAccessSetBy(prev);
-    if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
+    return next;
   }
+  if (changed) next[COLLECTOR_ACCESS_SET_BY] = input.editorId;
+  else if (was) next[COLLECTOR_ACCESS_SET_BY] = was;
   return next;
 }
 
@@ -135,8 +215,11 @@ export function stampCollectorMapLayers(nextData: unknown, mapData: unknown | nu
  * The collection data to store, with the map's layers recorded, when `editorId`
  * saves `nextData` over `prevData` (an existing collection).
  *
- * The owner's save records every layer the map draws now. Another person's
- * save that leaves the access, the targets and the map choice as they were
+ * The owner's save records the layers the owner was shown (`confirmedLayers`) together
+ * with the ones already approved, and leaves every other layer waiting; without a list
+ * nothing waiting is approved. When the settings still name someone else as the person who
+ * chose them (the owner has not confirmed them yet) it is treated like another person's save. Another
+ * person's save that leaves the access, the targets and the map choice as they were
  * keeps what the owner already approved: layers still on the map stay
  * recorded, layers no longer on it are dropped, and layers new on it are not
  * added until the owner saves. A collection with no record yet, or a save
@@ -149,15 +232,43 @@ export function stampCollectorMapLayersOnSave(input: {
   prevData: unknown;
   nextData: unknown;
   mapData: unknown | null;
+  /** The layers the owner was shown when confirming (see confirmedCollectorLayers), when the save confirms. */
+  confirmedLayers?: string[] | undefined;
 }): Data {
   const whole = stampCollectorMapLayers(input.nextData, input.mapData);
-  if (input.editorId === input.ownerId) return whole;
   const prev = asData(input.prevData);
   const recorded = collectorMapLayers(prev);
   const rebuilt = collectorMapLayers(whole);
-  // No record yet: recording the whole map turns collecting on, on the saver's own rights.
-  if (!recorded && rebuilt) return { ...whole, [COLLECTOR_ACCESS_SET_BY]: input.editorId };
+  const isOwner = input.editorId === input.ownerId;
+  // An owner's save that kept someone else as the setter has not confirmed the settings.
+  const setBy = collectorAccessSetBy(input.nextData);
+  const ownerKeepsOthers = isOwner && setBy !== null && setBy !== input.ownerId;
+  const onMap = new Set(rebuilt ?? []);
+  if (isOwner && !ownerKeepsOthers) {
+    if (!rebuilt) return whole;
+    // The owner named the layers they were shown: those and the ones already approved are recorded, and
+    // a layer that came to the map after that keeps waiting.
+    if (input.confirmedLayers) {
+      const allowed = new Set([...(recorded ?? []), ...input.confirmedLayers]);
+      return { ...whole, [COLLECTOR_MAP_LAYERS]: rebuilt.filter((ref) => allowed.has(ref)).sort() };
+    }
+    // No list: nothing waiting is approved. A map the collection did not have before is the owner's choice now.
+    const sameMap = (prev.mapId ?? null) === (asData(input.nextData).mapId ?? null);
+    if (!sameMap) return whole;
+    if (recorded) return { ...whole, [COLLECTOR_MAP_LAYERS]: recorded.filter((ref) => onMap.has(ref)).sort() };
+    if (typeof prev.mapId !== 'string' || prev.mapId.length === 0) return whole;
+    const off = { ...whole };
+    delete off[COLLECTOR_MAP_LAYERS];
+    return off;
+  }
+  // No record yet: recording the whole map turns collecting on, on the saver's own rights. An owner
+  // who has not confirmed settings someone else chose does not turn it on: it stays off until they do.
+  if (!recorded && rebuilt) {
+    if (!ownerKeepsOthers) return { ...whole, [COLLECTOR_ACCESS_SET_BY]: input.editorId };
+    const off = { ...whole };
+    delete off[COLLECTOR_MAP_LAYERS];
+    return off;
+  }
   if (!recorded || !rebuilt || !sameGrantSettings(prev, whole)) return whole;
-  const onMap = new Set(rebuilt);
   return { ...whole, [COLLECTOR_MAP_LAYERS]: recorded.filter((ref) => onMap.has(ref)).sort() };
 }

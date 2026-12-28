@@ -31,13 +31,15 @@ import urllib.request
 ORG_ATTRIBUTE = {
     "name": "org",
     "displayName": "Organization",
-    "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
+    # Admin only for both. The token and the portal read these, and nobody
+    # should see them as boxes on their own profile page.
+    "permissions": {"view": ["admin"], "edit": ["admin"]},
     "multivalued": False,
 }
 ORG_ROLE_ATTRIBUTE = {
     "name": "org_role",
     "displayName": "Org role",
-    "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
+    "permissions": {"view": ["admin"], "edit": ["admin"]},
     "multivalued": False,
 }
 IDP_GROUPS_ATTRIBUTE = {
@@ -57,6 +59,14 @@ def ensure_org_attributes(schema: dict) -> bool:
         raise SystemExit("Keycloak user-profile schema has no attributes list")
     names = {item.get("name") for item in attributes if isinstance(item, dict)}
     changed = False
+    # Organization and role are shown to administrators only.
+    for item in attributes:
+        if not isinstance(item, dict):
+            continue
+        want = {"org": ORG_ATTRIBUTE, "org_role": ORG_ROLE_ATTRIBUTE, "idp_groups": IDP_GROUPS_ATTRIBUTE}.get(item.get("name"))
+        if want is not None and item.get("permissions") != want["permissions"]:
+            item["permissions"] = dict(want["permissions"])
+            changed = True
     if "org" not in names:
         attributes.append(dict(ORG_ATTRIBUTE))
         changed = True

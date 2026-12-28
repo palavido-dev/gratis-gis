@@ -2412,6 +2412,11 @@ export const en = {
     renderingPreview: 'Rendering preview…',
     backToLayouts: 'Back to layouts',
     downloadPdf: 'Download PDF',
+    incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
+    incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
+    retry: 'Retry',
+    downloadIncompletePdf: 'Download incomplete PDF',
   },
   errors: {
     generic: 'Something went wrong',
@@ -2436,6 +2441,11 @@ export const en = {
     downloadFailed: 'The receipt could not be downloaded.',
     downloadPdf: 'Download PDF',
     preparing: 'Preparing…',
+    unsupportedText:
+      'This receipt cannot show some characters in the answers ({chars}). The answers are saved unchanged. Read them on the Responses page.',
+    keptAnswers:
+      '{count, plural, one {# answer to a question removed from this form was kept.} other {# answers to questions removed from this form were kept.}}',
+    keptCut: 'Some were too many or too long to keep in full.',
   },
   // Lower case: interpolated as the {reason} of another sentence when
   // a thrown value carries no message of its own.
@@ -2705,6 +2715,7 @@ export const en = {
     sessionExpiredBody: 'Sign in again to load your field deployments. This is not an empty catalog. Features already saved on this device stay here and sync after you sign in.',
     emptyTitle: 'No field deployments yet',
     emptyBody: 'A field deployment points at a map and the form workers fill out when they add features.',
+    emptyBodyReader: 'Ask someone who publishes to share a deployment with you. It will show up here.',
     createDeployment: 'Create a deployment',
     loadFailedTitle: 'Field deployments could not be loaded',
     loadFailedBody: 'The catalog did not answer. This is not an empty list. Try again in a moment.',
@@ -3571,6 +3582,7 @@ export const en = {
     sortAndCalculate: 'Click to sort, right-click to Calculate Field',
     export: 'Export',
     exportAllRows: 'All rows ({count})',
+    exportExtentRows: 'Rows in the current map area ({count})',
     exportSelectedRows: 'Selected rows ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
@@ -3952,6 +3964,23 @@ export const en = {
   },
   collectorAccess: {
     title: 'What collectors can do',
+    inheritedNote: 'These settings were chosen by someone else. Look them over before you change anything, because saving makes you the person who set them.',
+    inheritedConfirm: 'I have checked these settings',
+    layersWaiting: 'New map layers are waiting ({count}). Collectors cannot use them until the owner saves these settings.',
+    layersWaitingOwner: 'New map layers are waiting ({count}). Collectors cannot use them until you save these settings.',
+    approveAsIs: 'Save these settings as they are',
+    willOpen: 'These layers will open to collectors: {names}.',
+    hiddenLayers: "{count} waiting layer(s) you cannot open will stay closed to collectors.",
+    pageBanner: "New map layers are waiting for your approval, or collecting is off until you review the settings.",
+    pageBannerLink: "Review them",
+    narrowedUnknownName: "Someone else",
+    narrowedClosedBanner: "Collecting is off here. {name} chose these settings, and the area they can work in differs from the owner's area or from the area of everyone this collection is shared with, so nothing can be written until the settings are confirmed.",
+    narrowedClosedSomeBanner: "Some people cannot collect here. {name} chose these settings, and the area they can work in differs from the area some people reach this collection through, so nothing can be written for them until the settings are confirmed.",
+    narrowedBanner: "{name} chose these settings and can edit only {what} on the layers crews use, so crews can now edit only that much.",
+    narrowedOwn: "their own records",
+    narrowedArea: "records inside their area",
+    narrowedBoth: "their own records inside their area",
+    narrowedOwnerHint: "Check the settings and confirm them to give crews your full edit right.",
     switchedOff:
       'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:
@@ -4336,6 +4365,7 @@ export const en = {
     emptySharedDescription:
       'When a teammate shares content with you or your group, it will show up here.',
     createAnItem: 'Create an item',
+    browseAvailable: 'Browse available items',
   },
   trash: {
     restore: 'Restore',
@@ -5222,6 +5252,20 @@ export const en = {
     mismatchGo:
       'Go to your organization',
     mismatchVisitor: 'View as a visitor',
+    refusedProviderFallback: "your organization's identity provider",
+    refusedProviderTitle: "Sign in through your organization's provider",
+    refusedProviderBody: "Your organization now requires signing in through {provider}. This session didn't come through {provider}, so it can no longer be used.",
+    refusedEmergencyTitle: "Emergency account can't be used from here",
+    refusedEmergencyBody: "The emergency account can't be used from this network. Sign in from an allowed network, or sign in through your organization's provider.",
+    refusedProviderGo: 'Sign out and continue with {provider}',
+    refusedDisabledTitle: 'Your account has been turned off',
+    refusedDisabledBody: 'Your account has been turned off. Contact your administrator.',
+    refusedDeletedTitle: 'Your account has been deleted',
+    refusedDeletedBody: 'Your account has been deleted. Contact your administrator.',
+    refusedUnavailableTitle: 'This organization is not available right now',
+    refusedUnavailableBody: 'Try again later, or contact your administrator.',
+    refusedNotAttachedTitle: 'Your account is not attached to an organization',
+    refusedNotAttachedBody: 'Contact your administrator to be added.',
     mismatchSignOut:
       'Sign out',
     notFoundTitle:
@@ -5379,6 +5423,12 @@ export const en = {
     poUnlinked: '{count} of {checked} people have not signed in through this method yet: {names}. Once you turn this on they are refused. Ask each of them to sign in once through it first, and to confirm their password if asked, which links it to their existing account.',
     poUnlinkedNone: 'Everyone has already signed in through this method.',
     poUnlinkedMore: 'Only the first accounts were checked.',
+    poBreakGlassNone: 'No emergency admin',
+    poUnlinkedKept: '{name} is the emergency admin and keeps signing in with a password, so it is not counted here.',
+    poBreakGlassStale: 'The emergency admin you chose earlier ({name}) can no longer be used: the account is no longer an admin, or has no portal password. Pick another.',
+    poBreakGlassNobody: 'No admin has a portal password, so none can be the emergency admin.',
+    poBreakGlassNoneWarn: 'With no emergency admin, nobody can sign in if the provider is down until the server operator turns this off.',
+    poBreakGlassCheckFailed: 'Could not check which admins have a password. Try again in a moment. Your saved choice is kept.',
     offlineTitle: "Phone and plugin sign-ins",
     offlineIntro: "The field apps and the QGIS and ArcGIS Pro plugins stay signed in without asking for a password. This sets how long. A shorter limit means people sign in again more often, and also limits how long someone stays signed in after they leave. Turning a person off in Admin > Users ends their sign-ins right away.",
     offlineIdle: "Sign out after this many days unused",
@@ -7600,6 +7650,10 @@ export const en = {
     pageIntro:
       'Your identity in {org}. Edit your name, email, or profile photo here. Your username and role are managed by an admin.',
     thisOrganization: 'this organization',
+    passwordSection: 'Password and sign-in security',
+    passwordHelp: 'Change your portal password, or set up an authenticator app for a second sign-in step. You are asked to sign in again to confirm.',
+    changePassword: 'Change password',
+    setUpAuthenticator: 'Set up an authenticator app',
     profilePhoto: 'Profile photo',
     adminManaged: 'Admin-managed',
     fieldUsername: 'Username',

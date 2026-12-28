@@ -30,6 +30,12 @@ describe('responseValueToGeoJson', () => {
 });
 
 describe('mapAnswerPhrase', () => {
+  it('describes an older list of points as a short phrase', () => {
+    const pts = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, { lat: 5, lng: 6 }];
+    expect(mapAnswerPhrase('geotrace', pts)).toBe('Path, 3 points');
+    expect(mapAnswerPhrase('geoshape', pts)).toBe('Area, 3 corners');
+  });
+
   it('describes each map answer in a few words', () => {
     expect(mapAnswerPhrase('geotrace', line)).toBe('Path, 2 points');
     expect(mapAnswerPhrase('geoshape', poly)).toBe('Area, 3 corners');

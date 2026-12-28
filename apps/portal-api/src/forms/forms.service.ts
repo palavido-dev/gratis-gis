@@ -6,12 +6,19 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  UnprocessableEntityException,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
 import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import {
+  collectRetainedAnswers,
+  readRetiredIds,
+  RETAINED_KEY,
+} from './submission-orphans.js';
+import { isKeyOfKind, keyMayBelongToOrg } from '../storage/object-keys.js';
 import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
@@ -29,6 +36,8 @@ import {
   formatSubmissionReceipt,
   receiptFilename,
   renderSubmissionPdf,
+  ReceiptTextUnsupportedError,
+  type SubmissionReceipt,
 } from './submission-pdf.js';
 import { cleanSubmission } from './submission-clean.js';
 import { isPlainEmailAddress } from '../notifications/email-address.js';
@@ -228,13 +237,23 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       Math.abs(dto.utcOffsetMinutes) <= 14 * 60
         ? dto.utcOffsetMinutes
         : 0;
-    const { response, validation } = withEvaluationClock(
+    const { response: cleanedResponse, validation } = withEvaluationClock(
       { now: captured, utcOffsetMinutes: offset },
       () => {
         const cleaned = cleanSubmission(schema, dto.response as FormResponse);
         return { response: cleaned, validation: validate(schema, cleaned) };
       },
     );
+    // Answers to questions the form no longer has are kept with the
+    // response instead of being dropped (see submission-orphans.ts).
+    const retained = collectRetainedAnswers(
+      schema,
+      dto.response as Record<string, unknown>,
+      readRetiredIds(form.data),
+    );
+    const response: Record<string, unknown> = retained
+      ? { ...cleanedResponse, [RETAINED_KEY]: retained }
+      : cleanedResponse;
     if (!validation.ok) {
       const details = validation.errors
         .map((e) => `${e.questionId}: ${e.message}`)
@@ -254,6 +273,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // are pruned and re-registers only these; a key the client named
     // but was not issued is still stored in the answers, but never
     // registered on a layer by repair.
+    // Includes files kept from removed questions: this list is what
+    // lets the owner open them later (keptFile).
     const verifiedAttachmentKeys = await this.grantedAttachmentKeys(user.id, response);
 
     // Plain insert, so only the request that actually wrote the row
@@ -362,13 +383,39 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     return [...new Set(rows.map((r) => r.key))];
   }
 
+  /**
+   * Record that the parent row and every repeat entry row are in the
+   * layer. Best effort: if this write is lost, the repair pass checks
+   * the submission again, which only writes what is missing.
+   */
+  private async markMirrored(submissionId: string): Promise<void> {
+    try {
+      await this.prisma.formSubmission.updateMany({
+        where: { id: submissionId, mirroredAt: null },
+        data: { mirroredAt: new Date() },
+      });
+    } catch (err) {
+      this.log.warn(
+        `could not record the mirror of submission ${submissionId}: ${
+          err instanceof Error ? err.message : err
+        }`,
+      );
+    }
+  }
+
   private async mirrorWithRetry(
-    args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+    args: Parameters<FormsService['mirrorToPairedLayer']>[0] & {
+      /** The parent row is already in the layer; write only the
+       *  repeat entry rows that are missing. */
+      childrenOnly?: boolean;
+    },
   ): Promise<boolean> {
     let last: unknown;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        await this.mirrorToPairedLayer(args);
+        if (args.childrenOnly) await this.mirrorChildrenOnly(args);
+        else await this.mirrorToPairedLayer(args);
+        await this.markMirrored(args.submissionId);
         return true;
       } catch (err) {
         last = err;
@@ -383,8 +430,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Leader-only repair. Finds submissions whose paired layer has no
-   * live observation for that submission id and mirrors them again.
+   * Leader-only repair. Finds submissions whose mirror has not been
+   * recorded as finished (mirrored_at is null) and mirrors them again:
+   * in full when the layer has no live row for the submission, and only
+   * the missing repeat entry rows when it has.
    * Followers return without writing. Missing leader (unit tests)
    * also returns, so a test process does not scan the database.
    * Called once a minute by the timer started in onApplicationBootstrap.
@@ -403,9 +452,18 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       .filter(([, b]) => b.nextAt > now)
       .map(([id]) => id);
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string }>
+      Array<{ id: string; parent_last_kind?: string | null }>
     >`
-      SELECT s.id
+      SELECT s.id,
+        (
+          SELECT o.kind
+          FROM observation o
+          WHERE o.entity = s.id
+            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
+              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
+          ORDER BY o.tx_time DESC
+          LIMIT 1
+        ) AS parent_last_kind
       FROM form_submission s
       JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL
       JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
@@ -414,14 +472,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       WHERE jsonb_typeof(f.data_json->'linkedLayerId') = 'string'
         AND s.created_at > now() - make_interval(days => ${MIRROR_REPAIR_WINDOW_DAYS})
         AND NOT (s.id = ANY(${waiting}::uuid[]))
-        AND NOT EXISTS (
-          SELECT 1
-          FROM observation o
-          WHERE o.entity = s.id
-            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
-              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
-            AND o.kind <> 'delete'
-        )
+        AND s.mirrored_at IS NULL
       ORDER BY s.created_at
       LIMIT ${MIRROR_REPAIR_SCAN}
     `;
@@ -459,7 +510,21 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         groupIds: [],
         capabilities: new Set<string>(),
       } as AuthUser;
+      // What the layer last recorded for the parent row. Someone may
+      // have deleted a row on purpose, so the repair never brings one
+      // back: a deleted parent gets nothing, and below a live parent
+      // only entry rows that never existed are written.
+      const parentKind = row.parent_last_kind ?? null;
+      if (parentKind === 'delete') {
+        await this.markMirrored(submission.id);
+        this.repairBackoff.delete(submission.id);
+        continue;
+      }
       const ok = await this.mirrorWithRetry({
+        // The parent row is already there (a submission the mirror
+        // finished only in part, or one from before mirrored_at):
+        // write only the repeat entry rows that never existed.
+        childrenOnly: parentKind !== null,
         form,
         clientId: submission.clientId,
         submissionId: submission.id,
@@ -538,7 +603,13 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // attribute table, #352) keeps working. Storage cost is small
     // (~300 bytes per descriptor) and the duplication keeps both
     // surfaces honest.
-    const attachments = extractAttachments(args.response);
+    // Photos and files kept from removed questions are not registered
+    // on the layer: the layer's readers would see them while the text
+    // of the same answer is for the owner and admins only. The files
+    // stay in storage, referenced by the stored response.
+    const { [RETAINED_KEY]: _kept, ...answersOnly } = args.response;
+    void _kept;
+    const attachments = extractAttachments(answersOnly);
 
     const properties: Record<string, unknown> = {
       ...args.response,
@@ -574,6 +645,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       submitted_by: args.submittedBy,
       schema_version: args.schemaVersion,
     };
+    // Answers kept from removed questions live in the stored response
+    // only; they are not columns of the layer.
+    delete properties[RETAINED_KEY];
 
     // #323: extract the geometry value from the response when the
     // form has a geo-question binding. The paired-layer-upgrade
@@ -630,6 +704,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // Errors are non-fatal per the same rationale as attachments:
     // the parent row + JSONB are authoritative; a child-row write
     // failure shouldn't 500 the submission.
+    let childFailure: unknown;
     try {
       await this.mirrorRepeatGroupsToChildSublayers({
         formData: args.form.data,
@@ -653,6 +728,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           err instanceof Error ? err.message : err
         }`,
       );
+      // Attachments below still get registered. The failure is raised
+      // after them so the retry wrapper and the repair pass see it.
+      childFailure = err;
     }
 
     // Register each attachment in the v3 feature_attachment table
@@ -685,6 +763,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       this.log.warn(
         `submission ${args.submissionId}: attachments are off on layer ${layerId}/${layerKey}; ${attachments.length} attachment(s) kept on the submission only`,
       );
+      if (childFailure !== undefined) throw childFailure;
       return;
     }
     let attachmentsOk = 0;
@@ -729,6 +808,61 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         `submission ${args.submissionId}: ${attachmentsOk}/${attachments.length} attachment(s) registered`,
       );
     }
+    if (childFailure !== undefined) throw childFailure;
+  }
+
+  /**
+   * Write only the repeat entry rows of a submission whose parent row
+   * is already in the layer. Entry row ids come from the submission id,
+   * group and position, so rows that already exist are skipped.
+   */
+  private async mirrorChildrenOnly(
+    args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+  ): Promise<void> {
+    const data = args.form.data as
+      | { linkedLayerId?: unknown; linkedLayerKey?: unknown }
+      | null;
+    const layerId =
+      data && typeof data.linkedLayerId === 'string' ? data.linkedLayerId : null;
+    const layerKey =
+      data && typeof data.linkedLayerKey === 'string'
+        ? data.linkedLayerKey
+        : 'submissions';
+    if (!layerId) return;
+    await this.assertMirrorTarget(args.form, layerId);
+    await this.mirrorRepeatGroupsToChildSublayers({
+      formData: args.form.data,
+      layerId,
+      parentLayerKey: layerKey,
+      response: args.response,
+      parentGlobalId: args.submissionId,
+      clientId: args.clientId,
+      schemaVersion: args.schemaVersion,
+      capturedAt: args.capturedAt,
+      submittedBy: args.submittedBy,
+      user: args.user,
+      onlyNeverExisted: true,
+    });
+  }
+
+  /**
+   * Which of `ids` the layer has any observation for, a delete
+   * included. A row that was deleted on purpose has one, so a repair
+   * that writes only ids with none cannot bring it back.
+   */
+  private async idsWithHistory(
+    layerId: string,
+    layerKey: string,
+    ids: readonly string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.$queryRaw<Array<{ entity: string }>>`
+      SELECT DISTINCT entity::text AS entity
+      FROM observation
+      WHERE scope = ${dataLayerScope(layerId, layerKey)}
+        AND entity = ANY(${[...ids]}::uuid[])
+    `;
+    return new Set(rows.map((r) => r.entity));
   }
 
   /**
@@ -823,6 +957,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     capturedAt: Date;
     submittedBy: string;
     user: AuthUser;
+    /** Repair: write only rows with no history in the layer, so a row
+     *  deleted on purpose stays deleted. */
+    onlyNeverExisted?: boolean;
   }): Promise<void> {
     const formData = args.formData;
     if (!formData || typeof formData !== 'object') return;
@@ -883,6 +1020,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
     };
 
+    let failure: unknown;
     for (const qRaw of questions) {
       if (!qRaw || typeof qRaw !== 'object') continue;
       const q = qRaw as {
@@ -967,24 +1105,43 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         inserts.push(row);
       }
 
-      if (inserts.length === 0) continue;
+      let toWrite = inserts;
+      if (args.onlyNeverExisted && inserts.length > 0) {
+        try {
+          const known = await this.idsWithHistory(
+            args.layerId,
+            target,
+            inserts.map((r) => r.globalId),
+          );
+          toWrite = inserts.filter((r) => !known.has(r.globalId));
+        } catch (err) {
+          failure ??= err;
+          continue;
+        }
+      }
+      if (toWrite.length === 0) continue;
 
       try {
         await this.dataLayerFeatures.insertFeatures(
           args.layerId,
           target,
-          inserts,
+          toWrite,
           args.user,
           { isTable },
         );
       } catch (err) {
         this.log.warn(
-          `repeat-group child-row insert failed (group=${q.id}, sublayer=${target}, count=${inserts.length}): ${
+          `repeat-group child-row insert failed (group=${q.id}, sublayer=${target}, count=${toWrite.length}): ${
             err instanceof Error ? err.message : err
           }`,
         );
+        // The other groups still get their turn; the failure is
+        // raised at the end so the caller does not record the mirror
+        // as finished and the repair pass writes the missing rows.
+        failure ??= err;
       }
     }
+    if (failure !== undefined) throw failure;
   }
 
   /**
@@ -1186,7 +1343,78 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     return {
       filename: receiptFilename(form.title, row.id),
-      bytes: renderSubmissionPdf(receipt),
+      bytes: await this.renderReceipt(receipt),
+    };
+  }
+
+  /** The PDF, or a 422 that names the characters it could not draw faithfully. */
+  private async renderReceipt(receipt: SubmissionReceipt): Promise<Buffer> {
+    try {
+      return await renderSubmissionPdf(receipt);
+    } catch (err) {
+      if (err instanceof ReceiptTextUnsupportedError) {
+        throw new UnprocessableEntityException({
+          statusCode: 422,
+          code: 'receipt_text_unsupported',
+          characters: err.characters,
+          message:
+            'This receipt cannot show some characters in the answers. ' +
+            'The answers are saved unchanged; read them on the Responses page.',
+        });
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * A file kept from a removed question, for the form owner or an org
+   * admin. It is served only when the stored response lists it among
+   * the kept answers AND the server recorded it, when the response was
+   * stored, as a file the submitter was issued an upload for
+   * (verifiedAttachmentKeys); the key a client sent is never enough.
+   * The caller streams it from the form's own organization, so a key
+   * that belongs to another organization is refused there.
+   */
+  async keptFile(
+    formId: string,
+    submissionId: string,
+    key: string,
+    user: AuthUser,
+  ): Promise<{ storageKey: string; fileName: string; mime: string; orgId: string }> {
+    const form = await this.getVisibleForm(formId, user);
+    if (form.ownerId !== user.id && user.orgRole !== 'admin') {
+      throw new ForbiddenException(
+        'Only the form owner or an org admin can open kept files.',
+      );
+    }
+    const sub = await this.prisma.formSubmission.findFirst({
+      where: { id: submissionId, formId: form.id, orgId: form.orgId },
+      select: { response: true, verifiedAttachmentKeys: true },
+    });
+    const kept =
+      sub?.response && typeof sub.response === 'object' && !Array.isArray(sub.response)
+        ? (sub.response as Record<string, unknown>)[RETAINED_KEY]
+        : undefined;
+    const removed =
+      kept && typeof kept === 'object' ? (kept as { removed?: unknown }).removed : undefined;
+    const descriptor =
+      removed && typeof removed === 'object'
+        ? extractAttachments(removed as Record<string, unknown>).find((a) => a.key === key)
+        : undefined;
+    if (
+      !sub ||
+      !descriptor ||
+      !(sub.verifiedAttachmentKeys ?? []).includes(key) ||
+      !isKeyOfKind(key, 'feature-attachment') ||
+      !keyMayBelongToOrg(key, form.orgId)
+    ) {
+      throw new NotFoundException('File not found');
+    }
+    return {
+      storageKey: key,
+      fileName: descriptor.name,
+      mime: descriptor.mimeType,
+      orgId: form.orgId,
     };
   }
 

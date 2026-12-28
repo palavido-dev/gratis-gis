@@ -104,3 +104,12 @@ export function ogcXmlBody(req: Request, res: Response, next: NextFunction): voi
   }
   xmlText(req, res, next);
 }
+
+const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_SUCH_ITEM = '00000000-0000-0000-0000-000000000000';
+
+/** The item the URL names, or undefined for the whole service. A malformed id matches nothing. */
+export function itemScope(itemId: string | undefined): string | undefined {
+  if (itemId === undefined) return undefined;
+  return ITEM_ID.test(itemId) ? itemId : NO_SUCH_ITEM;
+}

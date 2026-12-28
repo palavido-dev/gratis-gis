@@ -238,3 +238,70 @@ describe('a form\'s own Submissions table the collector cannot open', () => {
     });
   });
 });
+
+describe('a collection that follows the map\'s marks', () => {
+  const MAP = '50000000-0000-4000-8000-000000000003';
+  const entry = (key: string, ticked: boolean) => ({
+    id: `l-${key}`,
+    source: { kind: 'data-layer', itemId: LAYER, layerKey: key },
+    interactions: ticked ? { editingEnabled: true } : {},
+    ...(ticked ? { editableSetBy: 'owner' } : {}),
+  });
+  const marked = (layerEdit: boolean, mapLayers: unknown[]) => {
+    const d = deps({ layerEdit, data: { mapId: MAP, targets: undefined, layerMarks: 'map' } });
+    d.prisma.item.findFirst = jest.fn(async () => ({ type: 'map', deletedAt: null, data: { layers: mapLayers } })) as never;
+    return d;
+  };
+  const find = (r: Awaited<ReturnType<typeof collectionFieldAccess>>, key: string) => r.layers.find((l) => l.layerKey === key);
+
+  it('shows a layer the map does not mark editable as view only, even to someone who can edit it themselves', async () => {
+    const r = await collectionFieldAccess(marked(true, [entry('sites', false)]) as never, user, DC);
+    expect(find(r, 'sites')).toMatchObject({ canAdd: false, canEdit: false, canDelete: false, viewOnly: true });
+    // The related table beneath it follows.
+    expect(find(r, 'visits')).toMatchObject({ canAdd: false, viewOnly: true });
+  });
+
+  it('keeps a marked layer as it was for someone with their own edit right', async () => {
+    const r = await collectionFieldAccess(marked(true, [entry('sites', true)]) as never, user, DC);
+    expect(find(r, 'sites')).toMatchObject({ canAdd: true, canEdit: true, via: 'layer' });
+    expect(find(r, 'sites')?.viewOnly).toBeUndefined();
+  });
+
+  it('lends on a marked layer to a collector and nothing on an unmarked one', async () => {
+    const on = await collectionFieldAccess(marked(false, [entry('sites', true)]) as never, user, DC);
+    expect(find(on, 'sites')).toMatchObject({ canAdd: true, via: 'collection' });
+    const off = await collectionFieldAccess(marked(false, [entry('sites', false)]) as never, user, DC);
+    expect(find(off, 'sites')).toMatchObject({ canAdd: false, viewOnly: true });
+  });
+});
+
+describe('areas that differ', () => {
+  const county = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+  const elsewhere = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+  const withReach = (reach: unknown, setterArea: unknown) => {
+    const d = deps({ layerEdit: false, data: { collectorAccessSetBy: 'setter' } });
+    d.sharing.collectionReach = (async () => ({ geoLimit: reach, rowScope: 'all', userId: 'u' })) as never;
+    d.sharing.featureScopeFor = (async (who: AuthUser) => ({
+      geoLimit: who.id === 'setter' ? setterArea : null,
+      rowScope: 'all',
+      userId: who.id,
+    })) as never;
+    d.items.assertCanEditData = jest.fn(async (who: AuthUser) => {
+      if (who.id === 'u') throw new ForbiddenException();
+    });
+    d.principalFor = (async (id: string) => (id === 'setter' ? ({ id: 'setter', orgId: ORG } as AuthUser) : owner)) as never;
+    return d;
+  };
+  const sites = (r: Awaited<ReturnType<typeof collectionFieldAccess>>) => r.layers.find((l) => l.layerKey === 'sites')!;
+
+  it('reports a layer as unavailable, with the reason, when the crew\'s area and the setter\'s differ', async () => {
+    const r = await collectionFieldAccess(withReach(county, elsewhere) as never, user, DC);
+    expect(sites(r)).toMatchObject({ canAdd: false, canEdit: false, canDelete: false, areasDiffer: true });
+  });
+
+  it('keeps it available when they are the same area', async () => {
+    const r = await collectionFieldAccess(withReach(county, { ...county }) as never, user, DC);
+    expect(sites(r)).toMatchObject({ canAdd: true, via: 'collection' });
+    expect(sites(r).areasDiffer).toBeUndefined();
+  });
+});

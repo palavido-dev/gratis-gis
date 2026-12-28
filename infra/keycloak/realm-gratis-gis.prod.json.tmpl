@@ -4,6 +4,9 @@
   "displayName": "Portal",
   "displayNameHtml": "<span>Portal</span>",
   "loginTheme": "portal",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "de", "es", "fr", "pt-BR"],
+  "defaultLocale": "en",
   "registrationAllowed": false,
   "resetPasswordAllowed": true,
   "editUsernameAllowed": false,
@@ -31,6 +34,7 @@
   "quickLoginCheckMilliSeconds": 1000,
   "attributes": {
     "gratis.passwordPolicy": "set",
+    "gratisSignInLanguages": "offered",
     "frontendUrl": "${AUTH_URL}"
   },
   "clients": [
@@ -78,6 +82,34 @@
             "access.token.claim": "true",
             "claim.name": "org_role",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "idp_groups",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
           }
         }
       ]
@@ -144,6 +176,34 @@
             "claim.name": "org_role",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "idp_groups",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
         }
       ]
     },
@@ -186,6 +246,34 @@
             "access.token.claim": "true",
             "claim.name": "org_role",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "idp_groups",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
           }
         }
       ]
@@ -231,6 +319,34 @@
             "access.token.claim": "true",
             "claim.name": "org_role",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "idp_groups",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
           }
         }
       ]

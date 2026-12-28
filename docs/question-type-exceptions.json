@@ -17,7 +17,6 @@
     "matrix-single",
     "pick-feature",
     "route",
-    "sketch",
     "video"
   ],
   "ios": [
@@ -30,7 +29,6 @@
     "matrix-single",
     "pick-feature",
     "route",
-    "sketch",
     "video"
   ],
   "situations": {

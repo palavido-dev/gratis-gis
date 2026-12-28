@@ -5,6 +5,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { StorageModule } from '../storage/storage.module.js';
 import { LeaderElectionModule } from '../cron/leader-election.module.js';
 import { FormEngineRestampService } from './form-engine-restamp.service.js';
 import { FormsController } from './forms.controller.js';
@@ -34,6 +35,7 @@ import { FormsService } from './forms.service.js';
     DataLayerFeaturesModule,
     ItemsModule,
     LeaderElectionModule,
+    StorageModule,
   ],
   controllers: [FormsController],
   providers: [FormsService, FormEngineRestampService],
