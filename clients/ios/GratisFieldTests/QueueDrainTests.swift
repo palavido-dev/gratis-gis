@@ -210,6 +210,11 @@ final class QueueDrainTests: XCTestCase {
         let waiting = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(waiting[0].syncStatus, "pending")
         XCTAssertNil(waiting[0].failureJson)
+        // The portal now allows it: the next send takes the record.
+        api.insertError = nil
+        let again = try await drain(db, api, manual: true)
+        let left = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(again.synced, 1, "result \(again), rows \(left.map { ($0.syncStatus, $0.retryCount ?? -1, $0.failureJson ?? "-") }), inserts \(api.inserts), lookups \(api.lookups)")
     }
 
     func testAServerErrorIsRetriedLaterAndTheBackoffHoldsItBackUntilSyncNow() async throws {
