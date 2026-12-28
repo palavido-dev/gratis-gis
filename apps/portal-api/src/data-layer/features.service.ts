@@ -3766,6 +3766,8 @@ export class DataLayerFeaturesService {
       userId?: string;
       /** Parents an area-limited reader may see; rows of a table only. */
       parentFkAnyFilter?: { column: string; parentIds: string[] };
+      /** What this person may read of the layer, when the client asked for it (see accessFingerprint). */
+      accessFingerprint?: string;
     } = {},
   ): Promise<{
     syncVersion: number;
@@ -3776,12 +3778,16 @@ export class DataLayerFeaturesService {
     nextAfter?: string;
     /** Set for a table read through its parents under an area limit; see parentClipFingerprint. */
     clipFingerprint?: string;
+    /** Set when the client asked for it: a change of it means rows may have left this person's reach. */
+    accessFingerprint?: string;
   }> {
     const limit = opts.limit ?? 1000;
-    const fp =
-      opts.parentFkAnyFilter !== undefined
+    const fp = {
+      ...(opts.parentFkAnyFilter !== undefined
         ? { clipFingerprint: parentClipFingerprint(opts.parentFkAnyFilter.parentIds) }
-        : {};
+        : {}),
+      ...(opts.accessFingerprint !== undefined ? { accessFingerprint: opts.accessFingerprint } : {}),
+    };
     // Read the cursor before the changes. Read after, a write that
     // commits between the two statements would advance syncVersion
     // without appearing in `changes`, and the client would skip it for

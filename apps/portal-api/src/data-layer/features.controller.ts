@@ -116,6 +116,8 @@ import {
   parseDeltaBboxParam,
   parseDeltaLimit,
   parseSinceParam,
+  accessFingerprint,
+  tagLayerRefusal,
 } from './layer-delta.js';
 import {
   featureStreamBudget,
@@ -1648,6 +1650,7 @@ export class DataLayerFeaturesController {
     @Query('limit') limitParam?: string,
     @Query('after') afterParam?: string,
     @Query('bbox') bboxParam?: string,
+    @Query('access') accessParam?: string,
   ) {
     const since = parseSinceParam(sinceParam);
     const limit = parseDeltaLimit(limitParam);
@@ -1674,6 +1677,16 @@ export class DataLayerFeaturesController {
         : {}),
       ...(isTable ? { isTable: true } : {}),
       ...(parentClip ? { parentFkAnyFilter: parentClip } : {}),
+      // Asked for by a client that keeps a copy of a layer it reads by its own access (see accessFingerprint).
+      ...(accessParam === 'fingerprint'
+        ? {
+            accessFingerprint: accessFingerprint({
+              ...(geoLimit ? { geoLimit } : {}),
+              ...(rowScope === 'own' ? { ownRowsUserId: user.id } : {}),
+              ...(parentClip ? { parentIds: parentClip.parentIds } : {}),
+            }),
+          }
+        : {}),
     });
   }
 
@@ -3124,7 +3137,10 @@ export class DataLayerFeaturesController {
           ...(opts.addOnly ? { addOnly: true } : {}),
         },
       );
-    if (!(mode === 'write' && collection?.id)) return resolve();
+    // A refused read says so with a code the field apps act on (and only on that code): a 403 or 404 from a proxy or
+    // firewall in front of the portal carries none, and must never make a phone drop its copy of a layer.
+    const resolveRead = () => (mode === 'read' ? resolve().catch((e: unknown) => { throw tagLayerRefusal(e); }) : resolve());
+    if (!(mode === 'write' && collection?.id)) return resolveRead();
     // A write that names a collection whose map shows the layer as view only is refused for everyone,
     // including people who could edit the layer on their own.
     const collectionId = collection.id;
@@ -3136,7 +3152,7 @@ export class DataLayerFeaturesController {
       layerId,
     ).then((viewOnly) => {
       if (viewOnly) throw layerViewOnlyError();
-      return resolve();
+      return resolveRead();
     });
   }
 }
