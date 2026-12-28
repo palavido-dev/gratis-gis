@@ -13,6 +13,7 @@ import {
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
 import { ProviderEnforcementService } from './provider-enforce.service.js';
 import { ProviderOnlyService } from './provider-only.service.js';
+import { ProviderSignInService, realSignInTime } from './provider-sign-in.js';
 
 /**
  * Validates Keycloak-issued JWTs against the realm's JWKS endpoint.
@@ -27,6 +28,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     private readonly authSync: AuthSyncService,
     private readonly providerOnly: ProviderOnlyService,
     @Optional() private readonly providerEnforce?: ProviderEnforcementService,
+    @Optional() private readonly providerSignIns?: ProviderSignInService,
   ) {
     const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
       /\/$/,
@@ -77,6 +79,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // sign-in (a portal password) stops here, for every client alike.
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
+    // The time of the real sign-in (`auth_time`) and never the token's issue time, which moves
+    // on every refresh. A token without it proves nothing about a method. Read here and nowhere else.
+    const at = realSignInTime(payload);
     // When the provider account check is on, ask the provider whether the account is still on (see ProviderEnforcementService).
     const auth = req.headers?.authorization;
     const bearer = typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
@@ -87,11 +92,13 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       alias: via,
       bearer,
       issuedAt: typeof payload.iat === 'number' ? payload.iat : undefined,
-      authTime: typeof payload.auth_time === 'number' ? payload.auth_time : undefined,
+      authTime: at ?? undefined,
     });
     // The guard needs to know this request already went through the provider check.
     (req as { providerChecked?: boolean }).providerChecked = true;
-    return { ...user, signedInVia: via };
+    // Past every check above, the provider check included: the portal accepted this sign-in through the method.
+    void this.providerSignIns?.noteAccepted(user.orgId, via, at);
+    return { ...user, signedInVia: via, signedInAt: at };
   }
 }
 

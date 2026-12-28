@@ -59,7 +59,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
+import { ProviderSignInService } from '../auth/provider-sign-in.js';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -154,6 +156,7 @@ export class AdminSecurityController {
     private readonly prisma: PrismaService,
     private readonly providerOnly: ProviderOnlyService,
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly signIns?: ProviderSignInService,
   ) {}
 
   /**
@@ -200,7 +203,7 @@ export class AdminSecurityController {
 
   @Get()
   async get(@CurrentUser() user: AuthUser) {
-    const [providers, mfaRequired, offlineSessions, org] = await Promise.all([
+    const [allProviders, mfaRequired, offlineSessions, org] = await Promise.all([
       this.keycloak.listIdentityProviders(),
       this.keycloak.getMfaRequired(),
       this.keycloak.getOfflineSessionLimits(),
@@ -210,12 +213,46 @@ export class AdminSecurityController {
       }),
     ]);
     const maps = readIdpGroupMappings(org?.idpGroupMappings);
+    const records = (await this.signIns?.records(user.orgId)) ?? {};
+    // Where one realm serves several organizations, show only this organization's methods.
+    // When ownership cannot be told, show none of the shared ones.
+    let providers = allProviders;
+    if (isMultiTenant()) {
+      const owners = new Map((await this.keycloak.listProviderAddresses()).map((p) => [p.alias, p.owner]));
+      providers = allProviders.filter((p) => {
+        const o = owners.get(p.alias);
+        return o?.state === 'bound' && o.slug === user.orgSlug;
+      });
+    }
     return {
-      providers: providers.map((p) => ({ ...p, groupMapping: maps[p.alias] ?? null })),
+      providers: providers.map((p) => ({
+        ...p,
+        groupMapping: maps[p.alias] ?? null,
+        // True when this admin's own sign-in came through the method after its last identity change.
+        identityChangedAt: records[p.alias]?.changedAt ?? null,
+        testedThisSession: signedInAfterChange(user, p.alias, records[p.alias]?.changedAt),
+        // The portal accepted a sign-in through it with the settings in place now.
+        tested: acceptedSinceChange(records[p.alias]?.acceptedAt, records[p.alias]?.changedAt),
+      })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
       offlineSessions,
+      // The method this admin's own session came through, or null for a password sign-in.
+      signedInVia: user.signedInVia ?? null,
     };
+  }
+
+  /**
+   * Where one Keycloak realm serves several organizations, an admin works only
+   * with the sign-in methods that belong to their own. A method whose owner
+   * cannot be told is treated as not theirs.
+   */
+  private async assertOwned(user: AuthUser, alias: string): Promise<void> {
+    if (!isMultiTenant()) return;
+    const owner = await this.keycloak.providerOwner(alias);
+    if (owner.state !== 'bound' || owner.slug !== user.orgSlug) {
+      throw new NotFoundException('That sign-in method does not exist.');
+    }
   }
 
   /** What the "only through our provider" switch is set to. */
@@ -305,13 +342,14 @@ export class AdminSecurityController {
    * the method will not attach itself to an existing account. Names only.
    */
   @Get('provider-only/unlinked/:alias')
-  async unlinked(@Param('alias') alias: string) {
+  async unlinked(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     // The list is realm-wide: on an install that serves several organizations
     // it would show people from all of them.
     if (isMultiTenant()) {
       throw new BadRequestException('This setting is for installs that serve one organization.');
     }
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     const known = await this.keycloak.listIdentityProviders();
     if (!known.some((p) => p.alias === target)) {
       throw new BadRequestException('That sign-in method does not exist.');
@@ -370,6 +408,7 @@ export class AdminSecurityController {
       return this.providerOnlyState(user.orgId);
     }
     const alias = assertAlias(dto.alias ?? '');
+    await this.assertOwned(user, alias);
     const known = await this.keycloak.listIdentityProviders();
     const provider = known.find((p) => p.alias === alias);
     if (!provider || !provider.enabled) {
@@ -398,6 +437,19 @@ export class AdminSecurityController {
       throw new ConflictException(
         `Sign out and sign in again with ${provider.displayName}, then turn this on. ` +
           'That proves the method works for you, so you cannot lock yourself out.',
+      );
+    }
+    if (provider.anyTenant) {
+      throw new ConflictException(
+        `${provider.displayName} uses the Microsoft address "${provider.anyTenant}", which lets anyone with a Microsoft account sign in. ` +
+          'Replace it with your own directory (tenant) ID before requiring it.',
+      );
+    }
+    const changedAt = (await this.signIns?.records(user.orgId))?.[alias]?.changedAt;
+    if (!signedInAfterChange(user, alias, changedAt)) {
+      throw new ConflictException(
+        `The client ID, addresses or secret of ${provider.displayName} changed after you signed in. ` +
+          'Sign out and sign in with it again to test the new settings, then turn this on.',
       );
     }
     const holders = await this.keycloak.accountRoleHolders();
@@ -492,6 +544,7 @@ export class AdminSecurityController {
   ) {
     assertNotLocked();
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     let mapping;
     try {
       mapping = parseIdpGroupMapping(dto);
@@ -575,7 +628,7 @@ export class AdminSecurityController {
     @Param('alias') alias: string,
     @Body() dto: GroupMappingDto,
   ) {
-    assertAlias(alias);
+    await this.assertOwned(user, assertAlias(alias));
     let mapping;
     try {
       mapping = parseIdpGroupMapping({ ...dto, confirmAdmin: true });
@@ -589,7 +642,7 @@ export class AdminSecurityController {
   @Post('oidc/:alias/group-mapping/preview-off')
   @HttpCode(200)
   async previewGroupMappingOff(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
-    assertAlias(alias);
+    await this.assertOwned(user, assertAlias(alias));
     return impactBody(await mappingImpact(this.prisma, this.keycloak, user.orgId, null), user.id);
   }
 
@@ -602,6 +655,7 @@ export class AdminSecurityController {
   ) {
     assertNotLocked();
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     // Turning it off puts everyone back on the role their account carries.
     const impact = await mappingImpact(this.prisma, this.keycloak, user.orgId, null);
     this.assertAdminChangesAllowed(user.id, impact, confirm === 'true');
@@ -646,8 +700,12 @@ export class AdminSecurityController {
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
+    const newAlias = assertAlias(dto.alias);
+    // Before the method exists: a record left from a method that used this name must not
+    // let an older sign-in count for the new one. If this fails nothing is created.
+    await this.signIns?.markChanged(user.orgId, newAlias);
     await this.keycloak.createOidcProvider({
-      alias: assertAlias(dto.alias),
+      alias: newAlias,
       displayName: dto.displayName.trim(),
       clientId: dto.clientId.trim(),
       clientSecret: dto.clientSecret,
@@ -675,8 +733,9 @@ export class AdminSecurityController {
    */
   /** One sign-in method with its settings, for the edit page. Never the secret. */
   @Get('oidc/:alias')
-  async getOne(@Param('alias') alias: string) {
+  async getOne(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     return this.keycloak.getOidcProvider(target);
   }
 
@@ -692,6 +751,7 @@ export class AdminSecurityController {
   async update(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: UpdateOidcDto) {
     assertNotLocked();
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     const policy = await this.providerOnly.policyFor(user.orgId);
     const changesIdentity =
       dto.clientId !== undefined || dto.authorizationUrl !== undefined || dto.tokenUrl !== undefined;
@@ -718,7 +778,16 @@ export class AdminSecurityController {
         throw new BadRequestException('Enter a domain such as example.org.');
       }
     }
-    await this.keycloak.updateOidcProvider(target, {
+    // Before the save: it covers a save that fails part way, and a sign-in that still uses
+    // the old settings while the save runs. If this fails the edit is refused. After the
+    // save it is marked again, so a sign-in during the save cannot count either.
+    const mayChangeIdentity =
+      dto.clientId !== undefined ||
+      dto.clientSecret !== undefined ||
+      dto.authorizationUrl !== undefined ||
+      dto.tokenUrl !== undefined;
+    if (mayChangeIdentity) await this.signIns?.markChanged(user.orgId, target);
+    const { identityChanged } = await this.keycloak.updateOidcProvider(target, {
       ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() } : {}),
       ...(dto.clientId !== undefined ? { clientId: dto.clientId.trim() } : {}),
       ...(dto.clientSecret !== undefined ? { clientSecret: dto.clientSecret } : {}),
@@ -729,6 +798,8 @@ export class AdminSecurityController {
       ...(domain !== undefined ? { domain } : {}),
       ...(dto.defaultRole !== undefined ? { defaultRole: dto.defaultRole } : {}),
     });
+    // Nothing signed in before this change proves the new settings.
+    if (identityChanged) await this.signIns?.markChanged(user.orgId, target);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -751,6 +822,7 @@ export class AdminSecurityController {
   @Get('oidc/:alias/groups-seen')
   async groupsSeen(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     const rows = await this.prisma.providerGroupSeen.findMany({
       where: { orgId: user.orgId, alias: target },
       orderBy: { lastSeen: 'desc' },
@@ -771,6 +843,7 @@ export class AdminSecurityController {
   ) {
     assertNotLocked();
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     const label = dto.label.trim();
     const res = await this.prisma.providerGroupSeen.updateMany({
       where: { orgId: user.orgId, alias: target, groupId },
@@ -789,6 +862,7 @@ export class AdminSecurityController {
   async remove(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     assertNotLocked();
     const target = assertAlias(alias);
+    await this.assertOwned(user, target);
     const policy = await this.providerOnly.policyFor(user.orgId);
     if (policy !== null && policy.alias === target) {
       throw new BadRequestException(
@@ -796,6 +870,7 @@ export class AdminSecurityController {
       );
     }
     await this.keycloak.deleteIdentityProvider(target);
+    await this.signIns?.forget(user.orgId, target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({
@@ -879,7 +954,9 @@ function assertNotLocked(): void {
 function impactBody(impact: MappingImpact, actorId?: string) {
   return {
     admins: impact.admins.map(({ id: _id, ...rest }) => rest),
-    adminImpact: impact.admins.filter((a) => a.status !== 'keeps').map(({ username, fullName }) => ({ username, fullName })),
+    adminImpact: impact.admins
+      .filter((a) => a.status !== 'keeps')
+      .map(({ id, username, fullName }) => ({ username, fullName, ...(actorId !== undefined ? { isYou: id === actorId } : {}) })),
     gains: impact.gains,
     gainsUnknown: impact.gainsUnknown,
     unprovenOnly: impact.unprovenOnly,

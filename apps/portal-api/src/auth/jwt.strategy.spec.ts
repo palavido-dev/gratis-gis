@@ -70,9 +70,15 @@ describe('JwtStrategy.validate', () => {
   });
 
   it('passes a complete payload on, saying it came through no provider', async () => {
-    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null });
+    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null });
     expect(upsert).toHaveBeenCalledWith(good);
     expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, null, req);
+  });
+
+  it('carries the time of the real sign-in, never the issue time of a refreshed token', async () => {
+    await expect(strategy.validate(req, { ...good, auth_time: 1000, iat: 2000 } as KeycloakClaims)).resolves.toMatchObject({ signedInAt: 1000 });
+    // No auth_time: nothing is proven, however fresh the token is.
+    await expect(strategy.validate(req, { ...good, iat: 2000 } as KeycloakClaims)).resolves.toMatchObject({ signedInAt: null });
   });
 
   it('reports the provider alias the token carries', async () => {

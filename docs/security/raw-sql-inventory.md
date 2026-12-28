@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**463 sites** in 93 files. The guard counts the same 463.
+**466 sites** in 94 files. The guard counts the same 466.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 380 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 383 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -708,6 +708,9 @@ the statement they set up.
 | 371e | `data-layer/features.service.ts:324` | prisma | `mapRulesFor` | item | the layer's own item id, bound; there is no organization filter in the statement: the caller's organization is applied by row-level security on `item` (RB-06) | **org-scoped** | Reads the forms linked to the layer (`data_json @> {linkedLayerId}`) to find its map questions. Nothing from the forms is returned to a caller; the answer only decides how a map answer is cleaned or whether a calculation or rename is refused. It relies on row-level security, so a role without it would also see forms of other organizations. |
 | 371f | `auth/last-admin.ts:12` | prisma | `lockOrgAdmins` | none (pg_advisory_xact_lock) | the organization id from the caller (sign-in or Admin > Users), in the lock key (`org-admins:<id>`), bound as a parameter | **system** | Takes a transaction lock so two changes in one organization (sign-ins, Admin > Users) cannot both remove the last working admin. Takes a lock and reads no table. |
 | 371g | `org-archive/archive-importer.ts:1524` | prisma | `importLayers` | item | the importing organization's id and the imported layer's own new item id, both bound; the statement filters on `org_id` itself, and row-level security on `item` applies as well (RB-06) | **org-scoped** | Reads the forms linked to the layer being imported to find its area-buffer questions, so each buffer's polygon is worked out again from its point and distance. Nothing from the forms is returned or written. |
+| 371h | `auth/provider-sign-in.ts:65` | prisma | `markChanged` | organization (UPDATE provider_sign_ins, one method's entry) | the organization id and the method name from the caller (Admin > Sign-in edit), bound as parameters | **system** | Records that a sign-in method's settings changed. One statement touches only that method's entry and never moves the changed time back, so two saves at once keep both entries. |
+| 371i | `auth/provider-sign-in.ts:81` | prisma | `forget` | organization (UPDATE provider_sign_ins, removes one method's entry) | the organization id and the method name from the caller (Admin > Sign-in remove), bound as parameters | **system** | Drops a removed method's record. One statement, changes nothing when the method has no entry. |
+| 371j | `auth/provider-sign-in.ts:101` | prisma | `noteAccepted` | organization (UPDATE provider_sign_ins, one method's entry) | the organization id from the signed-in person's token, the method name from its `idp_alias` claim, the time from its `auth_time` claim, all bound as parameters | **system** | Notes a sign-in the portal accepted through a method. The same statement checks that the sign-in is not older than the method's last change, so a test sign-in cannot undo an edit. Runs from request authentication. |
 
 ## Keeping this up to date
 
