@@ -12,6 +12,8 @@ import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
 import { ProviderOnlyService } from './provider-only.service.js';
 import { ProviderSignInService } from './provider-sign-in.js';
+import { ProviderCheckSettingsService } from './provider-check-settings.service.js';
+import { ProviderEnforcementService } from './provider-enforce.service.js';
 import { HttpProviderCheckGateway } from './provider-check.gateway.js';
 import {
   PROVIDER_CHECK_GATEWAY,
@@ -53,9 +55,11 @@ import { PrintReadCredentialService } from './print-read-credential.service.js';
     ProviderOnlyService,
     ProviderSignInService,
     ProviderCheckService,
+    ProviderCheckSettingsService,
+    ProviderEnforcementService,
     { provide: PROVIDER_CHECK_STORE, useClass: PrismaProviderCheckStore },
     { provide: PROVIDER_CHECK_GATEWAY, useClass: HttpProviderCheckGateway },
   ],
-  exports: [ProviderOnlyService, ProviderSignInService, ProviderCheckService, AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
+  exports: [ProviderOnlyService, ProviderSignInService, ProviderCheckService, ProviderCheckSettingsService, AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
 })
 export class AuthModule {}

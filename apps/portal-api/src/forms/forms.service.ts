@@ -1252,11 +1252,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           properties,
         };
         // Per-instance geometry (#336). Same shape contract as the
-        // parent path: { lat, lng } -> Point. The runtime only
-        // ships geopoint capture today; line / polygon arrive as
-        // undefined and the row inserts without a geom (which is
-        // the correct outcome for a malformed answer -- partial
-        // rows are better than dropped rows).
+        // parent path: { lat, lng } -> Point, a path -> LineString and an
+        // area -> Polygon (responseValueToGeoJson). Anything malformed
+        // arrives as undefined and the row inserts without a geom
+        // (partial rows are better than dropped rows).
         if (childGeoBinding) {
           const geometry = responseValueToGeoJson(
             instObj[childGeoBinding.questionId],
@@ -1957,6 +1956,13 @@ function formatAnswerValue(
   type: string,
   choicesRaw: unknown,
 ): string | null {
+  // Map answers read as a short phrase, never as raw coordinates (an older path saved as a list of points is an array,
+  // so this comes before the arrays below). The email is in English, so the phrase is English and metric.
+  if (value && typeof value === 'object') {
+    const phrase = mapAnswerPhrase(type, value);
+    if (phrase) return phrase;
+  }
+
   // Attachment arrays render as a compact count.
   if (Array.isArray(value)) {
     if (value.length === 0) return null;
@@ -1990,12 +1996,6 @@ function formatAnswerValue(
     } catch {
       return null;
     }
-  }
-
-  // Map answers read as a short phrase, never as raw coordinates.
-  if (value && typeof value === 'object') {
-    const phrase = mapAnswerPhrase(type, value);
-    if (phrase) return phrase;
   }
 
   // Object value (matrix, signature object, etc.) -- compact JSON.

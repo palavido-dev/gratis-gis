@@ -11,6 +11,7 @@ import {
   parseJwtAllowedAzp,
 } from './jwt-allowed-azp.js';
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
+import { ProviderEnforcementService } from './provider-enforce.service.js';
 import { ProviderOnlyService } from './provider-only.service.js';
 import { ProviderSignInService, realSignInTime } from './provider-sign-in.js';
 
@@ -26,6 +27,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     private readonly authSync: AuthSyncService,
     private readonly providerOnly: ProviderOnlyService,
+    @Optional() private readonly providerEnforce?: ProviderEnforcementService,
     @Optional() private readonly providerSignIns?: ProviderSignInService,
   ) {
     const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
@@ -78,9 +80,23 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
     // The time of the real sign-in (`auth_time`) and never the token's issue time, which moves
-    // on every refresh. A token without it proves nothing about a method.
+    // on every refresh. A token without it proves nothing about a method. Read here and nowhere else.
     const at = realSignInTime(payload);
-    // Past every check above: the portal accepted this sign-in through the method.
+    // When the provider account check is on, ask the provider whether the account is still on (see ProviderEnforcementService).
+    const auth = req.headers?.authorization;
+    const bearer = typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
+    await this.providerEnforce?.enforce({
+      userId: user.id,
+      orgId: user.orgId,
+      keycloakId: payload.sub,
+      alias: via,
+      bearer,
+      issuedAt: typeof payload.iat === 'number' ? payload.iat : undefined,
+      authTime: at ?? undefined,
+    });
+    // The guard needs to know this request already went through the provider check.
+    (req as { providerChecked?: boolean }).providerChecked = true;
+    // Past every check above, the provider check included: the portal accepted this sign-in through the method.
     void this.providerSignIns?.noteAccepted(user.orgId, via, at);
     return { ...user, signedInVia: via, signedInAt: at };
   }
@@ -91,6 +107,7 @@ export interface ProviderOnlyRequest {
   ip?: string | undefined;
   method?: string | undefined;
   path?: string | undefined;
+  headers?: Record<string, string | string[] | undefined> | undefined;
 }
 
 /**
@@ -145,10 +162,12 @@ export interface KeycloakClaims {
   org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
   /** Keycloak's token type; an access token says `Bearer`. */
   typ?: string;
+  /** When the access token was issued, in seconds. */
+  iat?: number;
+  /** When the person last really signed in (not a single sign-on renewal), in seconds. */
+  auth_time?: number;
   /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
-  /** When the person really signed in (seconds). Stays the same when a session is refreshed. */
-  auth_time?: number;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
 }

@@ -130,4 +130,110 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
       return { status: 0, body: null };
     }
   }
+
+  /**
+   * End a person's sessions in Keycloak: the browser sessions and the offline ones the phones and plugins hold, so
+   * the next refresh fails and they sign in again. The account stays on. Best effort: each step reports failure by
+   * throwing only after both were tried.
+   */
+  async endSessions(keycloakUserId: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const base = `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}`;
+    const failures: string[] = [];
+    const out = await fetch(`${base}/logout`, { method: 'POST', headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!out.ok) failures.push(`logout ${out.status}`);
+    // Offline sessions live under each client's consent; deleting it revokes that client's offline tokens.
+    const list = await fetch(`${base}/consents`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (list.ok) {
+      const rows = (await list.json()) as Array<{ clientId?: string }>;
+      for (const row of rows) {
+        if (!row.clientId) continue;
+        const del = await fetch(`${base}/consents/${encodeURIComponent(row.clientId)}`, {
+          method: 'DELETE',
+          headers,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!del.ok && del.status !== 404) failures.push(`consent ${del.status}`);
+      }
+    } else {
+      failures.push(`consents ${list.status}`);
+    }
+    if (failures.length > 0) throw new Error(`Could not end every session: ${failures.join(', ')}`);
+  }
+
+  /** Turn the Keycloak account off (read, then write back with enabled false, so nothing else is cleared). */
+  async disableUser(keycloakUserId: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}`;
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!got.ok) throw new Error(`Keycloak user read ${got.status}`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...rep, enabled: false }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!put.ok) throw new Error(`Keycloak user disable ${put.status}`);
+  }
+
+  /**
+   * Make a sign-in method able to be checked: Keycloak stores the provider's tokens, the method asks for
+   * offline_access, and everyone may read their own stored token (the broker read-token role is added to the
+   * realm's default role by the deploy step; this only checks that it is there, and refuses if it is not).
+   */
+  async prepareProvider(alias: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const admin = `${this.base}/admin/realms/${this.realm}`;
+    const url = `${admin}/identity-provider/instances/${encodeURIComponent(alias)}`;
+    await this.assertReadTokenRole(admin, headers);
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!got.ok) throw new Error(`sign-in method read ${got.status}`);
+    const rep = (await got.json()) as { config?: Record<string, string>; [k: string]: unknown };
+    const scopes = (rep.config?.defaultScope ?? 'openid email profile').split(/\s+/).filter(Boolean);
+    if (!scopes.includes('offline_access')) scopes.push('offline_access');
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        ...rep,
+        storeToken: true,
+        addReadTokenRoleOnCreate: true,
+        config: { ...(rep.config ?? {}), defaultScope: scopes.join(' ') },
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!put.ok) throw new Error(`sign-in method update ${put.status}`);
+  }
+
+  /**
+   * The broker read-token role must already be part of the realm's default role. The portal's own account cannot
+   * give it (it has no manage-clients right on purpose), so the deploy step does (reconcile-sign-in.py). Without
+   * the role nobody can read their stored token, so refuse to switch the check on rather than fail silently.
+   */
+  private async assertReadTokenRole(admin: string, headers: Record<string, string>): Promise<void> {
+    const missing = new Error('the sign-in role is not set up yet. Run the deploy script once, then try again');
+    const clients = await fetch(`${admin}/clients?clientId=broker`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const broker = clients.ok ? ((await clients.json()) as Array<{ id: string }>)[0] : undefined;
+    if (!broker) throw new Error('broker client not found');
+    const roleRes = await fetch(`${admin}/clients/${broker.id}/roles/read-token`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!roleRes.ok) throw new Error(`read-token role ${roleRes.status}`);
+    const role = (await roleRes.json()) as { id?: string };
+    // The realm's own default role is the one every person holds, whatever it is called (the production template
+    // names a role "viewer").
+    const realmRes = await fetch(admin, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!realmRes.ok) throw new Error(`realm read ${realmRes.status}`);
+    const defaultRole = ((await realmRes.json()) as { defaultRole?: { id?: string } }).defaultRole?.id;
+    if (typeof defaultRole !== 'string' || defaultRole === '') throw new Error('the realm has no default role');
+    const comps = await fetch(`${admin}/roles-by-id/${encodeURIComponent(defaultRole)}/composites`, {
+      headers,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!comps.ok) throw new Error(`default role read ${comps.status}`);
+    const rows = (await comps.json()) as Array<{ id?: string }>;
+    if (!role.id || !rows.some((r) => r.id === role.id)) throw missing;
+  }
 }
