@@ -422,6 +422,8 @@ class FieldApplication : Application() {
         clearSessionCaches()
         // Saved utility network copies are downloaded data of the account too.
         networks.removeAllFor(marker.scope.userId, marker.scope.portal)
+        // Paths and areas drawn or walked for the account are its data too.
+        org.gratisgis.field.ui.formcapture.ShapeDraftFile.removeOwned(File(filesDir, "shape-drafts"), "${marker.scope.userId}@${marker.scope.portal}")
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
         org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
         org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
@@ -559,7 +561,11 @@ class FieldApplication : Application() {
     // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
     // the person signed out or the session was found dead.
     appScope.launch {
-      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect {
+        clearSessionCaches()
+        // Whatever ended the session (a sign-out, an expiry, a managed change), a walk stops with it.
+        org.gratisgis.field.feature.capture.ShapeWalker.stopAll()
+      }
     }
     // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
     // walking a line); someone else signing in does, and the track is saved under the person who made it.

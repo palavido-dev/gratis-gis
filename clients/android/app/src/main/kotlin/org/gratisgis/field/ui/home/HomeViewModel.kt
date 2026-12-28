@@ -614,6 +614,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun signOut() {
     app.endTrackRecording()
+    // A walk of a path or area ends too, even with the phone locked: nothing more is recorded for the person who left.
+    org.gratisgis.field.feature.capture.ShapeWalker.stopAll()
     app.auth.signOut()
     app.clearSessionCaches()
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()

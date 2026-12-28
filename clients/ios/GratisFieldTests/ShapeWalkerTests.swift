@@ -91,4 +91,38 @@ final class ShapeWalkerTests: XCTestCase {
         XCTAssertTrue(walker.state.noFix)
         XCTAssertEqual(starts, 0)
     }
+
+    func testSigningOutEndsEveryWalkAndGivesBackTheReceiver() async {
+        let source = WalkSource()
+        var held = 0, released = 0
+        let walker = ShapeWalker(source: source, startKeepAlive: { true }, stopKeepAlive: {},
+                                 acquire: { held += 1; return { released += 1 } }, requiredAccuracyM: { nil }, onPoints: { _, _ in })
+        source.send(fix(33))
+        walker.start(key: "path", current: [])
+        await settle()
+        XCTAssertEqual(held, 1, "the walk keeps its own claim on the receiver")
+        ShapeWalker.stopAll()
+        XCTAssertFalse(walker.state.running)
+        XCTAssertEqual(released, 1)
+    }
+
+    func testAReceiverThatGoesQuietIsSaidSoInsteadOfStillRecording() async throws {
+        let source = WalkSource()
+        let walker = ShapeWalker(source: source, startKeepAlive: { true }, stopKeepAlive: {}, requiredAccuracyM: { nil }, onPoints: { _, _ in })
+        walker.start(key: "path", current: [])
+        XCTAssertFalse(walker.state.noFix)
+        try await Task.sleep(nanoseconds: 1_600_000_000)
+        XCTAssertTrue(walker.state.noFix, "no fix has ever arrived")
+        walker.stop()
+    }
+
+    func testStartingAWalkTellsTheFormSoItCanKeepItsDraft() async {
+        let source = WalkSource()
+        var told: [String] = []
+        let walker = ShapeWalker(source: source, startKeepAlive: { true }, stopKeepAlive: {}, onStarted: { told.append($0) },
+                                 requiredAccuracyM: { nil }, onPoints: { _, _ in })
+        walker.start(key: "path", current: [])
+        XCTAssertEqual(told, ["path"])
+        walker.stop()
+    }
 }

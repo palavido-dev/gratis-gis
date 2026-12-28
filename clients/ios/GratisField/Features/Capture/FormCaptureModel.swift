@@ -565,8 +565,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     @Published private(set) var shapeDrafts: [String: [LatLon]] = [:]
 
     func holdShapeDraft(_ path: String, _ vertices: [LatLon]?) {
+        let first = shapeDrafts.isEmpty
         if let vertices { shapeDrafts[path] = vertices } else { shapeDrafts.removeValue(forKey: path) }
         scheduleShapeSave()
+        // A new record with nothing else in it yet still needs its draft, or the points have nothing to come back to.
+        if first, vertices != nil { Task { await persist() } }
     }
 
     /// Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open.
@@ -582,6 +585,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             source: location,
             startKeepAlive: { [weak location] in location?.startKeepAlive(owner: "shape") ?? false },
             stopKeepAlive: { [weak location] in location?.stopKeepAlive(owner: "shape") },
+            // The map lets go of the receiver when the app leaves the front; the walk keeps its own claim for as long as it runs.
+            acquire: { [weak location] in
+                guard let location else { return {} }
+                let hold = location.hold()
+                let fast = location.requestFastUpdates()
+                return { hold.release(); fast.release() }
+            },
+            onStarted: { [weak self] _ in Task { await self?.persist() } },
             requiredAccuracyM: { [weak self] in
                 guard let self else { return nil }
                 let collectionM = GpsRequirement.requiredM(dataJson: self.setup.collection.dataJson)
@@ -742,7 +753,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
         // the work. Only a draft with neither is not.
-        if snap.response.isEmpty && setup.geometry == nil {
+        if snap.response.isEmpty && setup.geometry == nil && shapeDrafts.isEmpty {
             do { try await db.deleteDraft(id: setup.featureId); return true } catch { message = error.localizedDescription; return false }
         }
         let row = DraftRecord(

@@ -135,7 +135,7 @@ class FormCaptureViewModel(
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
   /** Paths and areas being drawn (see [ShapeDraftStore]). */
-  override val shapeDrafts = ShapeDraftStore(viewModelScope)
+  override val shapeDrafts = ShapeDraftStore(viewModelScope) { viewModelScope.launch { persist() } }
 
   /** Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open. */
   override val shapeWalker = org.gratisgis.field.feature.capture.ShapeWalker(
@@ -144,6 +144,7 @@ class FormCaptureViewModel(
     keepAlive = walkKeepAlive(getApplication()),
     requiredAccuracyM = { runCatching { gpsRequiredM(app.engine.await()) }.getOrNull() },
     policy = { walkPolicy(app) },
+    onStarted = { viewModelScope.launch { persist() } },
     onPoints = { key, points -> shapeDrafts.hold(key, points) },
   )
 
@@ -921,7 +922,7 @@ class FormCaptureViewModel(
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
       // neither is not. Held photos count too: the draft is how they are found again.
-      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
+      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty() && shapeDrafts.keys.value.isEmpty()) {
         app.db.drafts().delete(id)
         return
       }

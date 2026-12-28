@@ -56,7 +56,11 @@ data class ShapeHere(val lat: Double, val lon: Double, val accuracyM: Double?, v
  * With a [file] attached the points are also saved as they come (at most every few seconds, and at once on [flush]), so a
  * walk survives the app being killed: the form opened again offers "Continue drawing".
  */
-class ShapeDraftStore(private val scope: CoroutineScope? = null) {
+class ShapeDraftStore(
+  private val scope: CoroutineScope? = null,
+  /** Told when the first drawing is kept, so a new record with nothing else in it yet can write its draft. */
+  private val onFirstDraft: () -> Unit = {},
+) {
   private val held = HashMap<String, List<LatLon>>()
   private val _keys = MutableStateFlow<Set<String>>(emptySet())
   val keys: StateFlow<Set<String>> get() = _keys
@@ -71,9 +75,11 @@ class ShapeDraftStore(private val scope: CoroutineScope? = null) {
   fun get(questionKey: String): List<LatLon>? = held[questionKey]
 
   fun hold(questionKey: String, vertices: List<LatLon>?) {
+    val first = held.isEmpty()
     if (vertices == null) held.remove(questionKey) else held[questionKey] = vertices
     publish()
     save()
+    if (first && vertices != null) onFirstDraft()
   }
 
   fun clear() = discard()
@@ -183,8 +189,17 @@ class ShapeDraftFile(private val file: File, private val owner: () -> String?) {
     file.delete()
   }
 
+  /** The owner of the saved drawings in [file], or null when it is not readable. */
+  private fun ownerOf(): String? =
+    runCatching { ((Json.parseToJsonElement(file.readText()) as? JsonObject)?.get("owner") as? JsonPrimitive)?.contentOrNull }.getOrNull()
+
   companion object {
     private const val KEEP_DAYS = 30L
+
+    /** Removes every saved drawing in [dir] that belongs to [owner] (the account's data is cleared from the phone). */
+    fun removeOwned(dir: File, owner: String) {
+      dir.listFiles()?.forEach { f -> if (ShapeDraftFile(f) { owner }.ownerOf() == owner) f.delete() }
+    }
 
     /** The file for [scopeId] under [dir]; names that are not safe are made so. Files left by forms that were never finished are pruned. */
     fun forScope(dir: File, scopeId: String, owner: () -> String?): ShapeDraftFile {
@@ -200,9 +215,9 @@ class ShapeDraftFile(private val file: File, private val owner: () -> String?) {
 /** Keeps a walk going with the screen off: the same foreground service streaming capture uses. */
 fun walkKeepAlive(app: android.app.Application): org.gratisgis.field.feature.capture.StreamKeepAlive =
   object : org.gratisgis.field.feature.capture.StreamKeepAlive {
-    override fun start(): Boolean = org.gratisgis.field.device.gnss.StreamKeepAliveHost.start(app)
+    override fun start(): Boolean = org.gratisgis.field.device.gnss.StreamKeepAliveHost.start(app, "shape")
 
-    override fun stop() = org.gratisgis.field.device.gnss.StreamKeepAliveHost.stop(app)
+    override fun stop() = org.gratisgis.field.device.gnss.StreamKeepAliveHost.stop(app, "shape")
   }
 
 /** The spacing the person chose for streaming capture, else the default; a walk follows it. */
