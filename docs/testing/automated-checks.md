@@ -22,6 +22,7 @@ says nothing about anything the checks do not cover (see [not-tested.md](not-tes
 | CI, "External database certificate checks" | `verify-full` and `require` certificate behaviour with psql, Node, JDBC and Prisma against a private authority |
 | CI, "Backup and password recovery scripts", "Keycloak reset and maintenance gate" | Recovery scripts, and against a real Keycloak: password reset, provider group claims, provider-only sign-in, the text a disabled user gets, the portal account and the install step that adds sign-in claims |
 | CI, "Playwright UX journeys", "Playwright hosted-mode journeys" | Browser journeys through the web app; the second runs them with each organization at its own address |
+| CI, "NAS compose config", "Fresh-clone pnpm dev" | The Compose files render, and a fresh checkout starts in development mode |
 | CI, "DuckDB spatial under the page policy" | Checks that analysis in the browser still works under the page's content security policy |
 | CI, upgrade script tests (`infra/lib-upgrade.test.sh`, `infra/upgrade-external.test.sh`) | The upgrade script's safety copy, check and rollback logic, including for an external database |
 | Security, "pnpm audit" | Known vulnerabilities in dependencies |
@@ -42,7 +43,7 @@ says nothing about anything the checks do not cover (see [not-tested.md](not-tes
 | File backup (`files-backup.yml`) | File copy scripts | ShellCheck and shell tests, and copy and restore against Azurite |
 | CI, "Android client", "Android emulator", "Android release smoke" | Android client files change | Android unit tests, an emulator run and a release build smoke test |
 | CI, "Unit tests on a simulator" (`ios-spike.yml`) | iPhone app files change | The iPhone app's unit tests on a macOS simulator |
-| CI, "NAS compose config", "NAS compose boot" | Compose or NAS files change | The Compose files render, and a stack boots on them |
+| CI, "NAS compose boot" | NAS files change | A stack boots on the NAS Compose files |
 | CI, "Python client", "Point-cloud worker unit tests" | Those packages change | Their unit tests |
 | Postgres image (`postgres-image.yml`) | `infra/postgres/**` | Builds the database image |
 
