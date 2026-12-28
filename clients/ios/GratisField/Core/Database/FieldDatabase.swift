@@ -8,10 +8,6 @@ import GRDB
 final class FieldDatabase {
     let queue: DatabaseQueue
 
-    /// Goes up every time a transaction commits a write to the feature table, so anything built from the rows (the pick
-    /// list's search index) knows it is out of date, whoever made the write. Android `FeatureWrites`.
-    let featureWrites = FeatureWriteCounter()
-
     /// A file at `path`, or an in-memory database when `path` is nil (tests).
     init(path: String? = nil) throws {
         var config = Configuration()
@@ -22,7 +18,6 @@ final class FieldDatabase {
             queue = try DatabaseQueue(configuration: config)
         }
         try Self.migrator.migrate(queue)
-        queue.add(transactionObserver: featureWrites)
     }
 
     /// The app's database: `Application Support/GratisGIS/field.sqlite`, excluded from iCloud backup
@@ -253,6 +248,17 @@ final class FieldDatabase {
                 t.column("source", .text).notNull()
             }
             try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
+        }
+        // A count of writes per layer, kept by triggers so it goes up for every write whoever makes it and never for a write
+        // to another layer: the pick list's search index is current only while its layer's count has not moved.
+        m.registerMigration("v11-feature-writes") { db in
+            try db.execute(sql: "CREATE TABLE feature_writes (collectionId TEXT NOT NULL, dataLayerId TEXT NOT NULL, layerKey TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (collectionId, dataLayerId, layerKey))")
+            for (event, rows) in [("INSERT", ["NEW"]), ("UPDATE", ["NEW", "OLD"]), ("DELETE", ["OLD"])] {
+                let body = rows.map { r in
+                    "INSERT OR IGNORE INTO feature_writes (collectionId, dataLayerId, layerKey, n) VALUES (\(r).collectionId, \(r).dataLayerId, \(r).layerKey, 0); UPDATE feature_writes SET n = n + 1 WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey;"
+                }.joined(separator: " ")
+                try db.execute(sql: "CREATE TRIGGER feature_writes_\(event.lowercased()) AFTER \(event) ON feature BEGIN \(body) END")
+            }
         }
         return m
     }
@@ -556,6 +562,14 @@ final class FieldDatabase {
             try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                      && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
         }
+    }
+
+    /// How many writes this layer's rows have had (it only goes up). Android `FeatureWrites.of`.
+    func featureWrites(collectionId: String, dataLayerId: String, layerKey: String) async -> Int64 {
+        (try? await queue.read { db in
+            try Int64.fetchOne(db, sql: "SELECT n FROM feature_writes WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
+                               arguments: [collectionId, dataLayerId, layerKey])
+        }).flatMap { $0 } ?? 0
     }
 
     /// Whether a layer holds any row (reads no JSON). Android `hasRows`.
@@ -1327,20 +1341,3 @@ extension FieldDatabase {
     }
 }
 
-
-/// Counts committed writes to the `feature` table (insert, update or delete, by any code).
-final class FeatureWriteCounter: TransactionObserver {
-    private let lock = NSLock()
-    private var count: Int64 = 0
-    private var touched = false
-
-    var value: Int64 { lock.lock(); defer { lock.unlock() }; return count }
-
-    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { eventKind.tableName == "feature" }
-    func databaseDidChange(with event: DatabaseEvent) { lock.lock(); touched = true; lock.unlock() }
-    func databaseDidCommit(_ db: Database) {
-        lock.lock(); defer { lock.unlock() }
-        if touched { count += 1; touched = false }
-    }
-    func databaseDidRollback(_ db: Database) { lock.lock(); touched = false; lock.unlock() }
-}

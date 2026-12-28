@@ -28,14 +28,14 @@ class FeatureWritesTest {
   @After
   fun close() = db.close()
 
-  private fun row(json: String) = FeatureEntity("c1", "dl1", "points", "f1", json, "2026-12-05T04:30:00Z")
+  private fun row(json: String, layer: String = "points") = FeatureEntity("c1", "dl1", layer, "f1", json, "2026-12-05T04:30:00Z")
 
   /** The count moves a moment after a write (the table is watched asynchronously). */
   private suspend fun settled(): Long {
-    var last = FeatureWrites.of(db)
+    var last = FeatureWrites.of(db, "c1", "dl1", "points")
     repeat(20) {
       delay(50)
-      val now = FeatureWrites.of(db)
+      val now = FeatureWrites.of(db, "c1", "dl1", "points")
       if (now == last) return now
       last = now
     }
@@ -44,7 +44,7 @@ class FeatureWritesTest {
 
   @Test
   fun anEditThatKeepsTheSameLengthStillMovesTheCount() = runBlocking {
-    FeatureWrites.of(db)
+    FeatureWrites.of(db, "c1", "dl1", "points")
     db.features().insertAll(listOf(row("""{"properties":{"name":"Elm"}}""")))
     val first = settled()
     assertTrue(first > 0)
@@ -57,10 +57,21 @@ class FeatureWritesTest {
 
   @Test
   fun aClearMovesItToo() = runBlocking {
-    FeatureWrites.of(db)
+    FeatureWrites.of(db, "c1", "dl1", "points")
     db.features().insertAll(listOf(row("{}")))
     val before = settled()
     db.features().deleteForCollection("c1")
     assertTrue(settled() > before)
+  }
+
+  @Test
+  fun aWriteToAnotherLayerLeavesThisLayersCountAlone() = runBlocking {
+    val before = FeatureWrites.of(db, "c1", "dl1", "points")
+    db.features().insertAll(listOf(row("{}", layer = "lines")))
+    db.features().insertAll(listOf(row("{}", layer = "lines")))
+    assertEquals(before, FeatureWrites.of(db, "c1", "dl1", "points"))
+    assertTrue(FeatureWrites.of(db, "c1", "dl1", "lines") > 0)
+    db.features().insertAll(listOf(row("{}")))
+    assertTrue(FeatureWrites.of(db, "c1", "dl1", "points") > before)
   }
 }

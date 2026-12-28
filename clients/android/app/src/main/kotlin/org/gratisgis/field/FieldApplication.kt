@@ -191,10 +191,10 @@ class FieldApplication : Application() {
   var portal: PortalClient? = null
     private set
 
-  /** A search index of a big layer is megabytes: when memory runs low it is let go and read again when next needed. */
+  /** A search index of a big layer is megabytes: it is let go only when the app is in the background and memory is low (taking a photo or leaving a screen keeps it), and read again when next needed. */
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
-    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
+    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
   }
 
   override fun onCreate() {

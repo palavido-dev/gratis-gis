@@ -465,8 +465,9 @@ class MapRepository(
     PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), db.features().hasRows(collectionId, dataLayerId, layer.layerKey))
   }
 
-  /** Goes up every time any row of the feature table is written (an edit, a sync, a clear), so a search index knows it is out of date. */
-  fun featureWrites(): Long = org.gratisgis.field.core.database.FeatureWrites.of(db)
+  /** Goes up every time a row of this layer is written (an edit, a sync, a clear), so a search index knows it is out of date. */
+  fun featureWrites(collectionId: String, dataLayerId: String, layerKey: String): Long =
+    org.gratisgis.field.core.database.FeatureWrites.of(db, collectionId, dataLayerId, layerKey)
 
   /** Who the signed-in person is, for keeping what is built from their copy apart from another account's. */
   fun accountKey(): String = scope()?.let { "${it.userId}|${it.portal}" } ?: "-"

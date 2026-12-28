@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.capture
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -71,49 +74,66 @@ object PickSource {
   private var clock = 0L
 
   /** True while the index of this layer is being read, so the screen can say it is getting ready. */
-  fun isBuilding(maps: MapRepository, collectionId: String, itemId: String, layerKey: String, account: String): Boolean = synchronized(built) {
-    built["$account|$collectionId|$itemId|$layerKey"]?.let { it.writes == maps.featureWrites() && !it.index.isCompleted } == true
+  fun isBuilding(maps: MapRepository, collectionId: String, itemId: String, layerKey: String): Boolean = synchronized(built) {
+    built["${maps.accountKey()}|$collectionId|$itemId|$layerKey"]?.index?.isCompleted == false
   }
 
   /**
-   * The index of a kept layer: read once, a page of rows at a time, off the main thread, and kept until a write to the feature
-   * table (any write, counted by the table itself) makes it out of date. It is built on its own scope, so a search that is
-   * typed over, or a screen left with Back, does not throw the work away or wait for it.
+   * The index of a kept layer: read once, a page of rows at a time, off the main thread, and kept until a write to THIS
+   * layer (counted by triggers, so a sync or a send on another layer does not matter) makes it out of date. A write that
+   * comes while the index is being built does not restart the build: the build finishes, then one refresh follows. The build
+   * runs on its own scope, so a search typed over, or a screen left with Back, neither throws the work away nor waits for it.
    */
   private suspend fun indexOf(maps: MapRepository, collectionId: String, itemId: String, layer: MapRepository.PickLayer): PickIndex {
     val key = "${maps.accountKey()}|$collectionId|$itemId|${layer.layerKey}"
-    val writes = maps.featureWrites()
+    val writes = withContext(Dispatchers.IO) { maps.featureWrites(collectionId, itemId, layer.layerKey) }
     val current = synchronized(built) {
       var have = built[key]
-      if (have == null || have.writes != writes) {
+      // Out of date, and nothing is being built for it now: start one build, and only one.
+      if (have == null || (have.writes != writes && have.index.isCompleted)) {
         have?.index?.cancel()
         have = Built(
           writes,
-          builder.async {
-            val b = PickIndex.Builder(layer.order)
-            var after = ""
-            while (true) {
-              val rows = maps.pickPage(collectionId, itemId, layer.layerKey, after, PAGE)
-              if (rows.isEmpty()) break
-              for ((id, text) in rows) b.add(id, text)
-              after = rows.last().first
-            }
-            b.build()
-          },
+          builder.async { buildIndex(maps, collectionId, itemId, layer) },
           0,
         )
         built[key] = have
       }
       have.used = ++clock
-      // Keep the most recently used few; the rest are let go.
-      while (built.size > KEEP) built.entries.minByOrNull { it.value.used }?.let { built.remove(it.key) } ?: break
+      // Keep the most recently used few; the rest are let go, and a build of one that is pushed out is stopped.
+      while (built.size > KEEP) {
+        val oldest = built.entries.minByOrNull { it.value.used } ?: break
+        oldest.value.index.cancel()
+        built.remove(oldest.key)
+      }
       have
     }
-    return current.index.await()
+    return try {
+      current.index.await()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      // Pushed out of the cache while this search waited: if this search itself is still wanted, read the layer for it directly.
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      buildIndex(maps, collectionId, itemId, layer)
+    }
+  }
+
+  private suspend fun buildIndex(maps: MapRepository, collectionId: String, itemId: String, layer: MapRepository.PickLayer): PickIndex {
+    val b = PickIndex.Builder(layer.order)
+    var after = ""
+    while (true) {
+      val rows = maps.pickPage(collectionId, itemId, layer.layerKey, after, PAGE)
+      if (rows.isEmpty()) break
+      for ((id, text) in rows) b.add(id, text)
+      after = rows.last().first
+    }
+    return b.build()
   }
 
   /** Forgets every index built (when the phone's copies are cleared). */
-  fun forgetIndexes() = synchronized(built) { built.clear() }
+  fun forgetIndexes() = synchronized(built) {
+    built.values.forEach { it.index.cancel() }
+    built.clear()
+  }
 
   /** The name of the feature a stored answer points to, or null when this person cannot read it (or it is gone). */
   suspend fun nameOf(maps: MapRepository, collectionId: String, pick: PickAnswer.Pick, online: Boolean): String? {

@@ -69,7 +69,53 @@ final class PickIndexTests: XCTestCase {
         let cache = PickIndexCache()
         _ = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
         await cache.forget()
-        let building = await cache.isBuilding(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        let building = await cache.isBuilding(account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
         XCTAssertFalse(building)
+    }
+
+    private func rows(_ layer: String, _ range: Range<Int>) -> [FeatureRecord] {
+        range.map { i in
+            FeatureRecord(collectionId: "c1", dataLayerId: layer == "points" ? "dl1" : "dl2", layerKey: layer, globalId: String(format: "id-%05d", i),
+                          featureJson: #"{"type":"Feature","geometry":null,"properties":{"name":"Site \#(i)"}}"#, cachedAt: "2026-12-05T04:30:00Z")
+        }
+    }
+
+    func testAWriteToAnotherLayerReusesTheIndex() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures(rows("points", 0..<5))
+        let cache = PickIndexCache()
+        let first = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        XCTAssertEqual(first.count, 5)
+        let before = await db.featureWrites(collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        // Another layer is written, and this layer's rows are changed behind the index's back with the count put back:
+        // the list still shows what the first build saw, so the build was reused.
+        try await db.queue.write { d in
+            try d.execute(sql: "UPDATE feature SET featureJson = replace(featureJson, 'Site', 'Plot') WHERE layerKey = 'points'")
+            try d.execute(sql: "UPDATE feature_writes SET n = ? WHERE layerKey = 'points'", arguments: [before])
+        }
+        try await db.insertFeatures(rows("other", 0..<3))
+        let second = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        XCTAssertTrue(second.query("", near: nil).allSatisfy { $0.name.hasPrefix("Site") })
+    }
+
+    func testWritesThatKeepComingDuringABuildStillEndWithACompleteList() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures(rows("points", 0..<2000))
+        let cache = PickIndexCache()
+        async let during = cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        for i in 2000..<2040 { try await db.insertFeatures(rows("points", i..<(i + 1))) }
+        _ = await during
+        let final = await cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        XCTAssertEqual(final.count, 2040)
+    }
+
+    func testABuildThatIsCancelledNeverHandsBackAPartialList() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures(rows("points", 0..<1500))
+        let cache = PickIndexCache()
+        async let waiting = cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
+        await cache.forget()
+        let got = await waiting
+        XCTAssertEqual(got.count, 1500)
     }
 }

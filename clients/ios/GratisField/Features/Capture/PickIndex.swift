@@ -76,16 +76,17 @@ struct PickIndex {
     }
 }
 
-/// The indexes built for kept layers: each is read once and kept until a write to the feature table (counted by the table
-/// itself, so even an edit that keeps a value the same length is seen). At most `keep` layers are held, the ones used last;
-/// all are let go on a memory warning and on sign-out. A build runs as its own detached task, so a search that is typed over,
-/// or a screen left with Back, does not throw the work away or wait for it.
+/// The indexes built for kept layers: each is read once and kept until a write to THAT layer (counted by triggers, so a
+/// sync or a send on another layer does not matter, and an edit that keeps a value the same length is seen). A write that
+/// comes while the index is being built does not restart the build: it finishes, then one refresh follows. At most `keep`
+/// layers are held, the ones used last; all are let go on a memory warning and on sign-out. A build runs as its own
+/// detached task, so a search that is typed over, or a screen left with Back, neither throws the work away nor waits for it.
 actor PickIndexCache {
     static let shared = PickIndexCache()
     private struct Entry {
         let writes: Int64
         let order: [String]
-        let task: Task<PickIndex, Never>
+        let task: Task<PickIndex?, Never>
         var used: Int
         var done = false
     }
@@ -102,41 +103,50 @@ actor PickIndexCache {
     }
 
     /// True while this layer's index is being read, so the screen can say it is getting ready.
-    func isBuilding(db: FieldDatabase, account: String, collectionId: String, dataLayerId: String, layerKey: String) -> Bool {
+    func isBuilding(account: String, collectionId: String, dataLayerId: String, layerKey: String) -> Bool {
         guard let e = entries["\(account)|\(collectionId)|\(dataLayerId)|\(layerKey)"] else { return false }
-        return e.writes == db.featureWrites.value && !e.done
+        return !e.done
     }
 
     func index(db: FieldDatabase, account: String, collectionId: String, dataLayerId: String, layerKey: String, order: [String]) async -> PickIndex {
         let key = "\(account)|\(collectionId)|\(dataLayerId)|\(layerKey)"
-        let writes = db.featureWrites.value
+        let writes = await db.featureWrites(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey)
         clock += 1
-        if var have = entries[key], have.writes == writes, have.order == order {
-            have.used = clock
-            entries[key] = have
-            let built = await have.task.value
-            if entries[key]?.writes == writes { entries[key]?.done = true }
-            return built
-        }
-        entries[key]?.task.cancel()
-        let task = Task.detached(priority: .userInitiated) { () -> PickIndex in
-            var built = PickIndex()
-            var after = ""
-            while !Task.isCancelled {
-                guard let rows = try? await db.featurePage(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, after: after, limit: Self.pageSize),
-                      let last = rows.last else { break }
-                for row in rows { built.add(id: row.globalId, featureText: row.featureJson, order: order) }
-                after = last.globalId
+        var entry = entries[key]
+        // Out of date (or never built), and nothing is being built for it now: start one build, and only one.
+        if entry == nil || ((entry!.writes != writes || entry!.order != order) && entry!.done) {
+            entry?.task.cancel()
+            let task = Task.detached(priority: .userInitiated) { () -> PickIndex? in
+                await Self.build(db: db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, order: order)
             }
-            return built
+            entry = Entry(writes: writes, order: order, task: task, used: clock)
         }
-        entries[key] = Entry(writes: writes, order: order, task: task, used: clock)
+        entry!.used = clock
+        entries[key] = entry
         while entries.count > Self.keep, let oldest = entries.min(by: { $0.value.used < $1.value.used })?.key {
             entries[oldest]?.task.cancel()
             entries[oldest] = nil
         }
+        let task = entry!.task
         let built = await task.value
-        if entries[key]?.writes == writes { entries[key]?.done = true }
+        if entries[key]?.task == task { entries[key]?.done = true }
+        // A build that was stopped (pushed out of the cache, or the account left) never hands back a partial list: read the
+        // layer for this search directly.
+        if let built { return built }
+        return await Self.build(db: db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, order: order, cancellable: false) ?? PickIndex()
+    }
+
+    /// The layer read a page at a time; nil when the build was cancelled before it was whole.
+    private static func build(db: FieldDatabase, collectionId: String, dataLayerId: String, layerKey: String, order: [String], cancellable: Bool = true) async -> PickIndex? {
+        var built = PickIndex()
+        var after = ""
+        while true {
+            if cancellable && Task.isCancelled { return nil }
+            guard let rows = try? await db.featurePage(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, after: after, limit: pageSize),
+                  let last = rows.last else { break }
+            for row in rows { built.add(id: row.globalId, featureText: row.featureJson, order: order) }
+            after = last.globalId
+        }
         return built
     }
 
