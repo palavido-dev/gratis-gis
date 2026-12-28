@@ -23,6 +23,12 @@ data class AccessCheck(
   /** The next page of the read, and the snapshot time it is pinned to. Null before the first page. */
   val cursor: String? = null,
   val at: String? = null,
+  /**
+   * The layer's change cursor as of when the read started. The read shows the layer as of then, so when it completes the
+   * layer's cursor goes back to here and the next sync replays whatever changed since (a delete, an edit), however long
+   * the read took across syncs.
+   */
+  val version: Long? = null,
 ) {
   companion object {
     private const val PREFIX = "accesscheck:"

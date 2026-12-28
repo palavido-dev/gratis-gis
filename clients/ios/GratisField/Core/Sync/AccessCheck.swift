@@ -14,6 +14,9 @@ struct AccessCheck: Codable, Equatable {
     /// The next page of the read, and the snapshot time it is pinned to. Nil before the first page.
     var cursor: String?
     var at: String?
+    /// The layer's change cursor as of when the read started. The read shows the layer as of then, so when it completes the
+    /// layer's cursor goes back to here and the next sync replays whatever changed since (a delete, an edit).
+    var version: Int64?
 
     static let prefix = "accesscheck:"
     static func prefix(_ collectionId: String) -> String { prefix + collectionId + ":" }

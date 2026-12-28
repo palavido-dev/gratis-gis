@@ -533,7 +533,23 @@ class OfflineDownloader(
       var seenKey: String? = w.layerKey
       var seenLabel: String? = before?.label?.takeIf { it.isNotBlank() }
       try {
-        val item = portal.getItem(w.dataLayerId)
+        val item = try {
+          portal.getItem(w.dataLayerId)
+        } catch (t: Throwable) {
+          rethrowIfCancelled()
+          // The item lookup carries no code of its own (it must not tell "no such item" from "not yours"). A refusal there
+          // asks the layer read of the kept sublayer, which does: only its code removes the rows.
+          val key = before?.layerKey ?: w.layerKey
+          if (key != null && ((t is PortalError.Auth && t.status == 403) || t is PortalError.NotFound)) {
+            try {
+              portal.getLayerDelta(w.dataLayerId, key, since = 0, limit = 1, access = true)
+            } catch (probe: Throwable) {
+              rethrowIfCancelled()
+              if (OfflineDownloadRules.noLongerReadable(probe)) throw probe
+            }
+          }
+          throw t
+        }
         val sublayers = item.data?.takeIf { it["version"]?.jsonPrimitive?.intOrNull == 3 }?.get("layers") as? JsonArray
         val sub = (
           if (w.layerKey != null) sublayers?.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == w.layerKey }
@@ -941,8 +957,9 @@ class OfflineDownloader(
   private suspend fun accessCheck(collectionId: String, layer: LayerEntity, bbox: Box?, now: String): LayerEntity {
     var state = AccessCheck.load(db, collectionId, layer.dataLayerId, layer.layerKey)
     if (state == null) {
-      val fingerprint = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey, access = true)?.accessFingerprint ?: return layer
-      state = AccessCheck(fingerprint, OfflineDownloadRules.fullPullStamp(Instant.now(), now))
+      val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey, access = true)
+      val fingerprint = head?.accessFingerprint ?: return layer
+      state = AccessCheck(fingerprint, OfflineDownloadRules.fullPullStamp(Instant.now(), now), version = head.syncVersion)
       AccessCheck.save(db, collectionId, layer.dataLayerId, layer.layerKey, state, now)
     }
     var cursor = state.cursor
@@ -987,7 +1004,9 @@ class OfflineDownloader(
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, state.stamp, state.stamp)
     AccessCheck.clear(db, collectionId, layer.dataLayerId, layer.layerKey)
-    return layer.copy(syncClipFingerprint = state.fingerprint)
+    // The cursor goes back to where the read started, so the next sync replays what changed since.
+    val rewound = listOfNotNull(layer.syncVersion, state.version).minOrNull()
+    return layer.copy(syncClipFingerprint = state.fingerprint, syncVersion = rewound)
   }
 
   /**

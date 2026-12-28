@@ -389,7 +389,28 @@ final class OfflineDownloader {
             var seenKey: String? = w.layerKey
             var seenLabel: String? = before.flatMap { $0.label.isEmpty ? nil : $0.label }
             do {
-                let item = try await api.getItem(id: w.dataLayerId)
+                let item: ItemSummary
+                do {
+                    item = try await api.getItem(id: w.dataLayerId)
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
+                    // The item lookup carries no code of its own (it must not tell "no such item" from "not yours"). A refusal
+                    // there asks the layer read of the kept sublayer, which does: only its code removes the rows.
+                    var refused = false
+                    switch error as? PortalError {
+                    case .auth(let status, _, _)?: refused = status == 403
+                    case .notFound?: refused = true
+                    default: break
+                    }
+                    if refused, let key = before?.layerKey ?? w.layerKey {
+                        do { _ = try await api.layerDeltaWithAccess(dataLayerId: w.dataLayerId, layerKey: key, since: 0, limit: 1, after: nil, bbox: nil) }
+                        catch {
+                            if Task.isCancelled { throw CancellationError() }
+                            if DownloadRules.noLongerReadable(error) { throw error }
+                        }
+                    }
+                    throw error
+                }
                 let subs = item.data.flatMap { $0["version"]?.intValue == 3 ? $0["layers"]?.arrayValue : nil }
                 let sub: JSONValue? = w.layerKey != nil
                     ? subs?.first { $0["id"]?.stringValue == w.layerKey }
@@ -678,8 +699,10 @@ final class OfflineDownloader {
     private func accessCheck(collectionId: String, layer: LayerRecord, bbox: Box?, runStamp: String) async throws -> LayerRecord {
         var state = await AccessCheck.load(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
         if state == nil {
-            guard let fingerprint = try await seedCursor(layer, access: true)?.accessFingerprint else { return layer }
-            let fresh = AccessCheck(fingerprint: fingerprint, stamp: DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp), cursor: nil, at: nil)
+            let head = try await seedCursor(layer, access: true)
+            guard let head, let fingerprint = head.accessFingerprint else { return layer }
+            let fresh = AccessCheck(fingerprint: fingerprint, stamp: DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp),
+                                    cursor: nil, at: nil, version: head.syncVersion)
             try await AccessCheck.save(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, check: fresh, now: runStamp)
             state = fresh
         }
@@ -720,6 +743,8 @@ final class OfflineDownloader {
         try await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
         var updated = layer
         updated.syncClipFingerprint = check.fingerprint
+        // The cursor goes back to where the read started, so the next sync replays what changed since.
+        if let version = check.version { updated.syncVersion = min(layer.syncVersion ?? version, version) }
         return updated
     }
 

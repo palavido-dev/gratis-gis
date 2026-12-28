@@ -79,13 +79,16 @@ enum DownloadRules {
     }
 
     /// True only for the portal's own refusal of a layer read: `layer_not_readable` (this person may no longer read it) or
-    /// `layer_not_found` (it is gone; it comes as an `.auth` with status 404 so the other `.notFound` uses are untouched).
+    /// `layer_not_found` (it is gone; carried on `.notFound`, as on Android).
     /// The status alone is not enough: a proxy or firewall in front of the portal can answer 403 or 404 with its own page,
     /// and a suspended or read-only organization answers 403 with its own code. Those, an older portal that sends no code,
     /// a 401 and any network or server failure keep the copy.
     static func noLongerReadable(_ error: Error) -> Bool {
-        guard case .auth(_, _, let code)? = error as? PortalError else { return false }
-        return code == "layer_not_readable" || code == "layer_not_found"
+        switch error as? PortalError {
+        case .auth(_, _, let code)?: return code == "layer_not_readable"
+        case .notFound(_, let code)?: return code == "layer_not_found"
+        default: return false
+        }
     }
 
     static func decodeBox(_ text: String?) -> Box? {

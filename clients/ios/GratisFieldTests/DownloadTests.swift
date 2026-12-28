@@ -430,6 +430,38 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(finalIds, ["g1", "g2"])
     }
 
+    func testACompletedCheckTakesTheCursorBackSoTheNextSyncReplaysWhatChangedMeanwhile() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+
+        // The check starts with the portal at version 7 and is cut off after its first page.
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","asOf":"T1","nextCursor":"p2","features":[\#(feature("g1"))]}"#]
+        api.failSecondPage = true
+        _ = try await d.download(collection, scope: scope) { _ in }
+
+        // Meanwhile the portal moves on to version 9. The check finishes from its older snapshot.
+        api.failSecondPage = false
+        api.head = 9
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#]
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g2", "delete", version: 8)])]
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.first?.syncVersion, 7, "the cursor is back where the check began")
+
+        // The next sync replays version 8: the row the old snapshot still showed is gone.
+        api.restartPaging()
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g2", "delete", version: 8)])]
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let finalIds = try await ids(db)
+        XCTAssertFalse(finalIds.contains("g2"))
+    }
+
     func testOnlyThePortalsOwnRefusalRemovesALayersRows() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()
