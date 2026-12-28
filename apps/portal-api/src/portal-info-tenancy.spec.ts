@@ -101,3 +101,45 @@ describe('portal-info field app policy', () => {
     expect(info.fieldPolicy).toEqual({ voice: 'on_device', trackLogs: 'off' });
   });
 });
+
+describe('portal-info provider name never waits for Keycloak', () => {
+  const prisma = { organization: { findFirst: async () => A } };
+  const make = (listIdentityProviders: () => Promise<unknown>) =>
+    new PortalInfoController(
+      prisma as unknown as PrismaService,
+      { policyFor: async () => ({ alias: 'entra' }) } as never,
+      { listIdentityProviders } as never,
+    );
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+
+  it('answers at once while a hung Keycloak is still being asked, and asks only once', async () => {
+    const list = jest.fn(() => new Promise<never>(() => undefined));
+    const c = make(list);
+    const t0 = Date.now();
+    const a = await c.info(req());
+    await c.info(req());
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(a.auth.providerOnly).toBe('entra');
+    expect(a.auth.providerOnlyName).toBeNull();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the name from the next answer once the refresh finishes', async () => {
+    const c = make(async () => [{ alias: 'entra', displayName: 'Microsoft', enabled: true, domain: null }]);
+    expect((await c.info(req())).auth.providerOnlyName).toBeNull();
+    await tick();
+    expect((await c.info(req())).auth.providerOnlyName).toBe('Microsoft');
+  });
+
+  it('keeps the last name and does not retry for 30 seconds after a failure', async () => {
+    const list = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const c = make(list);
+    await c.info(req());
+    await tick();
+    await c.info(req());
+    await c.info(req());
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+});

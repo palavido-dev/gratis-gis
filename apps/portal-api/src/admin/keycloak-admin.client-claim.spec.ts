@@ -3,7 +3,15 @@ import type { LeaderElectionService } from '../cron/leader-election.service.js';
 import type { SystemSettingsService } from '../notifications/system-settings.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 
-type Mapper = { id: string; name: string; protocolMapper: string };
+type Mapper = { id: string; name: string; protocolMapper: string; config?: Record<string, string> };
+
+const ALIAS_CONFIG = {
+  'user.session.note': 'identity_provider',
+  'claim.name': 'idp_alias',
+  'jsonType.label': 'String',
+  'id.token.claim': 'true',
+  'access.token.claim': 'true',
+};
 
 /** A realm with one client whose protocol mappers are given; records every write to them. */
 function fakeRealm(mappers: Mapper[]) {
@@ -46,9 +54,24 @@ describe('KeycloakAdminService client claims', () => {
   });
 
   it('leaves a mapper of the right kind alone', async () => {
-    const writes = fakeRealm([{ id: 'm1', name: 'idp_alias', protocolMapper: 'oidc-usersessionmodel-note-mapper' }]);
+    const writes = fakeRealm([
+      { id: 'm1', name: 'idp_alias', protocolMapper: 'oidc-usersessionmodel-note-mapper', config: ALIAS_CONFIG },
+    ]);
     await run();
     expect(writes).toEqual([]);
+  });
+
+  it('replaces a mapper of the right kind that puts the claim under another name', async () => {
+    const writes = fakeRealm([
+      {
+        id: 'm1',
+        name: 'idp_alias',
+        protocolMapper: 'oidc-usersessionmodel-note-mapper',
+        config: { ...ALIAS_CONFIG, 'claim.name': 'other' },
+      },
+    ]);
+    await run();
+    expect(writes.some((w) => w.method === 'PUT' && w.path === '/clients/c1/protocol-mappers/models/m1')).toBe(true);
   });
 
   it('replaces a mapper with the right name but the wrong kind', async () => {

@@ -149,6 +149,7 @@
     <string name="edit_title">Edit %1$s</string>
     <string name="edit_no_changes">Nothing was changed.</string>
     <string name="edit_resumed">Your earlier unsaved changes to this record are back. Press Back and discard them to start over.</string>
+    <string name="edit_long_not_restored">Your unsaved edit to this record could not be brought back. Photos you took for it are still kept on this phone.</string>
     <string name="edit_resumed_changed_form">Your earlier unsaved changes are back. The form was updated since, so check every answer before saving.</string>
     <string name="edit_draft_unreadable">An earlier unsaved edit of this record could not be restored. It and its photos are kept on this phone, untouched. Press Back and discard to remove them. Your new changes are not kept on this phone until you save them.</string>
     <string name="edit_deleted_with_draft">This record is no longer on the portal, or you can no longer see it. Your unsaved changes are still on this phone. Press Back and discard them when you no longer need them.</string>
@@ -513,4 +514,6 @@
     <string name="draft_needs_download_action">Download</string>
     <string name="draft_layer_gone_title">This draft cannot be opened</string>
     <string name="draft_layer_gone_body">This draft is kept, with its answers, but its layer was removed from the collection. It can no longer be continued here; discard it when you are done with it.</string>
+    <string name="voice_say_point_again">Say “point” again</string>
+    <string name="voice_saved_point">Saved. Point %1$d</string>
 </resources>

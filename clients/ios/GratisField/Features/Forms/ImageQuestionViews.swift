@@ -96,6 +96,7 @@ struct ImageChoiceView: View {
                     }
                 }
                 .frame(minHeight: 44)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("form.image.removed.\(path).\(v)")
             }
         }

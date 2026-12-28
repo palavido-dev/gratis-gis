@@ -824,7 +824,7 @@ class OfflineDownloader(
         val globalId = props?.get("_global_id")?.jsonPrimitive?.contentOrNull
           ?: obj["id"]?.jsonPrimitive?.contentOrNull
           ?: stableId(obj)
-        FeatureEntity(collectionId, layer.dataLayerId, layer.layerKey, globalId, obj.toString(), stamp)
+        FeatureEntity(collectionId, layer.dataLayerId, layer.layerKey, globalId, org.gratisgis.field.core.engine.OversizedInline.stripFeature(obj).toString(), stamp)
       }
       if (rows.isNotEmpty()) db.features().insertAll(rows)
       written += rows.size

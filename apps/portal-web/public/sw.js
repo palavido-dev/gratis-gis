@@ -1387,6 +1387,13 @@ async function drainFormsQueue() {
               schemaVersion: row.schemaVersion,
               response: row.response,
               capturedAt: row.capturedAt,
+              // The capture-time UTC offset, as the page's drain sends
+              // it. Without it the server evaluates today() and now()
+              // in UTC and can hide a field the collector filled in.
+              // Rows queued before the offset was recorded send none.
+              ...(typeof row.utcOffsetMinutes === 'number'
+                ? { utcOffsetMinutes: row.utcOffsetMinutes }
+                : {}),
             }),
           },
         );
