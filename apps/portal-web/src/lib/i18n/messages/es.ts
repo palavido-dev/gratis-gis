@@ -2245,6 +2245,11 @@ export const es: Partial<CatalogShape> = {
     renderingPreview: 'Generando vista previa…',
     backToLayouts: 'Volver a diseños',
     downloadPdf: 'Descargar PDF',
+    incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
+    incompleteMore: 'Mapa incompleto. No se pudo cargar {layers} ni {count} más, así que al PDF le faltan datos.',
+    incompleteGeneric: 'Este PDF puede estar incompleto. Parte del contenido del mapa no terminó de cargarse.',
+    retry: 'Reintentar',
+    downloadIncompletePdf: 'Descargar PDF incompleto',
   },
   errors: {
     generic: 'Algo salió mal',
@@ -2533,6 +2538,7 @@ export const es: Partial<CatalogShape> = {
     sessionExpiredBody: 'Vuelve a iniciar sesión para cargar los despliegues. Esto no es un catálogo vacío. Lo guardado en este dispositivo permanece y se sincroniza al entrar.',
     emptyTitle: 'Aún no hay despliegues de campo',
     emptyBody: 'Un despliegue apunta a un mapa y al formulario que se rellena al añadir entidades.',
+    emptyBodyReader: 'Pida a alguien que publique que comparta un despliegue con usted. Aparecerá aquí.',
     createDeployment: 'Crear un despliegue',
     loadFailedTitle: 'No se pudieron cargar los despliegues',
     loadFailedBody: 'El catálogo no respondió. Esto no es una lista vacía. Inténtalo de nuevo en un momento.',
@@ -3281,6 +3287,7 @@ export const es: Partial<CatalogShape> = {
     sortAndCalculate: 'Clic para ordenar, clic derecho para Calcular campo',
     export: 'Exportar',
     exportAllRows: 'Todas las filas ({count})',
+    exportExtentRows: 'Filas en el área actual del mapa ({count})',
     exportSelectedRows: 'Filas seleccionadas ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
@@ -4031,6 +4038,7 @@ export const es: Partial<CatalogShape> = {
     emptySharedDescription:
       'Cuando un compañero comparta contenido contigo o con tu grupo, aparecerá aquí.',
     createAnItem: 'Crear un elemento',
+    browseAvailable: 'Explorar elementos disponibles',
   },
   trash: {
     restore: 'Restaurar',
@@ -4904,6 +4912,20 @@ export const es: Partial<CatalogShape> = {
     mismatchGo:
       'Ir a su organización',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'el proveedor de identidad de su organización',
+    refusedProviderTitle: 'Inicie sesión con el proveedor de su organización',
+    refusedProviderBody: 'Su organización ahora exige iniciar sesión con {provider}. Esta sesión no se inició a través de {provider}, por lo que ya no se puede usar.',
+    refusedEmergencyTitle: 'La cuenta de emergencia no se puede usar desde aquí',
+    refusedEmergencyBody: 'La cuenta de emergencia no se puede usar desde esta red. Inicie sesión desde una red permitida o a través del proveedor de su organización.',
+    refusedProviderGo: 'Cerrar sesión y continuar con {provider}',
+    refusedDisabledTitle: 'Su cuenta se ha desactivado',
+    refusedDisabledBody: 'Su cuenta se ha desactivado. Póngase en contacto con su administrador.',
+    refusedDeletedTitle: 'Su cuenta se ha eliminado',
+    refusedDeletedBody: 'Su cuenta se ha eliminado. Póngase en contacto con su administrador.',
+    refusedUnavailableTitle: 'Esta organización no está disponible en este momento',
+    refusedUnavailableBody: 'Inténtelo de nuevo más tarde o póngase en contacto con su administrador.',
+    refusedNotAttachedTitle: 'Su cuenta no está asociada a una organización',
+    refusedNotAttachedBody: 'Póngase en contacto con su administrador para que lo agregue.',
     mismatchSignOut:
       'Cerrar sesión',
     notFoundTitle:
@@ -7439,6 +7461,10 @@ export const es: Partial<CatalogShape> = {
     pageIntro:
       'Tu identidad en {org}. Edita tu nombre, correo o foto de perfil aquí. Tu nombre de usuario y rol los gestiona un administrador.',
     thisOrganization: 'esta organización',
+    passwordSection: 'Contraseña y seguridad del inicio de sesión',
+    passwordHelp: 'Cambie su contraseña del portal o configure una aplicación de autenticación como segundo paso de inicio de sesión. Se le pedirá iniciar sesión de nuevo para confirmar.',
+    changePassword: 'Cambiar contraseña',
+    setUpAuthenticator: 'Configurar una aplicación de autenticación',
     profilePhoto: 'Foto de perfil',
     adminManaged: 'Gestionado por el administrador',
     fieldUsername: 'Nombre de usuario',

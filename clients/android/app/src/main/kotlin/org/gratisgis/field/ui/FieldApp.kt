@@ -1008,15 +1008,18 @@ private fun MapTab(
 
     HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
     HandsFreeProblemDialog(handsFree)
-    HandsFreeBar(
-      handsFree,
-      Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
-    )
-
     // A low battery says so, with a way to send what is waiting while there is still charge.
     val battery by rememberBattery()
     val queueRows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val unsent = OutboxModel.summary(queueRows).let { it.waiting + it.sending }
+
+    // While a form is up its own strip is the one status, so the map's bar is not shown twice.
+    HandsFreeBar(
+      handsFree,
+      hidden = pending != null,
+      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
+    )
+
     battery?.takeIf { it.level != BatteryLevel.Fine }?.let { reading ->
       BatteryNotice(
         reading = reading,
@@ -1219,7 +1222,8 @@ private fun MapTab(
       }
       // The form sits in a half-height sheet over the live map, as in the web field app: the pin stays
       // visible above it, the map can still be panned, and the placed feature is drawn where it is.
-      var sheetSnap by rememberSaveable(pending.openId) { mutableStateOf(SheetSnap.Half) }
+      // In a hands-free session the form opens tall: every question is in view while values are spoken.
+      var sheetSnap by rememberSaveable(pending.openId) { mutableStateOf(if (handsFree.on) SheetSnap.Full else SheetSnap.Half) }
       val placedGeometry by formVm.placed.collectAsStateWithLifecycle()
       val placedKind = (placedGeometry as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
       val isPoint = placedKind == "Point"
@@ -1264,6 +1268,8 @@ private fun MapTab(
         snap = sheetSnap,
         onSnapChange = { sheetSnap = it },
         handleDescription = stringResource(R.string.form_sheet_handle),
+        // Tall, but the top of the map and its header stay reachable, and the handle still brings it down to half.
+        fullFraction = if (handsFree.on) 0.85f else 0.95f,
         stateDescription = stringResource(if (sheetSnap == SheetSnap.Half) R.string.form_sheet_half else R.string.form_sheet_full),
         onCoveredHeightChange = { sheetCovered = it },
         handleTag = "form.sheet.handle",
@@ -1271,7 +1277,11 @@ private fun MapTab(
         FormCaptureScreen(
           formVm,
           onBack = { formVm.leave { close() } },
-          onSubmitted = { close() },
+          onSubmitted = {
+            // Counted here so a point saved by the button counts too, not only one saved by voice.
+            if (handsFree.on) handsFree.mic.markSaved()
+            close()
+          },
           onTakePhoto = { target -> open(CameraDestination.from(target)) },
           onDiscard = askDiscard,
           embedded = true,

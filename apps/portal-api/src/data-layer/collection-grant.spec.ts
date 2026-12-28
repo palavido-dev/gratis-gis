@@ -4,7 +4,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { stampCollectorAccessProvenance, stampCollectorMapLayersOnSave } from './collection-provenance.js';
-import { collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
+import { collectionLayerViewOnly, collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
 
 const LAYER = '50000000-0000-4000-8000-000000000001';
 const OTHER = '50000000-0000-4000-8000-0000000000ff';
@@ -403,5 +403,30 @@ describe('a collection that follows the map\'s marks', () => {
   it('an older collection without the marker still follows its recorded layers', async () => {
     const d = deps({ mapLayers: [entry({ interactions: { editingEnabled: false }, editableSetBy: undefined })] });
     await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+});
+
+describe('a layer the collection\'s map shows as view only', () => {
+  const entry = (key: string, ticked: boolean) => ({
+    id: `l-${key}`,
+    source: { kind: 'data-layer', itemId: LAYER, layerKey: key },
+    interactions: ticked ? { editingEnabled: true } : {},
+  });
+  const viewOnly = (d: ReturnType<typeof deps>, key = 'sites') => collectionLayerViewOnly(d as never, user, DC, LAYER, key);
+  const marked = (mapLayers: unknown[]) => deps({ mapLayers, data: { layerMarks: 'map', collectorMapLayers: undefined } });
+
+  it('is view only when the map draws the layer and no entry is marked', async () => {
+    await expect(viewOnly(marked([entry('sites', false)]))).resolves.toBe(true);
+    await expect(viewOnly(marked([entry('sites', false), entry('sites', true)]))).resolves.toBe(false);
+  });
+
+  it('follows a related table beneath a drawn layer, and ignores a layer the map does not draw', async () => {
+    await expect(viewOnly(marked([entry('sites', false)]), 'visits')).resolves.toBe(true);
+    await expect(viewOnly(marked([entry('sites', true)]), 'visits')).resolves.toBe(false);
+    await expect(viewOnly(marked([entry('sites', false)]), 'other')).resolves.toBe(false);
+  });
+
+  it('applies only to a collection that follows the marks', async () => {
+    await expect(viewOnly(deps({ mapLayers: [entry('sites', false)] }))).resolves.toBe(false);
   });
 });

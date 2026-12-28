@@ -129,7 +129,12 @@ import { resolveExtraColumns } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { collectionWriteGrant, type CollectionOp } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  layerViewOnlyError,
+  type CollectionOp,
+} from './collection-grant.js';
 import {
   applyAccuracyRequirement,
   canEditGpsReviewFields,
@@ -3069,27 +3074,42 @@ export class DataLayerFeaturesController {
               collection.op,
             )
         : undefined;
-    return resolveV3LayerAccess(
-      {
-        items: this.items,
-        sharing: this.sharing,
-        features: (id, parent, args) =>
-          this.v3.pageFeatures(id, parent, {
-            limit: args.limit,
-            geoLimit: args.geoLimit,
-            ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
-          }),
-      },
+    const resolve = () =>
+      resolveV3LayerAccess(
+        {
+          items: this.items,
+          sharing: this.sharing,
+          features: (id, parent, args) =>
+            this.v3.pageFeatures(id, parent, {
+              limit: args.limit,
+              geoLimit: args.geoLimit,
+              ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
+            }),
+        },
+        user,
+        itemId,
+        layerId,
+        mode,
+        {
+          ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
+          ...(viaCollection ? { viaCollection } : {}),
+          ...(opts.addOnly ? { addOnly: true } : {}),
+        },
+      );
+    if (!(mode === 'write' && collection?.id)) return resolve();
+    // A write that names a collection whose map shows the layer as view only is refused for everyone,
+    // including people who could edit the layer on their own.
+    const collectionId = collection.id;
+    return collectionLayerViewOnly(
+      { prisma: this.prisma, items: this.items },
       user,
+      collectionId,
       itemId,
       layerId,
-      mode,
-      {
-        ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
-        ...(viaCollection ? { viaCollection } : {}),
-        ...(opts.addOnly ? { addOnly: true } : {}),
-      },
-    );
+    ).then((viewOnly) => {
+      if (viewOnly) throw layerViewOnlyError();
+      return resolve();
+    });
   }
 }
 

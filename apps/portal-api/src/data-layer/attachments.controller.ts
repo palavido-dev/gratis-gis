@@ -38,7 +38,13 @@ import { contentDisposition } from '../common/content-disposition.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { collectionWriteGrant, type CollectionOp, type CollectionWriteGrant } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  layerViewOnlyError,
+  type CollectionOp,
+  type CollectionWriteGrant,
+} from './collection-grant.js';
 import { linkedDataCollection } from './data-collection-link.js';
 import { assertInsideOwnEditWindow } from './own-edit-window.js';
 
@@ -108,6 +114,19 @@ export class DataLayerAttachmentsController {
       );
   }
 
+  /** A write that names a collection whose map shows the layer as view only is refused for everyone. */
+  private async assertNotViewOnly(
+    user: AuthUser,
+    itemId: string,
+    layerId: string,
+    dataCollectionId: string | undefined,
+  ): Promise<void> {
+    if (!dataCollectionId) return;
+    if (await collectionLayerViewOnly({ prisma: this.prisma, items: this.items }, user, dataCollectionId, itemId, layerId)) {
+      throw layerViewOnlyError();
+    }
+  }
+
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
@@ -137,6 +156,7 @@ export class DataLayerAttachmentsController {
     @Body() dto: RegisterAttachmentDto,
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
+    await this.assertNotViewOnly(user, itemId, layerId, dataCollectionId);
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,
@@ -248,6 +268,7 @@ export class DataLayerAttachmentsController {
     if (copyJobId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(copyJobId)) {
       throw new BadRequestException('copyJobId must be a UUID.');
     }
+    await this.assertNotViewOnly(user, itemId, layerId, dataCollectionId);
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,

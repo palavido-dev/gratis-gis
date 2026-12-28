@@ -7,6 +7,7 @@ import {
   ReceiptTextUnsupportedError,
   renderSubmissionPdf,
 } from './submission-pdf';
+import { RETAINED_KEY } from './submission-orphans';
 
 /**
  * Text a viewer would copy out of the PDF, read back the way a viewer
@@ -67,6 +68,23 @@ async function extractText(bytes: Buffer): Promise<string> {
 }
 
 describe('submission pdf', () => {
+  it('never prints the answers kept from removed questions', () => {
+    const receipt = formatSubmissionReceipt({
+      title: 'Bench report',
+      capturedAt: '2026-10-03T00:00:00.000Z',
+      submissionId: 'sub-1',
+      questions: [{ id: 'note', label: 'What happened' }],
+      response: {
+        note: 'Cracked slat',
+        [RETAINED_KEY]: { removed: { old_question: 'secret old answer' } },
+      },
+    } as never);
+    const printed = JSON.stringify(receipt);
+    expect(printed).toContain('Cracked slat');
+    expect(printed).not.toContain('secret old answer');
+    expect(printed).not.toContain(RETAINED_KEY);
+  });
+
   it('names the file from the title and a short id', () => {
     expect(receiptFilename('Park Bench Report!', 'abcd-1234-zzzz')).toBe(
       'park-bench-report-abcd1234.pdf',

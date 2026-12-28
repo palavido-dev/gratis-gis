@@ -714,6 +714,7 @@ model BackupRestoreTest {
 }
 
 model User {
+  providerToken   ProviderToken?
   restoreSearches RestoreSearch[]
   offlineRequests OfflineRequest[]
   restoreRuns     RestoreRun[]
@@ -1808,6 +1809,11 @@ model FormSubmission {
   /// submission was stored. The mirror repair pass re-registers only
   /// these without a live grant (finding 10-2).
   verifiedAttachmentKeys String[] @default([]) @map("verified_attachment_keys")
+  /// Set once the paired layer holds the submission's row and every
+  /// repeat entry row. Null means the mirror has not finished, so the
+  /// repair pass still owns it. Rows from before this column existed
+  /// are null and get one check (see reconcileFormMirrors).
+  mirroredAt             DateTime? @map("mirrored_at") @db.Timestamptz(6)
 
   // The migration created these foreign keys; declaring them keeps a
   // future `migrate diff` from proposing to drop them. Deleting a form
@@ -3465,6 +3471,43 @@ model ItemSourceFingerprint {
 
   @@index([orgId, fingerprint])
   @@map("item_source_fingerprint")
+}
+
+/// The refresh token a person's own identity provider gave at sign-in, kept
+/// so the portal can ask the provider whether the account is still on
+/// (docs/auth-model.md, "When an identity provider turns someone off").
+/// Encrypted with the credential key; AAD is `provider-token:<user id>:<alias>`.
+model ProviderToken {
+  userId     String    @id @map("user_id") @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  alias      String
+  ciphertext String
+  iv         String
+  /// Last time the provider accepted the token.
+  lastOkAt   DateTime? @map("last_ok_at") @db.Timestamptz(6)
+  lastTryAt  DateTime? @map("last_try_at") @db.Timestamptz(6)
+  /// ok, off, reauth, expired, unreachable, misconfigured
+  lastState  String    @default("new") @map("last_state")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "provider_token_user_fkey")
+
+  @@index([orgId], map: "provider_token_org_idx")
+  @@map("provider_token")
+}
+
+/// The sign-in app's client secret for one sign-in method, needed to redeem
+/// a provider refresh token. Encrypted; AAD is `provider-check-secret:<org id>:<alias>`.
+model ProviderCheckSecret {
+  orgId      String   @map("org_id") @db.Uuid
+  alias      String
+  ciphertext String
+  iv         String
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_check_secret_pkey")
+  @@map("provider_check_secret")
 }
 
 /// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in

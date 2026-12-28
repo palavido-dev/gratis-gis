@@ -2412,6 +2412,11 @@ export const en = {
     renderingPreview: 'Rendering preview…',
     backToLayouts: 'Back to layouts',
     downloadPdf: 'Download PDF',
+    incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
+    incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
+    retry: 'Retry',
+    downloadIncompletePdf: 'Download incomplete PDF',
   },
   errors: {
     generic: 'Something went wrong',
@@ -2709,6 +2714,7 @@ export const en = {
     sessionExpiredBody: 'Sign in again to load your field deployments. This is not an empty catalog. Features already saved on this device stay here and sync after you sign in.',
     emptyTitle: 'No field deployments yet',
     emptyBody: 'A field deployment points at a map and the form workers fill out when they add features.',
+    emptyBodyReader: 'Ask someone who publishes to share a deployment with you. It will show up here.',
     createDeployment: 'Create a deployment',
     loadFailedTitle: 'Field deployments could not be loaded',
     loadFailedBody: 'The catalog did not answer. This is not an empty list. Try again in a moment.',
@@ -3575,6 +3581,7 @@ export const en = {
     sortAndCalculate: 'Click to sort, right-click to Calculate Field',
     export: 'Export',
     exportAllRows: 'All rows ({count})',
+    exportExtentRows: 'Rows in the current map area ({count})',
     exportSelectedRows: 'Selected rows ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
@@ -4350,6 +4357,7 @@ export const en = {
     emptySharedDescription:
       'When a teammate shares content with you or your group, it will show up here.',
     createAnItem: 'Create an item',
+    browseAvailable: 'Browse available items',
   },
   trash: {
     restore: 'Restore',
@@ -5238,6 +5246,20 @@ export const en = {
     mismatchGo:
       'Go to your organization',
     mismatchVisitor: 'View as a visitor',
+    refusedProviderFallback: "your organization's identity provider",
+    refusedProviderTitle: "Sign in through your organization's provider",
+    refusedProviderBody: "Your organization now requires signing in through {provider}. This session didn't come through {provider}, so it can no longer be used.",
+    refusedEmergencyTitle: "Emergency account can't be used from here",
+    refusedEmergencyBody: "The emergency account can't be used from this network. Sign in from an allowed network, or sign in through your organization's provider.",
+    refusedProviderGo: 'Sign out and continue with {provider}',
+    refusedDisabledTitle: 'Your account has been turned off',
+    refusedDisabledBody: 'Your account has been turned off. Contact your administrator.',
+    refusedDeletedTitle: 'Your account has been deleted',
+    refusedDeletedBody: 'Your account has been deleted. Contact your administrator.',
+    refusedUnavailableTitle: 'This organization is not available right now',
+    refusedUnavailableBody: 'Try again later, or contact your administrator.',
+    refusedNotAttachedTitle: 'Your account is not attached to an organization',
+    refusedNotAttachedBody: 'Contact your administrator to be added.',
     mismatchSignOut:
       'Sign out',
     notFoundTitle:
@@ -7596,6 +7618,10 @@ export const en = {
     pageIntro:
       'Your identity in {org}. Edit your name, email, or profile photo here. Your username and role are managed by an admin.',
     thisOrganization: 'this organization',
+    passwordSection: 'Password and sign-in security',
+    passwordHelp: 'Change your portal password, or set up an authenticator app for a second sign-in step. You are asked to sign in again to confirm.',
+    changePassword: 'Change password',
+    setUpAuthenticator: 'Set up an authenticator app',
     profilePhoto: 'Profile photo',
     adminManaged: 'Admin-managed',
     fieldUsername: 'Username',

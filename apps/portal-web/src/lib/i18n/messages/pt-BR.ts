@@ -2245,6 +2245,11 @@ export const ptBR: Partial<CatalogShape> = {
     renderingPreview: 'Gerando prévia…',
     backToLayouts: 'Voltar aos layouts',
     downloadPdf: 'Baixar PDF',
+    incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
+    incompleteMore: 'Mapa incompleto. {layers} e mais {count} não puderam ser carregados, então o PDF está sem dados.',
+    incompleteGeneric: 'Este PDF pode estar incompleto. Parte do conteúdo do mapa não terminou de carregar.',
+    retry: 'Tentar novamente',
+    downloadIncompletePdf: 'Baixar PDF incompleto',
   },
   errors: {
     generic: 'Algo deu errado',
@@ -2533,6 +2538,7 @@ export const ptBR: Partial<CatalogShape> = {
     sessionExpiredBody: 'Entre de novo para carregar as implantações. Isto não é um catálogo vazio. O que já foi salvo neste dispositivo permanece e sincroniza depois do acesso.',
     emptyTitle: 'Nenhuma implantação de campo ainda',
     emptyBody: 'Uma implantação aponta para um mapa e para o formulário preenchido ao adicionar feições.',
+    emptyBodyReader: 'Peça a alguém que publica para compartilhar uma implantação com você. Ela aparecerá aqui.',
     createDeployment: 'Criar uma implantação',
     loadFailedTitle: 'Não foi possível carregar as implantações',
     loadFailedBody: 'O catálogo não respondeu. Isto não é uma lista vazia. Tente de novo em instantes.',
@@ -3278,6 +3284,7 @@ export const ptBR: Partial<CatalogShape> = {
     sortAndCalculate: 'Clique para ordenar, clique com o botão direito para Calcular campo',
     export: 'Exportar',
     exportAllRows: 'Todas as linhas ({count})',
+    exportExtentRows: 'Linhas na área atual do mapa ({count})',
     exportSelectedRows: 'Linhas selecionadas ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
@@ -4032,6 +4039,7 @@ export const ptBR: Partial<CatalogShape> = {
     emptySharedDescription:
       'Quando um colega compartilhar conteúdo com você ou seu grupo, ele aparecerá aqui.',
     createAnItem: 'Criar um item',
+    browseAvailable: 'Explorar itens disponíveis',
   },
   trash: {
     restore: 'Restaurar',
@@ -4907,6 +4915,20 @@ export const ptBR: Partial<CatalogShape> = {
     mismatchGo:
       'Ir para a sua organização',
     mismatchVisitor: 'Ver como visitante',
+    refusedProviderFallback: 'o provedor de identidade da sua organização',
+    refusedProviderTitle: 'Entre pelo provedor da sua organização',
+    refusedProviderBody: 'Sua organização agora exige login por {provider}. Esta sessão não veio por meio de {provider} e não pode mais ser usada.',
+    refusedEmergencyTitle: 'A conta de emergência não pode ser usada daqui',
+    refusedEmergencyBody: 'A conta de emergência não pode ser usada nesta rede. Entre a partir de uma rede permitida ou pelo provedor da sua organização.',
+    refusedProviderGo: 'Sair e continuar com {provider}',
+    refusedDisabledTitle: 'Sua conta foi desativada',
+    refusedDisabledBody: 'Sua conta foi desativada. Fale com o administrador.',
+    refusedDeletedTitle: 'Sua conta foi excluída',
+    refusedDeletedBody: 'Sua conta foi excluída. Fale com o administrador.',
+    refusedUnavailableTitle: 'Esta organização não está disponível no momento',
+    refusedUnavailableBody: 'Tente novamente mais tarde ou fale com o administrador.',
+    refusedNotAttachedTitle: 'Sua conta não está associada a uma organização',
+    refusedNotAttachedBody: 'Fale com o administrador para ser adicionado.',
     mismatchSignOut:
       'Sair',
     notFoundTitle:
@@ -7358,6 +7380,10 @@ export const ptBR: Partial<CatalogShape> = {
     pageIntro:
       'Sua identidade em {org}. Edite seu nome, e-mail ou foto de perfil aqui. Seu usuário e função são gerenciados por um administrador.',
     thisOrganization: 'esta organização',
+    passwordSection: 'Senha e segurança do login',
+    passwordHelp: 'Altere a senha do portal ou configure um aplicativo autenticador como segunda etapa do login. Você será solicitado a entrar novamente para confirmar.',
+    changePassword: 'Alterar senha',
+    setUpAuthenticator: 'Configurar um aplicativo autenticador',
     profilePhoto: 'Foto de perfil',
     adminManaged: 'Gerenciado pelo administrador',
     fieldUsername: 'Usuário',

@@ -2253,6 +2253,11 @@ export const de: Partial<CatalogShape> = {
     renderingPreview: 'Vorschau wird erstellt…',
     backToLayouts: 'Zurück zu Layouts',
     downloadPdf: 'PDF herunterladen',
+    incompleteNotice: 'Unvollständige Karte. {layers} konnte nicht geladen werden, daher fehlen im PDF Daten.',
+    incompleteMore: 'Unvollständige Karte. {layers} und {count} weitere konnten nicht geladen werden, daher fehlen im PDF Daten.',
+    incompleteGeneric: 'Dieses PDF ist möglicherweise unvollständig. Einige Karteninhalte wurden nicht fertig geladen.',
+    retry: 'Erneut versuchen',
+    downloadIncompletePdf: 'Unvollständiges PDF herunterladen',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen',
@@ -2541,6 +2546,7 @@ export const de: Partial<CatalogShape> = {
     sessionExpiredBody: 'Melden Sie sich erneut an, um die Einsätze zu laden. Das ist kein leerer Katalog. Auf diesem Gerät gespeicherte Daten bleiben und werden nach der Anmeldung synchronisiert.',
     emptyTitle: 'Noch keine Feldeinsätze',
     emptyBody: 'Ein Einsatz zeigt auf eine Karte und das Formular, das beim Hinzufügen von Objekten ausgefüllt wird.',
+    emptyBodyReader: 'Bitten Sie jemanden mit Veröffentlichungsrechten, einen Einsatz mit Ihnen zu teilen. Er erscheint dann hier.',
     createDeployment: 'Einsatz erstellen',
     loadFailedTitle: 'Feldeinsätze konnten nicht geladen werden',
     loadFailedBody: 'Der Katalog hat nicht geantwortet. Das ist keine leere Liste. Versuchen Sie es gleich noch einmal.',
@@ -3293,6 +3299,7 @@ export const de: Partial<CatalogShape> = {
     sortAndCalculate: 'Klicken zum Sortieren, Rechtsklick für Feld berechnen',
     export: 'Exportieren',
     exportAllRows: 'Alle Zeilen ({count})',
+    exportExtentRows: 'Zeilen im aktuellen Kartenausschnitt ({count})',
     exportSelectedRows: 'Ausgewählte Zeilen ({count})',
     exportExcel: 'Excel (.xlsx)',
     exportCsv: 'CSV',
@@ -4056,6 +4063,7 @@ export const de: Partial<CatalogShape> = {
     emptySharedDescription:
       'Wenn Kollegen Inhalte mit Ihnen oder Ihrer Gruppe teilen, erscheinen sie hier.',
     createAnItem: 'Element erstellen',
+    browseAvailable: 'Verfügbare Elemente durchsuchen',
   },
   trash: {
     restore: 'Wiederherstellen',
@@ -4930,6 +4938,20 @@ export const de: Partial<CatalogShape> = {
     mismatchGo:
       'Zu Ihrer Organisation',
     mismatchVisitor: 'Als Besucher ansehen',
+    refusedProviderFallback: 'dem Identitätsanbieter Ihrer Organisation',
+    refusedProviderTitle: 'Melden Sie sich über den Anbieter Ihrer Organisation an',
+    refusedProviderBody: 'Ihre Organisation verlangt jetzt die Anmeldung über {provider}. Diese Sitzung kam nicht über {provider} zustande und kann nicht mehr genutzt werden.',
+    refusedEmergencyTitle: 'Das Notfallkonto kann von hier nicht verwendet werden',
+    refusedEmergencyBody: 'Das Notfallkonto kann aus diesem Netzwerk nicht verwendet werden. Melden Sie sich aus einem zugelassenen Netzwerk an oder über den Anbieter Ihrer Organisation.',
+    refusedProviderGo: 'Abmelden und mit {provider} fortfahren',
+    refusedDisabledTitle: 'Ihr Konto wurde deaktiviert',
+    refusedDisabledBody: 'Ihr Konto wurde deaktiviert. Wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedDeletedTitle: 'Ihr Konto wurde gelöscht',
+    refusedDeletedBody: 'Ihr Konto wurde gelöscht. Wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedUnavailableTitle: 'Diese Organisation ist gerade nicht verfügbar',
+    refusedUnavailableBody: 'Versuchen Sie es später erneut oder wenden Sie sich an Ihre Administratorin oder Ihren Administrator.',
+    refusedNotAttachedTitle: 'Ihr Konto gehört zu keiner Organisation',
+    refusedNotAttachedBody: 'Wenden Sie sich an Ihre Administratorin oder Ihren Administrator, um hinzugefügt zu werden.',
     mismatchSignOut:
       'Abmelden',
     notFoundTitle:
@@ -7381,6 +7403,10 @@ export const de: Partial<CatalogShape> = {
     pageIntro:
       'Ihre Identität in {org}. Bearbeiten Sie hier Name, E-Mail oder Profilfoto. Benutzername und Rolle werden von einem Administrator verwaltet.',
     thisOrganization: 'dieser Organisation',
+    passwordSection: 'Passwort und Anmeldesicherheit',
+    passwordHelp: 'Ändern Sie Ihr Portal-Passwort oder richten Sie eine Authenticator-App als zweiten Anmeldeschritt ein. Zur Bestätigung melden Sie sich erneut an.',
+    changePassword: 'Passwort ändern',
+    setUpAuthenticator: 'Authenticator-App einrichten',
     profilePhoto: 'Profilfoto',
     adminManaged: 'Vom Administrator verwaltet',
     fieldUsername: 'Benutzername',
