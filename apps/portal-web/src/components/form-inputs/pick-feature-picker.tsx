@@ -25,6 +25,8 @@ export interface PickLabels {
   /** "Feature (not available)": cannot be read by this person, or deleted. */
   unavailable: string;
   noSource: string;
+  /** Shown when several features are under the tap. */
+  several: string;
   sourceFailed: string;
   searchFailed: string;
   mapFailed: string;
@@ -85,6 +87,9 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const chooseRef = useRef<(id: string) => void>(() => undefined);
+  const offerRef = useRef<(ids: string[]) => void>(() => undefined);
+  // Features under one tap: the person picks which.
+  const [candidates, setCandidates] = useState<Hit[] | null>(null);
 
   useEffect(() => {
     setOnline(navigator.onLine);
@@ -123,12 +128,33 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
 
   chooseRef.current = (id: string) => {
     if (readOnlyRef.current || !layer) return;
+    setCandidates(null);
     onChange(pickToAnswer(sourceItemId, layer.key, id));
   };
+  offerRef.current = (ids: string[]) => {
+    if (!layer) return;
+    const base = layerBase(sourceItemId, layer.key);
+    setCandidates(ids.map((id) => ({ id, name: '…', point: null })));
+    void (async () => {
+      try {
+        const res = await fetch(`${base}/features-page?entityIds=${ids.map(encodeURIComponent).join(',')}&limit=${ids.length}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const body = (await res.json()) as { features?: Array<{ id?: string; properties?: Record<string, unknown> }> };
+        const names = new Map<string, string>();
+        for (const f of body.features ?? []) if (f.id) names.set(f.id, featureLabel(f.properties) ?? labels.unnamed);
+        setCandidates(ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id)!, point: null })));
+      } catch {
+        setCandidates(ids.map((id) => ({ id, name: labels.unnamed, point: null })));
+      }
+    })();
+  };
 
-  // The name of the picked feature, read through the layer with this person's access.
+  // The name of the picked feature, read through the layer the SAVED answer points to (the question's source may have been
+  // changed since), with this person's access.
+  const nameItem = pick?.itemId || sourceItemId;
+  const nameKey = pick?.layerKey || layer?.key || '';
   useEffect(() => {
-    if (!pickedId || !layer) {
+    if (!pickedId || !nameItem || !nameKey) {
       setName(undefined);
       return;
     }
@@ -140,7 +166,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
     setName(undefined);
     void (async () => {
       try {
-        const res = await fetch(`${layerBase(sourceItemId, layer.key)}/features-page?entityIds=${encodeURIComponent(pickedId)}&limit=1`, { signal: controller.signal });
+        const res = await fetch(`${layerBase(nameItem, nameKey)}/features-page?entityIds=${encodeURIComponent(pickedId)}&limit=1`, { signal: controller.signal });
         if (!res.ok) return setName(null);
         const body = (await res.json()) as { features?: Array<{ properties?: Record<string, unknown> }> };
         const found = body.features?.[0];
@@ -152,7 +178,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
     return () => controller.abort();
     // The label strings do not change what is looked up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickedId, layer, sourceItemId, pick?.unavailable]);
+  }, [pickedId, nameItem, nameKey, pick?.unavailable]);
 
   // The list: the first features of the layer, or the ones matching what was typed.
   useEffect(() => {
@@ -247,13 +273,20 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
         });
         m.on('click', (e) => {
           if (readOnlyRef.current) return;
-          const r = 8;
-          const hit = m.queryRenderedFeatures(
+          // A finger covers more than a mouse pointer does.
+          const r = window.matchMedia?.('(pointer: coarse)').matches ? 22 : 8;
+          const hits = m.queryRenderedFeatures(
             [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]],
             { layers: ['src-fill', 'src-line', 'src-circle'].filter((id) => m.getLayer(id)) },
-          )[0];
-          const id = hit?.properties?._global_id;
-          if (typeof id === 'string' && id.length > 0) chooseRef.current(id);
+          );
+          const ids: string[] = [];
+          for (const h of hits) {
+            const id = h.properties?._global_id;
+            if (typeof id === 'string' && id.length > 0 && !ids.includes(id)) ids.push(id);
+          }
+          if (ids.length === 1) chooseRef.current(ids[0]!);
+          else if (ids.length > 1) offerRef.current(ids.slice(0, 8));
+          else setCandidates(null);
         });
         m.on('error', (ev) => {
           if ((ev as { sourceId?: string }).sourceId) return;
@@ -280,11 +313,8 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
     for (const id of ['picked-fill', 'picked-line', 'picked-circle']) if (m.getLayer(id)) m.setFilter(id, f);
   }, [pickedId, mapReady]);
 
-  if (sourceState === 'missing' || (sourceState === 'ready' && !layer)) return <p className="text-xs text-muted">{labels.noSource}</p>;
-  if (sourceState === 'failed') return <p className="text-xs text-muted">{labels.sourceFailed}</p>;
-  if (sourceState === 'loading') return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /></p>;
-
   const hasMap = layer !== null && layer.geometry !== 'none' && !mapFailed;
+  const notReady = sourceState !== 'ready' || !layer;
   const shown = !pickedId ? labels.none : name === undefined ? '…' : name === null ? labels.unavailable : labels.chosen(name);
   return (
     <div className="space-y-2">
@@ -301,7 +331,28 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
           </button>
         ) : null}
       </div>
-      {hasMap ? (
+      {sourceState === 'loading' ? (
+        <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /></p>
+      ) : sourceState === 'failed' ? (
+        <p className="text-xs text-muted">{labels.sourceFailed}</p>
+      ) : notReady ? (
+        <p className="text-xs text-muted" role="status">{labels.noSource}</p>
+      ) : null}
+      {!notReady && candidates && candidates.length > 0 && !readOnly ? (
+        <div className="rounded-md border border-border p-2">
+          <p className="mb-1 text-xs text-muted">{labels.several}</p>
+          <ul className="divide-y divide-border">
+            {candidates.map((c) => (
+              <li key={c.id}>
+                <button type="button" onClick={() => chooseRef.current(c.id)} className="flex min-h-11 w-full items-center px-2 text-left text-sm hover:bg-surface-2">
+                  {c.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {notReady ? null : hasMap ? (
         <div className="space-y-1">
           <div ref={containerRef} role="region" aria-label={labels.mapLabel} className="h-72 w-full overflow-hidden rounded-md border border-border bg-surface-2" />
           {!online ? <p className="text-xs text-muted">{labels.offline}</p> : null}
@@ -310,7 +361,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
       ) : mapFailed ? (
         <p className="text-xs text-muted">{labels.mapFailed}</p>
       ) : null}
-      {!readOnly ? (
+      {!readOnly && !notReady ? (
         <div className="space-y-1">
           <label className="relative block">
             <span className="sr-only">{labels.searchLabel}</span>

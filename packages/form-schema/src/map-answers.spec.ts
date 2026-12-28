@@ -232,6 +232,14 @@ describe('validateKeepingStoredShapes', () => {
     expect(validateKeepingStoredShapes(fb, { q: { ...old, distanceMeters: 400 } }, { q: old }).ok).toBe(false);
   });
 
+  it('lets an unchanged stored pick of an older shape through, and holds a changed one to the rules', () => {
+    const fp = form({ type: 'pick-feature', sourceItemId: 'i' });
+    const old = { featureId: 7 };
+    expect(validate(fp, { q: old }).ok).toBe(false);
+    expect(validateKeepingStoredShapes(fp, { q: { ...old } }, { q: old }).ok).toBe(true);
+    expect(validateKeepingStoredShapes(fp, { q: { featureId: 8 } }, { q: old }).ok).toBe(false);
+  });
+
   it('holds a locked distance to the default, within the maximum', () => {
     const fb = form({ type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 250 });
     const at = (distanceMeters: number) => ({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters });

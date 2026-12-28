@@ -1720,7 +1720,7 @@ export function validate(form: FormSchema, response: Response): ValidationResult
 }
 
 /**
- * validate(), for a record that is being edited: a path, area or area buffer that is exactly the one the record already holds is not
+ * validate(), for a record that is being edited: a path, area, area buffer or picked feature that is exactly the one the record already holds is not
  * checked again, so a record whose stored shape is no longer one the form accepts (it came in by an import, or from before
  * the rules were tightened) can still be saved with other changes. Only a shape that changed is held to the shape rules.
  * A missing answer is never "unchanged", so a required path or area still has to be there.
@@ -1732,7 +1732,7 @@ export function validateKeepingStoredShapes(form: FormSchema, response: Response
   const result = validate(form, response);
   if (result.ok || !stored) return result;
   const shapes = new Set<string>();
-  for (const q of walkQuestions(form)) if (q.type === 'geotrace' || q.type === 'geoshape' || q.type === 'area-buffer') shapes.add(q.id);
+  for (const q of walkQuestions(form)) if (q.type === 'geotrace' || q.type === 'geoshape' || q.type === 'area-buffer' || q.type === 'pick-feature') shapes.add(q.id);
   const errors = result.errors.filter((e) => {
     const leaf = e.questionId.split('.').pop()!.replace(/\[\d+\]$/, '');
     if (!shapes.has(leaf) || e.message === REQUIRED_MESSAGE) return true;

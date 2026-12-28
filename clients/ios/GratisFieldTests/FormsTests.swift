@@ -355,6 +355,19 @@ extension FormsTests {
         XCTAssertEqual(q?.lockDistance, true)
     }
 
+    func testAPickedFeatureLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let schema = obj("""
+        {"schemaVersion":1,"id":"p","title":"T","questions":[{"id":"asset","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}
+        """)
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
+        func pick(_ id: Double) -> JSONValue { .object(["featureId": .number(id)]) }
+        let issues = [ValidationIssue(path: "asset", message: "Pick a feature on the map.")]
+        session.stored = ["asset": pick(7)]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(7)]), [])
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(8)]), issues)
+    }
+
     func testAnAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() throws {
         let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
         let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))

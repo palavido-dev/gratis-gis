@@ -2698,6 +2698,7 @@ function Properties({
 
       {question.type === 'pick-feature' ? (
         <PickFeatureSettings
+          formItemId={form.id}
           sourceItemId={question.sourceItemId}
           sourceLayerKey={question.sourceLayerKey}
           canEdit={canEdit}
@@ -3454,12 +3455,17 @@ function Field({
  * Where a pick-a-feature question reads from: a data layer item (and its sublayer when it has more than one). Only
  * layers the author can see are listed. The form stores the reference to the picked feature, never its values.
  */
+/** How widely an item is shared, narrowest first. */
+const ACCESS_RANK: Record<string, number> = { private: 0, org: 1, public: 2 };
+
 function PickFeatureSettings({
+  formItemId,
   sourceItemId,
   sourceLayerKey,
   canEdit,
   onChange,
 }: {
+  formItemId: string;
   sourceItemId: string;
   sourceLayerKey: string | undefined;
   canEdit: boolean;
@@ -3469,6 +3475,27 @@ function PickFeatureSettings({
   const [layers, setLayers] = useState<LayerListItem[]>([]);
   const [sublayers, setSublayers] = useState<Array<{ key: string; name: string }>>([]);
   const [failed, setFailed] = useState(false);
+  // Whether the chosen layer can still be opened by the author, and how widely it and this form are shared.
+  const [sourceGone, setSourceGone] = useState(false);
+  const [sourceAccess, setSourceAccess] = useState<string | null>(null);
+  const [formAccess, setFormAccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${encodeURIComponent(formItemId)}`);
+        if (!res.ok) return;
+        const item = (await res.json()) as { access?: string };
+        if (live) setFormAccess(item.access ?? null);
+      } catch {
+        // The warning below is only a help; no answer means no warning.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [formItemId]);
 
   useEffect(() => {
     let live = true;
@@ -3488,6 +3515,8 @@ function PickFeatureSettings({
   }, []);
 
   useEffect(() => {
+    setSourceGone(false);
+    setSourceAccess(null);
     if (!sourceItemId) {
       setSublayers([]);
       return;
@@ -3496,8 +3525,16 @@ function PickFeatureSettings({
     void (async () => {
       try {
         const res = await fetch(`/api/portal/items/${encodeURIComponent(sourceItemId)}`);
+        if (res.status === 403 || res.status === 404) {
+          if (live) {
+            setSourceGone(true);
+            setSublayers([]);
+          }
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
-        const item = (await res.json()) as { data?: { layers?: RawSublayer[] } };
+        const item = (await res.json()) as { access?: string; data?: { layers?: RawSublayer[] } };
+        if (live) setSourceAccess(item.access ?? null);
         const found = (item.data?.layers ?? []).flatMap((l) => {
           const key = l.id ?? l.key;
           return key ? [{ key, name: l.label ?? l.name ?? key }] : [];
@@ -3530,11 +3567,18 @@ function PickFeatureSettings({
           ))}
         </select>
         {failed ? <p className="mt-0.5 text-2xs text-danger">{t('formDesigner.errors.loadLayers')}</p> : null}
+        {sourceGone ? <p role="alert" className="mt-0.5 text-2xs text-danger">{t('formDesigner.properties.pickSourceGone')}</p> : null}
+        {!sourceGone && sourceItemId && sublayers.length > 0 && sourceLayerKey && !sublayers.some((l) => l.key === sourceLayerKey) ? (
+          <p role="alert" className="mt-0.5 text-2xs text-danger">{t('formDesigner.properties.pickSublayerGone')}</p>
+        ) : null}
+        {sourceAccess !== null && formAccess !== null && ACCESS_RANK[formAccess] !== undefined && ACCESS_RANK[sourceAccess] !== undefined && ACCESS_RANK[formAccess]! > ACCESS_RANK[sourceAccess]! ? (
+          <p role="status" className="mt-0.5 text-2xs text-ink-1">{t('formDesigner.properties.pickSourceNarrower')}</p>
+        ) : null}
       </Field>
       {sublayers.length > 1 ? (
         <Field label={t('formDesigner.properties.pickSublayer')}>
           <select
-            value={sourceLayerKey ?? sublayers[0]!.key}
+            value={sourceLayerKey && sublayers.some((l) => l.key === sourceLayerKey) ? sourceLayerKey : (sourceLayerKey ?? sublayers[0]!.key)}
             disabled={!canEdit}
             onChange={(e) => onChange({ sourceLayerKey: e.target.value })}
             className={inputCls}
