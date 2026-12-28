@@ -229,7 +229,7 @@ final class FormSession {
 
     /// `issues` without those for a path or area equal to the one the record already holds. An answer that is missing is
     /// never "unchanged", so a required path or area still has to be there.
-    /// The engine's message for a required question left empty (packages/form-schema `REQUIRED_MESSAGE`).
+    /// The engine's message for a required question left empty. Must stay in step with packages/form-schema `REQUIRED_MESSAGE`; the issues are filtered before they are translated.
     static let requiredMessage = "This field is required."
 
     func withoutUnchangedShapes(_ issues: [ValidationIssue], response: JSONObject) -> [ValidationIssue] {

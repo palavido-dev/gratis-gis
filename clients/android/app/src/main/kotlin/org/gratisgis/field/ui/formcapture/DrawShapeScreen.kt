@@ -66,11 +66,14 @@ fun DrawShapeScreen(
   val stored = remember(questionKey) { ShapeAnswer.vertices(kind, viewModel.answerAt(questionKey)) }
   var vertices by remember(questionKey) { mutableStateOf(viewModel.shapeDrafts.get(questionKey) ?: stored) }
   var noFix by remember { mutableStateOf(false) }
+  // What was drawn before "Remove the last points" took some off, so the next Undo brings them all back.
+  var removed by remember { mutableStateOf<List<LatLon>?>(null) }
   // The position just added with "Add my location" was looser than the requirement: how loose, and what is asked.
   var loose by remember { mutableStateOf<ShapeHere?>(null) }
   val scope = rememberCoroutineScope()
 
   fun change(next: List<LatLon>) {
+    removed = null
     vertices = next
     // Keep what is on the map unless it is the same as what the question already holds.
     viewModel.shapeDrafts.hold(questionKey, next.takeIf { it != stored })
@@ -88,7 +91,9 @@ fun DrawShapeScreen(
   val full = !ShapeAnswer.hasRoom(vertices)
   val size = ShapeAnswer.measure(kind, vertices)
   val crosses = ShapeAnswer.crossesItself(kind, vertices)
-  val withoutCrossing = if (crosses) ShapeAnswer.withoutCrossing(kind, vertices) else null
+  val noArea = !crosses && ShapeAnswer.enclosesNothing(kind, vertices)
+  // Offered only when it takes off a few points (a third at most); a mistake further back needs a corner moved.
+  val withoutCrossing = if (crosses) ShapeAnswer.withoutCrossing(kind, vertices)?.takeIf { (vertices.size - it.size) * 3 <= vertices.size } else null
 
   Box(modifier.fillMaxSize().testTag("form.shape.screen")) {
     MapScreen(
@@ -129,11 +134,19 @@ fun DrawShapeScreen(
         if (crosses) {
           Text(stringResource(R.string.shape_crosses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.crosses"))
           if (withoutCrossing != null) {
+            val count = vertices.size - withoutCrossing.size
             OutlinedButton(
-              onClick = { loose = null; change(withoutCrossing) },
+              onClick = {
+                loose = null
+                val before = vertices
+                change(withoutCrossing)
+                removed = before
+              },
               modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("form.shape.fixcrossing"),
-            ) { Text(stringResource(R.string.shape_fix_crossing)) }
+            ) { Text(pluralStringResource(R.plurals.shape_fix_crossing, count, count)) }
           }
+        } else if (noArea) {
+          Text(stringResource(R.string.shape_no_area), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("form.shape.noarea"))
         }
         loose?.let { l ->
           Text(
@@ -169,7 +182,7 @@ fun DrawShapeScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            onClick = { loose = null; change(vertices.dropLast(1)) },
+            onClick = { loose = null; val back = removed; if (back != null) change(back) else change(vertices.dropLast(1)) },
             enabled = vertices.isNotEmpty(),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("form.shape.undo"),
           ) { Text(stringResource(R.string.shape_undo)) }

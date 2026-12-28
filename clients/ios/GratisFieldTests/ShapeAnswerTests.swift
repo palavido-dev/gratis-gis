@@ -68,4 +68,15 @@ final class ShapeAnswerTests: XCTestCase {
         // A path may cross itself.
         XCTAssertFalse(ShapeAnswer.crossesItself(.line, bowTie))
     }
+
+    func testASideThatDoublesBackAndAnOutlineWithNoAreaAreFoundLikeThePortalDoes() {
+        func pt(_ lat: Double, _ lon: Double) -> LatLon { LatLon(lat: lat, lon: lon) }
+        // The third corner goes back along the side just drawn.
+        XCTAssertTrue(ShapeAnswer.crossesItself(.polygon, [pt(0, 0), pt(0, 2), pt(0, 1)]))
+        // Corners on one line enclose nothing.
+        XCTAssertTrue(ShapeAnswer.enclosesNothing(.polygon, [pt(0, 0), pt(0, 1), pt(0, 2)]))
+        let triangle = [pt(0, 0), pt(0, 2), pt(2, 0)]
+        XCTAssertFalse(ShapeAnswer.crossesItself(.polygon, triangle))
+        XCTAssertFalse(ShapeAnswer.enclosesNothing(.polygon, triangle))
+    }
 }

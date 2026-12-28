@@ -29,6 +29,8 @@ struct ShapeDrawPanel: View {
     let moveTo: (LatLon) -> Void
 
     @State private var noFix = false
+    /// What was drawn before "Remove the last points" took some off, so the next Undo brings them all back.
+    @State private var removed: [LatLon]?
     /// The position just added with "Add my location" was looser than the requirement: how loose, and what is asked.
     @State private var loose: (accuracyM: Double?, requiredM: Double)?
 
@@ -36,6 +38,12 @@ struct ShapeDrawPanel: View {
     private var minVertices: Int { ShapeAnswer.minVertices(draw.kind) }
     private var full: Bool { !ShapeAnswer.hasRoom(vertices) }
     private var crosses: Bool { ShapeAnswer.crossesItself(draw.kind, vertices) }
+    private var noArea: Bool { !crosses && ShapeAnswer.enclosesNothing(draw.kind, vertices) }
+    /// Offered only when it takes off a few points (a third at most); a mistake further back needs a corner moved.
+    private var trimmed: [LatLon]? {
+        guard crosses, let t = ShapeAnswer.withoutCrossing(draw.kind, vertices), (vertices.count - t.count) * 3 <= vertices.count else { return nil }
+        return t
+    }
 
     var body: some View {
         ZStack {
@@ -55,11 +63,18 @@ struct ShapeDrawPanel: View {
                     Text("shape_crosses").font(FieldFont.secondary).foregroundStyle(Contour.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("form.shape.crosses")
-                    if let trimmed = ShapeAnswer.withoutCrossing(draw.kind, vertices) {
-                        Button { vertices = trimmed; loose = nil } label: { Text("shape_fix_crossing").frame(maxWidth: .infinity) }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("form.shape.fixcrossing")
+                    if let trimmed {
+                        let count = vertices.count - trimmed.count
+                        Button { loose = nil; let before = vertices; vertices = trimmed; removed = before } label: {
+                            Text(verbatim: String.localizedStringWithFormat(NSLocalizedString("shape_fix_crossing", comment: ""), count)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.shape.fixcrossing")
                     }
+                } else if noArea {
+                    Text("shape_no_area").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("form.shape.noarea")
                 }
                 if let loose {
                     Text(String(format: String(localized: "shape_loose_fix"), CaptureOverlay.metres(loose.accuracyM), CaptureOverlay.metres(loose.requiredM)))
@@ -68,7 +83,7 @@ struct ShapeDrawPanel: View {
                         .accessibilityIdentifier("form.shape.loose")
                 }
                 HStack(spacing: Spacing.s8) {
-                    Button { loose = nil; if let at = snap(center) { vertices.append(at) } } label: { Text("shape_add_point").frame(maxWidth: .infinity) }
+                    Button { loose = nil; removed = nil; if let at = snap(center) { vertices.append(at) } } label: { Text("shape_add_point").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                         .disabled(center == nil || full)
                         .accessibilityIdentifier("form.shape.add")
@@ -78,11 +93,14 @@ struct ShapeDrawPanel: View {
                         .accessibilityIdentifier("form.shape.here")
                 }
                 HStack(spacing: Spacing.s8) {
-                    Button { loose = nil; if !vertices.isEmpty { vertices.removeLast() } } label: { Text("shape_undo").frame(maxWidth: .infinity) }
+                    Button {
+                        loose = nil
+                        if let back = removed { vertices = back; removed = nil } else if !vertices.isEmpty { vertices.removeLast() }
+                    } label: { Text("shape_undo").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(vertices.isEmpty)
                         .accessibilityIdentifier("form.shape.undo")
-                    Button { loose = nil; vertices = [] } label: { Text("shape_clear_all").frame(maxWidth: .infinity) }
+                    Button { loose = nil; removed = nil; vertices = [] } label: { Text("shape_clear_all").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(vertices.isEmpty)
                         .accessibilityIdentifier("form.shape.clear")
@@ -121,6 +139,7 @@ struct ShapeDrawPanel: View {
         moveTo(at)
         // A loose position is still added (Undo takes it back), and the screen says how loose it is.
         loose = nil
+        removed = nil
         Task {
             if let required = await draw.looseRequirement(f) { loose = (f.accuracyM, required) }
         }

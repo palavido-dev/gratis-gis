@@ -95,4 +95,17 @@ class ShapeAnswerTest {
     // A path may cross itself.
     assertFalse(ShapeAnswer.crossesItself(GeometryKind.Line, bowTie))
   }
+
+  @Test
+  fun aSideThatDoublesBackAndAnOutlineWithNoAreaAreFoundLikeThePortalDoes() {
+    // The third corner goes back along the side just drawn.
+    val doubledBack = listOf(pt(0.0, 0.0), pt(0.0, 2.0), pt(0.0, 1.0))
+    assertTrue(ShapeAnswer.crossesItself(GeometryKind.Polygon, doubledBack))
+    // Corners on one line enclose nothing.
+    val flat = listOf(pt(0.0, 0.0), pt(0.0, 1.0), pt(0.0, 2.0))
+    assertTrue(ShapeAnswer.enclosesNothing(GeometryKind.Polygon, flat))
+    val triangle = listOf(pt(0.0, 0.0), pt(0.0, 2.0), pt(2.0, 0.0))
+    assertFalse(ShapeAnswer.crossesItself(GeometryKind.Polygon, triangle))
+    assertFalse(ShapeAnswer.enclosesNothing(GeometryKind.Polygon, triangle))
+  }
 }

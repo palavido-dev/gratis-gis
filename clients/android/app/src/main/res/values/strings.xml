@@ -342,7 +342,11 @@
     <string name="shape_clear_all">Clear</string>
     <string name="shape_done">Done</string>
     <string name="shape_crosses">The area crosses itself. Move a corner so the lines do not cross.</string>
-    <string name="shape_fix_crossing">Remove the points that cross</string>
+    <string name="shape_no_area">The corners must enclose some area. Move a corner off the line.</string>
+    <plurals name="shape_fix_crossing">
+        <item quantity="one">Remove the last point</item>
+        <item quantity="other">Remove the last %1$d points</item>
+    </plurals>
     <string name="shape_loose_fix">This position is accurate to %1$s m, looser than the %2$s m asked for. Undo takes it back.</string>
     <string name="shape_need_path">Add at least 2 points</string>
     <string name="shape_need_area">Add at least 3 points</string>

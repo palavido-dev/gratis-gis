@@ -359,7 +359,7 @@ class FormSession(
     (schema["geometryQuestionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
   private companion object {
-    /** The engine's message for a required question left empty (packages/form-schema `REQUIRED_MESSAGE`). */
+    /** The engine's message for a required question left empty. Must stay in step with packages/form-schema `REQUIRED_MESSAGE`; the issues are filtered before they are translated. */
     const val REQUIRED_MESSAGE = "This field is required."
     val BLOB_KINDS = setOf(QuestionKind.PHOTO, QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE)
   }

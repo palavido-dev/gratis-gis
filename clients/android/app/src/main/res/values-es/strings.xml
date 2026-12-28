@@ -337,7 +337,11 @@
     <string name="shape_clear_all">Borrar</string>
     <string name="shape_done">Listo</string>
     <string name="shape_crosses">El área se cruza consigo misma. Mueva una esquina para que las líneas no se crucen.</string>
-    <string name="shape_fix_crossing">Quitar los puntos que cruzan</string>
+    <string name="shape_no_area">Las esquinas deben encerrar algo de área. Aleje una esquina de la línea.</string>
+    <plurals name="shape_fix_crossing">
+        <item quantity="one">Quitar el último punto</item>
+        <item quantity="other">Quitar los últimos %1$d puntos</item>
+    </plurals>
     <string name="shape_loose_fix">Esta posición tiene una precisión de %1$s m, peor que los %2$s m que se piden. Deshacer la quita.</string>
     <string name="shape_need_path">Añada al menos 2 puntos</string>
     <string name="shape_need_area">Añada al menos 3 puntos</string>
