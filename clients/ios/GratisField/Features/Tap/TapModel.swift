@@ -78,6 +78,13 @@ final class TapModel: ObservableObject {
         }
     }
 
+    /// Reads which buttons may add again, after a sync stored a fresh answer: one that became allowed (or refused) follows it.
+    func recheck() async {
+        var refused = Set<String>()
+        for b in buttons where !(await mayAdd(b)) { refused.insert(b.id) }
+        noAdd = refused
+    }
+
     func load() async {
         let board = TapBoard.buttons(dataJson: await ownCollection()?.dataJson)
         var refused = Set<String>()
