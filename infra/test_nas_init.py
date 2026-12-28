@@ -108,6 +108,31 @@ class NasInitTests(unittest.TestCase):
             "https://mynas.tail1234.ts.net/auth",
         )
 
+    def test_sign_in_languages_are_offered_once_and_never_overwritten(self):
+        fresh = self.mod.apply_sign_in_realm({}, "http://nas:8080/auth", ["http://nas"])
+        self.assertTrue(fresh["internationalizationEnabled"])
+        self.assertEqual(fresh["supportedLocales"], ["en", "de", "es", "fr", "pt-BR"])
+        self.assertEqual(fresh["defaultLocale"], "en")
+        self.assertEqual(fresh["attributes"]["gratisSignInLanguages"], "offered")
+        # Already on: the realm's own choice is kept, and the marker is added.
+        chosen = {"internationalizationEnabled": True, "supportedLocales": ["de"], "defaultLocale": "de"}
+        kept = self.mod.apply_sign_in_realm(chosen, "http://nas:8080/auth", ["http://nas"])
+        self.assertEqual(kept["supportedLocales"], ["de"])
+        self.assertEqual(kept["defaultLocale"], "de")
+        self.assertEqual(kept["attributes"]["gratisSignInLanguages"], "offered")
+
+    def test_sign_in_languages_switched_off_after_the_marker_stay_off(self):
+        off = {"internationalizationEnabled": False, "attributes": {"gratisSignInLanguages": "offered"}}
+        updated = self.mod.apply_sign_in_realm(off, "http://nas:8080/auth", ["http://nas"])
+        self.assertFalse(updated["internationalizationEnabled"])
+        self.assertNotIn("supportedLocales", updated)
+
+    def test_new_realm_carries_the_languages_and_the_marker(self):
+        values = {"PUBLIC_URL": "http://nas", "KEYCLOAK_URL": "http://nas:8080/auth", "KEYCLOAK_ADMIN_CLIENT_SECRET": "s", "INITIAL_USER_PASSWORD": "p", "DEFAULT_ORG_SLUG": "o"}
+        realm = self.mod.build_realm(values)
+        self.assertTrue(realm["internationalizationEnabled"])
+        self.assertEqual(realm["attributes"]["gratisSignInLanguages"], "offered")
+
     def test_lan_caddy_refuses_keycloak_on_another_host(self):
         caddy = self.mod.caddy_lan("8080", "", ["192.168.4.15"])
         self.assertIn("not host 192.168.4.15", caddy)

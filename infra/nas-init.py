@@ -402,6 +402,12 @@ def apply_sign_in_client(client: dict, origins: list[str]) -> dict:
     return updated
 
 
+SIGN_IN_LANGUAGES = ("en", "de", "es", "fr", "pt-BR")
+# Realm attribute that says the languages were offered once. Keep in step with
+# reconcile-sign-in.py and the realm templates.
+SIGN_IN_LANGUAGES_MARKER = "gratisSignInLanguages"
+
+
 def apply_sign_in_realm(realm: dict, auth_url: str, origins: list[str]) -> dict:
     """Keep the realm frontend URL and SSL mode aligned with sign-in.
 
@@ -411,6 +417,18 @@ def apply_sign_in_realm(realm: dict, auth_url: str, origins: list[str]) -> dict:
     those exact origins are registered as redirects.
     """
     updated = dict(realm)
+    # Offer the sign-in languages the portal ships, once. The marker records
+    # that this was done, so an admin who later switches languages off in
+    # Keycloak keeps them off. A realm that already has languages on keeps
+    # whatever it chose.
+    lang_attrs = dict(updated.get("attributes") or {})
+    if SIGN_IN_LANGUAGES_MARKER not in lang_attrs:
+        if not updated.get("internationalizationEnabled"):
+            updated["internationalizationEnabled"] = True
+            updated["supportedLocales"] = list(SIGN_IN_LANGUAGES)
+            updated["defaultLocale"] = "en"
+        lang_attrs[SIGN_IN_LANGUAGES_MARKER] = "offered"
+        updated["attributes"] = lang_attrs
     updated["sslRequired"] = (
         "external" if origins and all(origin.startswith("https://") for origin in origins) else "none"
     )
@@ -498,6 +516,9 @@ def build_realm(values: dict[str, str]) -> dict:
         "enabled": True,
         "displayName": "Portal",
         "loginTheme": "keycloak",
+        "internationalizationEnabled": True,
+        "supportedLocales": list(SIGN_IN_LANGUAGES),
+        "defaultLocale": "en",
         "registrationAllowed": False,
         "resetPasswordAllowed": True,
         "sslRequired": "external" if https else "none",
@@ -508,7 +529,7 @@ def build_realm(values: dict[str, str]) -> dict:
         "bruteForceProtected": True,
         "failureFactor": 8,
         **keycloak_events_config(keycloak_events_days(values)),
-        "attributes": {"frontendUrl": auth} if len(origins) == 1 else {},
+        "attributes": {SIGN_IN_LANGUAGES_MARKER: "offered", **({"frontendUrl": auth} if len(origins) == 1 else {})},
         "clients": [
             {
                 "clientId": "portal-web",

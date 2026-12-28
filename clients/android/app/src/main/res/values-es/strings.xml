@@ -517,4 +517,6 @@
     <string name="draft_needs_download_action">Descargar</string>
     <string name="draft_layer_gone_title">No se puede abrir este borrador</string>
     <string name="draft_layer_gone_body">Este borrador se conserva, con sus respuestas, pero su capa se quitó de la colección. Ya no se puede continuar aquí; descártelo cuando ya no lo necesite.</string>
+    <string name="voice_say_point_again">Di «point» otra vez</string>
+    <string name="voice_saved_point">Guardado. Punto %1$d</string>
 </resources>

@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
+import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -92,6 +96,26 @@ fun FormScreenContent(
   // hides or shows ahead of it does not move the person to another page.
   var pageKey by rememberSaveable { mutableIntStateOf(0) }
   val index = currentPosition(pages, pageKey)
+  val scroll = rememberScrollState()
+  // A highlighted question is scrolled to only when the person is not dragging the list or typing.
+  val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+  val allowScroll = !scroll.isScrollInProgress && !typing
+  // What to say next: the first question with no answer yet, outlined while voice is listening.
+  val voiceOn = voice != null && voice.active && model != null
+  val voiceIds = remember(model) { model?.let { m -> VoiceVocabulary.from(m).fields.map { it.id }.toSet() }.orEmpty() }
+  val nextUp = if (voiceOn && model != null) {
+    firstUnanswered(if (paged) pages[index].page.questions else model.questions, snapshot, voiceIds)
+  } else {
+    null
+  }
+  // A value just spoken into a question on another page: go to that page so it can be shown.
+  val spotlight = voice?.spotlight
+  LaunchedEffect(spotlight) {
+    if (!paged || spotlight == null) return@LaunchedEffect
+    val id = spotlight.substringBefore('[').substringBefore('.')
+    val on = pages.indexOfFirst { shown -> shown.page.questions.any { q -> id in q.idsWithin() } }
+    if (on >= 0 && on != index) pageKey = pages[on].position
+  }
   // A submit the engine refused: show the first page that has a message.
   LaunchedEffect(snapshot.errors, snapshot.submitAttempted) {
     if (!paged || snapshot.errors.isEmpty()) return@LaunchedEffect
@@ -128,7 +152,7 @@ fun FormScreenContent(
     if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
     if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
     Column(
-      modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
+      modifier = Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       if (drainOnly) {
@@ -142,10 +166,10 @@ fun FormScreenContent(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.testTag("form.page.title"),
           )
-          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (index == pages.size - 1 && attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         } else {
-          FormContent(model.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(model.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         }
       }

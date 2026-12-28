@@ -2544,6 +2544,7 @@ export const fr: Partial<CatalogShape> = {
     sessionExpiredBody: 'Reconnectez-vous pour charger les déploiements. Ce n’est pas un catalogue vide. Ce qui est déjà enregistré sur cet appareil reste ici et se synchronise après la connexion.',
     emptyTitle: 'Aucun déploiement de terrain',
     emptyBody: 'Un déploiement pointe vers une carte et le formulaire rempli lors de l’ajout d’entités.',
+    emptyBodyReader: 'Demandez à une personne qui publie de partager un déploiement avec vous. Il apparaîtra ici.',
     createDeployment: 'Créer un déploiement',
     loadFailedTitle: 'Les déploiements n’ont pas pu être chargés',
     loadFailedBody: 'Le catalogue n’a pas répondu. Ce n’est pas une liste vide. Réessayez dans un instant.',
@@ -4050,6 +4051,7 @@ export const fr: Partial<CatalogShape> = {
     emptySharedDescription:
       "Quand un collègue partage du contenu avec vous ou votre groupe, il apparaîtra ici.",
     createAnItem: 'Créer un élément',
+    browseAvailable: 'Parcourir les éléments disponibles',
   },
   trash: {
     restore: 'Restaurer',
@@ -4922,6 +4924,20 @@ export const fr: Partial<CatalogShape> = {
     mismatchGo:
       'Aller à votre organisation',
     mismatchVisitor: 'Voir en tant que visiteur',
+    refusedProviderFallback: "le fournisseur d'identité de votre organisation",
+    refusedProviderTitle: 'Connectez-vous via le fournisseur de votre organisation',
+    refusedProviderBody: 'Votre organisation exige désormais une connexion via {provider}. Cette session ne provient pas de {provider} et ne peut donc plus être utilisée.',
+    refusedEmergencyTitle: "Le compte de secours ne peut pas être utilisé d'ici",
+    refusedEmergencyBody: 'Le compte de secours ne peut pas être utilisé depuis ce réseau. Connectez-vous depuis un réseau autorisé ou via le fournisseur de votre organisation.',
+    refusedProviderGo: 'Se déconnecter et continuer avec {provider}',
+    refusedDisabledTitle: 'Votre compte a été désactivé',
+    refusedDisabledBody: 'Votre compte a été désactivé. Contactez votre administrateur.',
+    refusedDeletedTitle: 'Votre compte a été supprimé',
+    refusedDeletedBody: 'Votre compte a été supprimé. Contactez votre administrateur.',
+    refusedUnavailableTitle: "Cette organisation n'est pas disponible pour le moment",
+    refusedUnavailableBody: 'Réessayez plus tard ou contactez votre administrateur.',
+    refusedNotAttachedTitle: "Votre compte n'est rattaché à aucune organisation",
+    refusedNotAttachedBody: 'Contactez votre administrateur pour être ajouté.',
     mismatchSignOut:
       'Se déconnecter',
     notFoundTitle:
