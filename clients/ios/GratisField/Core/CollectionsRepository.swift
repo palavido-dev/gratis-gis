@@ -91,7 +91,8 @@ final class CollectionsRepository {
             var summary = Self.summary(row)
             // Whenever the account holds the collection on the device, downloaded or only prepared for live capture, its
             // layers decide how it opens (as on Android).
-            let layers = (try? await db.layers(collectionId: row.id)) ?? []
+            let layers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: row.id, scope: scope,
+                                                              layers: (try? await db.layers(collectionId: row.id)) ?? [])
             let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
             summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
             summary.hasLayers = !layers.isEmpty
