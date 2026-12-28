@@ -71,9 +71,10 @@ function setup(rows: Row[]) {
       rows.filter((r) => matches(r, a.where)).slice(a.skip ?? 0, (a.skip ?? 0) + (a.take ?? 1000)),
     ),
     findFirst: jest.fn(async (a: { where: Record<string, unknown> }) => rows.find((r) => matches(r, a.where)) ?? null),
-    count: jest.fn(async (a: { where: { orgId: string; orgRole: string; disabledAt?: null } }) =>
+    count: jest.fn(async (a: { where: { orgId: string; orgRole: string; disabledAt?: null; id?: { not: string } } }) =>
       rows.filter(
         (r) =>
+          r.id !== a.where.id?.not &&
           r.orgId === a.where.orgId &&
           r.orgRole === a.where.orgRole &&
           r.deletedAt === null &&
@@ -100,12 +101,14 @@ function setup(rows: Row[]) {
   const tx = {
     $queryRaw: jest.fn(async () => []),
     user,
+    organization: { findFirst: jest.fn(async () => ({ signInProviderOnly: null, breakGlassUserId: null })) },
     apiKey: { updateMany: jest.fn(async () => ({ count: 0 })) },
     oauthGrant: { updateMany: jest.fn(async (_a: unknown) => ({ count: 1 })) },
     groupMember: { deleteMany: jest.fn(async (_a: unknown) => ({ count: 1 })) },
   };
   const prisma = {
     user,
+    organization: tx.organization,
     item: { count: jest.fn(async () => owned.items) },
     group: { count: jest.fn(async () => owned.groups) },
     apiKey: tx.apiKey,

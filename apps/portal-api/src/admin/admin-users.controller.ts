@@ -41,7 +41,13 @@ import { keycloakAccountInOrg, keycloakOrgAttribute } from './keycloak-org.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
-import { withAdminFloor } from '../auth/last-admin.js';
+import {
+  countOtherWorkingAdmins,
+  EMERGENCY_PROTECTED_MESSAGE,
+  isEmergencyAccount,
+  readAdminRules,
+  withAdminFloor,
+} from '../auth/last-admin.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -851,6 +857,18 @@ export class AdminUsersController {
         'This account is protected; password reset is not available through the admin UI.',
       );
     }
+    // While the provider is required the emergency admin's password is the
+    // only way in if the provider is down, and a reset link to a mailbox
+    // someone else controls would hand it over. Only that person changes it.
+    if (target.localUser && !target.isSelf) {
+      const rules = await readAdminRules(this.prisma, me.orgId);
+      if (rules.required !== null && isEmergencyAccount(rules, target.localUser)) {
+        await this.note(me, 'user.password_reset', id, 'denied');
+        throw new ForbiddenException(
+          "While the provider is required, only the emergency admin can change that password. Ask them to change it from their own account page.",
+        );
+      }
+    }
     await this.kc.sendExecuteActionsEmail(id, [
       'UPDATE_PASSWORD',
       'VERIFY_EMAIL',
@@ -1363,18 +1381,21 @@ export class AdminUsersController {
   /**
    * The local part of taking access away from a person: a lower role,
    * a turned-off account, or both. For an admin it runs under the
-   * organization-wide admin lock and is refused when no other active admin
-   * would remain, so two administrators removing each other at the same
-   * moment cannot leave the organization with none.
+   * organization-wide admin lock and is refused when no other admin who can
+   * get in would remain (the rule in `last-admin.ts`), so two administrators
+   * removing each other at the same moment cannot leave the organization
+   * with none. While the provider is required the emergency admin is refused
+   * here too. The count in `assertMutationAllowed` is only an early, friendly
+   * answer; this locked one decides, so do not remove it.
    */
   private async takeAccessAway(
     me: AuthUser,
-    target: { id: string; orgRole: OrgRole },
+    target: { id: string; orgRole: OrgRole; username?: string | null },
     lowerTo: OrgRole | undefined,
     disable: boolean,
   ): Promise<void> {
     const removesAdmin = target.orgRole === 'admin' && ((lowerTo !== undefined && lowerTo !== 'admin') || disable);
-    await withAdminFloor(this.prisma, { orgId: me.orgId, guard: removesAdmin }, async (tx) => {
+    await withAdminFloor(this.prisma, { orgId: me.orgId, guard: removesAdmin, target, protectEmergency: removesAdmin }, async (tx) => {
       if (lowerTo !== undefined) {
         await tx.user.update({ where: { id: target.id }, data: { orgRole: lowerTo } });
       }
@@ -1461,20 +1482,18 @@ export class AdminUsersController {
     const wouldRemoveAdminCount =
       localUser?.orgRole === 'admin' &&
       (willDemote || willDisable || willAutoDisable || willDelete);
-    if (wouldRemoveAdminCount) {
-      const adminCount = await this.prisma.user.count({
-        where: {
-          orgId: me.orgId,
-          orgRole: 'admin',
-          deletedAt: null,
-          // An admin who is turned off cannot run the org.
-          disabledAt: null,
-          OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
-        },
-      });
-      if (adminCount <= 1) {
+    if (wouldRemoveAdminCount && localUser) {
+      // An early, friendly answer using the same rule as the locked check in
+      // takeAccessAway, which is the one that decides.
+      const rules = await readAdminRules(this.prisma, me.orgId);
+      if (rules.required !== null && isEmergencyAccount(rules, localUser)) {
+        throw new BadRequestException(EMERGENCY_PROTECTED_MESSAGE);
+      }
+      if ((await countOtherWorkingAdmins(this.prisma, me.orgId, localUser.id, rules, rules.required !== null)) === 0) {
         throw new BadRequestException(
-          'Refusing to remove the last active admin in this organization. Promote another user to admin first.',
+          rules.required !== null
+            ? 'Refusing to remove the last admin who can sign in through the provider. Another admin has to sign in through it first.'
+            : 'Refusing to remove the last active admin in this organization. Promote another user to admin first.',
         );
       }
     }
