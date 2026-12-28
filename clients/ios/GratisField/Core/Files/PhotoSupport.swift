@@ -126,6 +126,35 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
+    /// Keep a file already on disk (a recorded video), moved into the store and never read into memory.
+    func addFile(questionKey: String, movingFile url: URL, fileName: String, mimeType: String, limit: Int64? = nil,
+                 id fixedId: String? = nil) async throws -> (record: BlobRecord, facts: BlobFacts) {
+        let cap = Self.fileLimit(limit)
+        let length = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        if length > cap {
+            try? FileManager.default.removeItem(at: url)
+            throw FileTooLargeError(limitBytes: cap)
+        }
+        let id = fixedId ?? UUID().uuidString
+        let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,
+                             fieldKey: questionKey, fileName: fileName, mimeType: mimeType, sizeBytes: length,
+                             capturedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
+        do {
+            let saved = try await store.save(row, movingFrom: url)
+            return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    /// What a video recording for this form is made for, kept beside the file (see `VideoPending.Sidecar`).
+    func videoSidecar(questionKey: String, path: String, entryKeys: [String: String], lineage: String?, maxBytes: Int64?) -> VideoPending.Sidecar {
+        VideoPending.Sidecar(blobId: UUID().uuidString, questionKey: questionKey, path: path, entryKeys: entryKeys, lineage: lineage, started: Date(), maxBytes: maxBytes,
+                             userId: scope.userId, portal: scope.portal, collectionId: collectionId, dataLayerId: dataLayerId,
+                             layerKey: layerKey, featureId: featureId)
+    }
+
     /// The key of this form's record in `OpenRecords`.
     var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
 
@@ -135,7 +164,9 @@ final class PhotoSupport {
     /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
     @MainActor
     func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, entryKeys: [String: String] = [:],
-                      lineage: String? = nil) async -> Bool {
+                      lineage: String? = nil, notAdded: String? = nil) async -> Bool {
+        // What the person is told when the clip could not be put in its record: the voice message unless the caller names its own.
+        let notAdded = notAdded ?? String(localized: "audio_not_added")
         var waits = 0
         while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed {
             if model.isOpen {
@@ -145,18 +176,18 @@ final class PhotoSupport {
                 case .refused:
                     // The reopened form is in another state (another entry now): not the stored draft behind it either.
                     await removeFiles([blobId])
-                    environment.notify(String(localized: "audio_not_added"))
+                    environment.notify(notAdded)
                     return false
                 case .notReady:
                     // A form that never loaded says nothing about the clip: the file stays, and the person is told.
-                    environment.notify(String(localized: "audio_not_added"))
+                    environment.notify(notAdded)
                     return false
                 }
             }
             // A form that is closing finishes its last write first, so that write cannot undo this one. When the wait runs
             // out nothing is written under it and nothing is deleted.
             if waits >= 300 {
-                environment.notify(String(localized: "audio_not_added"))
+                environment.notify(notAdded)
                 return false
             }
             try? await Task.sleep(nanoseconds: 50_000_000)
@@ -172,7 +203,7 @@ final class PhotoSupport {
             case .keep?, nil: break
             }
         }
-        environment.notify(String(localized: "audio_not_added"))
+        environment.notify(notAdded)
         return false
     }
 

@@ -33,7 +33,7 @@ struct QuestionBody: View {
         let q = question
         let value = scope[q.id]
         let enabled = state?.readOnly != true
-        if [.photo, .signature, .audio, .file].contains(q.kind), fileQuestion,
+        if [.photo, .signature, .audio, .video, .file].contains(q.kind), fileQuestion,
            !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
             let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
             if !names.isEmpty {
@@ -135,7 +135,7 @@ struct QuestionBody: View {
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             }
-        case .signature, .audio, .file:
+        case .signature, .audio, .video, .file:
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
                                        fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,

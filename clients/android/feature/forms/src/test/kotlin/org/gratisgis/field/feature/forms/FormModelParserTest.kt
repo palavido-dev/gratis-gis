@@ -108,7 +108,7 @@ class FormModelParserTest {
       "image-hotspot" to QuestionKind.IMAGE_HOTSPOT,
       "sketch" to QuestionKind.SKETCH,
       "matrix-single" to QuestionKind.UNSUPPORTED,
-      "video" to QuestionKind.UNSUPPORTED,
+      "video" to QuestionKind.VIDEO,
       "page" to QuestionKind.PAGE,
       "hidden" to QuestionKind.SKIPPED,
     )
@@ -254,6 +254,19 @@ class FormModelParserTest {
     assertEquals(3, m.photoCap("g[2].p3"))
     assertEquals(null, m.photoCap("t"))
     assertEquals(null, m.photoCap("__attachments__"))
+  }
+
+  @Test
+  fun aVideoQuestionHoldsItsMaxCountOrOne() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"v1","type":"video","label":"V1"},
+        {"id":"v2","type":"video","label":"V2","maxCount":2,"maxBytes":10485760}
+      ]}""",
+    )
+    assertEquals(1, m.photoCap("v1"))
+    assertEquals(2, m.photoCap("v2"))
+    assertEquals(10_485_760L, m.find("v2")?.maxBytes)
   }
 
   @Test

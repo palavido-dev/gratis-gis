@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: on the web form page, a response the server refused (for example a choice that was removed from the form) can be opened from the outbox with Edit and resend, corrected and sent, instead of staying stuck. The move and remove buttons of a ranking question now name the choice they act on, and a screen reader hears the new position after a move.
+
 - Fixed: the web form page no longer says "Submitted" when a response is only saved on the device or the server refused it; it says which, with the reason. A response the server has accepted gives up the photo copies kept on the device, and finished rows are dropped after a week. The outbox, its statuses and its Try again button are translated and announced to screen readers, and the Receipts panel shows a load error with a Try again button instead of also saying there are no submissions.
 
 - Fixed: a form response queued on the device now sends the time zone it was captured in when the browser's background sync delivers it, not only when the page does (only a whole number of minutes within 14 hours is sent).
