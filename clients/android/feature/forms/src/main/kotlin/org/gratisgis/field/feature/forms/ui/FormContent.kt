@@ -212,6 +212,24 @@ private fun QuestionRow(
             PlainQuestion(q, path, scope, snap, state, cb, blobs, error)
           }
         }
+        if (next) {
+          Text(
+            stringResource(R.string.voice_next_question),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
+              }
+              .padding(end = 12.dp)
+              .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+              .border(1.dp, outline, MaterialTheme.shapes.small)
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("form.voice.next"),
+          )
+        }
         if (lit) {
           Text(
             stringResource(R.string.voice_just_set),
