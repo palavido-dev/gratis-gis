@@ -79,6 +79,7 @@ import {
   suggestExportFilename,
   suggestQuestionId,
   toExportEnvelope,
+  MAX_BUFFER_DISTANCE_M,
   uniqueQuestionId,
   type Choice,
   type Expression,
@@ -2694,6 +2695,58 @@ function Properties({
             className={inputCls}
           />
         </Field>
+      ) : null}
+
+      {question.type === 'area-buffer' ? (
+        <>
+          <div className="mb-2 grid grid-cols-2 gap-2">
+            <Field label={t('formDesigner.properties.bufferDefault')} hint={t('formDesigner.properties.bufferDefaultHint')}>
+              <input
+                type="number"
+                min={1}
+                max={question.maxDistanceMeters ?? MAX_BUFFER_DISTANCE_M}
+                value={question.defaultDistanceMeters ?? ''}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({
+                    defaultDistanceMeters: e.target.value === '' || !(n > 0) ? undefined : Math.min(n, MAX_BUFFER_DISTANCE_M),
+                  } as Partial<Question>);
+                }}
+                className={inputCls}
+              />
+            </Field>
+            <Field label={t('formDesigner.properties.bufferMax')} hint={t('formDesigner.properties.bufferMaxHint')}>
+              <input
+                type="number"
+                min={1}
+                max={MAX_BUFFER_DISTANCE_M}
+                value={question.maxDistanceMeters ?? ''}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({
+                    maxDistanceMeters: e.target.value === '' || !(n > 0) ? undefined : Math.min(n, MAX_BUFFER_DISTANCE_M),
+                  } as Partial<Question>);
+                }}
+                className={inputCls}
+              />
+            </Field>
+          </div>
+          <label className="mb-2 flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={question.lockDistance === true}
+              disabled={!canEdit}
+              onChange={(e) => onChange({ lockDistance: e.target.checked ? true : undefined } as Partial<Question>)}
+              className="mt-0.5 h-3.5 w-3.5 cursor-pointer"
+            />
+            <span>
+              <span className="font-medium text-ink-1">{t('formDesigner.properties.bufferLock')}</span>
+              <span className="block text-2xs text-muted">{t('formDesigner.properties.bufferLockHint')}</span>
+            </span>
+          </label>
+        </>
       ) : null}
 
       {question.type === 'name' ? (
