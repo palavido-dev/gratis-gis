@@ -220,15 +220,43 @@ automatic sync of provider-side disables yet; it would need group or
 user events from the provider (SCIM or a periodic check) and is not
 built.
 
-### Provider account check (in progress, off by default)
+### Provider account check (off by default)
 
-The planned fix for the gap above: when a person uses the portal, redeem the
-refresh token their own provider gave at sign-in, and end their access when the
-provider says the account is off. The core is merged but switched off
-(`GRATIS_PROVIDER_CHECK=on` turns on the pieces that exist; nothing in the
-request path calls it yet). It keeps each person's provider refresh token and
-the sign-in app's client secret encrypted with the credential key, in
-`provider_token` and `provider_check_secret`, both covered by key rotation. Turning the check on means Keycloak's own database holds the providers' tokens for the people who sign in (stored tokens must be on for the portal to capture them), so encrypt Keycloak's disk and its backups.
+The fix for the gap above: when a person who signed in through a provider
+uses the portal, the portal redeems the refresh token their own provider gave
+at sign-in and acts on the answer. It is off unless `GRATIS_PROVIDER_CHECK=on`,
+and only Microsoft Entra has been tested, so only Entra is supported.
+
+- A good answer within the last 2 minutes is served at once. Between 2 and 15
+  minutes the request is served and the provider is asked in the background.
+  After 15 minutes, or for a person never asked, the provider is asked first.
+- **Disabled or deleted** at the provider: the account is turned off the way an
+  admin does it (API keys revoked, Keycloak account off), and the request is
+  refused with `account_disabled`.
+- **Sessions ended** (Revoke sessions), **sign in again** (MFA, a sign-in
+  frequency rule, a policy block): the person's Keycloak sessions end and the
+  request is refused with `provider_signin_required`. The account stays on and
+  API keys stay valid, so someone who only lost a phone is not cut off for
+  good. Phones read this as signed out, never as removed, and keep unsent work.
+- **Provider unreachable, or an answer not understood**: the last state stands
+  until the per-person limit. `GRATIS_PROVIDER_CHECK_LIMIT_HOURS` sets it
+  (12 to 336, default 72, or `off`). A person with no token Keycloak can hand
+  over is counted from their first request. After the limit they must sign in
+  again. Only a real token answer counts as "account on".
+- Password sign-ins (the emergency admin) carry no provider and are not checked.
+- To cut someone off, disable them at the provider and select Revoke sessions.
+  A bare password reset does not end an Entra refresh token.
+- A phone that stays offline keeps showing the data it already downloaded until
+  it reconnects. Use the device manager's wipe for a phone that must be cleared
+  at once, or `clear_on_revoke` (docs/mobile-device-management.md).
+- The portal keeps each person's provider refresh token and the sign-in app's
+  client secret encrypted with the credential key, in `provider_token` and
+  `provider_check_secret`, both covered by key rotation. Turning the check on
+  also means Keycloak's own database holds the providers' tokens for the people
+  who sign in (stored tokens must be on for the portal to capture them), so
+  encrypt Keycloak's disk and its backups.
+- Not yet covered: API keys and assistant connections are checked only through
+  their owner's account being turned off.
 
 ## Offline Auth (field app)
 

@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import type { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
+import type { ProviderCheckService } from '../auth/provider-check.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import { AdminProviderCheckController } from './admin-provider-check.controller.js';
+import type { KeycloakAdminService } from './keycloak-admin.service.js';
+
+const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
+
+function make(opts: { hasSecret: boolean; known?: string[] }) {
+  const saved: unknown[] = [];
+  const check = {
+    saveClientSecret: jest.fn(async () => {
+      opts.hasSecret = true;
+    }),
+    prepareProvider: jest.fn(async () => undefined),
+  };
+  const prisma = {
+    providerCheckSecret: { findFirst: async () => (opts.hasSecret ? { alias: 'entra' } : null) },
+    providerToken: {
+      groupBy: async () => [{ lastState: 'ok', _count: { _all: 3 } }],
+      aggregate: async () => ({ _max: { lastOkAt: new Date('2026-12-27T12:00:00Z'), lastTryAt: null } }),
+    },
+  };
+  const settings = {
+    forAlias: async () => ({ enabled: true, limitHours: 72 }),
+    save: async (_o: string, _a: string, s: unknown) => void saved.push(s),
+  };
+  const keycloak = { listIdentityProviders: async () => (opts.known ?? ['entra']).map((alias) => ({ alias })) };
+  const ctl = new AdminProviderCheckController(
+    keycloak as unknown as KeycloakAdminService,
+    prisma as unknown as PrismaService,
+    settings as unknown as ProviderCheckSettingsService,
+    check as unknown as ProviderCheckService,
+  );
+  return { ctl, check, saved };
+}
+
+describe('AdminProviderCheckController', () => {
+  it('refuses to switch on until the client secret was entered once', async () => {
+    const { ctl, check } = make({ hasSecret: false });
+    await expect(ctl.put(user, 'entra', { enabled: true })).rejects.toThrow(/client secret/);
+    expect(check.prepareProvider).not.toHaveBeenCalled();
+  });
+
+  it('saves the secret, prepares the method and stores the switch and the limit', async () => {
+    const { ctl, check, saved } = make({ hasSecret: false });
+    const out = await ctl.put(user, 'entra', { enabled: true, limitHours: 48, clientSecret: 's3cret' });
+    expect(check.saveClientSecret).toHaveBeenCalledWith('o1', 'entra', 's3cret');
+    expect(check.prepareProvider).toHaveBeenCalledWith('entra');
+    expect(saved).toEqual([{ enabled: true, limitHours: 48 }]);
+    expect(out.people).toEqual({ ok: 3 });
+    expect(JSON.stringify(out)).not.toContain('s3cret');
+    expect(out.hasClientSecret).toBe(true);
+  });
+
+  it('switching off needs no secret and no Keycloak change; a null limit means no limit', async () => {
+    const { ctl, check, saved } = make({ hasSecret: false });
+    await ctl.put(user, 'entra', { enabled: false, limitHours: null });
+    expect(check.prepareProvider).not.toHaveBeenCalled();
+    expect(saved).toEqual([{ enabled: false, limitHours: null }]);
+  });
+
+  it('refuses a method that does not exist', async () => {
+    const { ctl } = make({ hasSecret: true, known: ['other'] });
+    await expect(ctl.put(user, 'entra', { enabled: false })).rejects.toThrow(/does not exist/);
+  });
+});

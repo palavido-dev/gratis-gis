@@ -130,4 +130,96 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
       return { status: 0, body: null };
     }
   }
+
+  /**
+   * End a person's sessions in Keycloak: the browser sessions and the offline ones the phones and plugins hold, so
+   * the next refresh fails and they sign in again. The account stays on. Best effort: each step reports failure by
+   * throwing only after both were tried.
+   */
+  async endSessions(keycloakUserId: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const base = `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}`;
+    const failures: string[] = [];
+    const out = await fetch(`${base}/logout`, { method: 'POST', headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!out.ok) failures.push(`logout ${out.status}`);
+    // Offline sessions live under each client's consent; deleting it revokes that client's offline tokens.
+    const list = await fetch(`${base}/consents`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (list.ok) {
+      const rows = (await list.json()) as Array<{ clientId?: string }>;
+      for (const row of rows) {
+        if (!row.clientId) continue;
+        const del = await fetch(`${base}/consents/${encodeURIComponent(row.clientId)}`, {
+          method: 'DELETE',
+          headers,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!del.ok && del.status !== 404) failures.push(`consent ${del.status}`);
+      }
+    } else {
+      failures.push(`consents ${list.status}`);
+    }
+    if (failures.length > 0) throw new Error(`Could not end every session: ${failures.join(', ')}`);
+  }
+
+  /** Turn the Keycloak account off (read, then write back with enabled false, so nothing else is cleared). */
+  async disableUser(keycloakUserId: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = `${this.base}/admin/realms/${this.realm}/users/${encodeURIComponent(keycloakUserId)}`;
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!got.ok) throw new Error(`Keycloak user read ${got.status}`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...rep, enabled: false }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!put.ok) throw new Error(`Keycloak user disable ${put.status}`);
+  }
+
+  /**
+   * Make a sign-in method able to be checked: Keycloak stores the provider's tokens, the method asks for
+   * offline_access, and everyone may read their own stored token (the broker read-token role is added to the
+   * realm's default role, so people who already signed in work after their next token refresh).
+   */
+  async prepareProvider(alias: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const admin = `${this.base}/admin/realms/${this.realm}`;
+    const url = `${admin}/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!got.ok) throw new Error(`sign-in method read ${got.status}`);
+    const rep = (await got.json()) as { config?: Record<string, string>; [k: string]: unknown };
+    const scopes = (rep.config?.defaultScope ?? 'openid email profile').split(/\s+/).filter(Boolean);
+    if (!scopes.includes('offline_access')) scopes.push('offline_access');
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        ...rep,
+        storeToken: true,
+        addReadTokenRoleOnCreate: true,
+        config: { ...(rep.config ?? {}), defaultScope: scopes.join(' ') },
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!put.ok) throw new Error(`sign-in method update ${put.status}`);
+
+    const clients = await fetch(`${admin}/clients?clientId=broker`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const broker = clients.ok ? ((await clients.json()) as Array<{ id: string }>)[0] : undefined;
+    if (!broker) throw new Error('broker client not found');
+    const roleRes = await fetch(`${admin}/clients/${broker.id}/roles/read-token`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!roleRes.ok) throw new Error(`read-token role ${roleRes.status}`);
+    const role = await roleRes.json();
+    const add = await fetch(`${admin}/roles/${encodeURIComponent(`default-roles-${this.realm}`)}/composites`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify([role]),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    // Adding a composite that is already there is not an error worth stopping for.
+    if (!add.ok && add.status !== 409) throw new Error(`default role update ${add.status}`);
+  }
 }

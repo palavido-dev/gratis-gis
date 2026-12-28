@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Optional, Param, Put, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
+import { ProviderCheckService } from '../auth/provider-check.service.js';
+import {
+  LIMIT_DEFAULT_HOURS,
+  LIMIT_MAX_HOURS,
+  LIMIT_MIN_HOURS,
+  providerCheckEnv,
+} from '../auth/provider-check.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AdminAuditService } from './admin-audit.service.js';
+import { isAdminTierLocked } from './admin-tier-lock.js';
+import { AdminGuard } from './admin.guard.js';
+import { KeycloakAdminService } from './keycloak-admin.service.js';
+import { assertAlias } from './oidc-url.js';
+import { OperatorOrgGuard } from '../backup/operator-org.js';
+
+class ProviderCheckDto {
+  @IsBoolean() enabled!: boolean;
+  /** Hours a person may go without a good answer from the provider; null for no limit. */
+  @IsOptional() @IsInt() @Min(LIMIT_MIN_HOURS) @Max(LIMIT_MAX_HOURS) limitHours?: number | null;
+  /** The sign-in app's client secret, entered once so the portal can ask the provider. Never returned. */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(2048) clientSecret?: string;
+}
+
+/**
+ * The "Keep checking with the provider" setting of one sign-in method. It has its own route so the route that
+ * edits the method's names, ids and addresses stays about those.
+ */
+@ApiTags('admin')
+@ApiBearerAuth()
+@UseGuards(AdminGuard, OperatorOrgGuard)
+@Controller('admin/security/oidc/:alias/recheck')
+export class AdminProviderCheckController {
+  constructor(
+    private readonly keycloak: KeycloakAdminService,
+    private readonly prisma: PrismaService,
+    private readonly settings: ProviderCheckSettingsService,
+    private readonly check: ProviderCheckService,
+    @Optional() private readonly audit?: AdminAuditService,
+  ) {}
+
+  @Get()
+  async get(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    const target = assertAlias(alias);
+    if (!user.orgId) throw new BadRequestException('No organization on this request.');
+    const setting = await this.settings.forAlias(user.orgId, target);
+    const [rows, secret, newest] = await Promise.all([
+      this.prisma.providerToken.groupBy({
+        by: ['lastState'],
+        where: { orgId: user.orgId, alias: target },
+        _count: { _all: true },
+      }),
+      this.prisma.providerCheckSecret.findFirst({
+        where: { orgId: user.orgId, alias: target },
+        select: { alias: true },
+      }),
+      this.prisma.providerToken.aggregate({ where: { orgId: user.orgId, alias: target }, _max: { lastOkAt: true, lastTryAt: true } }),
+    ]);
+    const counts: Record<string, number> = {};
+    for (const r of rows) counts[r.lastState] = r._count._all;
+    const env = providerCheckEnv();
+    return {
+      enabled: setting.enabled,
+      limitHours: setting.limitHours,
+      defaultLimitHours: LIMIT_DEFAULT_HOURS,
+      minLimitHours: LIMIT_MIN_HOURS,
+      maxLimitHours: LIMIT_MAX_HOURS,
+      hasClientSecret: secret !== null,
+      /** on or off when the operator forces it from the environment; the saved switch is then ignored. */
+      forcedByOperator: env,
+      people: counts,
+      lastGoodAnswerAt: newest._max.lastOkAt?.toISOString() ?? null,
+      lastAttemptAt: newest._max.lastTryAt?.toISOString() ?? null,
+    };
+  }
+
+  @Put()
+  async put(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: ProviderCheckDto) {
+    if (isAdminTierLocked()) {
+      throw new ForbiddenException('This portal is in public-testing mode; sign-in settings cannot be changed.');
+    }
+    const target = assertAlias(alias);
+    if (!user.orgId) throw new BadRequestException('No organization on this request.');
+    const known = await this.keycloak.listIdentityProviders();
+    if (!known.some((p) => p.alias === target)) {
+      throw new BadRequestException('That sign-in method does not exist.');
+    }
+    if (dto.clientSecret !== undefined) {
+      await this.check.saveClientSecret(user.orgId, target, dto.clientSecret);
+    }
+    if (dto.enabled) {
+      const hasSecret =
+        (await this.prisma.providerCheckSecret.findFirst({
+          where: { orgId: user.orgId, alias: target },
+          select: { alias: true },
+        })) !== null;
+      if (!hasSecret) {
+        throw new BadRequestException(
+          "Enter the sign-in app's client secret once, so the portal can ask your provider whether an account is still on.",
+        );
+      }
+      try {
+        await this.check.prepareProvider(target);
+      } catch (e) {
+        throw new BadRequestException(
+          `Could not set up the sign-in method to be checked (${e instanceof Error ? e.message : 'unknown'}).`,
+        );
+      }
+    }
+    const limitHours = dto.limitHours === undefined ? LIMIT_DEFAULT_HOURS : dto.limitHours;
+    await this.settings.save(user.orgId, target, { enabled: dto.enabled, limitHours });
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'oidc',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0 },
+    });
+    return this.get(user, target);
+  }
+}

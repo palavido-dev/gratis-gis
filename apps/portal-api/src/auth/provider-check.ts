@@ -136,9 +136,41 @@ export function normalizeLimitHours(raw: unknown): number {
   return Math.min(LIMIT_MAX_HOURS, Math.max(LIMIT_MIN_HOURS, Math.round(n)));
 }
 
-/** The provider check is off unless an operator turns it on (the settings page gets its own switch later). */
+/** The operator's override from the environment: on, off (forces it off everywhere), or unset (the saved setting decides). */
+export function providerCheckEnv(env: NodeJS.ProcessEnv = process.env): 'on' | 'off' | null {
+  const v = env.GRATIS_PROVIDER_CHECK?.trim().toLowerCase();
+  return v === 'on' ? 'on' : v === 'off' ? 'off' : null;
+}
+
+/** What an admin saved for one sign-in method. `limitHours` null means no limit. */
+export interface ProviderCheckSetting {
+  enabled: boolean;
+  limitHours: number | null;
+}
+
+export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS };
+
+/** Read the saved settings for a method from the organization's JSON; anything unusable is the default (off). */
+export function readProviderCheckSetting(raw: unknown, alias: string): ProviderCheckSetting {
+  if (raw === null || typeof raw !== 'object') return DEFAULT_SETTING;
+  const row = (raw as Record<string, unknown>)[alias];
+  if (row === null || typeof row !== 'object') return DEFAULT_SETTING;
+  const r = row as { enabled?: unknown; limitHours?: unknown };
+  return {
+    enabled: r.enabled === true,
+    limitHours: r.limitHours === null ? null : normalizeLimitHours(r.limitHours ?? LIMIT_DEFAULT_HOURS),
+  };
+}
+
+/** Whether the check runs for a method: the environment can force it on or off, else the saved setting decides. */
+export function providerCheckActive(setting: ProviderCheckSetting, env: NodeJS.ProcessEnv = process.env): boolean {
+  const o = providerCheckEnv(env);
+  return o === 'off' ? false : o === 'on' ? true : setting.enabled;
+}
+
+/** @deprecated kept for callers that only ask whether the environment forces the check on. */
 export function providerCheckEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GRATIS_PROVIDER_CHECK?.trim().toLowerCase() === 'on';
+  return providerCheckEnv(env) === 'on';
 }
 
 /**

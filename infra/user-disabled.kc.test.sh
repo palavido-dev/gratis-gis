@@ -74,6 +74,39 @@ description="$(field error_description)"
 # Enabled again, the same token works, so a disable that is undone costs nothing.
 kcadm update "users/${user_id}" -r gratis-gis -s enabled=true >/dev/null
 [[ "$(refresh_call)" == "200" ]] || { rm -f /tmp/gg-kc-disabled.$$; fail "a re-enabled user's refresh did not work again"; }
-rm -f /tmp/gg-kc-disabled.$$
 
-echo "keycloak disabled user text: passed"
+# Ending a person's sessions (the provider check, "sessions ended" and "sign in again" answers) must also end the
+# offline sessions the phones and the plugin hold. The admin log-out call alone does not; deleting the person's
+# consent for each client does, and the next refresh then answers invalid_grant "Offline user session not found"
+# (not "User disabled", so the apps sign the person out and clear nothing).
+for client in field-app qgis-plugin; do
+  kcadm create clients -r gratis-gis -s "clientId=${client}" -s publicClient=true \
+    -s directAccessGrantsEnabled=true -s standardFlowEnabled=false >/dev/null
+done
+offline_login() {
+  curl -sS -X POST "$TOKEN_URL" -d "client_id=$1" -d grant_type=password -d username=field-tech -d password=test-secret \
+    -d scope=offline_access | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["refresh_token"])'
+}
+refresh_status() {
+  curl -sS -o /tmp/gg-kc-end.$$ -w '%{http_code}' -X POST "$TOKEN_URL" -d "client_id=$1" -d grant_type=refresh_token -d "refresh_token=$2"
+}
+declare -A rt
+for client in field-app qgis-plugin; do rt[$client]="$(offline_login "$client")"; done
+kcadm create "users/${user_id}/logout" -r gratis-gis -b '{}' >/dev/null 2>&1 || true
+for client in field-app qgis-plugin; do
+  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] \
+    || fail "an admin log-out ended the offline session of $client (it did not before; the end-sessions step may now be redundant)"
+  rt[$client]="$(offline_login "$client")"
+done
+for client in field-app qgis-plugin; do
+  kcadm delete "users/${user_id}/consents/${client}" -r gratis-gis >/dev/null || fail "could not delete the consent for $client"
+done
+for client in field-app qgis-plugin; do
+  status="$(refresh_status "$client" "${rt[$client]}")"
+  [[ "$status" == "400" ]] || fail "after ending sessions the $client refresh answered $status, not 400"
+  desc="$(python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print(d.get("error"), "|", d.get("error_description"))' /tmp/gg-kc-end.$$)"
+  [[ "$desc" == "invalid_grant | Offline user session not found" ]] || fail "after ending sessions the $client refresh said: $desc"
+done
+rm -f /tmp/gg-kc-end.$$ /tmp/gg-kc-disabled.$$
+
+echo "keycloak disabled user text and ended offline sessions: passed"

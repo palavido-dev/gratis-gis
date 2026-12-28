@@ -242,6 +242,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/security/oidc/:alias/group-mapping/preview': op({ params: { alias: '=none' } }),
   'POST /api/admin/security/oidc/:alias/group-mapping/preview-off': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
+  'GET /api/admin/security/oidc/:alias/recheck': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/recheck': op({ params: { alias: '=none' } }),
   'GET /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'GET /api/admin/security/oidc/:alias/groups-seen': op({ params: { alias: '=none' } }),

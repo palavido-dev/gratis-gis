@@ -249,6 +249,8 @@ model Organization {
   /// Provider groups mapped to portal roles, keyed by sign-in method alias
   /// (see auth/idp-group-roles.ts). Null means no mapping.
   idpGroupMappings Json? @map("idp_group_mappings")
+  /// Provider account check settings per sign-in method alias: { enabled, limitHours (null = no limit) }.
+  providerChecks Json? @map("provider_checks")
   /// When set, people sign in only through this sign-in method (its alias).
   /// A token from any other method, a portal password included, is refused
   /// by the API. Single-organization installs only. Null means off.
@@ -3483,12 +3485,13 @@ model ProviderToken {
   userId     String    @id @map("user_id") @db.Uuid
   orgId      String    @map("org_id") @db.Uuid
   alias      String
-  ciphertext String
-  iv         String
+  /// Null for a person with no captured token yet; the row's created time then starts their 72 hour clock.
+  ciphertext String?
+  iv         String?
   /// Last time the provider accepted the token.
   lastOkAt   DateTime? @map("last_ok_at") @db.Timestamptz(6)
   lastTryAt  DateTime? @map("last_try_at") @db.Timestamptz(6)
-  /// ok, off, reauth, expired, unreachable, misconfigured
+  /// none, ok, off, revoked, reauth, expired, unreachable, misconfigured
   lastState  String    @default("new") @map("last_state")
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)

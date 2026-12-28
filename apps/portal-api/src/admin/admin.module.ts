@@ -32,6 +32,7 @@ import { ResourceQuotaModule } from './resource-quota.module.js';
 import { PermissionsReportService } from './permissions-report.service.js';
 import { AdminOnboardingController } from './onboarding.controller.js';
 import { AdminSecurityController } from './admin-security.controller.js';
+import { AdminProviderCheckController } from './admin-provider-check.controller.js';
 import { OnboardingService } from './onboarding.service.js';
 import { DataLayerTablesModule } from '../data-layer/tables.module.js';
 import { ItemsModule } from '../items/items.module.js';
@@ -84,6 +85,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     PermissionsReportController,
     ReadinessController,
     AdminSecurityController,
+    AdminProviderCheckController,
     HousekeepingController,
     NotificationsAdminController,
     FieldQueueAdminController,
