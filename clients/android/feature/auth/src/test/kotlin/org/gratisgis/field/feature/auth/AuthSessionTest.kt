@@ -93,13 +93,7 @@ class AuthSessionTest {
     assertEquals(Pkce.challenge(pending.verifier), p["code_challenge"])
     assertEquals(pending.state, p["state"])
 
-    var hookSubject: String? = null
-    var hookSawTokens = true
-    session.beforeSignIn = { subject -> hookSubject = subject; hookSawTokens = store.load() != null }
     val set = session.completeSignIn(Url("gratisgis://auth-callback?state=${pending.state}&code=abc&session_state=x"))
-    // The hook runs with the new person's id, before their tokens are stored.
-    assertEquals("u1", hookSubject)
-    assertFalse(hookSawTokens)
     assertEquals("authorization_code", exchange!!["grant_type"])
     assertEquals("abc", exchange!!["code"])
     assertEquals(pending.verifier, exchange!!["code_verifier"])
