@@ -7,6 +7,7 @@ import {
   withExpectedUpdatedAt,
 } from '@/lib/item-version';
 import { useFormat } from '@/lib/i18n/format';
+import { startingFormTitle } from '@/lib/form-title';
 import { profileUnitSystem } from '@/lib/profile-units';
 import { useT } from '@/lib/i18n/locale-context';
 
@@ -156,6 +157,8 @@ import {
 
 interface Props {
   itemId: string;
+  /** The item's own title: a form with none of its own starts with it, not "Untitled form". */
+  itemTitle?: string;
   /** The item's updatedAt as loaded; guards saves against a newer one. */
   updatedAt?: string;
   initial: FormSchema | null;
@@ -189,16 +192,15 @@ interface Props {
  * Field-mode runtime can map submissions back to the layer
  * automatically.
  */
-export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
+export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }: Props) {
   const patchItem = useGuardedItemPatch(itemId, updatedAt);
   const t = useT();
   const fmt = useFormat();
   const confirmDialog = useConfirm();
-  const [form, setForm] = useState<FormSchema>(
-    () =>
-      initial ??
-      emptyForm(itemId, t('formDesigner.shell.untitledDefault')),
-  );
+  const [form, setForm] = useState<FormSchema>(() => {
+    const title = startingFormTitle(initial?.title, itemTitle);
+    return initial ? { ...initial, title } : emptyForm(itemId, title);
+  });
   const [selectedId, setSelectedId] = useState<QuestionId | null>(null);
   const [tab, setTab] = useState<'design' | 'preview' | 'responses'>('design');
   const [saving, setSaving] = useState(false);
