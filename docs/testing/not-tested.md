@@ -28,6 +28,10 @@ mean it is known to fail.
   sequence from the first deploy.
 - A managed server with high availability, failover, geo-redundant backup, more
   than 48 simultaneous users, or a database larger than about 100 MB.
+- Printing, reports and map books with the release's own Chromium image on the Azure
+  install. The Azure record of the print and map book runs does not say which Chromium
+  image printed (the runs came after PR 2085, on builds that already include the image
+  change), so treat that image as untested on Azure. It printed on the demo.
 - The template and the application builds after the dates in the Azure records
   (see [azure-tests.md](azure-tests.md) for which version each ran on). Later
   changes are covered only by [automated-checks.md](automated-checks.md).
