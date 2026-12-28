@@ -193,6 +193,24 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertEqual(OutboxReason(json: kept[0].failureJson)?.text, "bad value")
     }
 
+    func testAWriteRefusedForAViewOnlyLayerIsKeptWithItsReasonAndRetryPutsItBackInLine() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        api.insertError = PortalError.forStatus(403, message: "This layer is view only in this collection.", retryAfter: nil)
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.rejected, 1)
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept.count, 1, "the record stays on the phone")
+        XCTAssertEqual(kept[0].syncStatus, "rejected")
+        XCTAssertEqual(AppModel.refusalSentence(kept[0].failureJson), "This layer is view only in this collection.")
+        // The portal now allows it; Retry puts the record back in line and the next send takes it.
+        api.insertError = nil
+        _ = try await db.requeueRow(collectionId: "c1", id: "f1")
+        let again = try await drain(db, api, manual: true)
+        XCTAssertEqual(again.synced, 1)
+    }
+
     func testAServerErrorIsRetriedLaterAndTheBackoffHoldsItBackUntilSyncNow() async throws {
         let db = try FieldDatabase()
         try await db.saveQueueRow(row("f1"))

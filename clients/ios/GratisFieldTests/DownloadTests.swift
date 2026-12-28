@@ -188,6 +188,24 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(row?.portal, "https://p/api")
     }
 
+    func testALayersOwnFormBindingWinsOverTheOlderBindingByKey() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.items["f2"] = item("f2", "form", #"{"requiredEngineVersion":3,"questions":[]}"#)
+        let own = item("c1", "data_collection", #"{"mapId":"m1","formBindings":{"pts":{"formItemId":"f1"}},"layerForms":{"dl1|pts":{"formItemId":"f2"}}}"#)
+        _ = try await downloader(api, db).download(own, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers[0].boundFormItemId, "f2", "the form lands on the layer it was bound to")
+    }
+
+    func testANullEntryForALayerMeansNoCustomFormEvenWithABindingByKey() async throws {
+        let db = try FieldDatabase()
+        let none = item("c1", "data_collection", #"{"mapId":"m1","formBindings":{"pts":{"formItemId":"f1"}},"layerForms":{"dl1|pts":{"formItemId":null}}}"#)
+        _ = try await downloader(makeAPI(), db).download(none, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertNil(layers[0].boundFormItemId)
+    }
+
     func testFieldAccessHidesAddWhereTheAccountCannotAddAndIsKept() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()

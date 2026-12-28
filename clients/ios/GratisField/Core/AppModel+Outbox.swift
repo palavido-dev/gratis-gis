@@ -69,6 +69,13 @@ extension AppModel {
         }
         let drain = QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
                                sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
+        // What this account may do now, asked once per collection before anything is sent. Only an answer changes what the
+        // phone holds; a slow or missing one changes nothing and never holds the sync (see FieldAccessRefresh).
+        for id in (try? await database.collectionIdsWithWork()) ?? [] {
+            if Task.isCancelled { break }
+            _ = await FieldAccessRefresh.refresh(collectionId: id, check: { await client.checkFieldAccess(collectionId: $0) },
+                                                 keep: { try await FieldAccessRefresh.keepInDatabase(database, scope: scope, collectionId: id, access: $0) })
+        }
         var total = SyncResult()
         var again = false
         var passManual = manual

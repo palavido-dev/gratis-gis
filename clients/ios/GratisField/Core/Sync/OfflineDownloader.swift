@@ -575,7 +575,7 @@ final class OfflineDownloader {
         // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
         let mapData: JSONValue? = map?.data
         if map != nil && mapData == nil { return [] }
-        let bindings = collection.data?["formBindings"]
+        let collectionData = collection.data
         struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool; var fromTarget = false }
         var refs: [Ref] = []
         var refKeys = Set<String>()
@@ -635,7 +635,8 @@ final class OfflineDownloader {
                 schemaHash: try await schemaHash(fields),
                 editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
                 addable: (sub["editingEnabled"]?.boolValue != false || ownFormTable) && editable,
-                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
+                // The form this layer collects with: its own entry in the collection's layerForms, else the older binding by key.
+                boundFormItemId: LayerFormBinding.boundFormItemId(data: collectionData, dataLayerId: item.id, layerKey: subId),
                 syncVersion: nil, syncBboxJson: nil,
                 // Only an explicit false refuses attachments; a missing flag means on.
                 attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false)
