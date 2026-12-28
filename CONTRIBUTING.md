@@ -17,12 +17,15 @@ I'd love to have you.
 
 ## Project state
 
-GratisGIS is at **v2.6.0**. The core portal, web maps, forms, App
+GratisGIS is at the version shown on the
+[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest). The core portal, web maps, forms, App
 Builder, field PWA, and the observation-log engine with Cedar policy
 authorization are the supported surface (see the status section in the
 [README](./README.md)). Dashboards ship as web-app layouts, including
 KPI Dashboard and Operations Board. Dedicated document report templates
-and store-listed native mobile apps are not built yet. The public
+are not built yet. A native iPhone app is on the
+[App Store](https://apps.apple.com/app/id6843453653), and a native
+Android app is in beta. The public
 surface in [docs/VERSIONING.md](./docs/VERSIONING.md) follows semver;
 internals under `packages/` may still move. The issue tracker reflects
 near-term work from [ROADMAP.md](./ROADMAP.md).
@@ -42,9 +45,7 @@ merges after the release.
 - `main` is always deployable.
 - Feature work happens on branches named `feat/<short-slug>`; bug fixes on
   `fix/<short-slug>`.
-- PRs require passing CI (lint, typecheck, test, build). Matthew is
-  the final reviewer. Others may open pull requests; that is not a
-  review.
+- PRs require passing CI (lint, typecheck, test, build).
 - Dependabot opens dependency pull requests (see
   `.github/dependabot.yml`). Patch and minor updates squash-merge
   themselves once the CI and Security workflows are green
@@ -89,7 +90,7 @@ the front.
 
 ## How this project is built
 
-Matthew designs, directs, and reviews, and he is the final say. AI
+Matthew designs and directs the project, and he is the final say. AI
 assists with the coding. Releases follow the monthly schedule in
 [docs/VERSIONING.md](./docs/VERSIONING.md#release-schedule). Matthew
 makes the product, security-default, and licensing calls. The full
