@@ -205,7 +205,7 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertEqual(kept[0].syncStatus, "rejected")
         XCTAssertEqual(AppModel.refusalSentence(kept[0].failureJson), "This layer is view only in this collection.")
         // Retry puts the record back in line, with the refusal cleared.
-        let back = try await db.requeueRow(collectionId: "c1", id: "f1")
+        let back = try await db.requeueRow(collectionId: "c1", id: kept[0].id)
         XCTAssertTrue(back)
         let waiting = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(waiting[0].syncStatus, "pending")
