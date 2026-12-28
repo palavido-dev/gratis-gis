@@ -372,8 +372,9 @@ def main() -> int:
     check("3d provider sign-in cannot take over an existing local account", not linked_in and not identities, f"signed in {linked_in}, links {identities}")
 
     # 3e. The provider says the email is NOT verified (Keycloak 26.8.3 and later honor it when
-    # trustEmail is on). A person who signed in before still gets in as the same person, a new
-    # person is not stuck, and nobody lands in another person's account.
+    # trustEmail is on). A person who signed in before still gets in as the same person and keeps
+    # their flag, a new person is not stuck and is stored as unverified, and nobody lands in
+    # another person's account.
     def portal_users(email: str) -> list:
         return api("GET", f"/gratis-gis/users?email={urllib.parse.quote(email)}&exact=true")[1] or []
 
@@ -387,53 +388,65 @@ def main() -> int:
             "firstName": username.title(), "lastName": "Up", "credentials": [{"type": "password", "value": f"{username}-pass", "temporary": False}],
         })
 
-    def sign_in_ok(username: str) -> bool:
+    def sign_in_claims(username: str):
         try:
-            return gc.sign_in_via_corp(username=username, password=f"{username}-pass")["access_token"] != ""
-        except SystemExit:
-            return False
+            return claims_of(gc.sign_in_via_corp(username=username, password=f"{username}-pass" if username != "alice" else "alice-pass")["access_token"])
+        except SystemExit as exc:
+            return str(exc)
 
-    def stuck_free_checks(tag: str) -> None:
-        # someone who signed in before (alice, through the whole test) still gets in, as one person
+    def flag_checks(tag: str, new_flag: bool) -> None:
+        # alice signed in before (all through the test): still gets in, still one person, flag unchanged
         before = [u["id"] for u in portal_users("alice@example.test")]
-        try:
-            alice_in = claims_of(gc.sign_in_via_corp()["access_token"]).get("idp_alias") == "corp"
-        except SystemExit:
-            alice_in = False
-        after = [u["id"] for u in portal_users("alice@example.test")]
-        check(f"{tag} a person who signed in before still gets in", alice_in)
-        check(f"{tag} and is still one person", len(before) == 1 and before == after, f"{before} then {after}")
-        # a new person is created and can sign in again
+        alice = sign_in_claims("alice")
+        after = portal_users("alice@example.test")
+        check(f"{tag} a person who signed in before still gets in", isinstance(alice, dict) and alice.get("idp_alias") == "corp", str(alice)[:200])
+        check(f"{tag} and is still one person", len(before) == 1 and [u["id"] for u in after] == before, f"{before} then {[u['id'] for u in after]}")
+        check(f"{tag} and keeps their verified flag", len(after) == 1 and after[0].get("emailVerified") is True, str([u.get("emailVerified") for u in after]))
+        # a new person: created, can sign in again, one person, flag as expected
         name = f"new-{tag}"
-        new_upstream(name, f"{name}@example.test", tag == "3e")
-        if tag == "3e":
-            set_upstream_verified(name, False)
-        first = sign_in_ok(name)
-        second = sign_in_ok(name)
+        new_upstream(name, f"{name}@example.test", new_flag)
+        first = sign_in_claims(name)
+        second = sign_in_claims(name)
         mine = portal_users(f"{name}@example.test")
-        check(f"{tag} a new person can sign in, twice, and is one person", first and second and len(mine) == 1, f"{first} {second} {len(mine)}")
-        # nobody ends up in another person's account: same email as the local account carol
-        thief = f"thief-{tag}"
-        new_upstream(thief, "carol@example.test", False)
-        sign_in_ok(thief)
+        check(f"{tag} a new person signs in, twice, and is one person", isinstance(first, dict) and isinstance(second, dict) and len(mine) == 1, f"{str(first)[:150]} / {str(second)[:150]} / {len(mine)}")
+        check(
+            f"{tag} the new person is stored with emailVerified {new_flag}",
+            len(mine) == 1 and mine[0].get("emailVerified") is new_flag,
+            str([u.get("emailVerified") for u in mine]),
+        )
+        if isinstance(first, dict) and "email_verified" in first:
+            check(f"{tag} and the token says {new_flag}", first["email_verified"] is new_flag, str(first["email_verified"]))
+        # nobody ends up in another person's account: carol-up carries carol's email (case 3d)
+        thief = sign_in_claims("carol-up")
         carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
-        check(f"{tag} a provider account with another person's email is not put into that account", not carol_links, str(carol_links))
+        carol_sub = api("GET", f"/gratis-gis/users/{carol_id}")[1]["id"]
+        check(
+            f"{tag} a provider account with another person's email is not put into that account",
+            not carol_links and not (isinstance(thief, dict) and thief.get("sub") == carol_sub),
+            f"links {carol_links}, signed in: {isinstance(thief, dict)}",
+        )
 
     set_upstream_verified("alice", False)
-    stuck_free_checks("3e")
+    set_upstream_verified("carol-up", False)
+    flag_checks("3e", False)
     set_upstream_verified("alice", True)
+    set_upstream_verified("carol-up", True)
 
-    # 3f. The provider sends no email_verified claim at all: take the mapper off the upstream realm's
-    # email scope.
+    # 3f. The provider sends no email_verified claim at all (the usual Microsoft Entra ID case):
+    # take the mapper off the upstream realm's email scope, then put it back.
     scopes = api("GET", "/upstream/client-scopes")[1]
     email_scope = next(sc for sc in scopes if sc["name"] == "email")
-    mappers = api("GET", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models")[1]
-    for m in mappers:
-        if m["name"] == "email verified":
-            api("DELETE", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models/{m['id']}")
-    left = [m["name"] for m in api("GET", f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models")[1]]
+    mappers_url = f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models"
+    removed = [m for m in api("GET", mappers_url)[1] if m["name"] == "email verified"]
+    check("3f the provider has an email verified mapper to take off", len(removed) == 1, str(len(removed)))
+    for m in removed:
+        api("DELETE", f"{mappers_url}/{m['id']}")
+    left = [m["name"] for m in api("GET", mappers_url)[1]]
     check("3f the provider no longer maps email_verified", "email verified" not in left, str(left))
-    stuck_free_checks("3f")
+    flag_checks("3f", True)
+    for m in removed:
+        api("POST", mappers_url, {k: v for k, v in m.items() if k != "id"})
+    check("3f the mapper is back", "email verified" in [m["name"] for m in api("GET", mappers_url)[1]])
 
     # 4. "Forgot password" follows the switch.
     reset_marker = "login-actions/reset-credentials"
@@ -445,6 +458,19 @@ def main() -> int:
     lock_linking(False)
     check("4 switch off: the account roles stay off (the install step owns them)", link_roles_held() == [], str(link_roles_held()))
     check("4 switch off: password reset is back", reset_marker in login_page())
+
+    # 5. With "Require your identity provider" off (the default first broker login flow), an unverified
+    # provider account that carries an existing person's email gets Keycloak's "account already
+    # exists" page. It is not linked silently and never gets that person's account.
+    set_upstream_verified("carol-up", False)
+    gc_result = sign_in_claims("carol-up")
+    carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
+    check(
+        "5 switch off: an unverified account with an existing email is stopped at 'account already exists'",
+        isinstance(gc_result, str) and "already exists" in gc_result.lower(),
+        str(gc_result)[:300],
+    )
+    check("5 switch off: and is not linked to the existing person", not carol_links, str(carol_links))
 
     failed = [n for n, ok, _ in gc.results if not ok]
     if failed:
