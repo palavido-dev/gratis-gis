@@ -226,9 +226,13 @@ export class AdminSecurityController {
       select: { breakGlassUserId: true },
     });
     const bgId = policy?.breakGlassUserId ?? org?.breakGlassUserId ?? null;
+    // An emergency admin the operator named is shown and checked like a picked one.
+    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
     const bg = bgId
       ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
-      : null;
+      : envName
+        ? await this.prisma.user.findFirst({ where: { username: envName, orgId }, select: { username: true } })
+        : null;
     // Active admins of this org that have a portal password, for the
     // emergency-admin drop-down. An admin who only signs in through a provider
     // cannot be the emergency account: it has to work when the provider is down.
@@ -367,32 +371,12 @@ export class AdminSecurityController {
     }
     let breakGlassId: string | null = null;
     const bgName = dto.breakGlassUsername?.trim();
-    if (bgName) {
-      const row = await this.prisma.user.findFirst({
-        where: { orgId: user.orgId, username: bgName },
-        select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
-      });
-      if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
-        throw new BadRequestException(
-          'The emergency account must be an active admin of this organization.',
-        );
-      }
-      let hasPassword: Set<string>;
-      try {
-        hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
-      } catch {
-        // Turning on may fail with a clear message; turning off never reaches this check.
-        throw new BadGatewayException(
-          'Could not check whether this admin has a portal password. Try again in a moment.',
-        );
-      }
-      if (!hasPassword.has(row.subject ?? row.id)) {
-        throw new BadRequestException(
-          'This admin has no portal password, so they could not sign in if the provider is down. ' +
-            'Pick an admin who signs in with a password, or set one for them first.',
-        );
-      }
-      breakGlassId = row.id;
+    // The one the operator named with GRATIS_BREAK_GLASS_USER is checked like
+    // a picked one: a typo, a deleted account or a non-admin must not pass
+    // as an emergency way in.
+    const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
+    if (bgName || envName) {
+      breakGlassId = await this.checkEmergencyAdmin(user.orgId, (bgName || envName)!, !bgName);
     }
     // Tokens carry the sign-in method only once every client reports it.
     await this.keycloak.ensureAliasClaim();
@@ -414,9 +398,9 @@ export class AdminSecurityController {
       );
     }
     // An emergency admin is required: the one account that can sign in with a
-    // password if the provider is down. A server operator can name one with
-    // GRATIS_BREAK_GLASS_USER instead.
-    if (breakGlassId === null && !process.env.GRATIS_BREAK_GLASS_USER?.trim()) {
+    // password if the provider is down. It was checked above, picked or named
+    // by the operator.
+    if (breakGlassId === null) {
       throw new BadRequestException(
         'Choose an emergency admin before requiring the provider. It is the one account that can sign in with a password if the provider is down.',
       );
@@ -438,6 +422,36 @@ export class AdminSecurityController {
       ipLimits: allowedIps.length,
     });
     return this.providerOnlyState(user.orgId);
+  }
+
+  /**
+   * The checks an emergency admin must pass, for one picked in the app and
+   * for one named by the operator: an active admin of this organization who
+   * has a password. Returns its id.
+   */
+  private async checkEmergencyAdmin(orgId: string, username: string, fromEnvironment: boolean): Promise<string> {
+    const who = fromEnvironment ? 'The emergency admin named by GRATIS_BREAK_GLASS_USER' : 'The emergency account';
+    const row = await this.prisma.user.findFirst({
+      where: { orgId, username },
+      select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
+    });
+    if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {
+      throw new BadRequestException(`${who} must be an active admin of this organization.`);
+    }
+    let hasPassword: Set<string>;
+    try {
+      hasPassword = await this.keycloak.usersWithPassword([row.subject ?? row.id]);
+    } catch {
+      // Turning on may fail with a clear message; turning off never reaches this check.
+      throw new BadGatewayException('Could not check whether this admin has a portal password. Try again in a moment.');
+    }
+    if (!hasPassword.has(row.subject ?? row.id)) {
+      throw new BadRequestException(
+        'This admin has no portal password, so they could not sign in if the provider is down. ' +
+          'Pick an admin who signs in with a password, or set one for them first.',
+      );
+    }
+    return row.id;
   }
 
   private record(user: AuthUser, op: string, detail: Record<string, unknown>): void {
