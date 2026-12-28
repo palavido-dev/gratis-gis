@@ -33,7 +33,7 @@ final class MatrixQuestionTests: XCTestCase {
         var next = rows
         next["r1"] = nil
         next["r2"] = .string("b")
-        guard case .object(let back)? = AnswerCodec.fromRows(next) else { return XCTFail("no answer") }
+        guard case .object(let back) = AnswerCodec.fromRows(next) else { return XCTFail("no answer") }
         XCTAssertEqual(Set(back.keys), ["gone", "r2"])
         // Clearing the last row leaves {} (as the web does), not no answer.
         XCTAssertEqual(AnswerCodec.fromRows([:]), .object([:]))
