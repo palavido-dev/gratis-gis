@@ -157,4 +157,7 @@
     <string name="form_sketch_clear_title">Limpar este desenho?</string>
     <string name="form_sketch_clear_body">O desenho guardado é removido desta resposta.</string>
     <string name="form_sketch_keep_it">Manter</string>
+    <string name="voice_you_said">Você disse</string>
+    <string name="voice_not_command">Você disse, não é um comando</string>
+    <string name="voice_just_set">acabou de definir</string>
 </resources>
