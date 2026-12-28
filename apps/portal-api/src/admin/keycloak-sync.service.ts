@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { startStartupTask } from './startup-retry.js';
 import { KeycloakAdminService, type KeycloakUserRep } from './keycloak-admin.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
+import { adminAccessRisk } from '../auth/last-admin.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { hostRoutingEnabled } from '../common/tenant-host.js';
 import { runAsSystem } from '../common/tenant-context.js';
@@ -53,6 +54,30 @@ import { runAsSystem } from '../common/tenant-context.js';
  */
 @Injectable()
 export class KeycloakSyncService implements OnApplicationBootstrap {
+  /**
+   * The sync mirrors a decision made in Keycloak, so it still turns the
+   * account off, but it says so loudly when that leaves an organization
+   * with no admin who can get in, or takes the emergency admin away while
+   * the provider is required.
+   */
+  private async warnIfStrands(userId: string): Promise<void> {
+    try {
+      const who = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { orgId: true, username: true, orgRole: true },
+      });
+      if (!who) return;
+      const risk = await adminAccessRisk(this.prisma, who.orgId, { id: userId, username: who.username, orgRole: who.orgRole });
+      if (risk === 'emergency') {
+        this.log.warn(`Keycloak turned off the emergency admin of organization ${who.orgId} while the provider is required. Nobody can sign in with a password until another emergency admin is chosen.`);
+      } else if (risk === 'last') {
+        this.log.warn(`Keycloak turned off the last admin who can get in to organization ${who.orgId}. Give another admin access, or turn the account back on in Keycloak.`);
+      }
+    } catch {
+      // A failed check must never stop the sync.
+    }
+  }
+
   private readonly log = new Logger(KeycloakSyncService.name);
 
   /**
@@ -317,6 +342,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
             `reconcileAll: not moving user ${local.id} (${JSON.stringify(kcUser.username)}) from org ${local.orgId} to org ${orgId} named by its Keycloak attribute`,
           );
           if (kcUser.enabled === false && local.disabledAt === null) {
+            await this.warnIfStrands(local.id);
             await disableLocalAccount(this.prisma, local.id);
             this.authSync.invalidate(local.id);
           }
@@ -380,6 +406,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         // Keycloak is the source of truth for `enabled`. Disabling
         // revokes the user's keys; enabling clears the marker only.
         if (kcUser.enabled === false && result.disabledAt === null) {
+          await this.warnIfStrands(result.id);
           await disableLocalAccount(this.prisma, result.id);
           this.authSync.invalidate(result.id);
         } else if (kcUser.enabled === true && result.disabledAt !== null) {
@@ -546,6 +573,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
             changed = true;
           }
           if (login.enabled === false && row.disabledAt === null) {
+            await this.warnIfStrands(row.id);
             await disableLocalAccount(this.prisma, row.id);
             changed = true;
           }

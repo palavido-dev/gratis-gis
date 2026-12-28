@@ -21,6 +21,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
 import { disableLocalAccount } from '../auth/account-disable.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
+import { adminAccessRisk } from '../auth/last-admin.js';
 import { orgJobCounts } from '../common/fair-queue.js';
 import { OperatorApi } from '../common/operator-api.js';
 import { runAsSystem } from '../common/tenant-context.js';
@@ -34,7 +35,7 @@ import { OperatorAuditService } from './operator-audit.service.js';
 import { OperatorAuthGuard, type OperatorRequest } from './operator-auth.guard.js';
 import { OperatorError } from './operator-error.js';
 import { OperatorOrgsService, orgSummary } from './operator-orgs.service.js';
-import { CreateOrgDto, EntitlementDto, LoginSubjectDto, UpdateOrgDto } from './operator.dto.js';
+import { CreateOrgDto, DeactivateLoginDto, EntitlementDto, UpdateOrgDto } from './operator.dto.js';
 import { ProvisioningService } from './provisioning.service.js';
 import { TenantHostService } from './tenant-host.service.js';
 
@@ -325,13 +326,35 @@ export class OperatorController {
   @Post('logins/deactivate')
   @HttpCode(200)
   async deactivateLogin(
-    @Body() dto: LoginSubjectDto,
+    @Body() dto: DeactivateLoginDto,
     @Headers('idempotency-key') keyHeader: string | undefined,
     @Req() req: OperatorRequest,
     @Res({ passthrough: true }) res: ResLike,
   ) {
-    return this.once(keyHeader, 'login.deactivate', dto.subject, {}, req, res, async () => {
+    return this.once(keyHeader, 'login.deactivate', dto.subject, { force: dto.force === true }, req, res, async () => {
       const caller = this.callerOf(req);
+      // Turning off the last admin who can get in, or the emergency admin
+      // while the provider is required, would leave an organization nobody
+      // can run. The command refuses unless it is told to go ahead.
+      if (dto.force !== true) {
+        const admins = await this.prisma.user.findMany({
+          where: { subject: dto.subject, deletedAt: null, orgRole: 'admin' },
+          select: { id: true, orgId: true, username: true, orgRole: true },
+          take: 500,
+        });
+        const stranded: string[] = [];
+        for (const a of admins) {
+          if ((await adminAccessRisk(this.prisma, a.orgId, a)) !== null) stranded.push(a.orgId);
+        }
+        if (stranded.length > 0) {
+          throw new OperatorError(
+            409,
+            'would_strand_admin',
+            'This would turn off the last admin who can sign in, or the emergency admin, of an organization. Add "force": true to do it anyway.',
+            { organizations: stranded },
+          );
+        }
+      }
       let known = false;
       try {
         await this.keycloak.updateUser(dto.subject, { enabled: false });
