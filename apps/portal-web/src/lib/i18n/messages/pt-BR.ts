@@ -36,6 +36,10 @@ export const ptBR: Partial<CatalogShape> = {
     distance: 'Distância',
     metres: 'm',
     feet: 'pés',
+    unreadable: 'A área salva não pode ser mostrada aqui. Ela é mantida como está se você salvar outras alterações.',
+    tooFar: 'No máximo {max}. A distância foi definida para esse valor.',
+    badDistance: 'Informe uma distância maior que 0.',
+    accuracy: 'Localização precisa a cerca de {accuracy}.',
   },
   shapeInput: {
     mapPath: 'Mapa para desenhar um trajeto',

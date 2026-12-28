@@ -2849,8 +2849,12 @@ function BufferInput({
     distance: t('bufferInput.distance'),
     distanceUnit: (s: 'metric' | 'imperial') => (s === 'imperial' ? t('bufferInput.feet') : t('bufferInput.metres')),
     mapFailed: t('shapeInput.mapFailed'),
+    unreadable: t('bufferInput.unreadable'),
+    tooFar: (maxText: string) => t('bufferInput.tooFar', { max: maxText }),
+    badDistance: t('bufferInput.badDistance'),
+    accuracy: (a: string) => t('bufferInput.accuracy', { accuracy: a }),
   };
-  const locate = (): Promise<[number, number]> =>
+  const locate = (): Promise<{ point: [number, number]; accuracyM?: number }> =>
     new Promise((resolve, reject) => {
       if (geolocationBlock() === 'insecure-context') {
         reject(new Error(t('common.geolocationInsecure')));
@@ -2861,7 +2865,7 @@ function BufferInput({
         return;
       }
       navigator.geolocation.getCurrentPosition(
-        (pos) => resolve([pos.coords.longitude, pos.coords.latitude]),
+        (pos) => resolve({ point: [pos.coords.longitude, pos.coords.latitude], accuracyM: pos.coords.accuracy }),
         (e) =>
           reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },

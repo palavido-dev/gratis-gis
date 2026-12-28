@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   MAX_GEOMETRY_VERTICES,
+  bufferLockedMeters,
   SERVER_OWNED_ANSWER_KEYS,
   normalizeMapAnswer,
   validate,
@@ -221,6 +222,26 @@ describe('validateKeepingStoredShapes', () => {
     expect(validateKeepingStoredShapes(f, { q: bowTie }, { q: JSON.parse(JSON.stringify(bowTie)) }).ok).toBe(true);
     const moved = { type: 'Polygon', coordinates: [[[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]] };
     expect(validateKeepingStoredShapes(f, { q: moved }, { q: bowTie }).ok).toBe(false);
+  });
+
+  it('also lets an unchanged stored buffer through, and holds a changed one to the rules', () => {
+    const fb = form({ type: 'area-buffer', maxDistanceMeters: 500, lockDistance: true, defaultDistanceMeters: 250 });
+    const old = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 900 };
+    expect(validate(fb, { q: old }).ok).toBe(false);
+    expect(validateKeepingStoredShapes(fb, { q: { ...old } }, { q: old }).ok).toBe(true);
+    expect(validateKeepingStoredShapes(fb, { q: { ...old, distanceMeters: 400 } }, { q: old }).ok).toBe(false);
+  });
+
+  it('holds a locked distance to the default, within the maximum', () => {
+    const fb = form({ type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 250 });
+    const at = (distanceMeters: number) => ({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters });
+    expect(validate(fb, { q: at(250) }).ok).toBe(true);
+    expect(validate(fb, { q: at(250.04) }).ok).toBe(true);
+    expect(validate(fb, { q: at(251) }).errors[0]?.message).toMatch(/fixed at 250/);
+    const over = form({ type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 900, maxDistanceMeters: 300 });
+    expect(validate(over, { q: at(300) }).ok).toBe(true);
+    expect(bufferLockedMeters({ lockDistance: true })).toBe(100);
+    expect(bufferLockedMeters({ defaultDistanceMeters: 5 })).toBeNull();
   });
 
   it('still needs a required area to be there', () => {

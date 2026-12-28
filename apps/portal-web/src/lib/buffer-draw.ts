@@ -51,7 +51,7 @@ export function bufferProblem(state: BufferState | null): string | null {
 const EARTH_RADIUS_M = 6_371_008.8;
 
 /** A closed ring of a circle of `meters` around a point, for the preview (the server draws the stored polygon). */
-export function previewRing(state: BufferState, steps = 72): LngLat[] {
+export function previewRing(state: BufferState, steps = 64): LngLat[] {
   const rad = Math.PI / 180;
   const d = state.meters / EARTH_RADIUS_M;
   const lat1 = state.point[1] * rad;
@@ -67,14 +67,34 @@ export function previewRing(state: BufferState, steps = 72): LngLat[] {
   return ring;
 }
 
+const FEET = 0.3048;
+
 /** The slider holds a position from 0 to 1 on a log scale, so a small distance is as easy to set as a large one. */
 export function metersToSlider(meters: number, max: number): number {
   if (max <= 1) return 1;
   return Math.min(1, Math.max(0, Math.log(Math.max(1, meters)) / Math.log(max)));
 }
-export function sliderToMeters(pos: number, max: number): number {
+
+/**
+ * The distance a slider position stands for, in tidy steps of the unit shown: whole metres below 100, then 5, 50 and 500;
+ * or whole feet below 100, then 5, 50 and 500 feet, so the slider does not land on 344.5 ft.
+ */
+export function sliderToMeters(pos: number, max: number, imperial = false): number {
   const m = Math.exp(pos * Math.log(Math.max(1, max)));
-  // Round to a tidy number: whole metres below 100, then to 5, 50 and so on as the scale grows.
-  const step = m < 100 ? 1 : m < 1000 ? 5 : m < 10000 ? 50 : 500;
-  return Math.max(1, Math.min(max, Math.round(m / step) * step));
+  const unit = imperial ? FEET : 1;
+  const v = m / unit;
+  const step = v < 100 ? 1 : v < 1000 ? 5 : v < 10000 ? 50 : 500;
+  const tidy = Math.round(v / step) * step * unit;
+  // Rounding in feet can fall a hair under 1 m or over the maximum: the limits win.
+  return Math.max(1, Math.min(max, Math.round(tidy * 10) / 10));
+}
+
+/** What a typed distance means: metres within [1, max] and whether it had to be pulled in, or null when it is no distance. */
+export function parseDistance(text: string, imperial: boolean, max: number): { meters: number; clamped: 'max' | 'min' | null } | null {
+  const n = Number(text.trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const meters = Math.round(n * (imperial ? FEET : 1) * 10) / 10;
+  if (meters > max) return { meters: max, clamped: 'max' };
+  if (meters < 1) return { meters: 1, clamped: 'min' };
+  return { meters, clamped: null };
 }

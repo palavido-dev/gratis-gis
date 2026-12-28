@@ -328,7 +328,8 @@ extension FormsTests {
     private let shapeForm = """
     {"schemaVersion":1,"id":"s","title":"T","questions":[
       {"id":"area","type":"geoshape","label":"Area","required":true},
-      {"id":"walk","type":"geotrace","label":"Walk"}]}
+      {"id":"walk","type":"geotrace","label":"Walk"},
+      {"id":"zone","type":"area-buffer","label":"Zone"}]}
     """
 
     private func polygon(_ corners: [(Double, Double)]) -> JSONValue {
@@ -340,6 +341,18 @@ extension FormsTests {
         let model = FormModelParser.parse(obj(shapeForm))
         XCTAssertEqual(model.find("area")?.kind, .geoshape)
         XCTAssertEqual(model.find("walk")?.kind, .geotrace)
+    }
+
+    func testAnAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))
+        func zone(_ meters: Double) -> JSONValue {
+            .object(["input": .object(["type": .string("Point"), "coordinates": .array([.number(1), .number(2)])]), "distanceMeters": .number(meters)])
+        }
+        let issues = [ValidationIssue(path: "zone", message: "The buffer distance can be at most 500 meters.")]
+        session.stored = ["zone": zone(900)]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["zone": zone(900)]), [])
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["zone": zone(800)]), issues)
     }
 
     func testAPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {

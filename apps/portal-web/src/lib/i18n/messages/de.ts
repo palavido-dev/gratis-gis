@@ -38,6 +38,10 @@ export const de: Partial<CatalogShape> = {
     distance: 'Entfernung',
     metres: 'm',
     feet: 'ft',
+    unreadable: 'Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern.',
+    tooFar: 'Höchstens {max}. Die Entfernung wurde darauf gesetzt.',
+    badDistance: 'Geben Sie eine Entfernung über 0 ein.',
+    accuracy: 'Standort auf etwa {accuracy} genau.',
   },
   shapeInput: {
     mapPath: 'Karte zum Zeichnen eines Pfads',

@@ -44,6 +44,10 @@ export const en = {
     distance: 'Distance',
     metres: 'm',
     feet: 'ft',
+    unreadable: 'The saved area can\'t be shown here. It is kept as it is if you save other changes.',
+    tooFar: 'At most {max}. The distance was set to that.',
+    badDistance: 'Enter a distance above 0.',
+    accuracy: 'Location accurate to about {accuracy}.',
   },
   shapeInput: {
     mapPath: 'Map for drawing a path',

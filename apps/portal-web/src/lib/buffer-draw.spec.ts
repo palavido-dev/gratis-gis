@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { answerToBuffer, bufferMax, bufferProblem, bufferStart, bufferToAnswer, metersToSlider, previewRing, sliderToMeters } from './buffer-draw';
+import { parseDistance, answerToBuffer, bufferMax, bufferProblem, bufferStart, bufferToAnswer, metersToSlider, previewRing, sliderToMeters } from './buffer-draw';
 
 describe('buffer-draw', () => {
   it('limits the distance by the question and the server cap', () => {
@@ -25,12 +25,24 @@ describe('buffer-draw', () => {
   it('draws a closed preview ring about the point', () => {
     const ring = previewRing({ point: [0, 0], meters: 1000 });
     expect(ring[0]).toEqual(ring[ring.length - 1]);
-    expect(ring).toHaveLength(73);
+    expect(ring).toHaveLength(65);
   });
   it('maps the slider both ways', () => {
     expect(sliderToMeters(0, 10000)).toBe(1);
     expect(sliderToMeters(1, 10000)).toBe(10000);
     expect(metersToSlider(100, 10000)).toBeCloseTo(0.5, 5);
     expect(metersToSlider(1, 1)).toBe(1);
+    // In feet the steps are tidy feet: whole feet, then fives, so 100 ft is 30.5 m, never 344.5 ft.
+    const ft = sliderToMeters(0.75, 10000, true) / 0.3048;
+    expect(Math.abs(ft - Math.round(ft / 50) * 50)).toBeLessThan(0.4);
+  });
+  it('reads a typed distance in metres or feet, and says when it was pulled in', () => {
+    expect(parseDistance('100', true, 5000)).toEqual({ meters: 30.5, clamped: null });
+    expect(parseDistance('2,5', false, 5000)).toEqual({ meters: 2.5, clamped: null });
+    expect(parseDistance('9999', false, 500)).toEqual({ meters: 500, clamped: 'max' });
+    expect(parseDistance('0.2', false, 500)).toEqual({ meters: 1, clamped: 'min' });
+    expect(parseDistance('', false, 500)).toBeNull();
+    expect(parseDistance('abc', false, 500)).toBeNull();
+    expect(parseDistance('-4', false, 500)).toBeNull();
   });
 });

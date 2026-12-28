@@ -18,6 +18,7 @@ import {
   bufferProblem,
   bufferToAnswer,
   metersToSlider,
+  parseDistance,
   previewRing,
   sliderToMeters,
   type BufferState,
@@ -38,6 +39,13 @@ export interface BufferLabels {
   distance: string;
   distanceUnit: (system: MapMeasureSystem) => string;
   mapFailed: string;
+  /** The saved answer cannot be read here (kept as it is when other things are saved). */
+  unreadable: string;
+  /** The typed distance was more than the question allows: "At most {max}". */
+  tooFar: (max: string) => string;
+  badDistance: string;
+  /** "Location accurate to about {accuracy}" */
+  accuracy: (accuracy: string) => string;
 }
 
 interface Props {
@@ -51,7 +59,7 @@ interface Props {
   startMeters: number;
   maxMeters: number;
   lockDistance: boolean;
-  locate: () => Promise<LngLat>;
+  locate: () => Promise<{ point: LngLat; accuracyM?: number }>;
 }
 
 const OSM_STYLE: maplibregl.StyleSpecification = {
@@ -104,6 +112,7 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
   const [meters, setMeters] = useState<number>(() => answerToBuffer(value)?.meters ?? startMeters);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [fixNote, setFixNote] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   useEffect(() => {
     setOnline(navigator.onLine);
@@ -116,6 +125,19 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
       window.removeEventListener('offline', off);
     };
   }, []);
+
+  // The box holds what the person types; it is read when they leave it (or press Enter), never on each key.
+  const imperial = system === 'imperial';
+  const shownOf = (m: number) => String(imperial ? Math.round(m / FEET) : Math.round(m * 10) / 10);
+  const [text, setText] = useState(() => shownOf(answerToBuffer(value)?.meters ?? startMeters));
+  const [typed, setTyped] = useState(false);
+  const [distanceNote, setDistanceNote] = useState<string | null>(null);
+  // Follow the distance when it changes by the slider or another answer, but not while the person is typing.
+  useEffect(() => {
+    if (!typed) setText(shownOf(meters));
+    // shownOf reads system only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meters, system, typed]);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -234,7 +256,22 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
   function setDistance(next: number) {
     const clamped = Math.max(1, Math.min(maxMeters, next));
     setMeters(clamped);
+    setDistanceNote(null);
     if (stateRef.current) commit({ point: stateRef.current.point, meters: clamped });
+  }
+
+  /** Read the typed distance: an unusable one goes back to what it was, a too-large one is pulled in and says so. */
+  function settleText() {
+    setTyped(false);
+    const parsed = parseDistance(text, imperial, maxMeters);
+    if (!parsed) {
+      setText(shownOf(meters));
+      setDistanceNote(labels.badDistance);
+      return;
+    }
+    setDistance(parsed.meters);
+    setText(shownOf(parsed.meters));
+    if (parsed.clamped === 'max') setDistanceNote(labels.tooFar(formatMapLength(maxMeters, system, locale)));
   }
 
   function setAtCenter() {
@@ -248,9 +285,10 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
     setBusy(true);
     setErr(null);
     try {
-      const p = await locate();
-      placeAt(p);
-      mapRef.current?.easeTo({ center: p, zoom: Math.max(mapRef.current.getZoom(), 14) });
+      const fix = await locate();
+      placeAt(fix.point);
+      setFixNote(fix.accuracyM !== undefined ? labels.accuracy(formatMapLength(fix.accuracyM, system, locale)) : null);
+      mapRef.current?.easeTo({ center: fix.point, zoom: Math.max(mapRef.current.getZoom(), 14) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -258,9 +296,9 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
     }
   }
 
-  const imperial = system === 'imperial';
-  const shown = imperial ? meters / FEET : meters;
   const problem = bufferProblem(state);
+  // The form holds an answer this picker cannot read (a distance of 0 or less, say): it is kept, and said so.
+  const unreadable = !state && value !== null && value !== undefined;
   const btn =
     'inline-flex h-11 items-center gap-2 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50';
 
@@ -288,7 +326,10 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
       <p className="text-sm text-ink-1" aria-live="polite">
         {state ? labels.aboutText(formatMapLength(state.meters, system, locale)) : <span className="text-muted">{labels.noPoint}</span>}
       </p>
+      {unreadable ? <p className="text-xs text-muted">{labels.unreadable}</p> : null}
       {problem ? <p className="text-xs text-danger">{problem}</p> : null}
+      {distanceNote ? <p className="text-xs text-muted" role="status">{distanceNote}</p> : null}
+      {fixNote ? <p className="text-2xs text-muted">{fixNote}</p> : null}
       {err ? <p className="text-xs text-danger">{err}</p> : null}
       {!readOnly && !lockDistance ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -300,20 +341,29 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
               max={1}
               step={0.001}
               value={metersToSlider(meters, maxMeters)}
-              onChange={(e) => setDistance(sliderToMeters(Number(e.target.value), maxMeters))}
+              onChange={(e) => {
+                setTyped(false);
+                setDistance(sliderToMeters(Number(e.target.value), maxMeters, imperial));
+              }}
               className="min-w-32 flex-1"
               aria-label={labels.distance}
             />
           </label>
           <label className="flex items-center gap-1 text-sm text-ink-1">
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              min={1}
-              value={Math.round(shown * 10) / 10}
+              value={text}
               onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n) && n > 0) setDistance(imperial ? n * FEET : n);
+                setTyped(true);
+                setText(e.target.value);
+              }}
+              onBlur={settleText}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  settleText();
+                }
               }}
               className="h-11 w-24 rounded-md border border-border bg-surface-1 px-2 text-sm"
               aria-label={`${labels.distance} (${labels.distanceUnit(system)})`}

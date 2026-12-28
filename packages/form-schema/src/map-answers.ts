@@ -300,6 +300,24 @@ export function bufferDrawProblem(lon: number, lat: number, meters: number): str
   return null;
 }
 
+/**
+ * The distance a question that locks it allows, in metres to 0.1, or null when the distance is free. A locked question
+ * holds its default (100 m when it has none), kept within 1 m and the widest distance, the way the form starts it.
+ */
+export function bufferLockedMeters(q: { lockDistance?: unknown; defaultDistanceMeters?: unknown; maxDistanceMeters?: unknown }): number | null {
+  if (q.lockDistance !== true) return null;
+  const maxOk = typeof q.maxDistanceMeters === 'number' && q.maxDistanceMeters > 0 ? q.maxDistanceMeters : undefined;
+  const cap = Math.min(MAX_BUFFER_DISTANCE_M, maxOk ?? Infinity);
+  const dflt = typeof q.defaultDistanceMeters === 'number' && q.defaultDistanceMeters > 0 ? q.defaultDistanceMeters : 100;
+  return Math.round(Math.min(Math.max(dflt, 1), cap) * 10) / 10;
+}
+
+/** Why a distance is not the one a locked question allows, or null (compared to 0.1 m, as the answer is stored). */
+export function bufferLockProblem(meters: number, locked: number | null): string | null {
+  if (locked === null) return null;
+  return Math.round(meters * 10) / 10 === locked ? null : `The buffer distance is fixed at ${locked} meters for this question.`;
+}
+
 /** Why a buffer distance is not usable, or null: a number above 0, at most the hard cap and the question's own limit. */
 export function bufferDistanceProblem(meters: unknown, questionMax?: number): string | null {
   if (typeof meters !== 'number' || !Number.isFinite(meters) || meters <= 0) return 'The buffer distance must be more than 0.';

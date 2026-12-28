@@ -59,6 +59,12 @@ describe('an area buffer on the web form', () => {
     expect(html).toContain('Use my location');
   });
 
+  it('says when the saved buffer cannot be shown and keeps it', () => {
+    const odd = { input: { type: 'Point', coordinates: [-80, 35] }, distanceMeters: 0 };
+    const html = renderToString(<FormRuntime form={bufferForm} initial={{ buffer: odd }} onSubmit={async () => {}} />);
+    expect(html).toContain("The saved area can&#x27;t be shown here");
+  });
+
   it('says there is no point yet, and hides the slider when the distance is locked', () => {
     const open = renderToString(<FormRuntime form={bufferForm} initial={{}} onSubmit={async () => {}} />);
     expect(open).toContain('No point yet');
