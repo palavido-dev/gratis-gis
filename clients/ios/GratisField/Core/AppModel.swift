@@ -405,7 +405,10 @@ final class AppModel: ObservableObject {
             },
             run: { [weak self] request, onPhase, onBytes, onPrepared in
                 guard let self else { throw CancellationError() }
-                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
+                let saved = try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
+                // An open map reads the collection again, so its Live chip turns to Offline copy at once.
+                await MainActor.run { self.bumpSyncGeneration() }
+                return saved
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }

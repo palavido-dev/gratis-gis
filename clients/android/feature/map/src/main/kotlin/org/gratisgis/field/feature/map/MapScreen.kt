@@ -138,6 +138,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** Changes when a download of the shown collection starts or finishes, so the picker list (and the Live or Offline copy chip) is read again. */
+  downloadSignal: Long = 0,
   /** True while a shape is being placed or moved: the title is then plain text, as on iOS, so the collection cannot change under it. */
   collectionSwitchLocked: Boolean = false,
   /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
@@ -188,7 +190,7 @@ fun MapScreen(
   }
 
   // The downloaded collections, and while online the others, drawn from the portal.
-  LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
+  LaunchedEffect(repository, online, downloadSignal) { collections = repository.pickerCollections(online) }
   val list = collections
   LaunchedEffect(list, preferredCollectionId) {
     if (list != null && list.none { it.id == selectedId }) {
