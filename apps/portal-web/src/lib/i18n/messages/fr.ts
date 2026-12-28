@@ -1511,6 +1511,13 @@ export const fr: Partial<CatalogShape> = {
     pageIntro: 'Valeurs par défaut pour les cartes et le travail de terrain.',
     mapDefaultsTitle: 'Valeurs par défaut des cartes',
   },
+  appSuggestions: {
+    heading: 'Suggestions tirées de vos données',
+    hint: 'Champs de cette couche. Un clic remplit la prochaine tuile ou le prochain graphique vide.',
+    countBy: 'Nombre par {field}',
+    average: 'Moyenne de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom sur {title}',
     zoomedToFirstLayerUndo: 'Annuler',

@@ -1508,6 +1508,13 @@ export const es: Partial<CatalogShape> = {
     pageIntro: 'Valores predeterminados para mapas y trabajo de campo.',
     mapDefaultsTitle: 'Valores de mapa',
   },
+  appSuggestions: {
+    heading: 'Sugerencias de tus datos',
+    hint: 'Campos de esta capa. Un clic rellena el siguiente recuadro o gráfico vacío.',
+    countBy: 'Recuento por {field}',
+    average: 'Promedio de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     zoomedToFirstLayer: 'Se acercó a {title}',
     zoomedToFirstLayerUndo: 'Deshacer',

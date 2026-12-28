@@ -1514,6 +1514,13 @@ export const de: Partial<CatalogShape> = {
     pageIntro: 'Standardwerte für Karten und Feldarbeit.',
     mapDefaultsTitle: 'Kartenstandards',
   },
+  appSuggestions: {
+    heading: 'Vorschläge aus Ihren Daten',
+    hint: 'Felder dieses Layers. Ein Klick füllt die nächste leere Kachel oder das nächste Diagramm.',
+    countBy: 'Anzahl nach {field}',
+    average: 'Durchschnitt {field}',
+    total: 'Summe {field}',
+  },
   mapEditor: {
     zoomedToFirstLayer: 'Auf {title} gezoomt',
     zoomedToFirstLayerUndo: 'Rückgängig',

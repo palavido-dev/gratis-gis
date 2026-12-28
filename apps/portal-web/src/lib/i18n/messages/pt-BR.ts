@@ -1507,6 +1507,13 @@ export const ptBR: Partial<CatalogShape> = {
     pageIntro: 'Padrões que valem para mapas e trabalho de campo.',
     mapDefaultsTitle: 'Padrões de mapa',
   },
+  appSuggestions: {
+    heading: 'Sugestões a partir dos seus dados',
+    hint: 'Campos desta camada. Um clique preenche o próximo bloco ou gráfico vazio.',
+    countBy: 'Contagem por {field}',
+    average: 'Média de {field}',
+    total: 'Total de {field}',
+  },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom em {title}',
     zoomedToFirstLayerUndo: 'Desfazer',

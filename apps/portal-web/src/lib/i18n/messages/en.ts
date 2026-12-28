@@ -1666,6 +1666,13 @@ export const en = {
     pageIntro: 'Defaults that apply across maps and field work.',
     mapDefaultsTitle: 'Map defaults',
   },
+  appSuggestions: {
+    heading: 'Suggested from your data',
+    hint: 'Fields this layer has. A click fills the next empty tile or chart.',
+    countBy: 'Count by {field}',
+    average: 'Average {field}',
+    total: 'Total {field}',
+  },
   mapEditor: {
     zoomedToFirstLayer: 'Zoomed to {title}',
     zoomedToFirstLayerUndo: 'Undo',
