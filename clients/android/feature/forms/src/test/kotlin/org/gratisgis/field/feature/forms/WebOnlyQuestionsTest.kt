@@ -33,7 +33,7 @@ class WebOnlyQuestionsTest {
   }
 
   @Test
-  fun aRequiredPathBlocksTheFormBecauseTheEngineAsksForItAndThePhoneCannotDrawOneYet() {
+  fun aRequiredPathIsNotAWebRowNowThatThePhoneCanDrawOne() {
     val withPath = FormModelParser.parse(
       Json.parseToJsonElement(
         """{"title":"T","questions":[
@@ -43,7 +43,9 @@ class WebOnlyQuestionsTest {
       ).jsonObject,
     )
     val snap = FormSnapshot(states = mapOf(state("w", true), state("t", true)))
-    assertEquals(listOf("Path walked"), WebOnlyQuestions.blocking(WebOnlyQuestions.of(withPath, snap)))
+    // The path has its own control; only the route (which no runtime can answer yet) is listed, and it never blocks.
+    assertEquals(emptyList<String>(), WebOnlyQuestions.blocking(WebOnlyQuestions.of(withPath, snap)))
+    assertEquals(listOf("Route walked"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(withPath, snap)))
   }
 
   @Test
