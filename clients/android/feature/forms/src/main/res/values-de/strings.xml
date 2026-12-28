@@ -84,6 +84,15 @@
     <string name="form_stored_remove_message">Sie wird beim Speichern vom Datensatz entfernt.</string>
     <string name="form_stored_unnamed">Datei</string>
     <string name="form_pick_on_map">Auf Karte wählen</string>
+    <string name="form_path_none">Noch kein Pfad gezeichnet</string>
+    <string name="form_area_none">Noch keine Fläche gezeichnet</string>
+    <string name="form_path_draw">Pfad zeichnen</string>
+    <string name="form_area_draw">Fläche zeichnen</string>
+    <string name="form_path_change">Pfad ändern</string>
+    <string name="form_area_change">Fläche ändern</string>
+    <string name="form_shape_continue">Zeichnen fortsetzen</string>
+    <string name="form_shape_clear">Löschen</string>
+    <string name="form_shape_unreadable">Diese Form wurde im Web so gespeichert, dass dieses Telefon sie nicht ändern kann. Sie bleibt unverändert.</string>
     <string name="voice_start">Sprache</string>
     <string name="voice_stop">Stopp</string>
     <string name="voice_stop_spoken">Sprache beenden</string>

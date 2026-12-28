@@ -36,6 +36,12 @@ enum class QuestionKind {
   REPEAT,
   SIGNATURE,
   GEOPOINT,
+
+  /** A path drawn on a map; the answer is a GeoJSON LineString. */
+  GEOTRACE,
+
+  /** An area drawn on a map; the answer is a GeoJSON Polygon with one ring. */
+  GEOSHAPE,
   BARCODE,
   AUDIO,
   VIDEO,
@@ -397,6 +403,8 @@ object FormModelParser {
       "video" -> QuestionKind.VIDEO
       "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
+      "geotrace" -> QuestionKind.GEOTRACE
+      "geoshape" -> QuestionKind.GEOSHAPE
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
       "name" -> QuestionKind.NAME

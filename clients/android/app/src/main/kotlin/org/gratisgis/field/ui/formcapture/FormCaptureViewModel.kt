@@ -134,6 +134,33 @@ class FormCaptureViewModel(
   /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
+  /**
+   * Paths and areas being drawn, by question: kept here so backing out of the map, a rotation, or a call does not lose
+   * the points ("Continue drawing"). Dropped when the person finishes the shape or the record is sent.
+   */
+  private val shapeDrafts = HashMap<String, List<org.gratisgis.field.feature.map.LatLon>>()
+  private val _shapeDraftKeys = MutableStateFlow<Set<String>>(emptySet())
+  val shapeDraftKeys: StateFlow<Set<String>> get() = _shapeDraftKeys
+
+  fun shapeDraft(questionKey: String): List<org.gratisgis.field.feature.map.LatLon>? = shapeDrafts[questionKey]
+
+  fun holdShapeDraft(questionKey: String, vertices: List<org.gratisgis.field.feature.map.LatLon>?) {
+    if (vertices == null) shapeDrafts.remove(questionKey) else shapeDrafts[questionKey] = vertices
+    _shapeDraftKeys.value = shapeDrafts.keys.toSet()
+  }
+
+  /** The finished path or area: it becomes the answer, and the kept points are let go. */
+  fun shapeDrawn(questionKey: String, answer: JsonElement?) {
+    holdShapeDraft(questionKey, null)
+    setAnswer(questionKey, answer, null)
+  }
+
+  /** Monotonic now, for judging how old a fix is while a walk is recorded. */
+  fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
+
+  /** The receiver's state: a walk adds a point from each fix it keeps. */
+  val locationState get() = app.locationSource.state
+
   private var classPreset: ClassPreset? = classPreset
 
   private var parent: RelatedParent? = parent
@@ -1140,6 +1167,7 @@ class FormCaptureViewModel(
             submitted = true
             closed = true
             sketchDrafts.clear()
+            shapeDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()

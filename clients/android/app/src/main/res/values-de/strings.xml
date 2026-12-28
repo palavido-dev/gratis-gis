@@ -325,6 +325,26 @@
     <string name="dl_error">Der Download wurde angehalten: %1$s</string>
     <string name="pick_map_use">Diese Stelle verwenden</string>
     <string name="pick_map_hint">Verschieben Sie die Karte, bis das Kreuz auf der Stelle liegt.</string>
+    <string name="shape_hint_path">Verschieben Sie die Karte, bis das Kreuz auf der Stelle des nächsten Punkts liegt, und tippen Sie auf Punkt hinzufügen.</string>
+    <string name="shape_hint_area">Fügen Sie die Ecken der Fläche hinzu: Verschieben Sie die Karte, bis das Kreuz auf einer Ecke liegt, und tippen Sie auf Punkt hinzufügen.</string>
+    <string name="shape_add_point">Punkt hinzufügen</string>
+    <string name="shape_use_location">Meinen Standort hinzufügen</string>
+    <string name="shape_undo">Rückgängig</string>
+    <string name="shape_clear_all">Löschen</string>
+    <string name="shape_done">Fertig</string>
+    <string name="shape_walk">Abgehen</string>
+    <string name="shape_walk_stop">Gehen beenden</string>
+    <string name="shape_walking">Gehen: Beim Bewegen wird ein Punkt hinzugefügt.</string>
+    <string name="shape_need_path">Mindestens 2 Punkte hinzufügen</string>
+    <string name="shape_need_area">Mindestens 3 Punkte hinzufügen</string>
+    <string name="shape_full">Kein Platz für weitere Punkte</string>
+    <string name="shape_no_fix">Noch keine GPS-Position.</string>
+    <string name="shape_title_path">Pfad zeichnen</string>
+    <string name="shape_title_area">Fläche zeichnen</string>
+    <plurals name="shape_points">
+        <item quantity="one">%1$d Punkt</item>
+        <item quantity="other">%1$d Punkte</item>
+    </plurals>
 
     <!-- Which parent a placed record belongs to when its location does not decide it. -->
     <string name="parent_choice_title">Welche(r) %1$s?</string>

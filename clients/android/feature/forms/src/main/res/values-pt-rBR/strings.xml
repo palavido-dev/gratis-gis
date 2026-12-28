@@ -84,6 +84,15 @@
     <string name="form_stored_remove_message">Ele é removido do registro quando você salvar.</string>
     <string name="form_stored_unnamed">Arquivo</string>
     <string name="form_pick_on_map">Escolher no mapa</string>
+    <string name="form_path_none">Nenhum trajeto desenhado ainda</string>
+    <string name="form_area_none">Nenhuma área desenhada ainda</string>
+    <string name="form_path_draw">Desenhar o trajeto</string>
+    <string name="form_area_draw">Desenhar a área</string>
+    <string name="form_path_change">Alterar o trajeto</string>
+    <string name="form_area_change">Alterar a área</string>
+    <string name="form_shape_continue">Continuar o desenho</string>
+    <string name="form_shape_clear">Limpar</string>
+    <string name="form_shape_unreadable">Esta forma foi salva na web de um jeito que este telefone não consegue alterar. Ela é mantida como está.</string>
     <string name="voice_start">Voz</string>
     <string name="voice_stop">Parar</string>
     <string name="voice_stop_spoken">Parar voz</string>

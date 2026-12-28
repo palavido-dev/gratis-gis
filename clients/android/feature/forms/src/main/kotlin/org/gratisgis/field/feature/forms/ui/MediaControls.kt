@@ -631,3 +631,57 @@ internal fun VideoStill(path: String) {
   }
   ms?.let { Text(stringResource(R.string.form_video_length, ((it + 500) / 1000).toInt().coerceAtLeast(1)), modifier = Modifier.padding(end = 8.dp).testTag("form.video.length")) }
 }
+
+/**
+ * A path or an area: what has been drawn ("12 points, 124 m"), and a button that opens the map to draw or change it. An
+ * answer this phone cannot give back whole (a shape with a hole, or a path where an area is asked) is only shown, as it is.
+ */
+@Composable
+internal fun ShapeQuestion(
+  q: org.gratisgis.field.feature.forms.model.FormQuestion,
+  path: String,
+  label: String,
+  value: kotlinx.serialization.json.JsonElement?,
+  enabled: Boolean,
+  summary: String?,
+  draftKept: Boolean,
+  onDraw: (() -> Unit)?,
+  onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
+) {
+  val area = q.type == "geoshape"
+  val has = value != null && value !is kotlinx.serialization.json.JsonNull
+  Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(
+      when {
+        has && summary != null -> summary
+        has -> stringResource(R.string.form_shape_unreadable)
+        else -> stringResource(if (area) R.string.form_area_none else R.string.form_path_none)
+      },
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("form.shape.summary.$path"),
+    )
+    if (onDraw != null && enabled) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onDraw, modifier = Modifier.heightIn(min = 48.dp).testTag("form.shape.draw.$path")) {
+          Text(
+            stringResource(
+              when {
+                draftKept -> R.string.form_shape_continue
+                has && area -> R.string.form_area_change
+                has -> R.string.form_path_change
+                area -> R.string.form_area_draw
+                else -> R.string.form_path_draw
+              },
+            ),
+          )
+        }
+        if (has) {
+          TextButton(onClick = { onChange(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.shape.clear.$path")) {
+            Text(stringResource(R.string.form_shape_clear))
+          }
+        }
+      }
+    }
+  }
+}

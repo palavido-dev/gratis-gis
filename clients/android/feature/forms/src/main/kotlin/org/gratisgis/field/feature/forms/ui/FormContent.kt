@@ -98,6 +98,12 @@ class FormCallbacks(
   val currentLocation: () -> Pair<Double, Double>? = { null },
   /** A location question's Pick on map: the host opens a map and answers through [onAnswer]. Null where it cannot. */
   val onPickOnMap: ((questionKey: String) -> Unit)? = null,
+  /** A path or area question's Draw: the host opens a map to draw it on and answers through [onAnswer]. Null where it cannot. */
+  val onDrawShape: ((questionKey: String) -> Unit)? = null,
+  /** "12 points, 124 m" for a path or area answer, in the person's units; null when there is nothing to say. */
+  val describeShape: (type: String, answer: kotlinx.serialization.json.JsonElement?) -> String? = { _, _ -> null },
+  /** True while a drawing of this question is kept unfinished, so the button says it will be continued. */
+  val shapeDraftKept: (questionKey: String) -> Boolean = { false },
   /** An image question's picture at an address, no wider than a size, or null when there is none to show. */
   val loadPicture: PictureLoader = { _, _ -> null },
   /** Drawings in progress, kept by the form screen's view model so a rotation never loses them. */
@@ -474,6 +480,12 @@ private fun QuestionBody(
       path, label, value, enabled, cb.currentLocation,
       // A question the author set to GPS or typed coordinates only has no map pick.
       onPickOnMap = cb.onPickOnMap?.takeIf { q.capture != "gps" && q.capture != "manual" }?.let { pick -> { pick(path) } },
+    ) { cb.onAnswer(path, it, null) }
+    QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE -> ShapeQuestion(
+      q, path, label, value, enabled,
+      summary = cb.describeShape(q.type, value),
+      draftKept = cb.shapeDraftKept(path),
+      onDraw = cb.onDrawShape?.let { draw -> { draw(path) } },
     ) { cb.onAnswer(path, it, null) }
     QuestionKind.ACKNOWLEDGE -> AcknowledgeQuestion(q, path, label, AnswerCodec.toAcknowledged(value), AnswerCodec.acknowledgedAt(value), enabled) { checked, body, agree ->
       cb.onAnswer(path, AnswerCodec.acknowledge(checked, body, agree), null)

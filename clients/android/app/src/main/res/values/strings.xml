@@ -334,6 +334,26 @@
     <string name="dl_error">The download stopped: %1$s</string>
     <string name="pick_map_use">Use this spot</string>
     <string name="pick_map_hint">Move the map so the cross is on the spot.</string>
+    <string name="shape_hint_path">Move the map so the cross is where the next point goes, then tap Add point.</string>
+    <string name="shape_hint_area">Add the corners of the area: move the map so the cross is on a corner, then tap Add point.</string>
+    <string name="shape_add_point">Add point</string>
+    <string name="shape_use_location">Add my location</string>
+    <string name="shape_undo">Undo</string>
+    <string name="shape_clear_all">Clear</string>
+    <string name="shape_done">Done</string>
+    <string name="shape_walk">Walk it</string>
+    <string name="shape_walk_stop">Stop walking</string>
+    <string name="shape_walking">Walking: a point is added as you move.</string>
+    <string name="shape_need_path">Add at least 2 points</string>
+    <string name="shape_need_area">Add at least 3 points</string>
+    <string name="shape_full">No room for more points</string>
+    <string name="shape_no_fix">No GPS position yet.</string>
+    <string name="shape_title_path">Draw a path</string>
+    <string name="shape_title_area">Draw an area</string>
+    <plurals name="shape_points">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
 
     <!-- Which parent a placed record belongs to when its location does not decide it. -->
     <string name="parent_choice_title">Which %1$s?</string>

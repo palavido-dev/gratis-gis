@@ -329,6 +329,26 @@
     <string name="dl_error">La descarga se detuvo: %1$s</string>
     <string name="pick_map_use">Usar este punto</string>
     <string name="pick_map_hint">Mueva el mapa hasta que la cruz quede sobre el punto.</string>
+    <string name="shape_hint_path">Mueva el mapa hasta que la cruz esté donde va el siguiente punto y toque Añadir punto.</string>
+    <string name="shape_hint_area">Añada las esquinas del área: mueva el mapa hasta que la cruz esté sobre una esquina y toque Añadir punto.</string>
+    <string name="shape_add_point">Añadir punto</string>
+    <string name="shape_use_location">Añadir mi ubicación</string>
+    <string name="shape_undo">Deshacer</string>
+    <string name="shape_clear_all">Borrar</string>
+    <string name="shape_done">Listo</string>
+    <string name="shape_walk">Recorrerlo</string>
+    <string name="shape_walk_stop">Dejar de caminar</string>
+    <string name="shape_walking">Caminando: se añade un punto a medida que se mueve.</string>
+    <string name="shape_need_path">Añada al menos 2 puntos</string>
+    <string name="shape_need_area">Añada al menos 3 puntos</string>
+    <string name="shape_full">No hay espacio para más puntos</string>
+    <string name="shape_no_fix">Aún no hay posición GPS.</string>
+    <string name="shape_title_path">Dibujar un trazado</string>
+    <string name="shape_title_area">Dibujar un área</string>
+    <plurals name="shape_points">
+        <item quantity="one">%1$d punto</item>
+        <item quantity="other">%1$d puntos</item>
+    </plurals>
 
     <!-- Which parent a placed record belongs to when its location does not decide it. -->
     <string name="parent_choice_title">¿Cuál %1$s?</string>

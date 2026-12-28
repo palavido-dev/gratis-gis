@@ -84,6 +84,15 @@
     <string name="form_stored_remove_message">Il est retiré de l’enregistrement quand vous enregistrez.</string>
     <string name="form_stored_unnamed">Fichier</string>
     <string name="form_pick_on_map">Choisir sur la carte</string>
+    <string name="form_path_none">Aucun tracé dessiné pour l\'instant</string>
+    <string name="form_area_none">Aucune zone dessinée pour l\'instant</string>
+    <string name="form_path_draw">Dessiner le tracé</string>
+    <string name="form_area_draw">Dessiner la zone</string>
+    <string name="form_path_change">Modifier le tracé</string>
+    <string name="form_area_change">Modifier la zone</string>
+    <string name="form_shape_continue">Continuer le dessin</string>
+    <string name="form_shape_clear">Effacer</string>
+    <string name="form_shape_unreadable">Cette forme a été enregistrée sur le web d\'une façon que ce téléphone ne peut pas modifier. Elle est conservée telle quelle.</string>
     <string name="voice_start">Voix</string>
     <string name="voice_stop">Arrêter</string>
     <string name="voice_stop_spoken">Arrêter la voix</string>
