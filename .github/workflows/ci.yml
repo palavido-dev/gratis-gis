@@ -639,8 +639,8 @@ jobs:
       - name: Build portal-web
         run: pnpm --filter @gratis-gis/portal-web run build
 
-      - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+      - name: Install Playwright browsers
+        run: pnpm -C e2e exec playwright install --with-deps chromium firefox webkit
 
       - name: Start the production server
         env:
@@ -663,8 +663,25 @@ jobs:
           E2E_DUCKDB_CHECK: "1"
         run: |
           # Playwright exits 0 when every test is skipped, so insist on a pass.
-          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=chromium --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
           grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial.txt"
+
+      - name: Check that spatial loads in Firefox
+        env:
+          E2E_DUCKDB_CHECK: "1"
+        run: |
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=firefox --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-firefox.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial-firefox.txt"
+
+      # WebKit is the closest engine to Safari that runs here. It reports
+      # without gating until it has run clean a few times.
+      - name: Check that spatial loads in WebKit
+        continue-on-error: true
+        env:
+          E2E_DUCKDB_CHECK: "1"
+        run: |
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=webkit --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
 
       - name: Upload traces on failure
         if: failure()
