@@ -4006,6 +4006,7 @@ export const ptBR: Partial<CatalogShape> = {
     colOwner: 'Proprietário',
     colUpdated: 'Atualizado',
     ownerYou: 'você',
+    unknownOwner: 'Proprietário desconhecido',
     template: {
       editor: 'Editor',
       viewer: 'Visualizador',
@@ -4476,6 +4477,8 @@ export const ptBR: Partial<CatalogShape> = {
     explicitShares: 'Compartilhamentos explícitos',
     noExplicitShares:
       'Nenhum compartilhamento individual de usuário ou grupo.',
+    sharesWithheld: 'Você tem acesso a este item. Somente quem o gerencia pode ver com quem ele é compartilhado.',
+    viewAccess: 'Ver acesso',
     manageSharing: 'Gerenciar compartilhamento',
     chipTitleShared:
       '{label} · compartilhado com {count, plural, one {# destinatário} other {# destinatários}}',

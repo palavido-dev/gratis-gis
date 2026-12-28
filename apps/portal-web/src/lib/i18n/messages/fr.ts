@@ -4019,6 +4019,7 @@ export const fr: Partial<CatalogShape> = {
     colOwner: 'Propriétaire',
     colUpdated: 'Mis à jour',
     ownerYou: 'vous',
+    unknownOwner: 'Propriétaire inconnu',
     template: {
       editor: 'Éditeur',
       viewer: 'Visionneuse',
@@ -4488,6 +4489,8 @@ export const fr: Partial<CatalogShape> = {
     saving: 'Enregistrement',
     explicitShares: 'Partages explicites',
     noExplicitShares: 'Aucun partage individuel utilisateur ou groupe.',
+    sharesWithheld: 'Vous avez accès à cet élément. Seules les personnes qui le gèrent peuvent voir avec qui il est partagé.',
+    viewAccess: 'Voir l\'accès',
     manageSharing: 'Gérer le partage',
     chipTitleShared:
       '{label} · partagé avec {count, plural, one {# destinataire} other {# destinataires}}',

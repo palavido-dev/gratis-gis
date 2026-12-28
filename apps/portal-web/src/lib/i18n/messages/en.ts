@@ -4328,6 +4328,7 @@ export const en = {
     colOwner: 'Owner',
     colUpdated: 'Updated',
     ownerYou: 'you',
+    unknownOwner: 'Unknown owner',
     template: {
       editor: 'Editor',
       viewer: 'Viewer',
@@ -4797,6 +4798,8 @@ export const en = {
     saving: 'Saving',
     explicitShares: 'Explicit shares',
     noExplicitShares: 'No individual user or group shares.',
+    sharesWithheld: 'You have access to this item. Only people who manage it can see who it is shared with.',
+    viewAccess: 'View access',
     manageSharing: 'Manage sharing',
     chipTitleShared:
       '{label} · shared with {count, plural, one {# principal} other {# principals}}',

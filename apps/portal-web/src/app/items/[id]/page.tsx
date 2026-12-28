@@ -125,6 +125,7 @@ import { ItemPills } from './item-pills';
 import { ItemStatsStrip } from './item-stats-strip';
 import { ItemMapPreview } from './item-map-preview';
 import { ItemTabLink, ItemTabs } from './item-tabs';
+import { ItemsBackLink } from './items-back-link';
 import type { ItemTabSpec } from './item-tabs';
 import { ItemMetadataPanel } from './item-metadata-panel';
 import { t } from '@/lib/i18n';
@@ -779,13 +780,10 @@ export default async function ItemDetailPage(props: Props) {
   return (
     <div className={`mx-auto w-full ${containerWidth} px-6 py-6`}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <Link
-          href="/items"
-          className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0"
-        >
+        <ItemsBackLink className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0">
           <ArrowLeft className="h-3.5 w-3.5" />
           {t('itemDetail.backToItems', undefined, locale)}
-        </Link>
+        </ItemsBackLink>
         {hasCapability(me, 'can_publish_items') ? (
           <Link
             href="/items/new"
