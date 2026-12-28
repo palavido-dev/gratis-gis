@@ -157,6 +157,8 @@ interface FormDao {
   suspend fun keptEditIdsLongerThan(minChars: Int): List<String>
   @Query("SELECT length(schemaJson) FROM form WHERE id = :id") suspend fun jsonLength(id: String): Int?
   @Query("SELECT cachedAt FROM form WHERE id = :id") suspend fun cachedAtOf(id: String): String?
+  /** Emits when the row is written, so a screen can read again what it holds (null while there is no row). */
+  @Query("SELECT cachedAt FROM form WHERE id = :id") fun observeCachedAt(id: String): kotlinx.coroutines.flow.Flow<String?>
   @Query("SELECT substr(schemaJson, :from, :count) FROM form WHERE id = :id") suspend fun jsonSlice(id: String, from: Int, count: Int): String?
   @Query("UPDATE form SET schemaJson = :json WHERE id = :id AND cachedAt = :expectedCachedAt AND length(schemaJson) = :expectedLength")
   suspend fun replaceJson(id: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
