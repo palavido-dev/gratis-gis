@@ -31,6 +31,8 @@ describe('replayOutcomeForStatus', () => {
     }
     // Any other 403 is still a deterministic refusal.
     expect(replayOutcomeForStatus(403, 'insert', 'something_else')).toBe('rejected');
+    // A layer the collection's map shows as view only refuses the write; the record stays parked for a person.
+    expect(replayOutcomeForStatus(403, 'update', 'layer_view_only')).toBe('rejected');
     expect(replayOutcomeForStatus(403, 'insert', null)).toBe('rejected');
     expect(replayOutcomeForStatus(403, 'insert')).toBe('rejected');
     // The code only matters on a 403.

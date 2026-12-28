@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { ProviderRecheckCard } from './provider-recheck-card';
 import { CopyField, DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, redirectAddress, useFocusOnMount } from './sign-in-ui';
 
 const ENTRA_URL = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\/oauth2\/v2\.0\/(authorize|token)$/;
@@ -317,7 +318,9 @@ export function ProviderDetail({
         )}
       </div>
 
-      {/* Later: "Keep checking with the provider" (the offboarding work) goes here, before Remove. */}
+      <div className="mt-8">
+        <ProviderRecheckCard alias={alias} />
+      </div>
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeBody', { name: saved.displayName })}</p>

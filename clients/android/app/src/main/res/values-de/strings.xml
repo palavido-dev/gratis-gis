@@ -383,6 +383,7 @@
     <string name="tap_recent_flagged">GPS prüfen</string>
     <string name="tap_signed_out">Zum Erfassen anmelden.</string>
     <string name="tap_layer_gone">Die Ebene für %1$s ist nicht auf diesem Telefon.</string>
+    <string name="tap_no_add">Zu dieser Ebene können Sie nichts hinzufügen.</string>
     <string name="tap_need_fix">Warte auf eine GPS-Position. Gleich noch einmal versuchen.</string>
     <string name="tap_saved_coarse">%1$s gespeichert. Die GPS-Position war %2$d m genau, schlechter als die geforderten %3$d m, und ist zur Prüfung markiert.</string>
     <string name="tap_saved_no_accuracy">%1$s gespeichert. Die GPS-Position hatte keine Genauigkeitsangabe und ist zur Prüfung markiert.</string>

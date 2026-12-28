@@ -146,6 +146,7 @@ struct RootView: View {
                     case .tap(let id):
                         if let tap = model.makeTapModel(collectionId: id, settings: settings) {
                             TapScreen(model: tap, location: model.location, title: String(localized: "tap_open"))
+                                .task(id: model.syncGeneration) { await tap.recheck() }
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")

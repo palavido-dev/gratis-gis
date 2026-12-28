@@ -21,6 +21,7 @@ import org.gratisgis.field.feature.outbox.OutboxRow
 import org.gratisgis.field.feature.outbox.observeRefusedPhotos
 import org.gratisgis.field.feature.outbox.observeRows
 import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.CollectionEntryRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -128,7 +129,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       // they belong to on this portal. Another account's copy reads as
       // not downloaded; downloading replaces it.
       val own = scope != null && stored != null && scope.ownsCollection(stored)
-      val layers = if (own) app.db.layers().forCollection(id) else emptyList()
+      val layers = if (own) CollectionFieldAccess.lowerAdd(app.db, id, scope, app.db.layers().forCollection(id)) else emptyList()
       val links = if (own) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, id) else emptyList()
       val data = _state.value.collection.data ?: stored?.dataJson?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }.getOrNull() }
       // Shown under the name the map's layer list uses, not the data layer's own ('Issue reports', not 'Submissions').

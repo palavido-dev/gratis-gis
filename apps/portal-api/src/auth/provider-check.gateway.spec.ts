@@ -65,3 +65,24 @@ describe('HttpProviderCheckGateway.prepareProvider', () => {
     await expect(new HttpProviderCheckGateway().prepareProvider('entra')).rejects.toThrow(/default role/);
   });
 });
+
+describe('HttpProviderCheckGateway.releaseProvider', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('turns token storage off for the method and changes nothing else', async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: { method?: string; body?: string }) => {
+      const url = String(input);
+      const json = (b: unknown, st = 200) => new Response(st === 204 ? null : JSON.stringify(b), { status: st });
+      if (url.endsWith('/protocol/openid-connect/token')) return json({ access_token: 'adm' });
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(init.body ?? '{}'));
+        return json({}, 204);
+      }
+      return json({ alias: 'entra', storeToken: true, addReadTokenRoleOnCreate: true, config: { defaultScope: 'openid offline_access' } });
+    }) as unknown as typeof fetch);
+    await new HttpProviderCheckGateway().releaseProvider('entra');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ storeToken: false, addReadTokenRoleOnCreate: false, config: { defaultScope: 'openid offline_access' } });
+  });
+});

@@ -112,7 +112,7 @@ export class ProviderEnforcementService {
     // Installs where no method has the check on pay for one cached settings read and nothing else.
     if (!(await this.settings.anyEnabled(input.orgId))) return;
     const now = this.now();
-    const key = `${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
+    const key = `${input.orgId}|${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
     const hit = this.serveCache.get(input.userId);
     if (hit && hit.key === key && hit.until > now.getTime()) return;
     try {
@@ -228,7 +228,7 @@ export class ProviderEnforcementService {
     return limitExceeded(limitSince(rec.lastOkAt, rec.createdAt, authTime), now, limit);
   }
 
-  /** No fresh answer to act on: serve until the limit, then ask for a new sign-in. */
+  /** No fresh answer to act on: serve until the limit, then ask for a new sign-in. True when it served. */
   private async limitOnly(
     ids: { userId: string; orgId: string; keycloakId: string },
     rec: StoredToken | null,
@@ -238,7 +238,9 @@ export class ProviderEnforcementService {
     owner: boolean,
   ): Promise<boolean> {
     if (this.pastLimit(rec, limit, authTime, now)) throw await this.limitRefusal(ids, rec, owner);
-    return false;
+    // Served from the last state: the same answer holds for a few seconds, so a burst of requests (map tiles) during an
+    // outage reads the database once. A refusal is never reused.
+    return true;
   }
 
   /** The first refusal at the limit ends the person's sessions (so a phone is asked to sign in) and records it. */
