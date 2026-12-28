@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { listParams, type ListScope } from './list-params';
 import { useFormat } from '@/lib/i18n/format';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -95,6 +96,8 @@ interface Props {
    * when viewing the unfiltered items list (#92).
    */
   activeFolder?: { id: string; title: string } | null | undefined;
+  /** The scope the server listed (see list-params.ts). */
+  scope: ListScope;
   /**
    * #80: geo_boundary items in the org, plumbed through to the
    * bulk-share modal so the Geographic-scope picker (parity with
@@ -173,6 +176,7 @@ export function ItemsView({
   folders = [],
   activeFolder = null,
   geoBoundaries = [],
+  scope: listScope,
 }: Props) {
   const t = useT();
   // The server render is capped at the API's default page size (500)
@@ -757,23 +761,7 @@ export function ItemsView({
   /** The list's scope and search text as query params, matching the
    *  server component's own query. */
   function listScopeParams(): URLSearchParams {
-    const params = new URLSearchParams();
-    const scopeParam = searchParams?.get('scope');
-    const legacyMine = searchParams?.get('mine');
-    const scopeIsMine =
-      scopeParam === 'all'
-        ? false
-        : scopeParam === 'mine'
-          ? true
-          : legacyMine === 'true'
-            ? true
-            : legacyMine === 'false'
-              ? false
-              : true;
-    if (scopeIsMine) params.set('mine', 'true');
-    const q = searchParams?.get('q');
-    if (q) params.set('q', q);
-    return params;
+    return listParams({ scope: listScope, q: searchParams?.get('q') });
   }
 
   async function loadMoreItems() {

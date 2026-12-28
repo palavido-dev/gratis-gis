@@ -162,7 +162,7 @@ export const ptBR: Partial<CatalogShape> = {
       orgName: { title: 'Nome da organização', desc: 'O nome exibido em cabeçalhos, navegação e e-mails.' },
       timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
       defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
-      embedSites: { title: 'Sites que podem incorporar seus apps', desc: 'Quais sites podem exibir seus apps em um quadro.' },
+      embedSites: { title: 'Sites que seus apps podem incorporar', desc: 'Quais sites o widget Incorporar pode mostrar dentro dos seus apps.' },
     },
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
@@ -183,7 +183,8 @@ export const ptBR: Partial<CatalogShape> = {
       users: { title: 'Usuários', desc: 'Convidar pessoas, mudar funções, redefinir senhas e bloquear o acesso.' },
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
-      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
+      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que seus apps podem incorporar.' },
+      organization: { title: 'Configurações da organização', desc: 'Nome, fuso horário e mapa base padrão para novos mapas.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
       geocoding: { title: 'Geocodificação', desc: 'Escolher as regiões cobertas pela busca de endereços. O portal baixa os dados do mapa e os mantém atualizados.' },
@@ -1498,7 +1499,14 @@ export const ptBR: Partial<CatalogShape> = {
     errIndexNeedsField:
       'Adicione uma camada e escolha um campo para o índice, ou desative o índice.',
   },
+  adminOrganization: {
+    title: 'Configurações da organização',
+    pageIntro: 'Padrões que valem para mapas e trabalho de campo.',
+    mapDefaultsTitle: 'Padrões de mapa',
+  },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoom em {title}',
+    zoomedToFirstLayerUndo: 'Desfazer',
     legendButton: 'Legenda',
     tableButton: 'Tabela de atributos',
     markupButton: 'Anotações',
@@ -2244,7 +2252,8 @@ export const ptBR: Partial<CatalogShape> = {
       'Abre o designer de layout de impressão com este mapa já conectado aos elementos Mapa, Legenda, Escala e Seta de norte.',
     pickSection: 'Usar um layout existente',
     pickEmpty:
-      'Ainda não há layouts de impressão disponíveis. Use "Criar um novo layout" acima para criar um.',
+      'Ainda não há layouts de impressão disponíveis. Use "Criar um novo layout" abaixo para criar um.',
+    pickEmptyNoCreate: 'Ainda não há layouts de impressão disponíveis para você. Peça ao proprietário do mapa ou a um administrador para compartilhar um.',
     layoutPreview: 'Layout',
     layoutPreviewHint:
       'Passe o mouse sobre um layout para ver a estrutura da página.',
@@ -3258,6 +3267,7 @@ export const ptBR: Partial<CatalogShape> = {
     queryPlaceholder: 'Consultar qualquer campo...',
     loading: 'Carregando...',
     rows: '{count, plural, one {# linha} other {# linhas}}',
+    rowsOfLayer: '{count} de {total} linhas nesta área do mapa',
     selectedSuffix: ' · {count} selecionadas',
     inExtent: 'Na extensão',
     extentUnavailable: 'A vista do mapa ainda não está disponível',
@@ -4868,6 +4878,8 @@ export const ptBR: Partial<CatalogShape> = {
     redirecting: 'Redirecionando para o login...',
     redirectFallback: 'Se nada acontecer,',
     continueToKeycloak: 'continue para o Keycloak',
+    signInCallbackTitle: 'Não foi possível concluir o seu login',
+    signInCallbackBody: 'Feche as outras abas de login e tente de novo. Se continuar acontecendo, avise o seu administrador.',
     signInFailedTitle: 'O login não foi iniciado',
     signInFailedBody:
       'Não foi possível acessar o serviço de login ou ele recusou a solicitação. Tente novamente em instantes. Se continuar, peça ao administrador que verifique as configurações de login.',
@@ -5030,7 +5042,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
-    embedLoadFailed: 'Não foi possível carregar os sites que podem incorporar seus apps.',
+    embedLoadFailed: 'Não foi possível carregar os sites que seus apps podem incorporar.',
     embedRetry: 'Tentar novamente',
     embedTitle:
       'Sites que os apps podem incorporar',
@@ -5148,7 +5160,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor imediatamente.',
+      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor ao salvar.',
     errLoadTitle: 'Não foi possível carregar a configuração de marca',
     errLoad: 'Não foi possível carregar a configuração de marca.',
     orgNameLabel: 'Nome da organização',
@@ -7036,6 +7048,7 @@ export const ptBR: Partial<CatalogShape> = {
       showingOnly: "Mostrando apenas",
       truncatedBins: "Mostrando as primeiras 250 faixas.",
       truncatedGroups: "Mostrando os 50 maiores grupos.",
+      truncatedTimeGroups: 'Mostrando os 50 maiores períodos, em ordem cronológica. Alguns períodos estão faltando.',
     },
     chrome: {
       addWidgetsFrom: "Adicione um mapa, uma lista de camadas e outros widgets na",

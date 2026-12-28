@@ -166,7 +166,7 @@ export const es: Partial<CatalogShape> = {
       orgName: { title: 'Nombre de la organización', desc: 'El nombre que se muestra en encabezados, navegación y correos.' },
       timeZone: { title: 'Zona horaria', desc: 'Qué día significa «hoy» en filtros, vistas previas y las apps de campo.' },
       defaultBasemap: { title: 'Mapa base predeterminado para mapas nuevos', desc: 'El mapa base con el que empiezan los mapas nuevos.' },
-      embedSites: { title: 'Sitios que pueden incrustar sus apps', desc: 'Qué sitios web pueden mostrar sus apps en un marco.' },
+      embedSites: { title: 'Sitios que tus apps pueden incrustar', desc: 'Qué sitios web puede mostrar el widget Incrustar dentro de tus apps.' },
     },
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',
@@ -187,7 +187,8 @@ export const es: Partial<CatalogShape> = {
       users: { title: 'Usuarios', desc: 'Invitar personas, cambiar roles, restablecer contraseñas y retirar el acceso.' },
       sharing: { title: 'Revisión de uso compartido', desc: 'Quién puede abrir cada elemento ahora, incluido el acceso de personas o grupos que ya no existen.' },
       audit: { title: 'Registro de auditoría', desc: 'Cambios con privilegios: usuarios, roles, uso compartido, propiedad, copias y ajustes.' },
-      signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que pueden incrustar tus apps.' },
+      signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que tus apps pueden incrustar.' },
+      organization: { title: 'Ajustes de la organización', desc: 'Nombre, zona horaria y mapa base predeterminado para mapas nuevos.' },
       landing: { title: 'Página de inicio', desc: 'Lo que ven los visitantes en la portada antes de iniciar sesión.' },
       ai: { title: 'Asistente de IA', desc: 'Conectar un proveedor de IA para redactar y crear. Desactivado hasta que añada uno.' },
       geocoding: { title: 'Geocodificación', desc: 'Elegir las regiones que cubre la búsqueda de direcciones. El portal descarga los datos del mapa y los mantiene al día.' },
@@ -1499,7 +1500,14 @@ export const es: Partial<CatalogShape> = {
     errBestFit: 'No se pudo calcular el mejor ajuste. Elija usted la cercanía.',
     errIndexNeedsField: 'Añada una capa y elija un campo para el índice, o desactive el índice.',
   },
+  adminOrganization: {
+    title: 'Ajustes de la organización',
+    pageIntro: 'Valores predeterminados para mapas y trabajo de campo.',
+    mapDefaultsTitle: 'Valores de mapa',
+  },
   mapEditor: {
+    zoomedToFirstLayer: 'Se acercó a {title}',
+    zoomedToFirstLayerUndo: 'Deshacer',
     legendButton: 'Leyenda',
     tableButton: 'Tabla de atributos',
     markupButton: 'Anotaciones',
@@ -2244,7 +2252,8 @@ export const es: Partial<CatalogShape> = {
       'Abre el diseñador de impresión con este mapa ya conectado a los elementos de Mapa, Leyenda, Escala y Flecha de norte.',
     pickSection: 'Usar un diseño existente',
     pickEmpty:
-      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" arriba para crear uno.',
+      'Aún no hay diseños de impresión disponibles. Usa "Crear un nuevo diseño de impresión" abajo para crear uno.',
+    pickEmptyNoCreate: 'Aún no tienes diseños de impresión disponibles. Pide al propietario del mapa o a un administrador que comparta uno.',
     layoutPreview: 'Diseño',
     layoutPreviewHint:
       'Pasa el cursor sobre un diseño para ver la estructura de la página.',
@@ -3261,6 +3270,7 @@ export const es: Partial<CatalogShape> = {
     queryPlaceholder: 'Consultar cualquier campo...',
     loading: 'Cargando...',
     rows: '{count, plural, one {# fila} other {# filas}}',
+    rowsOfLayer: '{count} de {total} filas en esta zona del mapa',
     selectedSuffix: ' · {count} seleccionadas',
     inExtent: 'En la extensión',
     extentUnavailable: 'La vista del mapa aún no está disponible',
@@ -4865,6 +4875,8 @@ export const es: Partial<CatalogShape> = {
     redirecting: 'Redirigiendo al inicio de sesión...',
     redirectFallback: 'Si no ocurre nada,',
     continueToKeycloak: 'continúa a Keycloak',
+    signInCallbackTitle: 'No se pudo completar su inicio de sesión',
+    signInCallbackBody: 'Cierre las demás pestañas de inicio de sesión e inténtelo de nuevo. Si sigue ocurriendo, avise a su administrador.',
     signInFailedTitle: 'El inicio de sesión no comenzó',
     signInFailedBody:
       'No se pudo contactar con el servicio de inicio de sesión o rechazó la solicitud. Inténtelo de nuevo en un momento. Si sigue ocurriendo, pida a su administrador que revise la configuración de inicio de sesión.',
@@ -5027,7 +5039,7 @@ export const es: Partial<CatalogShape> = {
       'Los registros DNS no son correctos. Corríjalos antes del {date} o esta dirección se liberará.',
     domainsErr:
       'Algo salió mal. Inténtelo de nuevo.',
-    embedLoadFailed: 'No se pudieron cargar los sitios que pueden incrustar sus apps.',
+    embedLoadFailed: 'No se pudieron cargar los sitios que tus apps pueden incrustar.',
     embedRetry: 'Reintentar',
     embedTitle:
       'Sitios que las apps pueden incrustar',
@@ -5145,7 +5157,7 @@ export const es: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Lo que ven los visitantes no autenticados en la raíz del portal. Los cambios se aplican de inmediato.',
+      'Lo que ven los visitantes no autenticados en la raíz del portal. Los cambios se publican al guardar.',
     errLoadTitle: 'No se pudo cargar la configuración de marca',
     errLoad: 'No se pudo cargar la configuración de marca.',
     orgNameLabel: 'Nombre de la organización',
@@ -7117,6 +7129,7 @@ export const es: Partial<CatalogShape> = {
       showingOnly: "Mostrando solo",
       truncatedBins: "Mostrando los primeros 250 rangos.",
       truncatedGroups: "Mostrando los 50 grupos más grandes.",
+      truncatedTimeGroups: 'Se muestran los 50 periodos más grandes, en orden cronológico. Faltan algunos periodos.',
     },
     chrome: {
       addWidgetsFrom: "Añade un mapa, una lista de capas y otros widgets desde la",

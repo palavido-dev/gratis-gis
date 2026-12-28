@@ -225,7 +225,7 @@ export const en = {
       orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
-      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
     },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
@@ -246,7 +246,8 @@ export const en = {
       users: { title: 'Users', desc: 'Invite people, change roles, reset passwords and turn off access.' },
       sharing: { title: 'Sharing review', desc: 'Who can open each item right now, including access left by people or groups that are gone.' },
       audit: { title: 'Audit log', desc: 'Privileged changes: users, roles, sharing, ownership, backup and settings.' },
-      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites that may embed your apps.' },
+      signIn: { title: 'Sign-in and addresses', desc: 'Sign-in accounts, your own web address for the organization, and the sites your apps may embed.' },
+      organization: { title: 'Organization settings', desc: 'Name, time zone and the default basemap for new maps.' },
       landing: { title: 'Landing page', desc: 'What visitors see on the front page before they sign in.' },
       ai: { title: 'AI assistant', desc: 'Connect an AI provider for drafting and building. Off until you add one.' },
       geocoding: { title: 'Geocoding', desc: 'Pick the regions address search covers. The portal downloads the map data and keeps it up to date.' },
@@ -1657,7 +1658,14 @@ export const en = {
     errBestFit: 'Could not work out the best fit. Pick a closeness yourself.',
     errIndexNeedsField: 'Add a layer and pick a field for the index, or turn the index off.',
   },
+  adminOrganization: {
+    title: 'Organization settings',
+    pageIntro: 'Defaults that apply across maps and field work.',
+    mapDefaultsTitle: 'Map defaults',
+  },
   mapEditor: {
+    zoomedToFirstLayer: 'Zoomed to {title}',
+    zoomedToFirstLayerUndo: 'Undo',
     legendButton: 'Legend',
     tableButton: 'Attribute table',
     markupButton: 'Markup',
@@ -2412,7 +2420,8 @@ export const en = {
       'Opens the print layout designer with this map already wired up to the Map, Legend, Scalebar, and North arrow elements.',
     pickSection: 'Use an existing layout',
     pickEmpty:
-      'No print layouts to choose from yet. Use "Create a new print layout" above to make one.',
+      'No print layouts to choose from yet. Use "Create a new print layout" below to make one.',
+    pickEmptyNoCreate: "No print layouts are available to you yet. Ask the map's owner or an admin to share one.",
     layoutPreview: 'Layout',
     layoutPreviewHint: 'Hover a layout to preview its page structure.',
     previewTitle: 'Preview: {title}',
@@ -3555,6 +3564,7 @@ export const en = {
     queryPlaceholder: 'Query any field...',
     loading: 'Loading...',
     rows: '{count, plural, one {# row} other {# rows}}',
+    rowsOfLayer: '{count} of {total} rows in this map area',
     selectedSuffix: ' · {count} selected',
     inExtent: 'In extent',
     extentUnavailable: 'Map viewport not available yet',
@@ -5253,6 +5263,8 @@ export const en = {
     redirecting: 'Redirecting to sign in...',
     redirectFallback: 'If nothing happens,',
     continueToKeycloak: 'continue to Keycloak',
+    signInCallbackTitle: 'Your sign-in could not be finished',
+    signInCallbackBody: 'Close any other sign-in tabs and try again. If it keeps happening, tell your administrator.',
     signInFailedTitle: 'Sign-in did not start',
     signInFailedBody:
       'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check that the portal server can reach its sign-in service (the server firewall is a common cause) and the sign-in settings.',
@@ -5420,7 +5432,7 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
-    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedLoadFailed: 'The sites your apps may embed could not be loaded.',
     embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',
@@ -5537,7 +5549,7 @@ export const en = {
   /** Admin → Landing page / branding (#162). */
   adminBranding: {
     pageIntro:
-      'What unauthenticated visitors see at the root of the portal. Changes apply immediately.',
+      'What unauthenticated visitors see at the root of the portal. Changes go live when you save.',
     errLoadTitle: 'Could not load branding config',
     errLoad: 'Could not load branding config.',
     orgNameLabel: 'Organization name',
@@ -7327,6 +7339,7 @@ export const en = {
       showingOnly: "Showing only",
       truncatedBins: "Showing the first 250 ranges.",
       truncatedGroups: "Showing the 50 largest groups.",
+      truncatedTimeGroups: 'Showing the 50 largest periods, in time order. Some periods are missing.',
     },
     chrome: {
       addWidgetsFrom: "Add a map, a layer list, and other widgets from the",

@@ -57,21 +57,37 @@ export function withoutMapGeometryAnswer(form: FormSchema, response: Response): 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** An ISO date or date-time ("2026-12-27", "2026-12-27T16:53:31.175Z"). */
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+/** Key names that identify a row or its author rather than describe it. */
+const ID_KEY_RE = /^_?(id|uuid|guid|oid|objectid|globalid|gid|fid|rowid|row_id)$/i;
+const SYSTEM_KEY_RE = /^(created|updated|edited|submitted|modified|last_edited)(_|$)|(_by|_at|_on|_date|_time)$/i;
+
 /**
- * A short label for a feature: the first non-empty user value. Skips
- * underscore-prefixed system keys, values that are objects or arrays
- * (a location or a list of photos would read as "[object Object]",
- * #767) and UUIDs (a related row's parent key is the same for every
- * row). Returns null when nothing fits, so the caller can fall back to
- * the row's id.
+ * A short label for a feature: the first non-empty user value that
+ * says what the record is. Skips underscore-prefixed system keys,
+ * values that are objects or arrays (a location or a list of photos
+ * would read as "[object Object]", #767), UUIDs (a related row's
+ * parent key is the same for every row), ISO dates and date-time
+ * stamps, and fields that are ids or system bookkeeping (created or
+ * submitted by or at), because a timestamp or id as the headline makes
+ * two reports from the same minute look alike. When only such values
+ * exist it falls back to the first of them, then to null, so the
+ * caller can fall back to the row's id.
  */
 export function pickRowTitle(properties: Record<string, unknown>): string | null {
+  let fallback: string | null = null;
   for (const [k, v] of Object.entries(properties)) {
     if (k.startsWith('_')) continue;
     if (v === null || v === undefined || typeof v === 'object') continue;
     const s = typeof v === 'string' ? v.trim() : String(v);
     if (!s || UUID_RE.test(s)) continue;
-    return s.length > 60 ? `${s.slice(0, 57)}...` : s;
+    const short = s.length > 60 ? `${s.slice(0, 57)}...` : s;
+    if (ISO_DATE_RE.test(s) || ID_KEY_RE.test(k) || SYSTEM_KEY_RE.test(k)) {
+      fallback ??= short;
+      continue;
+    }
+    return short;
   }
-  return null;
+  return fallback;
 }
