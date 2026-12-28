@@ -19,13 +19,16 @@ function make(opts: { hasSecret: boolean; known?: string[] }) {
   };
   const prisma = {
     providerCheckSecret: { findFirst: async () => (opts.hasSecret ? { alias: 'entra' } : null) },
+    apiKey: { findMany: async () => [{ userId: 'k1' }, { userId: 'k2' }] },
     providerToken: {
+      count: async () => 3,
+      findMany: async () => [{ userId: 'k1' }],
       groupBy: async () => [{ lastState: 'ok', _count: { _all: 3 } }],
       aggregate: async () => ({ _max: { lastOkAt: new Date('2026-12-27T12:00:00Z'), lastTryAt: null } }),
     },
   };
   const settings = {
-    forAlias: async () => ({ enabled: true, limitHours: 72 }),
+    forAlias: async () => ({ enabled: true, limitHours: 72, limitSaved: false }),
     save: async (_o: string, _a: string, s: unknown) => void saved.push(s),
   };
   const keycloak = { listIdentityProviders: async () => (opts.known ?? ['entra']).map((alias) => ({ alias })) };
@@ -50,7 +53,9 @@ describe('AdminProviderCheckController', () => {
     const out = await ctl.put(user, 'entra', { enabled: true, limitHours: 48, clientSecret: 's3cret' });
     expect(check.saveClientSecret).toHaveBeenCalledWith('o1', 'entra', 's3cret');
     expect(check.prepareProvider).toHaveBeenCalledWith('entra');
-    expect(saved).toEqual([{ enabled: true, limitHours: 48 }]);
+    expect(saved).toEqual([{ enabled: true, limitHours: 48, limitSaved: true }]);
+    expect(out.capturedPeople).toBe(3);
+    expect(out.keyOwnersWithoutToken).toBe(1);
     expect(out.people).toEqual({ ok: 3 });
     expect(JSON.stringify(out)).not.toContain('s3cret');
     expect(out.hasClientSecret).toBe(true);
@@ -60,7 +65,13 @@ describe('AdminProviderCheckController', () => {
     const { ctl, check, saved } = make({ hasSecret: false });
     await ctl.put(user, 'entra', { enabled: false, limitHours: null });
     expect(check.prepareProvider).not.toHaveBeenCalled();
-    expect(saved).toEqual([{ enabled: false, limitHours: null }]);
+    expect(saved).toEqual([{ enabled: false, limitHours: null, limitSaved: true }]);
+  });
+
+  it('leaving the limit out keeps what was saved and does not turn the default into a choice', async () => {
+    const { ctl, saved } = make({ hasSecret: true });
+    await ctl.put(user, 'entra', { enabled: true });
+    expect(saved).toEqual([{ enabled: true, limitHours: 72, limitSaved: false }]);
   });
 
   it('refuses a method that does not exist', async () => {

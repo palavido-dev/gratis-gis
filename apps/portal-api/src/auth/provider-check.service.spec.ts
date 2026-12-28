@@ -119,3 +119,48 @@ describe('ProviderCheckService', () => {
     expect(gw.refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ProviderCheckService under failure', () => {
+  it('counts any unexpected error as the provider being unreachable', async () => {
+    const store = new MemStore();
+    const gw = makeGateway(async () => {
+      throw new Error('network exploded');
+    });
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    const res = await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(res.kind === 'verdict' && res.verdict.kind).toBe('unreachable');
+    expect(store.leases.size).toBe(0);
+  });
+
+  it('clears an unreadable stored token and holds no lease afterwards', async () => {
+    const store = new MemStore();
+    const gw = makeGateway(async () => ({ status: 200, body: { access_token: 'a' } }));
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    store.token = { ...store.token!, ciphertext: 'v2.0000000000000000.AAAA', iv: 'AAAAAAAAAAAAAAAA' };
+    const res = await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(res.kind).toBe('no_token');
+    expect(store.token!.ciphertext).toBeNull();
+    expect(store.leases.size).toBe(0);
+  });
+
+  it('reads the endpoint and the secret before it takes the lease', async () => {
+    const store = new MemStore();
+    const order: string[] = [];
+    const gw = makeGateway(async () => ({ status: 200, body: { access_token: 'a' } }));
+    gw.endpoint.mockImplementation(async () => {
+      order.push('endpoint');
+      return { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid offline_access' };
+    });
+    const lease = store.acquireLease.bind(store);
+    store.acquireLease = async (u, n, ms) => (order.push('lease'), lease(u, n, ms));
+    const svc = new ProviderCheckService(store, gw);
+    await svc.saveClientSecret('org-1', 'entra', 's');
+    await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
+    await svc.check({ userId: 'u1', orgId: 'org-1' });
+    expect(order).toEqual(['endpoint', 'lease']);
+  });
+});

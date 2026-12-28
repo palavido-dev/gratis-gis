@@ -25,3 +25,37 @@ describe('HttpProviderCheckGateway.refresh', () => {
     expect(res.status).toBe(0);
   });
 });
+
+describe('HttpProviderCheckGateway.prepareProvider', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  function fakeKeycloak(defaultRole: string | undefined) {
+    const calls: string[] = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: { method?: string }) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url}`);
+      const json = (body: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status });
+      if (url.endsWith('/protocol/openid-connect/token')) return json({ access_token: 'adm' });
+      if (url.includes('/identity-provider/instances/')) return method === 'PUT' ? json({}, 204) : json({ alias: 'entra', config: { defaultScope: 'openid' } });
+      if (url.includes('/clients?clientId=broker')) return json([{ id: 'broker-id' }]);
+      if (url.endsWith('/roles/read-token')) return json({ id: 'r1', name: 'read-token' });
+      if (/\/admin\/realms\/[^/]+$/.test(url)) return json(defaultRole === undefined ? {} : { defaultRole: { name: defaultRole } });
+      if (url.endsWith('/composites')) return json({}, 204);
+      return json({}, 404);
+    }) as unknown as typeof fetch);
+    return calls;
+  }
+
+  it("gives the read-token role to the realm's actual default role, not a guessed name", async () => {
+    const calls = fakeKeycloak('viewer');
+    await new HttpProviderCheckGateway().prepareProvider('entra');
+    expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/roles/viewer/composites'))).toBe(true);
+    expect(calls.some((c) => c.includes('default-roles-'))).toBe(false);
+  });
+
+  it('stops with a plain error when the realm has no default role', async () => {
+    fakeKeycloak(undefined);
+    await expect(new HttpProviderCheckGateway().prepareProvider('entra')).rejects.toThrow(/default role/);
+  });
+});

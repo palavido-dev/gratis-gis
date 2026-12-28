@@ -51,7 +51,8 @@ export class AdminProviderCheckController {
     const target = assertAlias(alias);
     if (!user.orgId) throw new BadRequestException('No organization on this request.');
     const setting = await this.settings.forAlias(user.orgId, target);
-    const [rows, secret, newest] = await Promise.all([
+    const now = new Date();
+    const [rows, secret, newest, captured, keyOwners] = await Promise.all([
       this.prisma.providerToken.groupBy({
         by: ['lastState'],
         where: { orgId: user.orgId, alias: target },
@@ -62,13 +63,31 @@ export class AdminProviderCheckController {
         select: { alias: true },
       }),
       this.prisma.providerToken.aggregate({ where: { orgId: user.orgId, alias: target }, _max: { lastOkAt: true, lastTryAt: true } }),
+      this.prisma.providerToken.count({ where: { orgId: user.orgId, alias: target, ciphertext: { not: null } } }),
+      // People who own a live API key but have no captured provider token: their keys cannot be checked.
+      this.prisma.apiKey.findMany({
+        where: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }], user: { orgId: user.orgId, deletedAt: null } },
+        select: { userId: true },
+        distinct: ['userId'],
+      }),
     ]);
+    const withToken = new Set(
+      (
+        await this.prisma.providerToken.findMany({
+          where: { orgId: user.orgId, ciphertext: { not: null }, userId: { in: keyOwners.map((k) => k.userId) } },
+          select: { userId: true },
+        })
+      ).map((r) => r.userId),
+    );
+    const uncheckedKeyOwners = keyOwners.filter((k) => !withToken.has(k.userId)).length;
     const counts: Record<string, number> = {};
     for (const r of rows) counts[r.lastState] = r._count._all;
     const env = providerCheckEnv();
     return {
       enabled: setting.enabled,
       limitHours: setting.limitHours,
+      /** False until an admin chose a limit; the default (or the operator's value) applies until then. */
+      limitSaved: setting.limitSaved,
       defaultLimitHours: LIMIT_DEFAULT_HOURS,
       minLimitHours: LIMIT_MIN_HOURS,
       maxLimitHours: LIMIT_MAX_HOURS,
@@ -76,6 +95,10 @@ export class AdminProviderCheckController {
       /** on or off when the operator forces it from the environment; the saved switch is then ignored. */
       forcedByOperator: env,
       people: counts,
+      /** People whose provider token was captured: the check can only cover them. */
+      capturedPeople: captured,
+      /** People who own a live API key but cannot be checked, because no provider token was captured for them. */
+      keyOwnersWithoutToken: uncheckedKeyOwners,
       lastGoodAnswerAt: newest._max.lastOkAt?.toISOString() ?? null,
       lastAttemptAt: newest._max.lastTryAt?.toISOString() ?? null,
     };
@@ -114,8 +137,14 @@ export class AdminProviderCheckController {
         );
       }
     }
-    const limitHours = dto.limitHours === undefined ? LIMIT_DEFAULT_HOURS : dto.limitHours;
-    await this.settings.save(user.orgId, target, { enabled: dto.enabled, limitHours });
+    // Leaving the limit out keeps what was saved (or keeps "not chosen"); null means no limit.
+    const before = await this.settings.forAlias(user.orgId, target);
+    const next =
+      dto.limitHours === undefined
+        ? { limitHours: before.limitHours, limitSaved: before.limitSaved }
+        : { limitHours: dto.limitHours, limitSaved: true };
+    const limitHours = next.limitHours;
+    await this.settings.save(user.orgId, target, { enabled: dto.enabled, ...next });
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,

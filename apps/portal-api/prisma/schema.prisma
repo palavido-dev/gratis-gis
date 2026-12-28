@@ -3493,6 +3493,8 @@ model ProviderToken {
   lastTryAt  DateTime? @map("last_try_at") @db.Timestamptz(6)
   /// none, ok, off, revoked, reauth, expired, unreachable, misconfigured
   lastState  String    @default("new") @map("last_state")
+  /// A short lease so one server at a time asks the provider about this person. Holds no database connection.
+  checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

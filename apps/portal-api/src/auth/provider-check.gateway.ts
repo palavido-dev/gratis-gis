@@ -213,7 +213,13 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
     const roleRes = await fetch(`${admin}/clients/${broker.id}/roles/read-token`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!roleRes.ok) throw new Error(`read-token role ${roleRes.status}`);
     const role = await roleRes.json();
-    const add = await fetch(`${admin}/roles/${encodeURIComponent(`default-roles-${this.realm}`)}/composites`, {
+    // The realm's own default role is the one every person holds, whatever it is called (the production template
+    // names a role "viewer"); guessing "default-roles-<realm>" would grant the role to nobody.
+    const realmRes = await fetch(admin, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!realmRes.ok) throw new Error(`realm read ${realmRes.status}`);
+    const defaultRole = ((await realmRes.json()) as { defaultRole?: { name?: string } }).defaultRole?.name;
+    if (typeof defaultRole !== 'string' || defaultRole === '') throw new Error('the realm has no default role');
+    const add = await fetch(`${admin}/roles/${encodeURIComponent(defaultRole)}/composites`, {
       method: 'POST',
       headers,
       body: JSON.stringify([role]),

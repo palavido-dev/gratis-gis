@@ -6,6 +6,7 @@ import { MemStore, makeGateway } from './provider-check.testing.js';
 import { ProviderEnforcementService } from './provider-enforce.service.js';
 import type { ProviderCheckSettingsService } from './provider-check-settings.service.js';
 import type { ProviderCheckSetting } from './provider-check.js';
+import type { ProviderOnlyService } from './provider-only.service.js';
 
 process.env.CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
@@ -18,7 +19,9 @@ const bad = (code: string, error = 'invalid_grant'): RefreshResult => ({
   body: { error, error_description: `AADSTS${code}: text` },
 });
 
-async function setup(refresh: () => Promise<RefreshResult>, setting: ProviderCheckSetting = { enabled: true, limitHours: 72 }) {
+const ON: ProviderCheckSetting = { enabled: true, limitHours: 72, limitSaved: false };
+
+async function setup(refresh: () => Promise<RefreshResult>, setting: ProviderCheckSetting = ON) {
   let clock = T0;
   const store = new MemStore();
   store.clock = () => new Date(clock);
@@ -27,17 +30,23 @@ async function setup(refresh: () => Promise<RefreshResult>, setting: ProviderChe
   check.now = () => new Date(clock);
   await check.saveClientSecret(ORG, 'entra', 'client-secret');
   const updates: string[] = [];
+  const breakGlass = new Set<string>();
   const prisma = {
+    user: { findFirst: async () => ({ subject: null }) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         user: { updateMany: async () => (updates.push('disabled'), { count: 1 }) },
         apiKey: { updateMany: async () => (updates.push('keys revoked'), { count: 2 }) },
       }),
   } as unknown as PrismaService;
-  const settings = { forAlias: async () => setting } as unknown as ProviderCheckSettingsService;
-  const enf = new ProviderEnforcementService(check, prisma, settings);
+  const settings = {
+    forAlias: async () => setting,
+    anyEnabled: async () => setting.enabled,
+  } as unknown as ProviderCheckSettingsService;
+  const providerOnly = { isBreakGlass: async (_o: string, u: string) => breakGlass.has(u) } as unknown as ProviderOnlyService;
+  const enf = new ProviderEnforcementService(check, prisma, settings, providerOnly);
   enf.now = () => new Date(clock);
-  const call = (over: { bearer?: string | null; alias?: string | null; iat?: number; userId?: string } = {}) =>
+  const call = (over: { bearer?: string | null; alias?: string | null; iat?: number; userId?: string; authTime?: number } = {}) =>
     enf.enforce({
       userId: over.userId ?? USER,
       orgId: ORG,
@@ -45,8 +54,10 @@ async function setup(refresh: () => Promise<RefreshResult>, setting: ProviderChe
       alias: over.alias === undefined ? 'entra' : over.alias,
       bearer: over.bearer === undefined ? 'kc-token' : over.bearer,
       issuedAt: over.iat ?? Math.floor(clock / 1000),
+      authTime: over.authTime,
     });
-  return { store, gw, check, enf, call, updates, advance: (ms: number) => (clock += ms), clockMs: () => clock };
+  const callOwner = (userId: string = USER) => enf.enforceOwner({ userId, orgId: ORG });
+  return { store, gw, check, enf, call, callOwner, breakGlass, updates, advance: (ms: number) => (clock += ms), clockMs: () => clock };
 }
 
 const code = async (p: Promise<unknown>): Promise<string> => {
@@ -67,49 +78,44 @@ describe('ProviderEnforcementService', () => {
   it('does nothing while the method is not switched on, or for a password sign-in', async () => {
     const s = await setup(async () => ok());
     expect(await code(s.call({ alias: null }))).toBe('served');
-    const off = await setup(async () => ok(), { enabled: false, limitHours: 72 });
+    const off = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false });
     expect(await code(off.call())).toBe('served');
     expect(off.gw.fetchStoredToken).not.toHaveBeenCalled();
   });
 
-  it('can be forced on or off from the environment', async () => {
+  it('the environment can only force the check off, never on', async () => {
     process.env.GRATIS_PROVIDER_CHECK = 'on';
-    const on = await setup(async () => ok(), { enabled: false, limitHours: 72 });
+    const on = await setup(async () => ok(), { enabled: false, limitHours: 72, limitSaved: false });
     await on.call();
-    expect(on.gw.fetchStoredToken).toHaveBeenCalled();
+    expect(on.gw.fetchStoredToken).not.toHaveBeenCalled();
     process.env.GRATIS_PROVIDER_CHECK = 'off';
     const off = await setup(async () => ok());
     await off.call();
     expect(off.gw.fetchStoredToken).not.toHaveBeenCalled();
   });
 
-  it('a disabled provider admin is cut off while the emergency admin (a password sign-in) still gets in', async () => {
-    let answer: RefreshResult = ok();
-    const s = await setup(async () => answer);
-    await s.call();
-    s.advance(20 * 60_000);
-    answer = bad('50057');
-    expect(await code(s.call())).toBe('account_disabled');
-    // The emergency admin signs in with a password: no provider alias, so nothing here can touch the account.
-    expect(await code(s.call({ alias: null }))).toBe('served');
-    expect(s.gw.disableUser).toHaveBeenCalledTimes(1);
-  });
-
   describe('the emergency admin always gets in', () => {
     const EMERGENCY = '99999999-9999-4999-8999-999999999999';
-    const emergency = (s: Awaited<ReturnType<typeof setup>>) => s.call({ alias: null, userId: EMERGENCY });
+    /** The emergency admin has a stored provider row (they once signed in through the provider) and signs in by password. */
+    async function withRow(refresh: () => Promise<RefreshResult>) {
+      const s = await setup(refresh);
+      s.breakGlass.add(EMERGENCY);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-e' });
+      await s.check.capture({ userId: EMERGENCY, orgId: ORG, alias: 'entra', bearer: 'b' });
+      const password = () => s.call({ alias: null, userId: EMERGENCY });
+      return { s, password };
+    }
 
     it('even when the last other admin is turned off at the provider', async () => {
       let answer: RefreshResult = ok();
-      const s = await setup(async () => answer);
+      const { s, password } = await withRow(async () => answer);
       await s.call();
       s.advance(20 * 60_000);
       answer = bad('50057');
       expect(await code(s.call())).toBe('account_disabled');
-      const askedBefore = s.gw.refresh.mock.calls.length;
-      expect(await code(emergency(s))).toBe('served');
-      // The emergency admin is never sent to the provider and never touched.
-      expect(s.gw.refresh.mock.calls.length).toBe(askedBefore);
+      const asked = s.gw.refresh.mock.calls.length;
+      expect(await code(password())).toBe('served');
+      expect(s.gw.refresh.mock.calls.length).toBe(asked);
       expect(s.gw.disableUser).toHaveBeenCalledTimes(1);
       expect(s.gw.disableUser).toHaveBeenCalledWith(USER);
       expect(s.gw.endSessions).not.toHaveBeenCalledWith(EMERGENCY);
@@ -117,26 +123,60 @@ describe('ProviderEnforcementService', () => {
 
     it('even when the provider cannot be reached, before and after the time limit', async () => {
       let answer: RefreshResult = ok();
-      const s = await setup(async () => answer);
+      const { s, password } = await withRow(async () => answer);
       await s.call();
       answer = { status: 503, body: null };
       s.advance(20 * 60_000);
       expect(await code(s.call())).toBe('served');
-      expect(await code(emergency(s))).toBe('served');
-      // Past the limit the provider people are asked to sign in again; the emergency admin is not.
+      expect(await code(password())).toBe('served');
       s.advance(80 * 3600_000);
       expect(await code(s.call())).toBe('provider_signin_required');
-      expect(await code(emergency(s))).toBe('served');
+      expect(await code(password())).toBe('served');
+      expect(s.gw.endSessions).not.toHaveBeenCalledWith(EMERGENCY);
     });
 
-    it('even when the provider refuses everyone with a sign-in-again answer', async () => {
+    it('even when the provider answers sign-in-again for everyone', async () => {
       let answer: RefreshResult = ok();
-      const s = await setup(async () => answer);
+      const { s, password } = await withRow(async () => answer);
       await s.call();
       s.advance(20 * 60_000);
       answer = bad('50173');
       expect(await code(s.call())).toBe('provider_signin_required');
-      expect(await code(emergency(s))).toBe('served');
+      expect(await code(password())).toBe('served');
+    });
+
+    it('is never turned off when its provider session is disabled: it is only asked to sign in again', async () => {
+      const answer: RefreshResult = bad('50057');
+      const { s } = await withRow(async () => answer);
+      s.advance(20 * 60_000);
+      expect(await code(s.call({ userId: EMERGENCY }))).toBe('provider_signin_required');
+      expect(s.gw.disableUser).not.toHaveBeenCalled();
+      expect(s.updates).toEqual([]);
+    });
+  });
+
+  describe('decided by the person, not the session', () => {
+    it('checks a password session of someone who has a provider row, so a password does not dodge a disable', async () => {
+      let answer: RefreshResult = ok();
+      const s = await setup(async () => answer);
+      await s.call();
+      s.advance(20 * 60_000);
+      answer = bad('50057');
+      expect(await code(s.call({ alias: null }))).toBe('account_disabled');
+    });
+
+    it('leaves a password session alone when the person has no provider row', async () => {
+      const s = await setup(async () => ok());
+      expect(await code(s.call({ alias: null, userId: 'someone-else' }))).toBe('served');
+      expect(s.gw.refresh).not.toHaveBeenCalled();
+    });
+
+    it('takes a new token when the session comes through another method than the stored one', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      s.gw.fetchStoredToken.mockResolvedValueOnce({ refreshToken: 'RT-other' });
+      expect(await code(s.call({ alias: 'okta' }))).toBe('served');
+      expect((await s.check.state(USER))?.alias).toBe('okta');
     });
   });
 
@@ -227,12 +267,12 @@ describe('ProviderEnforcementService', () => {
   });
 
   it('honors a limit set to off and one typed in hours', async () => {
-    const s = await setup(async () => ok(), { enabled: true, limitHours: 12 });
+    const s = await setup(async () => ok(), { enabled: true, limitHours: 12, limitSaved: true });
     s.gw.fetchStoredToken.mockResolvedValue(null);
     await s.call();
     s.advance(13 * 3_600_000);
     expect(await code(s.call())).toBe('provider_signin_required');
-    const none = await setup(async () => ok(), { enabled: true, limitHours: null });
+    const none = await setup(async () => ok(), { enabled: true, limitHours: null, limitSaved: true });
     none.gw.fetchStoredToken.mockResolvedValue(null);
     await none.call();
     none.advance(500 * 3_600_000);
@@ -266,5 +306,156 @@ describe('ProviderEnforcementService', () => {
     release();
     await slow;
     expect((await s.check.state(USER))?.lastState).toBe('new');
+  });
+
+  describe('a slow or failing provider', () => {
+    it('never turns an unexpected error into a failed request', async () => {
+      const s = await setup(async () => {
+        throw new Error('boom');
+      });
+      await s.call();
+      s.advance(20 * 60_000);
+      expect(await code(s.call())).toBe('served');
+      s.gw.endpoint.mockRejectedValue(new Error('keycloak down'));
+      s.advance(5 * 60_000);
+      expect(await code(s.call())).toBe('served');
+    });
+
+    it('takes a lease and releases it, so no database connection is held while the provider is asked', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      expect(s.store.leaseTaken).toBe(1);
+      expect(s.store.leases.size).toBe(0);
+    });
+
+    it('after a failed try asks again at most once a minute, and serves meanwhile', async () => {
+      let answer: RefreshResult = ok();
+      const s = await setup(async () => answer);
+      await s.call();
+      answer = { status: 503, body: null };
+      s.advance(20 * 60_000);
+      expect(await code(s.call())).toBe('served');
+      const afterFirst = s.gw.refresh.mock.calls.length;
+      for (let i = 0; i < 5; i += 1) {
+        s.advance(10_000);
+        expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) + i }))).toBe('served');
+      }
+      expect(s.gw.refresh.mock.calls.length).toBe(afterFirst);
+      s.advance(30_000);
+      expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) + 99 }))).toBe('served');
+      expect(s.gw.refresh.mock.calls.length).toBe(afterFirst + 1);
+    });
+  });
+
+  describe('no way around the limit', () => {
+    it('refuses a person whose stored token cannot be read once the limit passes, and clears it so the next sign-in takes a new one', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      const row = s.store.token!;
+      s.store.token = { ...row, ciphertext: 'v2.0000000000000000.AAAA', iv: 'AAAAAAAAAAAAAAAA', lastOkAt: new Date(T0) };
+      s.advance(20 * 60_000);
+      expect(await code(s.call())).toBe('served');
+      expect(s.store.token!.ciphertext).toBeNull();
+      s.gw.fetchStoredToken.mockResolvedValue(null);
+      s.advance(80 * 3600_000);
+      expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
+    });
+
+    it('applies the limit while another server is checking the same person', async () => {
+      const s = await setup(async () => ok());
+      await s.check.capture({ userId: USER, orgId: ORG, alias: 'entra', bearer: 'b' });
+      s.store.busy = true;
+      expect(await code(s.call())).toBe('served');
+      s.advance(80 * 3600_000);
+      expect(await code(s.call())).toBe('provider_signin_required');
+    });
+  });
+
+  describe('signing in again always works for someone who is still on', () => {
+    it('counts the limit from a real provider sign-in, so a check that cannot work does not lock people out', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      // The client secret was lost: every answer is "misconfigured".
+      s.store.secret = null;
+      s.advance(20 * 60_000);
+      expect(await code(s.call())).toBe('served');
+      s.advance(80 * 3600_000);
+      expect(await code(s.call({ authTime: Math.floor((s.clockMs() - 100 * 3600_000) / 1000) }))).toBe('provider_signin_required');
+      // A new sign-in at the provider (auth_time now) is served, although the check still cannot work.
+      s.advance(5000);
+      const authTime = Math.floor(s.clockMs() / 1000);
+      expect(await code(s.call({ authTime, iat: authTime }))).toBe('served');
+    });
+
+    it('does not let single sign-on with an old session move the time', async () => {
+      const s = await setup(async () => ({ status: 503, body: null }));
+      await s.call();
+      const oldAuth = Math.floor(T0 / 1000);
+      s.advance(80 * 3600_000);
+      // A fresh access token (just issued) from a session that really signed in 80 hours ago: the limit still applies.
+      expect(await code(s.call({ authTime: oldAuth, iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
+    });
+
+    it('ends the sessions once at the first limit refusal and records it, then a new sign-in gets in even when no token can be taken', async () => {
+      const s = await setup(async () => ({ status: 503, body: null }));
+      await s.call();
+      s.advance(80 * 3600_000);
+      expect(await code(s.call())).toBe('provider_signin_required');
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+      expect((await s.check.state(USER))?.lastState).toBe('reauth');
+      s.advance(1000);
+      expect(await code(s.call({ iat: Math.floor((s.clockMs() - 60_000) / 1000) }))).toBe('provider_signin_required');
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+      // The person signs in again at the provider; Keycloak has no token to give.
+      s.gw.fetchStoredToken.mockResolvedValue(null);
+      s.advance(5000);
+      const authTime = Math.floor(s.clockMs() / 1000);
+      expect(await code(s.call({ iat: authTime, authTime }))).toBe('served');
+    });
+  });
+
+  describe('API keys, Esri tokens, assistant credentials and custom-address sessions', () => {
+    it('are checked on the person who owns them: off refuses, the limit refuses, a sign-in-again answer leaves keys working', async () => {
+      let answer: RefreshResult = ok();
+      const s = await setup(async () => answer);
+      await s.call();
+      s.advance(20 * 60_000);
+      answer = bad('50173');
+      expect(await code(s.callOwner())).toBe('served');
+      expect(s.updates).toEqual([]);
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+      // Past the limit with no good answer, the owner is refused until their next good check.
+      s.advance(80 * 3600_000);
+      expect(await code(s.callOwner())).toBe('provider_signin_required');
+    });
+
+    it('turns a person off that the provider turned off, from a key alone', async () => {
+      let answer: RefreshResult = ok();
+      const s = await setup(async () => answer);
+      await s.call();
+      s.advance(20 * 60_000);
+      answer = bad('50057');
+      expect(await code(s.callOwner())).toBe('account_disabled');
+      expect(s.gw.disableUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('serves an owner with no captured token (the panel lists them) and never asks for a bearer', async () => {
+      const s = await setup(async () => ok());
+      expect(await code(s.callOwner('nobody'))).toBe('served');
+      expect(s.gw.fetchStoredToken).not.toHaveBeenCalled();
+    });
+
+    it('serves from a short cache so a page of requests costs one read', async () => {
+      const s = await setup(async () => ok());
+      await s.call();
+      s.advance(1000);
+      await s.call();
+      const spy = jest.spyOn(s.store, 'getToken');
+      for (let i = 0; i < 20; i += 1) await s.call();
+      expect(spy.mock.calls.length).toBe(0);
+      s.advance(6_000);
+      await s.call();
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+    });
   });
 });

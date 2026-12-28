@@ -31,10 +31,28 @@ export class ProviderCheckSettingsService {
     }
   }
 
+  /** Whether any method of the organization has the check switched on (a cached read; the environment can still force it off). */
+  async anyEnabled(orgId: string): Promise<boolean> {
+    const hit = this.cache.get(orgId);
+    let raw: unknown;
+    if (hit && Date.now() - hit.at < CACHE_MS) raw = hit.raw;
+    else {
+      try {
+        const org = await this.prisma.organization.findFirst({ where: { id: orgId }, select: { providerChecks: true } });
+        raw = org?.providerChecks ?? null;
+        this.cache.set(orgId, { at: Date.now(), raw });
+      } catch {
+        return false;
+      }
+    }
+    if (raw === null || typeof raw !== 'object') return false;
+    return Object.values(raw as Record<string, unknown>).some((v) => (v as { enabled?: unknown } | null)?.enabled === true);
+  }
+
   async save(orgId: string, alias: string, setting: ProviderCheckSetting): Promise<void> {
     const org = await this.prisma.organization.findFirst({ where: { id: orgId }, select: { providerChecks: true } });
     const current = (org?.providerChecks ?? {}) as Record<string, unknown>;
-    const next = { ...current, [alias]: { enabled: setting.enabled, limitHours: setting.limitHours } };
+    const next = { ...current, [alias]: { enabled: setting.enabled, ...(setting.limitSaved ? { limitHours: setting.limitHours } : {}) } };
     await this.prisma.organization.update({
       where: { id: orgId },
       data: { providerChecks: next as unknown as Prisma.InputJsonValue },

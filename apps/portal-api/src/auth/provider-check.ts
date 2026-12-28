@@ -136,19 +136,27 @@ export function normalizeLimitHours(raw: unknown): number {
   return Math.min(LIMIT_MAX_HOURS, Math.max(LIMIT_MIN_HOURS, Math.round(n)));
 }
 
-/** The operator's override from the environment: on, off (forces it off everywhere), or unset (the saved setting decides). */
+/**
+ * The operator's override from the environment. Only "off" has an effect: it forces the check off everywhere. "on" is
+ * ignored, because a check forced on without the readiness the admin switch demands (a client secret, the broker role)
+ * can never succeed and would lock every provider user out when their limit runs out.
+ */
 export function providerCheckEnv(env: NodeJS.ProcessEnv = process.env): 'on' | 'off' | null {
   const v = env.GRATIS_PROVIDER_CHECK?.trim().toLowerCase();
   return v === 'on' ? 'on' : v === 'off' ? 'off' : null;
 }
 
-/** What an admin saved for one sign-in method. `limitHours` null means no limit. */
+/**
+ * What an admin saved for one sign-in method. `limitHours` null means no limit. `limitSaved` is false when the admin
+ * never chose a limit (the default applies, and the environment value may stand in for it); a saved 72 is a choice.
+ */
 export interface ProviderCheckSetting {
   enabled: boolean;
   limitHours: number | null;
+  limitSaved: boolean;
 }
 
-export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS };
+export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS, limitSaved: false };
 
 /** Read the saved settings for a method from the organization's JSON; anything unusable is the default (off). */
 export function readProviderCheckSetting(raw: unknown, alias: string): ProviderCheckSetting {
@@ -156,21 +164,42 @@ export function readProviderCheckSetting(raw: unknown, alias: string): ProviderC
   const row = (raw as Record<string, unknown>)[alias];
   if (row === null || typeof row !== 'object') return DEFAULT_SETTING;
   const r = row as { enabled?: unknown; limitHours?: unknown };
+  const limitSaved = r.limitHours !== undefined;
   return {
     enabled: r.enabled === true,
     limitHours: r.limitHours === null ? null : normalizeLimitHours(r.limitHours ?? LIMIT_DEFAULT_HOURS),
+    limitSaved,
   };
 }
 
-/** Whether the check runs for a method: the environment can force it on or off, else the saved setting decides. */
+/** Whether the check runs for a method: the environment can only force it off; otherwise the saved setting decides. */
 export function providerCheckActive(setting: ProviderCheckSetting, env: NodeJS.ProcessEnv = process.env): boolean {
-  const o = providerCheckEnv(env);
-  return o === 'off' ? false : o === 'on' ? true : setting.enabled;
+  return providerCheckEnv(env) === 'off' ? false : setting.enabled;
 }
 
-/** @deprecated kept for callers that only ask whether the environment forces the check on. */
-export function providerCheckEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return providerCheckEnv(env) === 'on';
+/** After a failed try, wait this long before asking the provider about the same person again. */
+export const RETRY_AFTER_FAILURE_MS = 60_000;
+
+/** Answers that mean "could not tell", for which a back-off applies. */
+const UNCLEAR_STATES = new Set(['unreachable', 'misconfigured', 'expired']);
+
+/** True when the last try for a person failed to tell and was less than a minute ago. */
+export function inBackoff(lastState: string, lastTryAt: Date | null, now: Date): boolean {
+  if (lastTryAt === null || !UNCLEAR_STATES.has(lastState)) return false;
+  return now.getTime() - lastTryAt.getTime() < RETRY_AFTER_FAILURE_MS;
+}
+
+/**
+ * The moment the limit counts from: the later of the last good answer (or, for someone never checked, when their row
+ * began) and their latest real sign-in at the provider (`auth_time` of a provider session). A fresh sign-in at the
+ * provider proves the account was on, so signing in again always works for someone still on, even when the check
+ * itself cannot work. Single sign-on with an old session keeps its old `auth_time` and moves nothing.
+ */
+export function limitSince(lastOkAt: Date | null, createdAt: Date, authTimeSeconds?: number | undefined): Date {
+  const base = lastOkAt ?? createdAt;
+  if (authTimeSeconds === undefined || !Number.isFinite(authTimeSeconds)) return base;
+  const t = authTimeSeconds * 1000;
+  return t > base.getTime() ? new Date(t) : base;
 }
 
 /**

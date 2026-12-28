@@ -8,12 +8,16 @@ import { useT } from '@/lib/i18n/locale-context';
 export interface ProviderRecheckState {
   enabled: boolean;
   limitHours: number | null;
+  /** False until an admin chose a limit. */
+  limitSaved?: boolean;
   defaultLimitHours: number;
   minLimitHours: number;
   maxLimitHours: number;
   hasClientSecret: boolean;
   forcedByOperator: 'on' | 'off' | null;
   people: Record<string, number>;
+  capturedPeople?: number;
+  keyOwnersWithoutToken?: number;
   lastGoodAnswerAt: string | null;
   lastAttemptAt: string | null;
 }
@@ -49,6 +53,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [changeSecret, setChangeSecret] = useState(false);
   const [noLimit, setNoLimit] = useState(initial ? initial.limitHours === null : false);
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
+  const [limitTouched, setLimitTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -57,6 +62,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     setEnabled(s.enabled);
     setNoLimit(s.limitHours === null);
     setHours(String(s.limitHours ?? s.defaultLimitHours));
+    setLimitTouched(false);
   }
 
   useEffect(() => {
@@ -82,10 +88,9 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   async function save(): Promise<void> {
     setBusy(true);
     setMessage(null);
-    const body: Record<string, unknown> = {
-      enabled,
-      limitHours: noLimit ? null : Number.parseInt(hours, 10),
-    };
+    // Leave the limit out unless the admin changed it, so the default is not turned into a choice.
+    const body: Record<string, unknown> = { enabled };
+    if (limitTouched || state?.limitSaved === true) body.limitHours = noLimit ? null : Number.parseInt(hours, 10);
     if (secret.trim() !== '') body.clientSecret = secret.trim();
     const res = await fetch(base, {
       method: 'PUT',
@@ -156,12 +161,22 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
             max={state.maxLimitHours}
             disabled={noLimit}
             value={hours}
-            onChange={(e) => setHours(e.target.value)}
+            onChange={(e) => {
+              setLimitTouched(true);
+              setHours(e.target.value);
+            }}
           />
           <span className="mt-1 block text-xs text-muted">{t('adminSecurity.rcLimitHelp')}</span>
         </label>
         <label className="mt-2 flex items-center gap-2 text-sm text-ink-0">
-          <input type="checkbox" checked={noLimit} onChange={(e) => setNoLimit(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={noLimit}
+            onChange={(e) => {
+              setLimitTouched(true);
+              setNoLimit(e.target.checked);
+            }}
+          />
           {t('adminSecurity.rcNoLimit')}
         </label>
       </details>
@@ -175,6 +190,19 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           : t('adminSecurity.rcLastChecked', { when: `${last.minutes} min` })}
         {health === 'amber' ? ` ${t('adminSecurity.rcAmber')}` : health === 'red' ? ` ${t('adminSecurity.rcRed')}` : ''}
       </p>
+      {(state.people.misconfigured ?? 0) > 0 ? (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcMisconfigured')}
+        </p>
+      ) : null}
+      {typeof state.capturedPeople === 'number' ? (
+        <p className="mt-1 text-xs text-muted">{t('adminSecurity.rcCaptured', { n: state.capturedPeople })}</p>
+      ) : null}
+      {(state.keyOwnersWithoutToken ?? 0) > 0 ? (
+        <p className="mt-1 text-xs text-warn">{t('adminSecurity.rcKeyOwners', { n: state.keyOwnersWithoutToken ?? 0 })}</p>
+      ) : null}
+      <p className="mt-2 text-xs text-muted">{t('adminSecurity.rcPhoneWarn')}</p>
+      <p className="mt-1 text-xs text-muted">{t('adminSecurity.rcReenable')}</p>
       {Object.keys(state.people).length > 0 ? (
         <p className="mt-1 text-xs text-muted">
           {t('adminSecurity.rcPeople', {

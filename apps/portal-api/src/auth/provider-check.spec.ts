@@ -7,7 +7,10 @@ import {
   groupsFromIdToken,
   limitExceeded,
   normalizeLimitHours,
-  providerCheckEnabled,
+  inBackoff,
+  limitSince,
+  providerCheckActive,
+  readProviderCheckSetting,
 } from './provider-check.js';
 
 const err = (description: string, error = 'invalid_grant') => ({ error, error_description: description });
@@ -118,11 +121,40 @@ describe('limitExceeded and normalizeLimitHours', () => {
   });
 });
 
-describe('providerCheckEnabled', () => {
-  it('is off unless GRATIS_PROVIDER_CHECK=on', () => {
-    expect(providerCheckEnabled({})).toBe(false);
-    expect(providerCheckEnabled({ GRATIS_PROVIDER_CHECK: 'on' })).toBe(true);
-    expect(providerCheckEnabled({ GRATIS_PROVIDER_CHECK: 'yes' })).toBe(false);
+describe('the environment switch', () => {
+  const on = { enabled: true, limitHours: 72, limitSaved: false };
+  const off = { enabled: false, limitHours: 72, limitSaved: false };
+  it('can only force the check off, never on', () => {
+    expect(providerCheckActive(on, {})).toBe(true);
+    expect(providerCheckActive(off, {})).toBe(false);
+    expect(providerCheckActive(off, { GRATIS_PROVIDER_CHECK: 'on' })).toBe(false);
+    expect(providerCheckActive(on, { GRATIS_PROVIDER_CHECK: 'off' })).toBe(false);
+  });
+});
+
+describe('saved settings', () => {
+  it('tells a saved 72 apart from a limit nobody chose', () => {
+    expect(readProviderCheckSetting({ entra: { enabled: true } }, 'entra')).toEqual({ enabled: true, limitHours: 72, limitSaved: false });
+    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: 72 } }, 'entra').limitSaved).toBe(true);
+    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: null } }, 'entra')).toEqual({ enabled: true, limitHours: null, limitSaved: true });
+  });
+});
+
+describe('back-off and the limit start', () => {
+  const t = new Date('2026-12-27T12:00:00Z');
+  it('backs off for a minute after an unclear answer, and only then', () => {
+    expect(inBackoff('unreachable', new Date(t.getTime() - 30_000), t)).toBe(true);
+    expect(inBackoff('unreachable', new Date(t.getTime() - 61_000), t)).toBe(false);
+    expect(inBackoff('ok', new Date(t.getTime() - 1_000), t)).toBe(false);
+    expect(inBackoff('unreachable', null, t)).toBe(false);
+  });
+  it('counts from the later of the last good answer and a real sign-in', () => {
+    const ok = new Date('2026-12-20T00:00:00Z');
+    const created = new Date('2026-12-10T00:00:00Z');
+    expect(limitSince(ok, created).getTime()).toBe(ok.getTime());
+    expect(limitSince(null, created).getTime()).toBe(created.getTime());
+    expect(limitSince(ok, created, Date.parse('2026-12-25T00:00:00Z') / 1000).toISOString()).toBe('2026-12-25T00:00:00.000Z');
+    expect(limitSince(ok, created, Date.parse('2026-12-01T00:00:00Z') / 1000).getTime()).toBe(ok.getTime());
   });
 });
 

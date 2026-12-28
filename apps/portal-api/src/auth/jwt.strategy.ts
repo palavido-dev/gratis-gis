@@ -87,7 +87,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       alias: via,
       bearer,
       issuedAt: typeof payload.iat === 'number' ? payload.iat : undefined,
+      authTime: typeof payload.auth_time === 'number' ? payload.auth_time : undefined,
     });
+    // The guard needs to know this request already went through the provider check.
+    (req as { providerChecked?: boolean }).providerChecked = true;
     return { ...user, signedInVia: via };
   }
 }
@@ -154,6 +157,8 @@ export interface KeycloakClaims {
   typ?: string;
   /** When the access token was issued, in seconds. */
   iat?: number;
+  /** When the person last really signed in (not a single sign-on renewal), in seconds. */
+  auth_time?: number;
   /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
   /** Groups the provider reported, when the method maps groups to roles. */

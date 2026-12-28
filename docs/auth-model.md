@@ -224,26 +224,43 @@ built.
 
 The fix for the gap above: when a person who signed in through a provider
 uses the portal, the portal redeems the refresh token their own provider gave
-at sign-in and acts on the answer. It is off unless `GRATIS_PROVIDER_CHECK=on`,
-and only Microsoft Entra has been tested, so only Entra is supported.
+at sign-in and acts on the answer. An admin switches it on for one sign-in
+method in Admin, Security (it needs the sign-in app's client secret, entered
+once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
+cannot turn it on. Only Microsoft Entra has been tested, so only Entra is
+supported.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
   After 15 minutes, or for a person never asked, the provider is asked first.
+  After a try that could not tell, the same person is not asked again for a
+  minute; requests are served from the last state meanwhile.
+- The check goes by the person. Someone with a stored provider token for a
+  method that is on is checked on every kind of access: a Keycloak sign-in by
+  any method, an API key, an Esri token, an assistant or AI credential, a
+  custom-address session. The emergency admin's password sessions and keys are
+  the one exception, so they work when the provider is down.
 - **Disabled or deleted** at the provider: the account is turned off the way an
   admin does it (API keys revoked, Keycloak account off), and the request is
-  refused with `account_disabled`.
+  refused with `account_disabled`. Turning the person back on at the provider
+  does not turn the portal account back on; an admin does that in Users.
 - **Sessions ended** (Revoke sessions), **sign in again** (MFA, a sign-in
-  frequency rule, a policy block): the person's Keycloak sessions end and the
-  request is refused with `provider_signin_required`. The account stays on and
-  API keys stay valid, so someone who only lost a phone is not cut off for
-  good. Phones read this as signed out, never as removed, and keep unsent work.
+  frequency rule, a policy block): the person's Keycloak sessions end (browser
+  and phone) and the request is refused with `provider_signin_required`. The
+  account stays on and API keys stay valid, so someone who only lost a phone
+  is not cut off for good. Phones read this as signed out, never as removed,
+  and keep unsent work.
 - **Provider unreachable, or an answer not understood**: the last state stands
-  until the per-person limit. `GRATIS_PROVIDER_CHECK_LIMIT_HOURS` sets it
-  (12 to 336, default 72, or `off`). A person with no token Keycloak can hand
-  over is counted from their first request. After the limit they must sign in
-  again. Only a real token answer counts as "account on".
-- Password sign-ins (the emergency admin) carry no provider and are not checked.
+  until the per-person limit, which an admin sets per method (12 hours to 14
+  days, default 72 hours, or none). The limit counts from the later of the
+  last good answer and the person's last real sign-in at the provider
+  (`auth_time`); single sign-on with an old session does not move it, and a
+  fresh sign-in always does, so a check that cannot work never locks out
+  someone who is still on. At the limit the person's sessions end once, so a
+  phone asks them to sign in again, and a key owner's keys are refused until
+  their next good check. Only a real token answer counts as "account on".
+- If the check itself is not working (the client secret expired, the endpoint
+  cannot be read) the panel shows it in red and the admins get one email.
 - To cut someone off, disable them at the provider and select Revoke sessions.
   A bare password reset does not end an Entra refresh token.
 - A phone that stays offline keeps showing the data it already downloaded until
@@ -254,9 +271,11 @@ and only Microsoft Entra has been tested, so only Entra is supported.
   `provider_check_secret`, both covered by key rotation. Turning the check on
   also means Keycloak's own database holds the providers' tokens for the people
   who sign in (stored tokens must be on for the portal to capture them), so
-  encrypt Keycloak's disk and its backups.
-- Not yet covered: API keys and assistant connections are checked only through
-  their owner's account being turned off.
+  encrypt Keycloak's disk and its backups. Switching the check off does not
+  clear the tokens Keycloak already stored.
+- People who own an API key but have no captured token cannot be checked; the
+  panel counts them. Reaching one of them needs the person to sign in once
+  through the provider after the check is on.
 
 ## Offline Auth (field app)
 
