@@ -459,7 +459,8 @@ def main() -> int:
     env = {**os.environ, "KC_ADMIN_PASSWORD": ADMIN_PASS}
 
     def run_reconcile(*extra: str) -> str:
-        done = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
+        # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args -- test harness, no shell, arguments are fixed by this file
+        done = subprocess.run(
             [sys.executable, "-I", reconcile, "--url", BASE, "--realm", "gratis-gis", *extra],
             env=env, capture_output=True, text=True, timeout=120, check=False,
         )
