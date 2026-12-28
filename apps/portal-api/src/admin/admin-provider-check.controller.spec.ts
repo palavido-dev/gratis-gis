@@ -80,11 +80,26 @@ describe('AdminProviderCheckController', () => {
     expect(b.check.deleteTokens).toHaveBeenCalledWith('o1', 'entra');
   });
 
-  it('switching off still works when Keycloak cannot be told', async () => {
+  it('switching off still saves when Keycloak cannot be told, says so, and saving again tries again', async () => {
     const a = make({ hasSecret: true });
-    a.check.releaseProvider.mockRejectedValue(new Error('down'));
-    await a.ctl.put(user, 'entra', { enabled: false });
+    a.check.releaseProvider.mockRejectedValueOnce(new Error('down'));
+    const first = await a.ctl.put(user, 'entra', { enabled: false });
     expect(a.saved).toHaveLength(1);
+    expect(first.tokenStorageStillOn).toBe(true);
+    const second = await a.ctl.put(user, 'entra', { enabled: false });
+    expect(a.check.releaseProvider).toHaveBeenCalledTimes(2);
+    expect(second.tokenStorageStillOn).toBe(false);
+  });
+
+  it('saves the switch before deleting copies, and reports how many were deleted', async () => {
+    const a = make({ hasSecret: true });
+    const out = await a.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(a.saved).toHaveLength(1);
+    expect(out.deletedTokens).toBe(4);
+    const b = make({ hasSecret: true });
+    b.check.deleteTokens.mockRejectedValue(new Error('db'));
+    await expect(b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true })).resolves.toBeDefined();
+    expect(b.saved).toHaveLength(1);
   });
 
   it('leaving the limit out keeps what was saved and does not turn the default into a choice', async () => {

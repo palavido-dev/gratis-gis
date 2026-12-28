@@ -55,6 +55,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
   const [limitTouched, setLimitTouched] = useState(false);
   const [clearTokens, setClearTokens] = useState(false);
+  const [storageWarn, setStorageWarn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -101,11 +102,19 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     }).catch(() => null);
     setBusy(false);
     if (res?.ok) {
-      adopt((await res.json()) as ProviderRecheckState);
+      const out = (await res.json()) as ProviderRecheckState & { tokenStorageStillOn?: boolean; deletedTokens?: number };
+      adopt(out);
+      setStorageWarn(out.tokenStorageStillOn === true);
       setSecret('');
       setChangeSecret(false);
       setClearTokens(false);
-      setMessage({ ok: true, text: t('adminSecurity.rcSaved') });
+      setMessage({
+        ok: true,
+        text:
+          out.deletedTokens !== undefined
+            ? `${t('adminSecurity.rcSaved')} ${t('adminSecurity.rcDeleted', { n: out.deletedTokens })}`
+            : t('adminSecurity.rcSaved'),
+      });
       return;
     }
     const j = res ? ((await res.json().catch(() => null)) as { message?: string } | null) : null;
@@ -230,6 +239,11 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       >
         {t('adminSecurity.rcSave')}
       </button>
+      {storageWarn ? (
+        <p className="mt-2 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcStorageStillOn')}
+        </p>
+      ) : null}
       {message ? (
         <p className={`mt-2 text-sm ${message.ok ? 'text-ink-1' : 'text-danger'}`} role="status">
           {message.text}

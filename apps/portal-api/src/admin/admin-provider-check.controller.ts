@@ -141,15 +141,6 @@ export class AdminProviderCheckController {
         );
       }
     }
-    // Switching off: Keycloak stops keeping this provider's tokens, and the admin may also drop the portal's copies.
-    // A failure here never blocks turning the check off.
-    const wasOn = (await this.settings.forAlias(user.orgId, target)).enabled;
-    if (!dto.enabled && wasOn) {
-      await this.check.releaseProvider(target).catch((e) => this.log.warn(`Could not stop Keycloak storing tokens: ${String(e)}`));
-    }
-    if (!dto.enabled && dto.clearStoredTokens === true) {
-      await this.check.deleteTokens(user.orgId, target);
-    }
     // Leaving the limit out keeps what was saved (or keeps "not chosen"); null means no limit.
     const before = await this.settings.forAlias(user.orgId, target);
     const next =
@@ -158,6 +149,22 @@ export class AdminProviderCheckController {
         : { limitHours: dto.limitHours, limitSaved: true };
     const limitHours = next.limitHours;
     await this.settings.save(user.orgId, target, { enabled: dto.enabled, ...next });
+    // Switched off: Keycloak must stop keeping this provider's tokens. This runs on every save that leaves the check
+    // off (it does nothing when storage is already off), so a failed try is repeated by saving again. The switch is
+    // already saved, so a failure here never blocks turning the check off; the admin is told instead.
+    let tokenStorageStillOn = false;
+    let deletedTokens: number | undefined;
+    if (!dto.enabled) {
+      try {
+        await this.check.releaseProvider(target);
+      } catch (e) {
+        tokenStorageStillOn = true;
+        this.log.warn(`Could not stop Keycloak storing tokens: ${String(e)}`);
+      }
+      if (dto.clearStoredTokens === true) {
+        deletedTokens = await this.check.deleteTokens(user.orgId, target).catch(() => undefined);
+      }
+    }
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -165,8 +172,8 @@ export class AdminProviderCheckController {
       targetType: 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0 },
+      detail: { op: 'provider-check', enabled: dto.enabled, limitHours: limitHours ?? 0, tokenStorageStillOn },
     });
-    return this.get(user, target);
+    return { ...(await this.get(user, target)), tokenStorageStillOn, ...(deletedTokens !== undefined ? { deletedTokens } : {}) };
   }
 }

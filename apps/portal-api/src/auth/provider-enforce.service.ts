@@ -112,7 +112,7 @@ export class ProviderEnforcementService {
     // Installs where no method has the check on pay for one cached settings read and nothing else.
     if (!(await this.settings.anyEnabled(input.orgId))) return;
     const now = this.now();
-    const key = `${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
+    const key = `${input.orgId}|${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
     const hit = this.serveCache.get(input.userId);
     if (hit && hit.key === key && hit.until > now.getTime()) return;
     try {
