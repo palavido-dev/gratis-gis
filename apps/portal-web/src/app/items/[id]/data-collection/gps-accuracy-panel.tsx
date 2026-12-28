@@ -16,6 +16,19 @@ import { ensureGpsReviewColumns } from '@/lib/gps-review-columns';
 import { patchCollectionData } from './patch-collection-data';
 
 /**
+ * Whether a map layer is one the collection collects into. A collection that follows the map's marks collects
+ * only into layers whose switch is stored on; an older collection keeps its rule, which leaves out only a layer
+ * whose switch is stored off.
+ */
+export function layerIsCollected(
+  layer: { interactions?: { editingEnabled?: boolean } | undefined },
+  followsMarks: boolean,
+): boolean {
+  const on = layer.interactions?.editingEnabled;
+  return followsMarks ? on === true : on !== false;
+}
+
+/**
  * The data layers a collection collects into: its targets, or the layers
  * on its map that people can add to. Reference layers the map only draws
  * (editing turned off for the field) are left alone.
@@ -29,7 +42,7 @@ export async function collectionLayerIds(data: DataCollectionData): Promise<stri
       const map = (await res.json()) as Item<MapData>;
       for (const l of map.data?.layers ?? []) {
         if (l.source?.kind !== 'data-layer') continue;
-        if (l.interactions?.editingEnabled !== true) continue;
+        if (!layerIsCollected(l, (data as { layerMarks?: unknown }).layerMarks === 'map')) continue;
         ids.add(l.source.itemId);
       }
     }
