@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Logger,
   NotFoundException,
   Param,
   Patch,
@@ -79,6 +80,8 @@ interface ResLike {
 @UseGuards(OperatorAuthGuard)
 @Controller('operator/v1')
 export class OperatorController {
+  private readonly log = new Logger(OperatorController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly orgs: OperatorOrgsService,
@@ -335,25 +338,27 @@ export class OperatorController {
       const caller = this.callerOf(req);
       // Turning off the last admin who can get in, or the emergency admin
       // while the provider is required, would leave an organization nobody
-      // can run. The command refuses unless it is told to go ahead.
-      if (dto.force !== true) {
-        const admins = await this.prisma.user.findMany({
-          where: { subject: dto.subject, deletedAt: null, orgRole: 'admin' },
-          select: { id: true, orgId: true, username: true, orgRole: true },
-          take: 500,
-        });
-        const stranded: string[] = [];
-        for (const a of admins) {
-          if ((await adminAccessRisk(this.prisma, a.orgId, a)) !== null) stranded.push(a.orgId);
-        }
-        if (stranded.length > 0) {
-          throw new OperatorError(
-            409,
-            'would_strand_admin',
-            'This would turn off the last admin who can sign in, or the emergency admin, of an organization. Add "force": true to do it anyway.',
-            { organizations: stranded },
-          );
-        }
+      // can run. The command refuses unless it is told to go ahead, and a
+      // forced run says so on the audit row of each organization it hit.
+      const admins = await this.prisma.user.findMany({
+        where: { subject: dto.subject, deletedAt: null, orgRole: 'admin' },
+        select: { id: true, orgId: true, username: true, orgRole: true },
+        take: 500,
+      });
+      const stranded = new Set<string>();
+      for (const a of admins) {
+        if ((await adminAccessRisk(this.prisma, a.orgId, a)) !== null) stranded.add(a.orgId);
+      }
+      if (stranded.size > 0 && dto.force !== true) {
+        throw new OperatorError(
+          409,
+          'would_strand_admin',
+          'This would turn off the last admin who can sign in, or the emergency admin, of an organization. Add "force": true to do it anyway.',
+          { organizations: [...stranded] },
+        );
+      }
+      if (stranded.size > 0) {
+        this.log.warn(`Forced deactivation of a login left ${stranded.size} organization(s) without a working admin: ${[...stranded].join(', ')}`);
       }
       let known = false;
       try {
@@ -381,7 +386,10 @@ export class OperatorController {
       for (const row of rows) {
         await disableLocalAccount(this.prisma, row.id);
         this.authSync.invalidate(row.id);
-        await this.audit.record(caller, 'operator.login.deactivate', row.orgId, 'succeeded');
+        await this.audit.record(caller, 'operator.login.deactivate', row.orgId, 'succeeded', {
+          force: dto.force === true,
+          leftWithoutWorkingAdmin: stranded.has(row.orgId),
+        });
       }
       return { code: 200, body: { deactivated: true, memberships: rows.length } };
     });

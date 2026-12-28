@@ -42,9 +42,9 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import {
-  countOtherWorkingAdmins,
   EMERGENCY_PROTECTED_MESSAGE,
   isEmergencyAccount,
+  leavesNoWorkingAdmin,
   readAdminRules,
   withAdminFloor,
 } from '../auth/last-admin.js';
@@ -1489,7 +1489,7 @@ export class AdminUsersController {
       if (rules.required !== null && isEmergencyAccount(rules, localUser)) {
         throw new BadRequestException(EMERGENCY_PROTECTED_MESSAGE);
       }
-      if ((await countOtherWorkingAdmins(this.prisma, me.orgId, localUser.id, rules, rules.required !== null)) === 0) {
+      if (await leavesNoWorkingAdmin(this.prisma, me.orgId, localUser, rules)) {
         throw new BadRequestException(
           rules.required !== null
             ? 'Refusing to remove the last admin who can sign in through the provider. Another admin has to sign in through it first.'

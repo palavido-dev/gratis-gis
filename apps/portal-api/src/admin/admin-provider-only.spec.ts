@@ -31,9 +31,10 @@ describe('AdminSecurityController provider-only switch', () => {
       findMany: jest.fn(async () =>
         users.filter((u) => u.orgRole === 'admin' && !u.deletedAt && !u.disabledAt).map((u) => ({ id: u.id, subject: null, username: u.username })),
       ),
-      findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
-        users.find((u) => u.username === where.username || u.id === where.id) ?? null,
-      ),
+      findFirst: jest.fn(async ({ where }: { where: { username?: string | { equals: string }; id?: string } }) => {
+        const name = typeof where.username === 'object' ? where.username.equals : where.username;
+        return users.find((u) => (name !== undefined && String(u.username).toLowerCase() === name.toLowerCase()) || u.id === where.id) ?? null;
+      }),
     },
   };
   const providerOnly = { invalidate: jest.fn(), policyFor: jest.fn(async () => policy) };
@@ -104,6 +105,20 @@ describe('AdminSecurityController provider-only switch', () => {
       noPassword.add('bg');
       const state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyNoLongerValid: string | null };
       expect(state.emergencyNoLongerValid).toBe('rescue');
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
+  });
+
+  it('names an operator-named emergency admin that does not exist, and says when none is named while the server forces the requirement', async () => {
+    policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'env' };
+    try {
+      process.env.GRATIS_BREAK_GLASS_USER = 'nobody-here';
+      let state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyNoLongerValid: string | null; emergencyMissing: boolean };
+      expect(state.emergencyNoLongerValid).toBe('nobody-here');
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+      state = (await ctrl.get(admin('entra'))).providerOnly as typeof state;
+      expect(state.emergencyMissing).toBe(true);
     } finally {
       delete process.env.GRATIS_BREAK_GLASS_USER;
     }

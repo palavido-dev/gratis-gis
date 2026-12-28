@@ -14,9 +14,10 @@ describe('ProviderOnlyService', () => {
   const prisma = {
     organization: { findFirst: jest.fn(async () => org) },
     user: {
-      findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
-        users.find((u) => u.username === where.username || u.id === where.id) ?? null,
-      ),
+      findFirst: jest.fn(async ({ where }: { where: { username?: string | { equals: string }; id?: string } }) => {
+        const name = typeof where.username === 'object' ? where.username.equals : where.username;
+        return users.find((u) => (name !== undefined && String(u.username).toLowerCase() === name.toLowerCase()) || u.id === where.id) ?? null;
+      }),
     },
   };
   const make = () => new ProviderOnlyService(prisma as never, audit as never);
@@ -41,6 +42,39 @@ describe('ProviderOnlyService', () => {
   });
 
   const req = { ip: '203.0.113.7', method: 'GET', path: '/items' };
+
+  describe('start-up check when the server forces the requirement on', () => {
+    const warns = (svc: ProviderOnlyService) =>
+      jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+
+    it('warns when no emergency admin is named', async () => {
+      process.env.GRATIS_SIGN_IN_PROVIDER_ONLY = 'entra';
+      const svc = make();
+      const warn = warns(svc);
+      await svc.onApplicationBootstrap();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('GRATIS_BREAK_GLASS_USER does not name an active admin'));
+    });
+
+    it('warns when the named account is not an active admin', async () => {
+      process.env.GRATIS_SIGN_IN_PROVIDER_ONLY = 'entra';
+      process.env.GRATIS_BREAK_GLASS_USER = 'rescu';
+      const svc = make();
+      const warn = warns(svc);
+      await svc.onApplicationBootstrap();
+      expect(warn).toHaveBeenCalled();
+    });
+
+    it('is quiet when the named admin exists, whatever the case, and when the requirement is not forced', async () => {
+      process.env.GRATIS_SIGN_IN_PROVIDER_ONLY = 'entra';
+      process.env.GRATIS_BREAK_GLASS_USER = 'RESCUE';
+      const svc = make();
+      const warn = warns(svc);
+      await svc.onApplicationBootstrap();
+      delete process.env.GRATIS_SIGN_IN_PROVIDER_ONLY;
+      await svc.onApplicationBootstrap();
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
 
   it('does nothing while the switch is off', async () => {
     await expect(make().enforce({ id: 'u', orgId: 'o' }, null, req)).resolves.toBeUndefined();
