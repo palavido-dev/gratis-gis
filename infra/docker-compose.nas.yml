@@ -2660,7 +2660,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.4
     restart: unless-stopped
     entrypoint: ["/bin/bash", "-c"]
     command:
