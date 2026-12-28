@@ -11,6 +11,7 @@ import {
   mapRulesFor,
   type MapRules,
 } from './map-answer-write.js';
+import { markPickedFeatures, markPickedFeaturesBatch } from './map-pick-check.js';
 import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -357,6 +358,34 @@ export class DataLayerFeaturesService {
       if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
       throw e;
     }
+  }
+
+  /**
+   * Whether a person may read a picked feature, by the same access every read uses. The features controller sets it when
+   * it starts (the access rules live there), so a write that cannot ask (a job with no controller) marks nothing.
+   */
+  pickReader?: (user: AuthUser, itemId: string, layerKey: string, featureId: string) => Promise<boolean>;
+
+  /** A picked feature the saver cannot read is marked `unavailable`; the record is kept (see map-pick-check.ts). */
+  private async markPicks(
+    user: AuthUser,
+    rules: MapRules,
+    props: Record<string, unknown> | undefined,
+    existing?: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | undefined> {
+    const reader = this.pickReader;
+    if (reader === undefined || props === undefined || !hasMapRules(rules)) return props;
+    return markPickedFeatures(rules, props, existing, (i, l, f) => reader(user, i, l, f));
+  }
+
+  private async markPicksBatch(
+    user: AuthUser,
+    rules: MapRules,
+    rows: ReadonlyArray<Record<string, unknown> | undefined>,
+  ): Promise<Array<Record<string, unknown> | undefined>> {
+    const reader = this.pickReader;
+    if (reader === undefined || !hasMapRules(rules)) return rows.slice();
+    return markPickedFeaturesBatch(rules, rows, (i, l, f) => reader(user, i, l, f));
   }
 
   /** The same for a batch of rows, a bad one named by its row. */
@@ -1421,7 +1450,7 @@ export class DataLayerFeaturesService {
     for (const f of inputs) f.properties = cleanEntryProperties(f.properties);
     const mapRules = await this.mapRulesFor(itemId, layerId);
     if (hasMapRules(mapRules)) {
-      const cleaned = this.cleanMapsBatch(mapRules, inputs.map((f) => f.properties));
+      const cleaned = await this.markPicksBatch(user, mapRules, this.cleanMapsBatch(mapRules, inputs.map((f) => f.properties)));
       inputs.forEach((f, i) => (f.properties = cleaned[i]));
     }
 
@@ -1712,7 +1741,7 @@ export class DataLayerFeaturesService {
     // batches load them once). A bad row is named by its row in the file.
     const bulkMapRules = await this.mapRulesFor(itemId, layerId);
     if (hasMapRules(bulkMapRules)) {
-      const cleaned = this.cleanMapsBatch(bulkMapRules, inputs.map((f) => f.properties), rowOffset);
+      const cleaned = await this.markPicksBatch(user, bulkMapRules, this.cleanMapsBatch(bulkMapRules, inputs.map((f) => f.properties), rowOffset));
       inputs = inputs.map((f, i) => ({ ...f, properties: cleaned[i] }));
     }
     const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
@@ -2256,7 +2285,7 @@ export class DataLayerFeaturesService {
       const base = stripUnderscoreKeys(existing.properties);
       const mapCleaned =
         patch.properties !== undefined && mapRules !== undefined && hasMapRules(mapRules)
-          ? this.cleanMaps(mapRules, patch.properties, base)
+          ? await this.markPicks(user, mapRules, this.cleanMaps(mapRules, patch.properties, base), base)
           : patch.properties;
       const patchProps =
         mapCleaned !== undefined
@@ -2517,7 +2546,7 @@ export class DataLayerFeaturesService {
         continue;
       }
       try {
-        const [v] = await this.validateAll(itemId, layerId, [{ properties: this.cleanMaps(mapRules, a.properties), geometry: a.geometry }], 'create', user, { schema });
+        const [v] = await this.validateAll(itemId, layerId, [{ properties: await this.markPicks(user, mapRules, this.cleanMaps(mapRules, a.properties)), geometry: a.geometry }], 'create', user, { schema });
         addProps.push(v);
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
@@ -2585,7 +2614,7 @@ export class DataLayerFeaturesService {
           u.properties !== undefined
             ? dropGpsReviewFieldsOnPeerRow(
                 opts.ownRowOnlyFields,
-                this.cleanMaps(mapRules, u.properties, stripUnderscoreKeys(cur.properties)) ?? u.properties,
+                (await this.markPicks(user, mapRules, this.cleanMaps(mapRules, u.properties, stripUnderscoreKeys(cur.properties)), stripUnderscoreKeys(cur.properties))) ?? u.properties,
                 cur.properties._created_by,
                 user.id,
               )
