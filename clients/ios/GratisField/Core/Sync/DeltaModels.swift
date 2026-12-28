@@ -252,6 +252,8 @@ extension DownloadRules {
     /// layer over the same bad link would only fail slower.
     static func shouldFallbackToFull(_ error: Error) -> Bool {
         if error is DeltaStalled { return true }
+        // The portal's own answer that the layer is no longer readable or gone: a whole read would only meet it again.
+        if DownloadRules.noLongerReadable(error) { return false }
         guard let e = error as? PortalError else { return false }
         switch e {
         case .auth, .rateLimit: return false

@@ -43,4 +43,11 @@ class AccessRulesTest {
     assertTrue(OfflineDownloadRules.accessChanged("a1b2", null))
     assertTrue(OfflineDownloadRules.accessChanged(null, null))
   }
+
+  @Test
+  fun aCodedRefusalOfALayerIsNotAReasonToReadItWhole() {
+    assertFalse(OfflineDownloadRules.shouldFallbackToFull(PortalError.NotFound("gone", code = "layer_not_found")))
+    assertFalse(OfflineDownloadRules.shouldFallbackToFull(PortalError.Auth(403, "forbidden", code = "layer_not_readable")))
+    assertTrue(OfflineDownloadRules.shouldFallbackToFull(PortalError.NotFound("older portal")))
+  }
 }

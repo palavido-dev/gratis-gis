@@ -36,6 +36,8 @@ internal object OfflineDownloadRules {
    */
   fun shouldFallbackToFull(t: Throwable): Boolean {
     if (t is DeltaStalled) return true
+    // The portal's own answer that the layer is no longer readable or gone: a whole read would only meet it again.
+    if (noLongerReadable(t)) return false
     val err = t as? PortalError ?: return false
     return err.status in 400..499 && err !is PortalError.Auth && err !is PortalError.RateLimit
   }
