@@ -2,7 +2,7 @@
 import type { OrgRole } from '@prisma/client';
 
 import { resolveSignInRole, type IdpGroupMapping } from '../auth/idp-group-roles.js';
-import { envProviderAlias } from '../auth/provider-only.service.js';
+import { isEmergencyAccount, readAdminRules } from '../auth/last-admin.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { KeycloakAdminService } from './keycloak-admin.service.js';
 
@@ -19,6 +19,14 @@ export interface AdminStatus {
   status: 'keeps' | 'loses' | 'unknown';
   /** The groups the provider last reported for them. */
   groups: string[];
+  /**
+   * With the provider required, for an admin who stays admin and is not the
+   * emergency admin: whether the portal saw them sign in through it. 'linked'
+   * means their Keycloak account is linked to it but no accepted sign-in is
+   * on record, which does not prove they can get in (the link outlives a
+   * disabled provider account or a removed group).
+   */
+  provider?: 'signed-in' | 'linked' | 'never';
 }
 
 export interface AdminGain {
@@ -44,6 +52,23 @@ export interface MappingImpact {
    * the only ones left, the save asks for a confirmation instead of refusing.
    */
   unprovenOnly: boolean;
+  /**
+   * The provider is required and nobody but the emergency admin would be left
+   * who is known to get in. The confirmation says so plainly. Without an
+   * emergency admin the save is refused instead (`noWorkingAdmin`).
+   */
+  onlyEmergency: boolean;
+}
+
+/** Run `fn` over `items` with at most `limit` calls in flight, keeping the order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 const ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
@@ -66,16 +91,12 @@ export async function mappingImpact(
   orgId: string,
   mapping: IdpGroupMapping | null,
 ): Promise<MappingImpact> {
-  const org = await prisma.organization.findFirst({
-    where: { id: orgId },
-    select: { breakGlassUserId: true, signInProviderOnly: true },
-  });
-  // With the provider required, only people known to have signed in through
-  // it can run the organization.
-  const required = envProviderAlias() ?? org?.signInProviderOnly ?? null;
-  const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
-  const isEmergency = (r: { id: string; username: string }) =>
-    r.id === org?.breakGlassUserId || (envName !== undefined && envName !== '' && r.username === envName);
+  // The rules every admin check shares: with the provider required, only
+  // people the portal saw sign in through it can run the organization, and
+  // the emergency admin is the way back in, not one of them.
+  const rules = await readAdminRules(prisma, orgId);
+  const required = rules.required;
+  const isEmergency = (r: { id: string; username: string }) => isEmergencyAccount(rules, r);
   const roleAfter = (groups: string[], account: OrgRole): OrgRole =>
     mapping === null ? account : resolveSignInRole(mapping, groups, account).role;
 
@@ -94,29 +115,42 @@ export async function mappingImpact(
     cursor = page[page.length - 1]!.id;
   }
 
-  // A person is proven for the required provider when the portal saw them
-  // sign in through it, or when their Keycloak account is already linked to it.
-  const proven = async (row: { id: string; subject?: string | null; lastProviderAlias: string | null }): Promise<boolean> => {
-    if (required === null || row.lastProviderAlias === required) return true;
-    return (await keycloak.isLinkedToProvider?.(row.subject ?? row.id, required)) === true;
-  };
+  // A person is proven for the required provider only when the portal saw
+  // them sign in through it. A Keycloak link alone is not proof.
+  const proven = (row: { lastProviderAlias: string | null }): boolean => required === null || row.lastProviderAlias === required;
+
+  const looked = await mapLimit(rows, 5, async (row) => ({
+    row,
+    kc: await keycloak.getUser(row.subject ?? row.id).catch(() => null),
+  }));
 
   const admins: AdminStatus[] = [];
   let working = 0;
   let unproven = 0;
   let unknownGroups = 0;
-  for (const row of rows) {
+  let hasEmergency = false;
+  const providerOf = async (row: { id: string; subject: string | null; lastProviderAlias: string | null }) =>
+    required === null || proven(row)
+      ? ('signed-in' as const)
+      : (await keycloak.isLinkedToProvider?.(row.subject ?? row.id, required)) === true
+        ? ('linked' as const)
+        : ('never' as const);
+  for (const { row, kc } of looked) {
     const base = { id: row.id, username: row.username, fullName: row.fullName };
-    const kc = await keycloak.getUser(row.subject ?? row.id).catch(() => null);
     const groups = kc?.attributes?.idp_groups ?? [];
     // Groups never touch the emergency admin or a protected account.
     const untouched = row.isProtected || isEmergency(row);
     const keeps = untouched || (kc !== null && roleAfter(groups, accountRole(kc.attributes)) === 'admin');
     if (keeps) {
-      admins.push({ ...base, status: 'keeps', groups });
-      if (!isEmergency(row)) {
-        if (await proven(row)) working += 1;
-        else unproven += 1;
+      if (isEmergency(row)) {
+        hasEmergency = true;
+        admins.push({ ...base, status: 'keeps', groups });
+      } else if (proven(row)) {
+        working += 1;
+        admins.push({ ...base, status: 'keeps', groups, ...(required !== null ? { provider: 'signed-in' as const } : {}) });
+      } else {
+        unproven += 1;
+        admins.push({ ...base, status: 'keeps', groups, provider: await providerOf(row) });
       }
     } else {
       const status = kc !== null && groups.length > 0 ? 'loses' : 'unknown';
@@ -144,7 +178,7 @@ export async function mappingImpact(
       const kc = byName.get(row.username);
       if (roleAfter(kc?.attributes?.idp_groups ?? [], accountRole(kc?.attributes)) === 'admin') {
         gains.push({ username: row.username, fullName: row.fullName });
-        if (await proven(row)) working += 1;
+        if (proven(row)) working += 1;
         else unproven += 1;
       }
     }
@@ -155,8 +189,19 @@ export async function mappingImpact(
 
   // Nobody is known to work. If some admins are only unproven for the
   // provider, or their groups are not known yet (they have not signed in),
-  // that is a question to confirm, not a refusal.
+  // that is a question to confirm, not a refusal. With the provider required,
+  // the emergency admin is still a way in, so that too is a question to
+  // confirm, said plainly; with no emergency admin it is a refusal.
   const none = rows.length > 0 && working === 0;
   const doubtful = unproven > 0 || unknownGroups > 0;
-  return { admins, gains, gainsUnknown, noWorkingAdmin: none && !doubtful, unprovenOnly: none && doubtful };
+  const onlyEmergency = none && required !== null && hasEmergency;
+  const noEmergency = none && required !== null && !hasEmergency;
+  return {
+    admins,
+    gains,
+    gainsUnknown,
+    noWorkingAdmin: noEmergency || (none && required === null && !doubtful),
+    unprovenOnly: none && !noEmergency && (doubtful || onlyEmergency),
+    onlyEmergency,
+  };
 }
