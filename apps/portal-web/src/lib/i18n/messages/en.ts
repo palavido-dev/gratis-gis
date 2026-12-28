@@ -21,6 +21,17 @@ import { EXPORT_AGO_MESSAGES } from '@gratis-gis/shared-types';
  * replace the values.
  */
 export const en = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Path, {n} points, {size}',
+    pathNoSize: 'Path, {n} points',
+    area: 'Area, {n} corners, {size}',
+    areaNoSize: 'Area, {n} corners',
+    route: 'Route, {n} stops',
+    buffer: 'Buffer of {size}',
+    feature: 'A feature on the map',
+    featureGone: 'Feature (not available)',
+  },
   common: {
     itemChangedElsewhere:
       'Someone else saved this item after you opened it, so your save was not applied. Your changes are still on screen. Reload to see the latest version, then make your changes again.',

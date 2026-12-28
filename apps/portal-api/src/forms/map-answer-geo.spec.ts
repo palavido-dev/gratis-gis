@@ -37,8 +37,8 @@ describe('mapAnswerPhrase', () => {
   });
 
   it('describes each map answer in a few words', () => {
-    expect(mapAnswerPhrase('geotrace', line)).toBe('Path, 2 points');
-    expect(mapAnswerPhrase('geoshape', poly)).toBe('Area, 3 corners');
+    expect(mapAnswerPhrase('geotrace', line)).toBe('Path, 2 points, 12.51 km');
+    expect(mapAnswerPhrase('geoshape', poly)).toBe('Area, 3 corners, 6181.94 km\u00b2');
     expect(mapAnswerPhrase('route', { waypoints: [[0, 0], [1, 1], [2, 2]] })).toBe('Route, 3 stops');
     expect(mapAnswerPhrase('area-buffer', { distanceMeters: 50 })).toBe('Buffer of 50 m');
     expect(mapAnswerPhrase('pick-feature', { featureId: 'x' })).toBe('A feature on the map');
