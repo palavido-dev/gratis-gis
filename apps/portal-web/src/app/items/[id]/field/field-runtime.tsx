@@ -5678,7 +5678,7 @@ export function FormModal({
             form={form}
             initial={initial}
             onSubmit={handleSubmit}
-            {...(modal.mode === 'add' ? { deriveValues } : {})}
+            {...(modal.mode === 'add' ? { deriveValues } : { stored: initial })}
             submitLabel={
               modal.mode === 'add'
                 ? t('fieldRuntime.saveFeature')

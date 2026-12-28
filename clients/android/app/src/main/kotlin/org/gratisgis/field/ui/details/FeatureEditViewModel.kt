@@ -98,10 +98,32 @@ class FeatureEditViewModel(
    * keeps the text in saved state, so a killed process does not lose it.
    */
   private val persistState: (String?) -> Unit = {},
-) : AndroidViewModel(application) {
+) : AndroidViewModel(application), org.gratisgis.field.ui.formcapture.ShapeHost {
 
   /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
+
+  /** Paths and areas being drawn: kept here so backing out of the map does not lose the points. */
+  override val shapeDrafts = org.gratisgis.field.ui.formcapture.ShapeDraftStore()
+  override val mapRepository get() = app.mapRepository
+  override val online get() = app.connectivity.online
+  override val mapCollectionId: String get() = ref.collectionId
+  override val locationState get() = app.locationSource.state
+  override fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
+
+  /** The receiver's latest position, or null with no fix (an old fix is no fix). */
+  override fun currentLocation(): Pair<Double, Double>? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    if (org.gratisgis.field.core.location.GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return fix.lat to fix.lon
+  }
+
+  override fun answerAt(path: String): JsonElement? = org.gratisgis.field.feature.forms.model.ResponsePath.get(_state.value.snapshot.response, path)
+
+  override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
+    shapeDrafts.hold(questionKey, null)
+    setAnswer(questionKey, answer, null)
+  }
 
   /** Where the edit in progress is kept on the phone, once the record is known; null before that. */
   private var draftKey: String? = null
@@ -297,6 +319,8 @@ class FeatureEditViewModel(
       val lockedRepeats = OversizedInline.lockedKeys(original)
       existingPhotos = s.blobIds.associateWith { photoList(original[it]) }
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
+      // What the record holds: a path or area left as it is is not checked again.
+      s.stored = original
       val first = s.open(initial)
       baseline = first.response
       statesAtOpen = first.states
@@ -625,7 +649,7 @@ class FeatureEditViewModel(
   }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
-  fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
+  override fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
 
   /** What the voice recorder needs: the signed-in account, the store, the result holder and a scope that outlives it. */
   fun account() = loaded?.account
@@ -946,6 +970,7 @@ class FeatureEditViewModel(
             }
             closed = true
             sketchDrafts.clear()
+            shapeDrafts.clear()
             persist(null)
             EditDrafts.settle()
             photoWatch?.cancel()

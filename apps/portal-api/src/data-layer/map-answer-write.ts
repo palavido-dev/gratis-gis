@@ -7,7 +7,9 @@ import {
   geometryChars,
   isLegacyPointList,
   isMapQuestionType,
+  lineStringProblem,
   normalizeMapAnswer,
+  polygonProblem,
   type MapQuestionType,
 } from '@gratis-gis/form-schema';
 import { bufferGeometry } from './map-answer-derive';
@@ -186,6 +188,7 @@ function cleanOne(
   value: unknown,
   stored: unknown,
   limit?: number,
+  strictShapes = false,
 ): unknown {
   if (value === null || value === undefined) return value;
   // Unchanged from what the record holds: leave it be (a missing derived value is still filled in).
@@ -204,6 +207,12 @@ function cleanOne(
   if (type === 'area-buffer') {
     const why = bufferRefusal(id, normalized, limit);
     if (why !== null) throw new MapAnswerError(why);
+  }
+  // A path or area written by a person (a field app or the web form), and changed from what the record holds, must be one
+  // the layer can hold: not crossing itself, not empty, not across the 180 degree line. Imports keep their looser rules.
+  if (strictShapes && (type === 'geotrace' || type === 'geoshape')) {
+    const why = type === 'geotrace' ? lineStringProblem(normalized) : polygonProblem(normalized);
+    if (why !== null) throw new MapAnswerError(`"${id}": ${why}`);
   }
   const next = withDerived(type, normalized);
   return same(next, value) ? value : next;
@@ -232,6 +241,7 @@ export function cleanMapAnswers(
   rules: MapRules,
   properties: Record<string, unknown> | undefined,
   existing?: Record<string, unknown>,
+  strictShapes = false,
 ): Record<string, unknown> | undefined {
   if (properties === undefined || !hasMapRules(rules)) return properties;
   let out: Record<string, unknown> | undefined;
@@ -241,7 +251,7 @@ export function cleanMapAnswers(
   };
   for (const [id, type] of rules.types) {
     if (!(id in properties)) continue;
-    const next = cleanOne(id, type, properties[id], existing?.[id], rules.limits?.get(id));
+    const next = cleanOne(id, type, properties[id], existing?.[id], rules.limits?.get(id), strictShapes);
     if (next !== properties[id]) set(id, next);
   }
   for (const [group, kids] of rules.repeats) {
@@ -257,7 +267,7 @@ export function cleanMapAnswers(
       let copy: Record<string, unknown> | undefined;
       for (const [id, type] of kids) {
         if (!(id in entry)) continue;
-        const next = cleanOne(`${group}.${id}`, type, entry[id], storedEntry?.[id], rules.limits?.get(`${group}.${id}`));
+        const next = cleanOne(`${group}.${id}`, type, entry[id], storedEntry?.[id], rules.limits?.get(`${group}.${id}`), strictShapes);
         if (next !== entry[id]) {
           copy ??= { ...entry };
           copy[id] = next;

@@ -49,8 +49,8 @@ import org.gratisgis.field.feature.map.MapScreen
  * "Continue drawing". Same layout on iOS.
  */
 @Composable
-internal fun DrawShapeScreen(
-  viewModel: FormCaptureViewModel,
+fun DrawShapeScreen(
+  viewModel: ShapeHost,
   questionKey: String,
   onDone: () -> Unit,
   modifier: Modifier = Modifier,
@@ -66,8 +66,8 @@ internal fun DrawShapeScreen(
   val online by viewModel.online.collectAsStateWithLifecycle()
   val framed by controller.framedFor.collectAsStateWithLifecycle()
   val center by controller.cameraCenter.collectAsStateWithLifecycle()
-  val stored = remember(questionKey) { ShapeAnswer.vertices(kind, viewModel.snapshotAnswer(questionKey)) }
-  var vertices by remember(questionKey) { mutableStateOf(viewModel.shapeDraft(questionKey) ?: stored) }
+  val stored = remember(questionKey) { ShapeAnswer.vertices(kind, viewModel.answerAt(questionKey)) }
+  var vertices by remember(questionKey) { mutableStateOf(viewModel.shapeDrafts.get(questionKey) ?: stored) }
   var noFix by remember { mutableStateOf(false) }
   var walking by remember { mutableStateOf(false) }
   val context = LocalContext.current
@@ -76,7 +76,7 @@ internal fun DrawShapeScreen(
   fun change(next: List<LatLon>) {
     vertices = next
     // Keep what is on the map unless it is the same as what the question already holds.
-    viewModel.holdShapeDraft(questionKey, next.takeIf { it != stored })
+    viewModel.shapeDrafts.hold(questionKey, next.takeIf { it != stored })
   }
 
   // Frame the collection, then go to the shape or where the person is.

@@ -129,37 +129,25 @@ class FormCaptureViewModel(
   private val scannedCode: String? = null,
   /** A class tapped in the Collect list: the styling field's value the new record starts with. A resumed draft brings its own. */
   classPreset: ClassPreset? = null,
-) : AndroidViewModel(application) {
+) : AndroidViewModel(application), ShapeHost {
 
   /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
-  /**
-   * Paths and areas being drawn, by question: kept here so backing out of the map, a rotation, or a call does not lose
-   * the points ("Continue drawing"). Dropped when the person finishes the shape or the record is sent.
-   */
-  private val shapeDrafts = HashMap<String, List<org.gratisgis.field.feature.map.LatLon>>()
-  private val _shapeDraftKeys = MutableStateFlow<Set<String>>(emptySet())
-  val shapeDraftKeys: StateFlow<Set<String>> get() = _shapeDraftKeys
-
-  fun shapeDraft(questionKey: String): List<org.gratisgis.field.feature.map.LatLon>? = shapeDrafts[questionKey]
-
-  fun holdShapeDraft(questionKey: String, vertices: List<org.gratisgis.field.feature.map.LatLon>?) {
-    if (vertices == null) shapeDrafts.remove(questionKey) else shapeDrafts[questionKey] = vertices
-    _shapeDraftKeys.value = shapeDrafts.keys.toSet()
-  }
+  /** Paths and areas being drawn (see [ShapeDraftStore]). */
+  override val shapeDrafts = ShapeDraftStore()
 
   /** The finished path or area: it becomes the answer, and the kept points are let go. */
-  fun shapeDrawn(questionKey: String, answer: JsonElement?) {
-    holdShapeDraft(questionKey, null)
+  override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
+    shapeDrafts.hold(questionKey, null)
     setAnswer(questionKey, answer, null)
   }
 
   /** Monotonic now, for judging how old a fix is while a walk is recorded. */
-  fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
+  override fun nowElapsedMs(): Long = app.locationSource.nowElapsedMs()
 
   /** The receiver's state: a walk adds a point from each fix it keeps. */
-  val locationState get() = app.locationSource.state
+  override val locationState get() = app.locationSource.state
 
   private var classPreset: ClassPreset? = classPreset
 
@@ -850,7 +838,7 @@ class FormCaptureViewModel(
   }
 
   /** The receiver's latest position for a location question, or null with no fix. */
-  fun currentLocation(): Pair<Double, Double>? {
+  override fun currentLocation(): Pair<Double, Double>? {
     val fix = app.locationSource.state.value.fix ?: return null
     // An old fix is no fix: the form says there is none rather than using where the person was.
     if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
@@ -859,9 +847,9 @@ class FormCaptureViewModel(
   }
 
   /** What the pick-on-map sheet draws: the collection's map, as the main map does, cached for offline when downloaded. */
-  val mapRepository get() = app.mapRepository
-  val online get() = app.connectivity.online
-  val mapCollectionId: String get() = collectionId
+  override val mapRepository get() = app.mapRepository
+  override val online get() = app.connectivity.online
+  override val mapCollectionId: String get() = collectionId
 
   /** Where the pick-on-map sheet opens: the question's answer if it has one, else the receiver's fix, else null. */
   fun pickerStart(questionKey: String): Pair<Double, Double>? {
@@ -878,7 +866,10 @@ class FormCaptureViewModel(
   }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
-  fun question(id: String) = _state.value.model?.find(id)
+  override fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
+
+  /** The answer held at an answer path (an entry of a repeating group included), or null. */
+  override fun answerAt(path: String): JsonElement? = org.gratisgis.field.feature.forms.model.ResponsePath.get(_state.value.snapshot.response, path)
 
   /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
   val saveScope get() = viewModelScope

@@ -125,7 +125,7 @@ fun FormCaptureScreen(
 
   // Leaving could not write the draft: the form stays open and asks what to do.
   val context = androidx.compose.ui.platform.LocalContext.current
-  val shapeDraftKeys by viewModel.shapeDraftKeys.collectAsStateWithLifecycle()
+  val shapeDraftKeys by viewModel.shapeDrafts.keys.collectAsStateWithLifecycle()
   if (s.leaveFailed) {
     org.gratisgis.field.ui.DraftNotSavedDialogs(
       onRetry = viewModel::retryLeave,
@@ -160,15 +160,7 @@ fun FormCaptureScreen(
         currentLocation = viewModel::currentLocation,
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
         onDrawShape = { question -> overlay = FormOverlay.DrawShape(question) },
-        describeShape = { type, answer ->
-          org.gratisgis.field.feature.capture.ShapeAnswer.kindOf(type)?.let { kind ->
-            val points = org.gratisgis.field.feature.capture.ShapeAnswer.vertices(kind, answer)
-            if (points.isEmpty()) null else {
-              val count = context.resources.getQuantityString(org.gratisgis.field.R.plurals.shape_points, points.size, points.size)
-              org.gratisgis.field.feature.capture.ShapeAnswer.measure(kind, points)?.let { "$count, $it" } ?: count
-            }
-          }
-        },
+        describeShape = { type, answer -> ShapeWords.describe(context.resources, type, answer) },
         shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,

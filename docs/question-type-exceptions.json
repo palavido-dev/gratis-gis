@@ -7,8 +7,6 @@
   ],
   "android": [
     "area-buffer",
-    "geoshape",
-    "geotrace",
     "pick-feature",
     "route"
   ],

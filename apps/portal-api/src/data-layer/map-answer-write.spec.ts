@@ -255,3 +255,21 @@ describe('recomputeBuffers', () => {
     expect(recomputeBuffers(rules, plain)).toBe(plain);
   });
 });
+
+describe('cleanMapAnswers with strict shapes (a record written by a person)', () => {
+  const bowTie = { type: 'Polygon', coordinates: [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]] };
+  const square = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] };
+  const child = mapRulesFor([form], 'visits');
+
+  it('refuses a changed area that crosses itself, and an unchanged stored one is left alone', () => {
+    expect(() => cleanMapAnswers(child, { inner: bowTie }, undefined, true)).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(child, { inner: bowTie }, { inner: { ...square } }, true)).toThrow(MapAnswerError);
+    const resend = { inner: JSON.parse(JSON.stringify(bowTie)) };
+    expect(cleanMapAnswers(child, resend, { inner: bowTie }, true)).toBe(resend);
+  });
+
+  it('takes a good area, and an import (not strict) still takes a loose one', () => {
+    expect(() => cleanMapAnswers(child, { inner: square }, undefined, true)).not.toThrow();
+    expect(() => cleanMapAnswers(child, { inner: bowTie })).not.toThrow();
+  });
+});

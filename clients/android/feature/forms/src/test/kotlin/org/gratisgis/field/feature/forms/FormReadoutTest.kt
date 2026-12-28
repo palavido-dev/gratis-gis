@@ -177,4 +177,19 @@ class FormReadoutTest {
     assertEquals("Too large for this phone", rows.first { it.id == "name" }.value)
     assertEquals(false, rows.any { it.value.contains("gratisgis:") })
   }
+
+  @Test
+  fun aPathAndAnAreaReadInWordsNotAsGeoJson() {
+    val shapes = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[{"id":"walk","type":"geotrace","label":"Walk"},{"id":"area","type":"geoshape","label":"Area"}]}""",
+      ).jsonObject,
+    )
+    val said = ReadoutWords("Yes", "No", "Not set", shape = { type, _ -> if (type == "geotrace") "3 points, 120 m" else null }, shapeUnreadable = "Saved") { "$it photos" }
+    val response = Json.parseToJsonElement(
+      """{"walk":{"type":"LineString","coordinates":[[0,0],[0,1],[0,2]]},"area":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]],[[0,0],[1,0],[1,1],[0,0]]]}}""",
+    ).jsonObject
+    val rows = FormReadout.rows(shapes.questions, response, emptyMap(), said)
+    assertEquals(listOf("walk" to "3 points, 120 m", "area" to "Saved"), rows.map { it.id to it.value })
+  }
 }
