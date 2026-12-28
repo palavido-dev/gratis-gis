@@ -60,6 +60,7 @@ import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
+import { ProviderSignInService } from '../auth/provider-sign-in.js';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -154,6 +155,7 @@ export class AdminSecurityController {
     private readonly prisma: PrismaService,
     private readonly providerOnly: ProviderOnlyService,
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly signIns?: ProviderSignInService,
   ) {}
 
   /**
@@ -210,6 +212,7 @@ export class AdminSecurityController {
       }),
     ]);
     const maps = readIdpGroupMappings(org?.idpGroupMappings);
+    const records = (await this.signIns?.records(user.orgId)) ?? {};
     // Where one realm serves several organizations, show only this organization's methods.
     // When ownership cannot be told, show none of the shared ones.
     let providers = allProviders;
@@ -225,9 +228,10 @@ export class AdminSecurityController {
         ...p,
         groupMapping: maps[p.alias] ?? null,
         // True when this admin's own sign-in came through the method after its last identity change.
-        testedThisSession: signedInAfterChange(user, p.alias, p.identityChangedAt),
+        identityChangedAt: records[p.alias]?.changedAt ?? null,
+        testedThisSession: signedInAfterChange(user, p.alias, records[p.alias]?.changedAt),
         // The portal accepted a sign-in through it with the settings in place now.
-        tested: acceptedSinceChange(p.acceptedSignInAt, p.identityChangedAt),
+        tested: acceptedSinceChange(records[p.alias]?.acceptedAt, records[p.alias]?.changedAt),
       })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
@@ -429,7 +433,8 @@ export class AdminSecurityController {
           'Replace it with your own directory (tenant) ID before requiring it.',
       );
     }
-    if (!signedInAfterChange(user, alias, provider.identityChangedAt)) {
+    const changedAt = (await this.signIns?.records(user.orgId))?.[alias]?.changedAt;
+    if (!signedInAfterChange(user, alias, changedAt)) {
       throw new ConflictException(
         `The client ID, addresses or secret of ${provider.displayName} changed after you signed in. ` +
           'Sign out and sign in with it again to test the new settings, then turn this on.',
@@ -757,7 +762,7 @@ export class AdminSecurityController {
         throw new BadRequestException('Enter a domain such as example.org.');
       }
     }
-    await this.keycloak.updateOidcProvider(target, {
+    const { identityChanged } = await this.keycloak.updateOidcProvider(target, {
       ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() } : {}),
       ...(dto.clientId !== undefined ? { clientId: dto.clientId.trim() } : {}),
       ...(dto.clientSecret !== undefined ? { clientSecret: dto.clientSecret } : {}),
@@ -768,6 +773,8 @@ export class AdminSecurityController {
       ...(domain !== undefined ? { domain } : {}),
       ...(dto.defaultRole !== undefined ? { defaultRole: dto.defaultRole } : {}),
     });
+    // Nothing signed in before this change proves the new settings.
+    if (identityChanged) await this.signIns?.markChanged(user.orgId, target);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -838,6 +845,7 @@ export class AdminSecurityController {
       );
     }
     await this.keycloak.deleteIdentityProvider(target);
+    await this.signIns?.forget(user.orgId, target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({

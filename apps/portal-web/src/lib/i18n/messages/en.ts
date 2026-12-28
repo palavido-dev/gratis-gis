@@ -5432,6 +5432,7 @@ export const en = {
     badgeNeedsChange: "Needs a change",
     listNeedsChange: "Not safe yet. See the red note below.",
     reqCheckWorksTenant: "Use your own tenant first.",
+    testSignInAgain: "Sign out and sign in with {name} to test it. The sign-in must be new, so the page can tell it works.",
     reqCheckEmergencyHelp: "This account signs in with its password, so it still works if the provider is down.",
     reqEmergencyPick: "Choose an admin account…",
     reqEmergencyStale: "{name} can no longer be used as the emergency admin. Choose another.",

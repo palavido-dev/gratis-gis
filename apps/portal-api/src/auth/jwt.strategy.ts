@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { passportJwtSecret } from 'jwks-rsa';
@@ -12,7 +12,7 @@ import {
 } from './jwt-allowed-azp.js';
 import { allowedKeycloakIssuers } from './trusted-issuer.js';
 import { ProviderOnlyService } from './provider-only.service.js';
-import { noteAcceptedSignIn } from './accepted-sign-in.js';
+import { ProviderSignInService, realSignInTime } from './provider-sign-in.js';
 
 /**
  * Validates Keycloak-issued JWTs against the realm's JWKS endpoint.
@@ -26,6 +26,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     private readonly authSync: AuthSyncService,
     private readonly providerOnly: ProviderOnlyService,
+    @Optional() private readonly providerSignIns?: ProviderSignInService,
   ) {
     const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
       /\/$/,
@@ -76,9 +77,11 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // sign-in (a portal password) stops here, for every client alike.
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
-    const at = typeof payload.auth_time === 'number' ? payload.auth_time : typeof payload.iat === 'number' ? payload.iat : null;
+    // The time of the real sign-in (`auth_time`) and never the token's issue time, which moves
+    // on every refresh. A token without it proves nothing about a method.
+    const at = realSignInTime(payload);
     // Past every check above: the portal accepted this sign-in through the method.
-    noteAcceptedSignIn(via, at);
+    void this.providerSignIns?.noteAccepted(user.orgId, via, at);
     return { ...user, signedInVia: via, signedInAt: at };
   }
 }
@@ -144,9 +147,8 @@ export interface KeycloakClaims {
   typ?: string;
   /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
-  /** When the person authenticated (seconds). Present on Keycloak access tokens; `iat` is the fallback. */
+  /** When the person really signed in (seconds). Stays the same when a session is refreshed. */
   auth_time?: number;
-  iat?: number;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
 }

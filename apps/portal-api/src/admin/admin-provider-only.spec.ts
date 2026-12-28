@@ -39,7 +39,7 @@ describe('AdminSecurityController provider-only switch', () => {
   const providerOnly = { invalidate: jest.fn(), policyFor: jest.fn(async () => policy) };
   const audit = { record: jest.fn(async () => undefined) };
   const ctrl = new AdminSecurityController(kc as never, prisma as never, providerOnly as never, audit as never);
-  const admin = (via: string | null): AuthUser => ({ id: 'a', orgId: 'o', orgSlug: 'o', signedInVia: via }) as unknown as AuthUser;
+  const admin = (via: string | null): AuthUser => ({ id: 'a', orgId: 'o', orgSlug: 'o', signedInVia: via, signedInAt: 1 }) as unknown as AuthUser;
 
   beforeEach(() => {
     for (const k of keys) {
@@ -70,20 +70,17 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(kc.ensureAliasClaim).toHaveBeenCalled();
   });
 
-  it('refuses to turn on when the method changed after the admin signed in', async () => {
+  it('refuses to turn on when the method changed after the admin signed in, or the token has no sign-in time', async () => {
     const changed = '2026-12-28T10:00:00.000Z';
-    kc.listIdentityProviders.mockResolvedValue([
-      { alias: 'entra', displayName: 'Entra', enabled: true, domain: null, identityChangedAt: changed },
-    ]);
-    const at = (secs: number) =>
+    const signIns = { records: jest.fn(async () => ({ entra: { changedAt: changed } })) };
+    const c = new AdminSecurityController(kc as never, prisma as never, providerOnly as never, audit as never, signIns as never);
+    const at = (secs: number | null) =>
       ({ id: 'a', orgId: 'o', orgSlug: 'o', signedInVia: 'entra', signedInAt: secs }) as unknown as AuthUser;
     const t = Math.floor(Date.parse(changed) / 1000);
-    await expect(ctrl.putProviderOnly(at(t - 60), { enabled: true, alias: 'entra' })).rejects.toThrow(/changed after you signed in/);
-    await expect(ctrl.putProviderOnly({ ...at(t), signedInAt: null } as AuthUser, { enabled: true, alias: 'entra' })).rejects.toThrow(
-      ConflictException,
-    );
+    await expect(c.putProviderOnly(at(t - 60), { enabled: true, alias: 'entra' })).rejects.toThrow(/changed after you signed in/);
+    await expect(c.putProviderOnly(at(null), { enabled: true, alias: 'entra' })).rejects.toThrow(ConflictException);
     expect(prisma.organization.update).not.toHaveBeenCalled();
-    await ctrl.putProviderOnly(at(t + 60), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' });
+    await c.putProviderOnly(at(t + 60), { enabled: true, alias: 'entra', breakGlassUsername: 'rescue' });
     expect(prisma.organization.update).toHaveBeenCalled();
   });
 

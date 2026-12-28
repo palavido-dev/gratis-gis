@@ -5101,6 +5101,7 @@ export const ptBR: Partial<CatalogShape> = {
     badgeNeedsChange: "Precisa de ajuste",
     listNeedsChange: "Ainda não é seguro. Veja o aviso vermelho abaixo.",
     reqCheckWorksTenant: "Use primeiro o seu próprio locatário.",
+    testSignInAgain: "Saia e entre de novo com {name} para testar. O login precisa ser novo, para a página saber que funciona.",
     reqCheckEmergencyHelp: "Esta conta entra com a senha, então continua funcionando se o provedor estiver fora do ar.",
     reqEmergencyPick: "Escolher uma conta de administrador…",
     reqEmergencyStale: "{name} não pode mais ser o administrador de emergência. Escolha outra conta.",

@@ -297,7 +297,13 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
             <div className="mt-2 max-w-md">
               <CopyField value={`${origin}/signin`} />
             </div>
-            <Notice>{signedInVia === null ? t('adminSignIn.testWhyPassword') : t('adminSignIn.testWhy')}</Notice>
+            <Notice>
+              {signedInVia === null
+                ? t('adminSignIn.testWhyPassword')
+                : state.providers.some((p) => p.alias === signedInVia)
+                  ? t('adminSignIn.testSignInAgain', { name: state.providers.find((p) => p.alias === signedInVia)?.displayName ?? '' })
+                  : t('adminSignIn.testWhy')}
+            </Notice>
           </>
         )}
       </StepCard>

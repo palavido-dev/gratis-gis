@@ -5124,6 +5124,7 @@ export const de: Partial<CatalogShape> = {
     badgeNeedsChange: "Änderung nötig",
     listNeedsChange: "Noch nicht sicher. Siehe den roten Hinweis unten.",
     reqCheckWorksTenant: "Verwenden Sie zuerst Ihren eigenen Mandanten.",
+    testSignInAgain: "Melden Sie sich ab und mit {name} neu an, um es zu testen. Die Anmeldung muss neu sein, damit die Seite erkennt, dass es funktioniert.",
     reqCheckEmergencyHelp: "Dieses Konto meldet sich mit seinem Passwort an und funktioniert daher auch, wenn der Anbieter ausfällt.",
     reqEmergencyPick: "Admin-Konto auswählen …",
     reqEmergencyStale: "{name} kann nicht mehr als Notfall-Admin verwendet werden. Wählen Sie ein anderes Konto.",

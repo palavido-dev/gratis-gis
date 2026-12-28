@@ -12,6 +12,10 @@ describe('signedInAfterChange', () => {
   it('is true through the method when nothing changed', () => {
     expect(signedInAfterChange({ signedInVia: 'entra', signedInAt: 1 }, 'entra', null)).toBe(true);
   });
+  it('is never proven by a token without a sign-in time', () => {
+    expect(signedInAfterChange({ signedInVia: 'entra', signedInAt: null }, 'entra', null)).toBe(false);
+    expect(signedInAfterChange({ signedInVia: 'entra' }, 'entra', null)).toBe(false);
+  });
   it('needs a sign-in after the change', () => {
     expect(signedInAfterChange({ signedInVia: 'entra', signedInAt: secs(T) - 60 }, 'entra', T)).toBe(false);
     expect(signedInAfterChange({ signedInVia: 'entra', signedInAt: secs(T) + 60 }, 'entra', T)).toBe(true);

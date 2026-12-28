@@ -26,7 +26,7 @@ describe('AdminSecurityController provider edit', () => {
   function build(policyAlias: string | null) {
     const kc = {
       getOidcProvider: jest.fn(async () => current),
-      updateOidcProvider: jest.fn(async () => undefined),
+      updateOidcProvider: jest.fn(async () => ({ identityChanged: false })),
     };
     const providerOnly = {
       policyFor: jest.fn(async () => (policyAlias ? { alias: policyAlias, source: 'org' } : null)),

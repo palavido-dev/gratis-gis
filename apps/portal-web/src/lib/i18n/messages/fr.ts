@@ -5113,6 +5113,7 @@ export const fr: Partial<CatalogShape> = {
     badgeNeedsChange: "À modifier",
     listNeedsChange: "Pas encore sûr. Voir la note rouge ci-dessous.",
     reqCheckWorksTenant: "Utilisez d'abord votre propre locataire.",
+    testSignInAgain: "Déconnectez-vous puis reconnectez-vous avec {name} pour le tester. La connexion doit être nouvelle, pour que la page voie qu'il fonctionne.",
     reqCheckEmergencyHelp: "Ce compte se connecte avec son mot de passe, il fonctionne donc encore si le fournisseur est indisponible.",
     reqEmergencyPick: "Choisir un compte administrateur…",
     reqEmergencyStale: "{name} ne peut plus servir d’administrateur d’urgence. Choisissez un autre compte.",

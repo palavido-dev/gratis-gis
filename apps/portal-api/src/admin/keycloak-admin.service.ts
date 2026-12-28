@@ -20,7 +20,6 @@ import {
   qgisRedirectUris,
   qgisRedirectsChanged,
 } from './qgis-redirects.js';
-import { setAcceptedSignInRecorder } from '../auth/accepted-sign-in.js';
 import {
   assertMicrosoftSecretAccepted,
   assertSpecificMicrosoftTenant,
@@ -126,10 +125,6 @@ function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Res
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
 
-/** Config key on a sign-in method: when its client ID, addresses or secret last changed. */
-export const IDENTITY_CHANGED_KEY = 'gratisIdentityChangedAt';
-/** Config key on a sign-in method: when the portal last accepted a sign-in through it (the sign-in's own time). */
-export const ACCEPTED_SIGN_IN_KEY = 'gratisAcceptedSignInAt';
 
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
@@ -140,9 +135,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   constructor(
     private readonly settings: SystemSettingsService,
     private readonly leader: LeaderElectionService,
-  ) {
-    setAcceptedSignInRecorder((alias, at) => this.recordAcceptedSignIn(alias, at));
-  }
+  ) {}
 
   /**
    * On boot, push our SMTP_* env vars into the Keycloak realm so that
@@ -1259,7 +1252,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; identityChangedAt: string | null; acceptedSignInAt: string | null; anyTenant: string | null }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1286,8 +1279,6 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
-        identityChangedAt: row.config?.[IDENTITY_CHANGED_KEY]?.trim() || null,
-        acceptedSignInAt: row.config?.[ACCEPTED_SIGN_IN_KEY]?.trim() || null,
         anyTenant: anyTenantNamed(row.config?.authorizationUrl, row.config?.tokenUrl),
       }));
   }
@@ -1477,8 +1468,6 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     tokenUrl: string;
     defaultRole: 'viewer' | 'contributor';
     secretSet: boolean;
-    identityChangedAt: string | null;
-    acceptedSignInAt: string | null;
     /** The any-account tenant its addresses name, when they name one. */
     anyTenant: string | null;
   }> {
@@ -1512,50 +1501,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       tokenUrl: config.tokenUrl ?? '',
       defaultRole,
       secretSet: (config.clientSecret ?? '') !== '',
-      identityChangedAt: config[IDENTITY_CHANGED_KEY]?.trim() || null,
-      acceptedSignInAt: config[ACCEPTED_SIGN_IN_KEY]?.trim() || null,
       anyTenant: anyTenantNamed(config.authorizationUrl, config.tokenUrl),
     };
   }
 
   /** The two calls to Microsoft a tenant move makes. A field so tests can stand in for the network. */
   microsoft = { readEndpoints: readMicrosoftEndpoints, assertSecret: assertMicrosoftSecretAccepted };
-
-  /** What the last look at a method showed, so a request does not read it every time. */
-  private readonly acceptedSeen = new Map<string, { at: number; done: boolean }>();
-
-  /**
-   * Record that the portal accepted a sign-in through this method, at the time
-   * of that sign-in. Only a sign-in made after the method's last identity
-   * change counts, so a session from before the change cannot vouch for the new
-   * settings. Writes only when the method is not yet proven, which is rare.
-   */
-  async recordAcceptedSignIn(alias: string, signedInAtSeconds: number): Promise<void> {
-    const seen = this.acceptedSeen.get(alias);
-    if (seen && seen.done && Date.now() - seen.at < 60_000) return;
-    const token = await this.getAccessToken();
-    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
-    const got = await keycloakFetch(url, { headers });
-    if (!got.ok) return;
-    const row = (await got.json()) as { config?: Record<string, string> } & Record<string, unknown>;
-    const config = { ...(row.config ?? {}) };
-    const changed = config[IDENTITY_CHANGED_KEY] ? Date.parse(config[IDENTITY_CHANGED_KEY]!) : 0;
-    const accepted = config[ACCEPTED_SIGN_IN_KEY] ? Date.parse(config[ACCEPTED_SIGN_IN_KEY]!) : NaN;
-    const proven = !Number.isNaN(accepted) && accepted >= (Number.isNaN(changed) ? 0 : changed);
-    if (proven) {
-      this.acceptedSeen.set(alias, { at: Date.now(), done: true });
-      return;
-    }
-    const when = signedInAtSeconds * 1000;
-    if (Number.isNaN(changed) || when < changed) {
-      this.acceptedSeen.set(alias, { at: Date.now(), done: false });
-      return;
-    }
-    config[ACCEPTED_SIGN_IN_KEY] = new Date(when).toISOString();
-    const put = await keycloakFetch(url, { method: 'PUT', headers, body: JSON.stringify({ ...row, config }) });
-    this.acceptedSeen.set(alias, { at: Date.now(), done: put.ok });
-  }
 
   /**
    * Change a sign-in method. Only the fields given change. A new client
@@ -1574,7 +1525,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       domain?: string | null;
       defaultRole?: 'viewer' | 'contributor';
     },
-  ): Promise<void> {
+  ): Promise<{ identityChanged: boolean }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
@@ -1638,17 +1589,13 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         'Enter the client secret again to change the client ID or the token address. The stored secret only works for the old ones.',
       );
     }
-    // Any change to who the method signs in as, or to the credential it uses,
-    // needs a new test sign-in. The time is kept on the method itself so it
-    // outlives this request and applies to every admin.
-    if (
+    // Any change to who the method signs in as, or to the credential it uses, needs a
+    // new test sign-in. The caller records it in the portal's own database.
+    const identityChanged =
       newSecret ||
       config.clientId !== before.clientId ||
       config.authorizationUrl !== before.authorizationUrl ||
-      config.tokenUrl !== before.tokenUrl
-    ) {
-      config[IDENTITY_CHANGED_KEY] = new Date().toISOString();
-    }
+      config.tokenUrl !== before.tokenUrl;
     if (patch.domain !== undefined) {
       if (patch.domain) config.gratisDomain = patch.domain;
       else delete config.gratisDomain;
@@ -1691,6 +1638,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         throw e;
       }
     }
+    return { identityChanged };
   }
 
   /**

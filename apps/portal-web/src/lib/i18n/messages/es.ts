@@ -5098,6 +5098,7 @@ export const es: Partial<CatalogShape> = {
     badgeNeedsChange: "Requiere un cambio",
     listNeedsChange: "Todavía no es seguro. Vea el aviso rojo de abajo.",
     reqCheckWorksTenant: "Use primero su propio inquilino.",
+    testSignInAgain: "Cierre sesión e inicie sesión con {name} para probarlo. El inicio de sesión debe ser nuevo, para que la página pueda ver que funciona.",
     reqCheckEmergencyHelp: "Esta cuenta inicia sesión con su contraseña, así que sigue funcionando si el proveedor deja de funcionar.",
     reqEmergencyPick: "Elegir una cuenta de administrador…",
     reqEmergencyStale: "{name} ya no puede usarse como administrador de emergencia. Elija otra cuenta.",
