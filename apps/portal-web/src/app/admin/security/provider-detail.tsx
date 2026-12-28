@@ -269,13 +269,11 @@ export function ProviderDetail({
         <p className="mt-0.5 text-xs text-ink-1">{t('adminSignIn.secretNever')}</p>
         <div className="mt-1 flex gap-2">
           <input readOnly className={`${FIELD} mt-0`} value={saved.secretSet ? t('adminSignIn.secretSet') : t('adminSignIn.secretMissing')} aria-label={t('adminSignIn.secretLabel')} />
-          {editing ? (
-            <button type="button" className={SECONDARY} onClick={() => setSecretOpen((v) => !v)}>
-              {t('adminSignIn.secretReplace')}
-            </button>
-          ) : null}
+          <button type="button" className={SECONDARY} onClick={() => setSecretOpen((v) => !v)}>
+            {t('adminSignIn.secretReplace')}
+          </button>
         </div>
-        {editing && (secretOpen || needsSecret) ? (
+        {secretOpen || needsSecret ? (
           <input
             className={FIELD}
             type="password"
@@ -287,7 +285,7 @@ export function ProviderDetail({
           />
         ) : null}
         {needsSecret && newSecret === '' ? <Notice tone="warn">{t('adminSignIn.secretNeeded')}</Notice> : null}
-        {editing && movesSecret ? <Notice tone="warn">{t('adminSignIn.idChangeWarn')}</Notice> : null}
+        {movesSecret ? <Notice tone="warn">{t('adminSignIn.idChangeWarn')}</Notice> : null}
       </div>
       ) : null}
 
