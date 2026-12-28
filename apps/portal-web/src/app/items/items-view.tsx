@@ -399,6 +399,49 @@ export function ItemsView({
     window.history.replaceState({}, '', url.toString());
   }, [templateFilter]);
 
+  // The access facet (Public, Org, Private) lives in the URL like the
+  // type facet, so a shared or reloaded link, and Back from an item
+  // page, keep it. Unknown values are dropped.
+  useEffect(() => {
+    const raw = searchParams?.get('access');
+    if (!raw) return;
+    const parsed = raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v): v is ItemAccess => v === 'public' || v === 'org' || v === 'private');
+    if (parsed.length > 0) setAccessFilter(new Set(parsed));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount-only hydrate
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (accessFilter.size === 0) {
+      if (!url.searchParams.has('access')) return;
+      url.searchParams.delete('access');
+    } else {
+      const next = Array.from(accessFilter).sort().join(',');
+      if (url.searchParams.get('access') === next) return;
+      url.searchParams.set('access', next);
+    }
+    window.history.replaceState({}, '', url.toString());
+  }, [accessFilter]);
+
+  // Remember where this list is (scope, search, type filters) so the
+  // item pages' "Back to items" returns here and not to the default
+  // list. Runs after the effects above that write the filters to the URL.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== '/items') return;
+    try {
+      window.sessionStorage.setItem(
+        'gg:lastItemsUrl',
+        window.location.pathname + window.location.search,
+      );
+    } catch {
+      /* storage unavailable: Back falls back to /items */
+    }
+  }, [typeFilter, templateFilter, accessFilter, searchParams]);
+
   function persistView(next: ViewMode) {
     setViewMode(next);
     try {
@@ -537,7 +580,7 @@ export function ItemsView({
       const label =
         ownerInfo?.fullName?.trim() ||
         ownerInfo?.username?.trim() ||
-        `${it.ownerId.slice(0, 8)}...`;
+        t('items.unknownOwner');
       out[it.ownerId] = label;
     }
     return out;
@@ -2043,7 +2086,7 @@ function Toolbar({
   }
   if (ownerFilter.size > 0) {
     const labels = Array.from(ownerFilter)
-      .map((id) => ownerLabels[id] ?? id.slice(0, 8))
+      .map((id) => ownerLabels[id] ?? t('items.unknownOwner'))
       .sort()
       .join(', ');
     summaryParts.push({
@@ -2568,7 +2611,7 @@ function ItemGrid({
           ? item.owner.id === currentUser.id
             ? t('items.ownerYou')
             : (item.owner.fullName?.trim() || item.owner.username)
-          : item.ownerId.slice(0, 8);
+          : t('items.unknownOwner');
         const isSelected = selected.has(item.id);
         return (
           <li

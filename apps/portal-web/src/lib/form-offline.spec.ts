@@ -364,3 +364,31 @@ describe('a response the server refused is not sent again by itself', () => {
     expect((await getQueuedRow(refused.clientId))!.status).toBe('sent');
   });
 });
+
+describe('rows an older build or the background sender stored as failed', () => {
+  it('treats 5xx, 401, 408, 429 and network errors as waiting, not refused', () => {
+    for (const e of ['502 Bad Gateway', '500 {"message":"x"}', '503', '401 Unauthorized', '408 Request Timeout', '429 Too Many Requests', 'Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'The request timed out']) {
+      expect(failureWasNotARefusal(e)).toBe(true);
+      expect(effectiveStatus({ status: 'failed', lastError: e })).toBe('queued');
+      expect(outcomeOfRow({ status: 'failed', lastError: e })).toEqual({ kind: 'saved' });
+    }
+    for (const e of ['422 {"message":"color is not one of the choices"}', 'color: not one of the choices', '400 Bad Request', undefined, '']) {
+      expect(failureWasNotARefusal(e)).toBe(false);
+      expect(effectiveStatus({ status: 'failed', ...(e !== undefined ? { lastError: e } : {}) })).toBe('failed');
+    }
+  });
+
+  it('is sent again with its same id, and is not replaced by an edit', async () => {
+    const row = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+    await markFailed(row.clientId, '502 Bad Gateway');
+    const fixed = await queueCorrection({ formId: 'f', schemaVersion: 1, response: { q: 2 }, ownerUserId: 'alice', replaces: row.clientId });
+    // Not a refusal, so the old row is kept (it may be stored on the server already).
+    expect(await getQueuedRow(row.clientId)).not.toBeNull();
+    const sentIds: string[] = [];
+    await drain('f', 'alice', async (r) => {
+      sentIds.push(r.clientId);
+    });
+    expect(sentIds).toContain(row.clientId);
+    expect(sentIds).toContain(fixed.clientId);
+  });
+});

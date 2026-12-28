@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -86,7 +86,7 @@ class VoiceScreenGalleryTest {
     val base = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale)) {
       GratisGISFieldTheme(darkTheme = dark) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           val mic = androidx.compose.runtime.remember { VoiceMic(context) }
           androidx.compose.runtime.SideEffect { mic.showForPreview(shot.status, shot.partial, shot.notCommand, shot.saved, shot.line) }
           if (shot.form) {
@@ -111,7 +111,7 @@ class VoiceScreenGalleryTest {
               // Starting a session clears its counts, so what the picture shows is set after it.
               mic.showForPreview(shot.status, shot.partial, shot.notCommand, shot.saved, shot.line)
             }
-            HandsFreeBar(hands, modifier = Modifier.padding(start = 12.dp, end = 72.dp, top = 120.dp))
+            HandsFreeBar(hands, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 120.dp))
           }
         }
       }

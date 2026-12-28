@@ -128,6 +128,24 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Launch sweep for video: a recording the system ended (the app was killed, the battery ran out) leaves a half-written
+   * `.mp4` in the blob folder that no row names. Those older than [olderThan] go. A clip still being recorded or just
+   * stopped is younger than that, and a clip with a row is never touched. Returns how many went.
+   */
+  suspend fun sweepUnfinishedRecordings(olderThan: java.time.Instant): Int {
+    val dirs = File(root, "blobs").listFiles { f -> f.isDirectory } ?: return 0
+    var removed = 0
+    for (dir in dirs) {
+      for (file in dir.listFiles { f -> f.isFile && f.name.endsWith(".mp4") }.orEmpty()) {
+        if (file.lastModified() >= olderThan.toEpochMilli()) continue
+        if (db.blobs().get(file.name.removeSuffix(".mp4")) != null) continue
+        if (BlobPaths.isInside(root, file) && file.delete()) removed++
+      }
+    }
+    return removed
+  }
+
+  /**
    * Remove the form photos of one feature, held or not, and leave its
    * layer attachments alone: for a discarded update, whose photos went
    * with it. Only this account's own.
