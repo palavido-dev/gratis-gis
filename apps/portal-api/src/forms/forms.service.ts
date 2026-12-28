@@ -1090,11 +1090,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           properties,
         };
         // Per-instance geometry (#336). Same shape contract as the
-        // parent path: { lat, lng } -> Point. The runtime only
-        // ships geopoint capture today; line / polygon arrive as
-        // undefined and the row inserts without a geom (which is
-        // the correct outcome for a malformed answer -- partial
-        // rows are better than dropped rows).
+        // parent path: { lat, lng } -> Point, a path -> LineString and an
+        // area -> Polygon (responseValueToGeoJson). Anything malformed
+        // arrives as undefined and the row inserts without a geom
+        // (partial rows are better than dropped rows).
         if (childGeoBinding) {
           const geometry = responseValueToGeoJson(
             instObj[childGeoBinding.questionId],

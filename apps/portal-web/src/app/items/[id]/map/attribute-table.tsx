@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { describeMapAnswer } from '@gratis-gis/form-schema';
 import { showLayerTotal } from './row-total';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -2977,7 +2978,7 @@ function CalculateFieldModal({
 
 function formatCellValue(v: unknown): string {
   if (v === null || v === undefined) return '∅';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return describeMapAnswer(v) ?? JSON.stringify(v);
   return String(v);
 }
 
@@ -3238,7 +3239,7 @@ function formatCell(
       .map((x) => String(x))
       .join(', ');
   }
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return describeMapAnswer(v) ?? JSON.stringify(v);
   const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name

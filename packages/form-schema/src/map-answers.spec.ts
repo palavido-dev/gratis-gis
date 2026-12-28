@@ -4,6 +4,7 @@ import {
   SERVER_OWNED_ANSWER_KEYS,
   normalizeMapAnswer,
   validate,
+  describeMapAnswer,
   withoutServerOwnedKeys,
   type FormSchema,
 } from './index.js';
@@ -88,5 +89,37 @@ describe('what a client sends is cleaned before it is stored', () => {
     expect(SERVER_OWNED_ANSWER_KEYS['area-buffer']).toEqual(['geometry']);
     const input = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5 };
     expect(withoutServerOwnedKeys('area-buffer', { ...input, geometry: { type: 'Polygon' } })).toEqual(input);
+  });
+});
+
+describe('describeMapAnswer', () => {
+  const line = { type: 'LineString', coordinates: [[0, 0], [0, 0.001]] };
+  const square = { type: 'Polygon', coordinates: [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]] };
+  const small = { type: 'Polygon', coordinates: [[[0, 0], [0.0001, 0], [0.0001, 0.0001], [0, 0.0001], [0, 0]]] };
+
+  it('says how long a path is and how big an area is, never the coordinates', () => {
+    expect(describeMapAnswer(line)).toBe('Path, 2 points, 111 m');
+    expect(describeMapAnswer(square)).toBe('Area, 4 corners, 1.2 ha');
+    expect(describeMapAnswer(small)).toBe('Area, 4 corners, 124 m\u00b2');
+    expect(describeMapAnswer({ type: 'LineString', coordinates: [[0, 0], [0, 1]] })).toBe('Path, 2 points, 111 km');
+  });
+
+  it('knows the kind from the shape, or from the question when it is told', () => {
+    expect(describeMapAnswer(line, 'geotrace')).toBe('Path, 2 points, 111 m');
+    expect(describeMapAnswer(line, 'geoshape')).toBeNull();
+    expect(describeMapAnswer({ waypoints: [[0, 0], [1, 1]], profile: 'walking' })).toBe('Route, 2 stops');
+    expect(describeMapAnswer({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 250 })).toBe('Buffer of 250 m');
+    expect(describeMapAnswer({ itemId: 'i', layerKey: 'l', featureId: 'f' })).toBe('A feature on the map');
+    expect(describeMapAnswer({ itemId: 'i', layerKey: 'l', featureId: 'f', unavailable: true })).toBe('Feature (not available)');
+  });
+
+  it('reads an older list of points, and gives null for anything that is not a map answer', () => {
+    const pts = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }];
+    expect(describeMapAnswer(pts, 'geotrace')).toBe('Path, 2 points');
+    expect(describeMapAnswer(pts, 'geoshape')).toBe('Area, 2 corners');
+    expect(describeMapAnswer('text')).toBeNull();
+    expect(describeMapAnswer(['a', 'b'])).toBeNull();
+    expect(describeMapAnswer({ note: 1 })).toBeNull();
+    expect(describeMapAnswer(null)).toBeNull();
   });
 });

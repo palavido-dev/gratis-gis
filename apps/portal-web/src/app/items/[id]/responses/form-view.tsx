@@ -12,7 +12,7 @@ import {
   Paperclip,
   X,
 } from 'lucide-react';
-import type { FormSchema, Question } from '@gratis-gis/form-schema';
+import { describeMapAnswer, type FormSchema, type Question } from '@gratis-gis/form-schema';
 import type { MapLayer, PickListData } from '@gratis-gis/shared-types';
 import { formatDateTime } from '@/lib/i18n/format';
 import {
@@ -583,19 +583,18 @@ function renderValue(
       }
       return <span className="italic text-muted">{noAnswerLabel}</span>;
     }
-    // A path and an area are stored as the GeoJSON geometry itself (packages/form-schema map-answers.ts).
+    // The map questions read as a short phrase (length or area, stops, distance), never as raw coordinates.
     case 'geotrace':
-    case 'geoshape': {
-      const g = value as { type?: unknown; coordinates?: unknown };
-      if (g && typeof g === 'object' && Array.isArray(g.coordinates)) {
-        if (g.type === 'LineString') {
-          return <span className="font-mono text-xs">Path, {g.coordinates.length} points</span>;
-        }
-        if (g.type === 'Polygon' && Array.isArray(g.coordinates[0])) {
-          return <span className="font-mono text-xs">Area, {Math.max(0, g.coordinates[0].length - 1)} corners</span>;
-        }
-      }
-      return <span className="italic text-muted">{noAnswerLabel}</span>;
+    case 'geoshape':
+    case 'area-buffer':
+    case 'route':
+    case 'pick-feature': {
+      const phrase = describeMapAnswer(value, q.type);
+      return phrase === null ? (
+        <span className="italic text-muted">{noAnswerLabel}</span>
+      ) : (
+        <span className="font-mono text-xs">{phrase}</span>
+      );
     }
     case 'select-one':
       return <span>{labelForChoice(q, value, pickLists) ?? String(value)}</span>;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { describeMapAnswer } from '@gratis-gis/form-schema';
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
@@ -85,6 +86,6 @@ export function DatasetTable({
 
 function formatCell(v: unknown): string {
   if (v === null || v === undefined) return '';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return describeMapAnswer(v) ?? JSON.stringify(v);
   return String(v);
 }

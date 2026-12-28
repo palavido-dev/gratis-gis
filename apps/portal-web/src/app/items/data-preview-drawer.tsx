@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { describeMapAnswer } from '@gratis-gis/form-schema';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
@@ -405,6 +406,6 @@ function formatCell(v: unknown): string {
   // Dates from ArcGIS come through as epoch millis. We can't tell
   // those apart from arbitrary numbers without schema context, so
   // just stringify here.
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return describeMapAnswer(v) ?? JSON.stringify(v);
   return String(v);
 }

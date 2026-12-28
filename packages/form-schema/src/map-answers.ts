@@ -186,3 +186,89 @@ export function bufferInputProblem(value: unknown): string | null {
   if (isObject(value) && value.type === 'LineString') return lineStringProblem(value);
   return pointProblem(value);
 }
+
+const EARTH_RADIUS_M = 6_371_008.8;
+
+function positions(v: unknown): Array<[number, number]> {
+  if (!Array.isArray(v)) return [];
+  return v.filter((p): p is [number, number] => isPosition(p));
+}
+
+/** The length of a line in metres along the ground (great circle between points). */
+export function lineLengthMeters(coords: unknown): number {
+  const pts = positions(coords);
+  const rad = Math.PI / 180;
+  let total = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    const [lon1, lat1] = pts[i - 1]!;
+    const [lon2, lat2] = pts[i]!;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    total += 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  return total;
+}
+
+/** The area inside a ring in square metres (a local flat projection around its middle: right to well under 1% for a field-sized area). */
+export function ringAreaSquareMeters(ring: unknown): number {
+  const pts = positions(ring);
+  if (pts.length < 4) return 0;
+  const rad = Math.PI / 180;
+  const midLat = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const kx = EARTH_RADIUS_M * rad * Math.cos(midLat * rad);
+  const ky = EARTH_RADIUS_M * rad;
+  let twice = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const [x1, y1] = pts[i]!;
+    const [x2, y2] = pts[(i + 1) % pts.length]!;
+    twice += x1 * kx * (y2 * ky) - x2 * kx * (y1 * ky);
+  }
+  return Math.abs(twice) / 2;
+}
+
+function lengthText(m: number): string {
+  if (m >= 1000) return `${(m / 1000).toFixed(m >= 10_000 ? 0 : 1)} km`;
+  return `${Math.round(m)} m`;
+}
+
+function areaText(m2: number): string {
+  if (m2 >= 1_000_000) return `${(m2 / 1_000_000).toFixed(1)} km\u00b2`;
+  if (m2 >= 10_000) return `${(m2 / 10_000).toFixed(1)} ha`;
+  return `${Math.round(m2)} m\u00b2`;
+}
+
+/**
+ * A short, plain description of a map answer ("Path, 5 points, 120 m", "Area, 4 corners, 0.4 ha"), so no reader shows
+ * raw coordinates. `type` is the question's type when the reader knows it; without it the shape says which kind it is.
+ * Null for a value that is not a map answer. A picked feature never shows what it points at: only a reader's own access
+ * may name it.
+ */
+export function describeMapAnswer(value: unknown, type?: string): string | null {
+  if (value === null || value === undefined) return null;
+  // A path or area saved as a list of points (before the shapes were fixed).
+  if (Array.isArray(value)) {
+    if (!isLegacyPointList(value) || (type !== undefined && type !== 'geotrace' && type !== 'geoshape')) return null;
+    return type === 'geoshape' ? `Area, ${value.length} corners` : `Path, ${value.length} points`;
+  }
+  if (!isObject(value)) return null;
+  const v = value;
+  if (v.type === 'LineString' && (type === undefined || type === 'geotrace') && Array.isArray(v.coordinates)) {
+    const n = v.coordinates.length;
+    return n >= 2 ? `Path, ${n} points, ${lengthText(lineLengthMeters(v.coordinates))}` : `Path, ${n} points`;
+  }
+  if (v.type === 'Polygon' && (type === undefined || type === 'geoshape') && Array.isArray(v.coordinates) && Array.isArray(v.coordinates[0])) {
+    const ring = v.coordinates[0] as unknown[];
+    const n = Math.max(0, ring.length - 1);
+    return n >= 3 ? `Area, ${n} corners, ${areaText(ringAreaSquareMeters(ring))}` : `Area, ${n} corners`;
+  }
+  if ((type === undefined || type === 'route') && Array.isArray(v.waypoints)) return `Route, ${v.waypoints.length} stops`;
+  if ((type === undefined || type === 'area-buffer') && typeof v.distanceMeters === 'number' && isObject(v.input)) {
+    return `Buffer of ${lengthText(v.distanceMeters)}`;
+  }
+  if ((type === undefined || type === 'pick-feature') && typeof v.featureId === 'string') {
+    return v.unavailable === true ? 'Feature (not available)' : 'A feature on the map';
+  }
+  if (type === 'area-buffer' && typeof v.distanceMeters === 'number') return `Buffer of ${lengthText(v.distanceMeters)}`;
+  return null;
+}
