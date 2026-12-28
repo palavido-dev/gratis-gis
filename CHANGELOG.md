@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Changed: in the map editor, turning off "Editable in field deployments" for a layer, or removing the layer, asks first when data collections use the map and their crews can edit that layer now. The question names the collections. A layer drawn twice on a map shows what its other entry says, and a switch with no stored value shows as off.
+- Changed: a data collection that follows its map's layer marks lends nothing while its map is deleted or its owner can no longer open it, and the collection page says so.
 - Fixed: when a sign-in comes back from the provider and the portal cannot complete it (for example the sign-in cookie is gone because the first password change took a while or a second tab started over), the sign-in page now starts again by itself once, which finishes without asking for anything because the provider still has the session. If it fails again within a minute it shows the message instead of looping.
 - Fixed: on the web form page, a response the server refused (for example a choice that was removed from the form) can be opened from the outbox with Edit and resend, corrected and sent, instead of staying stuck. The move and remove buttons of a ranking question now name the choice they act on, and a screen reader hears the new position after a move.
 

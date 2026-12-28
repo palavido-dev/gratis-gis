@@ -44,6 +44,8 @@ type Opts = {
   /** Area each person holds on the layers. */
   area?: Record<string, unknown>;
   sublayer?: Record<string, unknown>;
+  /** The collection's map is deleted or gone. */
+  mapGone?: boolean;
 };
 
 /** The write check's own dependencies, with everyone able to edit everything unless told otherwise. */
@@ -53,6 +55,7 @@ function deps(
   o: Opts = {},
 ) {
   const p = prisma(mapLayers, shares) as never as Record<string, unknown>;
+  if (o.mapGone) (p.item as { findFirst: jest.Mock }).findFirst.mockResolvedValue(null);
   return {
     prisma: p,
     items: {
@@ -202,6 +205,12 @@ describe('collectionLayerSummary', () => {
         cannotEdit: { owner: [A] },
       });
       expect(r.rows[0]).toMatchObject({ state: 'paused', pause: 'owner' });
+    });
+
+    it('pauses every layer, and says the map is the reason, when the map is deleted or cannot be opened', async () => {
+      const r = await summary([entry(A, true, 'owner')], { data: marked }, open, { mapGone: true });
+      expect(r.mapGone).toBe(true);
+      expect(r.rows[0]).toMatchObject({ state: 'paused', pause: 'map' });
     });
 
     it('pauses a layer when the person who set collecting can no longer edit it', async () => {

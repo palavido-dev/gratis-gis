@@ -32,6 +32,8 @@ function deps(opts: {
   setterCanEdit?: boolean;
   ownerScope?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
   ownerGone?: boolean;
+  /** The map is in the trash, is gone, or its owner cannot open it. */
+  mapState?: 'deleted' | 'missing' | 'unreadable';
   layerOrg?: string;
   mapKeys?: Array<string | undefined>;
   /** Replaces the map's layer entries. */
@@ -56,7 +58,10 @@ function deps(opts: {
   const layer = { id: LAYER, type: 'data_layer', tags: opts.tags ?? [], orgId: opts.layerOrg ?? ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] };
   return {
     items: {
-      get: jest.fn(async (who: AuthUser, id: string) => (id === DC ? dc : who.id === 'owner' ? layer : layer)),
+      get: jest.fn(async (who: AuthUser, id: string) => {
+        if (id === MAP && opts.mapState === 'unreadable') throw new ForbiddenException();
+        return id === DC ? dc : who.id === 'owner' ? layer : layer;
+      }),
       assertCanEditData: jest.fn(async (who: AuthUser) => {
         if (who.id === 'owner' && opts.ownerCanEdit === false) throw new ForbiddenException();
         if (who.id === 'setter' && opts.setterCanEdit === false) throw new ForbiddenException();
@@ -64,9 +69,9 @@ function deps(opts: {
     },
     prisma: {
       item: {
-        findFirst: jest.fn(async () => ({
+        findFirst: jest.fn(async (args?: { where?: { id?: string } }) => args?.where?.id === MAP && opts.mapState === 'missing' ? null : ({
           type: 'map',
-          deletedAt: null,
+          deletedAt: args?.where?.id === MAP && opts.mapState === 'deleted' ? new Date() : null,
           data: {
             layers: opts.mapLayers ?? (opts.mapKeys ?? ['sites']).map((k) => ({
               id: 'l',
@@ -334,6 +339,18 @@ describe('a collection that follows the map\'s marks', () => {
     const gone = marked([entry({ editableSetBy: 'nobody' })]);
     gone.principalFor.mockImplementation(async (id: string) => (id === 'owner' ? owner : null));
     await expect(run(gone, 'create')).resolves.toBeNull();
+  });
+
+  it('lends nothing while the map is deleted or gone', async () => {
+    for (const mapState of ['deleted', 'missing'] as const) {
+      const d = deps({ mapLayers: [entry()], mapState, data: { layerMarks: 'map', collectorMapLayers: undefined } });
+      await expect(run(d, 'create')).resolves.toBeNull();
+    }
+  });
+
+  it('refuses, and says why, while the map cannot be opened by the collection\'s owner', async () => {
+    const d = deps({ mapLayers: [entry()], mapState: 'unreadable', data: { layerMarks: 'map', collectorMapLayers: undefined } });
+    await expect(run(d, 'create')).rejects.toThrow(/map was deleted or its owner can no longer open it/);
   });
 
   it('closes when the owner can no longer edit the layer', async () => {
