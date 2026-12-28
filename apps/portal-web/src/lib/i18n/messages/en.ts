@@ -225,7 +225,7 @@ export const en = {
       orgName: { title: 'Organization name', desc: 'The name shown in headers, navigation and emails.' },
       timeZone: { title: 'Time zone', desc: 'Which day "today" means in filters, previews and the field apps.' },
       defaultBasemap: { title: 'Default basemap for new maps', desc: 'The basemap new maps start with.' },
-      embedSites: { title: 'Sites that may embed your apps', desc: 'Which websites may show your apps in a frame.' },
+      embedSites: { title: 'Sites your apps may embed', desc: 'Which websites the Embed widget may show inside your apps.' },
     },
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',
@@ -5369,7 +5369,7 @@ export const en = {
       'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
-    embedLoadFailed: 'The sites that may embed your apps could not be loaded.',
+    embedLoadFailed: 'The sites your apps may embed could not be loaded.',
     embedRetry: 'Try again',
     embedTitle:
       'Sites apps may embed',

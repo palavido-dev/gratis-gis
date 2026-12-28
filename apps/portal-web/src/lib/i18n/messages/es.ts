@@ -166,7 +166,7 @@ export const es: Partial<CatalogShape> = {
       orgName: { title: 'Nombre de la organización', desc: 'El nombre que se muestra en encabezados, navegación y correos.' },
       timeZone: { title: 'Zona horaria', desc: 'Qué día significa «hoy» en filtros, vistas previas y las apps de campo.' },
       defaultBasemap: { title: 'Mapa base predeterminado para mapas nuevos', desc: 'El mapa base con el que empiezan los mapas nuevos.' },
-      embedSites: { title: 'Sitios que pueden incrustar sus apps', desc: 'Qué sitios web pueden mostrar sus apps en un marco.' },
+      embedSites: { title: 'Sitios que tus apps pueden incrustar', desc: 'Qué sitios web puede mostrar el widget Incrustar dentro de tus apps.' },
     },
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',
@@ -5022,7 +5022,7 @@ export const es: Partial<CatalogShape> = {
       'Los registros DNS no son correctos. Corríjalos antes del {date} o esta dirección se liberará.',
     domainsErr:
       'Algo salió mal. Inténtelo de nuevo.',
-    embedLoadFailed: 'No se pudieron cargar los sitios que pueden incrustar sus apps.',
+    embedLoadFailed: 'No se pudieron cargar los sitios que tus apps pueden incrustar.',
     embedRetry: 'Reintentar',
     embedTitle:
       'Sitios que las apps pueden incrustar',

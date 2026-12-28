@@ -164,7 +164,7 @@ export const fr: Partial<CatalogShape> = {
       orgName: { title: 'Nom de l\'organisation', desc: 'Le nom affiché dans les en-têtes, la navigation et les e-mails.' },
       timeZone: { title: 'Fuseau horaire', desc: 'Quel jour signifie « aujourd\'hui » dans les filtres, les aperçus et les apps de terrain.' },
       defaultBasemap: { title: 'Fond de carte par défaut pour les nouvelles cartes', desc: 'Le fond de carte des nouvelles cartes.' },
-      embedSites: { title: 'Sites autorisés à intégrer vos apps', desc: 'Quels sites web peuvent afficher vos apps dans un cadre.' },
+      embedSites: { title: 'Sites que vos applications peuvent intégrer', desc: 'Les sites web que le widget Intégrer peut afficher dans vos applications.' },
     },
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',
@@ -5037,7 +5037,7 @@ export const fr: Partial<CatalogShape> = {
       'Les enregistrements DNS sont incorrects. Corrigez-les avant le {date}, sinon cette adresse sera libérée.',
     domainsErr:
       'Une erreur s\'est produite. Réessayez.',
-    embedLoadFailed: 'Les sites autorisés à intégrer vos apps n\'ont pas pu être chargés.',
+    embedLoadFailed: 'Les sites que vos applications peuvent intégrer n\'ont pas pu être chargés.',
     embedRetry: 'Réessayer',
     embedTitle:
       'Sites que les applications peuvent intégrer',

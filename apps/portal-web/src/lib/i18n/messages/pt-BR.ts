@@ -162,7 +162,7 @@ export const ptBR: Partial<CatalogShape> = {
       orgName: { title: 'Nome da organização', desc: 'O nome exibido em cabeçalhos, navegação e e-mails.' },
       timeZone: { title: 'Fuso horário', desc: 'Qual dia significa "hoje" em filtros, pré-visualizações e nos apps de campo.' },
       defaultBasemap: { title: 'Mapa base padrão para novos mapas', desc: 'O mapa base com que os novos mapas começam.' },
-      embedSites: { title: 'Sites que podem incorporar seus apps', desc: 'Quais sites podem exibir seus apps em um quadro.' },
+      embedSites: { title: 'Sites que seus apps podem incorporar', desc: 'Quais sites o widget Incorporar pode mostrar dentro dos seus apps.' },
     },
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
@@ -5025,7 +5025,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
-    embedLoadFailed: 'Não foi possível carregar os sites que podem incorporar seus apps.',
+    embedLoadFailed: 'Não foi possível carregar os sites que seus apps podem incorporar.',
     embedRetry: 'Tentar novamente',
     embedTitle:
       'Sites que os apps podem incorporar',
