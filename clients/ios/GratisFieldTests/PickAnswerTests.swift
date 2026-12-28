@@ -19,17 +19,20 @@ final class PickAnswerTests: XCTestCase {
     }
 
     func testTheNameIsTheFirstFilledTextOrNumberWithoutSystemKeys() {
-        let props = JSONValue.parse(#"{"_global_id":"x","a":"  ","b":null,"c":" Pump 4 ","d":9}"#)
+        let props = JSONValue.parse(#"{"_global_id":"x","a":"  ","b":null,"c":" Pump 4 ","d":"later"}"#)
         XCTAssertEqual(PickAnswer.label(props), "Pump 4")
         let long = JSONValue.parse(#"{"a":"\#(String(repeating: "x", count: 80))"}"#)
         XCTAssertEqual(PickAnswer.label(long)?.count, 60)
         XCTAssertNil(PickAnswer.label(JSONValue.parse(#"{"_a":"x"}"#)))
     }
 
-    func testShorterKeysComeFirstAsTheyDoInTheStoredJson() {
-        // The portal's stored JSON lists the shorter key first, so that is the name Android and the web show.
-        let props = JSONValue.parse(#"{"asset_name":"Long key","id":"Short key"}"#)
-        XCTAssertEqual(PickAnswer.label(props), "Short key")
+    func testAFieldCalledNameWinsAndOtherwiseTheLayersFieldOrderDecidesNotTheStoredKeyOrder() {
+        let props = JSONValue.parse(#"{"id":"A-1","asset_type":"Valve","name":"Main valve","d":"2026-01-01"}"#)
+        XCTAssertEqual(PickAnswer.label(props, order: ["asset_type", "id", "name"]), "Main valve")
+        let plain = JSONValue.parse(#"{"id":"A-1","asset_type":"Valve","n":7,"g":"123e4567-e89b-12d3-a456-426614174000"}"#)
+        XCTAssertEqual(PickAnswer.label(plain, order: ["asset_type", "id"]), "Valve")
+        XCTAssertEqual(PickAnswer.label(plain, order: ["id", "asset_type"]), "A-1")
+        XCTAssertNil(PickAnswer.label(JSONValue.parse(#"{"n":7,"ok":true}"#)))
     }
 
     func testTheListIsNearestFirstAndFeaturesWithoutAPlaceComeLast() {
@@ -56,9 +59,21 @@ final class PickAnswerTests: XCTestCase {
 
     func testThePortalsSearchAndPageAnswersBothBecomeCandidates() {
         let body = Data(#"{"results":[{"id":"a","properties":{"name":"Valve"},"point":[-80,35]}],"features":[{"id":"b","properties":{"name":"Hydrant"},"geometry":{"type":"Point","coordinates":[-80,36]}}]}"#.utf8)
-        let found = PickSource.parseOnline(body)
+        let found = PickSource.parseOnline(body, order: [])
         XCTAssertEqual(found.map(\.id), ["a", "b"])
         XCTAssertEqual(found.map(\.name), ["Valve", "Hydrant"])
         XCTAssertEqual(found[1].at?.lat, 36)
+    }
+
+    func testEverySharedNameCaseGivesTheSameNameAsTheWebAndAndroid() throws {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { url.deleteLastPathComponent() }
+        let text = try String(contentsOf: url.appendingPathComponent("fixtures/feature-name-cases.json"), encoding: .utf8)
+        guard case .array(let cases)? = JSONValue.parse(text)?["cases"] else { return XCTFail("no cases") }
+        XCTAssertGreaterThan(cases.count, 10)
+        for c in cases {
+            let fields = PickAnswer.fieldNames(c["fields"])
+            XCTAssertEqual(PickAnswer.label(c["properties"], order: fields), c["expected"]?.stringValue, c["why"]?.stringValue ?? "")
+        }
     }
 }

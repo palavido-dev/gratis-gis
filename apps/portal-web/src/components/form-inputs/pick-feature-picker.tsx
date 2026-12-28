@@ -141,7 +141,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as { features?: Array<{ id?: string; properties?: Record<string, unknown> }> };
         const names = new Map<string, string>();
-        for (const f of body.features ?? []) if (f.id) names.set(f.id, featureLabel(f.properties) ?? labels.unnamed);
+        for (const f of body.features ?? []) if (f.id) names.set(f.id, featureLabel(f.properties, layer.fields) ?? labels.unnamed);
         setCandidates(ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id)!, point: null })));
       } catch {
         setCandidates(ids.map((id) => ({ id, name: labels.unnamed, point: null })));
@@ -170,7 +170,17 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
         if (!res.ok) return setName(null);
         const body = (await res.json()) as { features?: Array<{ properties?: Record<string, unknown> }> };
         const found = body.features?.[0];
-        setName(found ? (featureLabel(found.properties) ?? labels.unnamed) : null);
+        // The field order of the layer the saved answer points to (the question's own source may have been changed since).
+        let order = nameItem === sourceItemId && nameKey === layer?.key ? (layer?.fields ?? []) : [];
+        if (found && order.length === 0) {
+          try {
+            const itemRes = await fetch(`/api/portal/items/${encodeURIComponent(nameItem)}`, { signal: controller.signal });
+            if (itemRes.ok) order = sourceLayerOf(await itemRes.json(), nameKey)?.fields ?? [];
+          } catch (e) {
+            if ((e as Error)?.name === 'AbortError') throw e;
+          }
+        }
+        setName(found ? (featureLabel(found.properties, order) ?? labels.unnamed) : null);
       } catch (e) {
         if ((e as Error)?.name !== 'AbortError') setName(null);
       }
@@ -202,8 +212,8 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
               results?: Array<{ id: string; properties?: Record<string, unknown>; point?: [number, number] | null }>;
             };
             const out: Hit[] = [];
-            for (const f of body.results ?? []) out.push({ id: f.id, name: featureLabel(f.properties) ?? labels.unnamed, point: f.point ?? null });
-            for (const f of body.features ?? []) if (f.id) out.push({ id: f.id, name: featureLabel(f.properties) ?? labels.unnamed, point: null });
+            for (const f of body.results ?? []) out.push({ id: f.id, name: featureLabel(f.properties, layer.fields) ?? labels.unnamed, point: f.point ?? null });
+            for (const f of body.features ?? []) if (f.id) out.push({ id: f.id, name: featureLabel(f.properties, layer.fields) ?? labels.unnamed, point: null });
             setHits(out);
           } catch (e) {
             if ((e as Error)?.name === 'AbortError') return;

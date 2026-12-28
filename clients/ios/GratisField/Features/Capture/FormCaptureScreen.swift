@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
+/// What the up-front pick check depends on: the answers (which questions show, which are required) and the signal.
+private struct PickMissingKey: Equatable {
+    let snapshot: JSONObject
+    let online: Bool
+}
+
 /// A placed feature's form on screen: the form itself, the form-change warning, and the keep-or-discard choice.
 /// Back keeps the draft (it is written as the person types); Discard throws the record away after asking.
 struct FormCaptureScreen: View {
@@ -20,22 +26,35 @@ struct FormCaptureScreen: View {
     @State private var pickingKey: String?
     /// The path or area question whose map is open.
     @State private var drawingKey: String?
+    /// The required picks whose layer is neither on this phone nor reachable now.
+    @State private var pickMissing: [String] = []
+    @StateObject private var net = ConnectivityMonitor()
     /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
     @State private var finished = false
+
+    /// A sublayer of a data layer item: the one named, else the first drawn one (as the web picks it).
+    private static func sublayer(_ client: PortalClient, _ itemId: String, _ wanted: String?) async -> JSONValue? {
+        guard let item = try? await client.getItem(id: itemId) else { return nil }
+        let subs = item.data?["layers"]?.arrayValue ?? []
+        if let wanted, !wanted.isEmpty { return subs.first { $0["id"]?.stringValue == wanted } }
+        return subs.first { $0["geometryType"]?.stringValue != nil } ?? subs.first
+    }
 
     /// Where this form's pick-a-feature questions find their features: the phone's copy for the collection, else the portal.
     private func pickSource() -> PickSource {
         var source = PickSource(db: app.database, collectionId: model.setup.collection.id)
         if let client = app.client {
-            source.live = { itemId, wanted, query in
-                guard let item = try? await client.getItem(id: itemId) else { return nil }
-                let subs = item.data?["layers"]?.arrayValue ?? []
-                let key = wanted ?? (subs.first { $0["geometryType"]?.stringValue != nil } ?? subs.first)?["id"]?.stringValue
-                guard let key, let body = try? await client.searchLayerFeatures(dataLayerId: itemId, layerKey: key, query: query, limit: PickAnswer.listLimit) else { return nil }
-                return PickSource.LiveAnswer(layerKey: key, body: body)
+            source.live = { itemId, wanted, query, bbox in
+                guard let sub = await Self.sublayer(client, itemId, wanted), let key = sub["id"]?.stringValue,
+                      let body = try? await client.searchLayerFeatures(dataLayerId: itemId, layerKey: key, query: query, limit: PickAnswer.listLimit, bbox: bbox) else { return nil }
+                return PickSource.LiveAnswer(layerKey: key, order: PickAnswer.fieldNames(sub["fields"]), body: body)
             }
             let collectionId = model.setup.collection.id
-            source.liveOne = { itemId, key, id in try? await client.featuresByEntity(dataLayerId: itemId, layerKey: key, collectionId: collectionId, globalId: id) }
+            source.liveOne = { itemId, key, id in
+                guard let body = try? await client.featuresByEntity(dataLayerId: itemId, layerKey: key, collectionId: collectionId, globalId: id) else { return nil }
+                let sub = await Self.sublayer(client, itemId, key)
+                return (body, PickAnswer.fieldNames(sub?["fields"]))
+            }
         }
         return source
     }
@@ -83,6 +102,7 @@ struct FormCaptureScreen: View {
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
                     }, pickOnMap: { key in pickingKey = key }, drawShape: { key in drawingKey = key },
+                       pickMissing: pickMissing,
                        describePick: { answer in
                            guard let pick = PickAnswer.read(answer) else { return nil }
                            return await pickSource().name(of: pick, online: true)
@@ -117,6 +137,16 @@ struct FormCaptureScreen: View {
                                             onPick: { at in model.pickedOnMap(key, lat: at.lat, lng: at.lon); pickingKey = nil },
                                             onCancel: { pickingKey = nil }))
             }
+        }
+        // A required pick whose layer is not here and cannot be reached is said up front, before anything is filled in.
+        .task(id: PickMissingKey(snapshot: model.controller.snapshot.response, online: net.online)) {
+            let source = pickSource()
+            var missing: [String] = []
+            for need in WebOnlyQuestions.requiredPicks(model.controller.model, model.controller.snapshot) {
+                guard let itemId = need.itemId else { missing.append(need.label); continue }
+                if !(await source.reachable(itemId: itemId, layerKey: need.layerKey, online: net.online)) { missing.append(need.label) }
+            }
+            pickMissing = missing
         }
         // A map to draw a path or area on: opens on the answer, the kept drawing, or the receiver's fix.
         // Leaving the map ends a walk (the points stay); the phone locking or another app opening does not.

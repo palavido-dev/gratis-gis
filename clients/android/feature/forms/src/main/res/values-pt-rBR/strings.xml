@@ -183,6 +183,7 @@
     <string name="form_pick_choose">Escolher um item</string>
     <string name="form_pick_change">Escolher outro item</string>
     <string name="form_pick_gone">Item (não disponível)</string>
+    <string name="form_pick_missing">%1$s precisa de uma camada que não está neste telefone. Conecte-se à internet ou baixe a coleção de novo antes de preencher.</string>
     <string name="form_buffer_draw">Colocar a área</string>
     <string name="form_buffer_change">Alterar a área</string>
 </resources>

@@ -183,6 +183,7 @@
     <string name="form_pick_choose">Objekt wählen</string>
     <string name="form_pick_change">Anderes Objekt wählen</string>
     <string name="form_pick_gone">Objekt (nicht verfügbar)</string>
+    <string name="form_pick_missing">%1$s braucht eine Ebene, die nicht auf diesem Telefon ist. Verbinden Sie sich mit dem Internet oder laden Sie die Sammlung erneut herunter, bevor Sie das ausfüllen.</string>
     <string name="form_buffer_draw">Bereich setzen</string>
     <string name="form_buffer_change">Bereich ändern</string>
 </resources>

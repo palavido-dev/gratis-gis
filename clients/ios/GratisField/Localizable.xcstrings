@@ -19499,6 +19499,41 @@
         }
       }
     },
+    "form_pick_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ needs a layer that is not on this phone. Connect to the internet or download the collection again before you fill this in."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ a besoin d'une couche qui n'est pas sur ce téléphone. Connectez-vous à internet ou téléchargez de nouveau la collection avant de la remplir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ necesita una capa que no está en este teléfono. Conéctese a internet o descargue la colección de nuevo antes de rellenarla."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ braucht eine Ebene, die nicht auf diesem Telefon ist. Verbinden Sie sich mit dem Internet oder laden Sie die Sammlung erneut herunter, bevor Sie das ausfüllen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ precisa de uma camada que não está neste telefone. Conecte-se à internet ou baixe a coleção de novo antes de preencher."
+          }
+        }
+      }
+    },
     "form_pick_none": {
       "extractionState": "manual",
       "localizations": {

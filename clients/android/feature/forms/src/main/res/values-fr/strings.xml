@@ -183,6 +183,7 @@
     <string name="form_pick_choose">Choisir un élément</string>
     <string name="form_pick_change">Choisir un autre élément</string>
     <string name="form_pick_gone">Élément (non disponible)</string>
+    <string name="form_pick_missing">%1$s a besoin d\'une couche qui n\'est pas sur ce téléphone. Connectez-vous à internet ou téléchargez de nouveau la collection avant de la remplir.</string>
     <string name="form_buffer_draw">Placer la zone</string>
     <string name="form_buffer_change">Modifier la zone</string>
 </resources>

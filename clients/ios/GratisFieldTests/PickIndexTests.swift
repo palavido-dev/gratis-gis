@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+final class PickIndexTests: XCTestCase {
+    /// A parcel: a small square with a long ring (so its text is long, as a real polygon's is), a name, a number and a note.
+    private func parcel(_ i: Int, lat: Double, lon: Double, note: String = "") -> (String, String) {
+        let ring = (0...40).map { "[\(lon + Double($0) * 0.00001),\(lat + Double($0) * 0.00001)]" }.joined(separator: ",")
+        return ("id-\(i)", #"{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[\#(ring)]]},"properties":{"parcel_no":"\#(i)","name":"Parcel \#(i)","note":"\#(note)"}}"#)
+    }
+
+    func testALayerOfFiftyThousandFeaturesIsSearchedAndRankedFromTheIndexAlone() {
+        var index = PickIndex()
+        let order = ["parcel_no", "name", "note"]
+        let started = Date()
+        for i in 0..<50_000 {
+            let p = parcel(i, lat: 35.0 + Double(i / 250) * 0.001, lon: -80.0 + Double(i % 250) * 0.001, note: i == 31_234 ? "needs paint" : "")
+            index.add(id: p.0, featureText: p.1, order: order)
+        }
+        let builtSeconds = Date().timeIntervalSince(started)
+        XCTAssertEqual(index.count, 50_000)
+
+        let near = LatLon(lat: 35.0, lon: -80.0)
+        let first = index.query("", near: near)
+        XCTAssertEqual(first.count, PickAnswer.listLimit)
+        XCTAssertEqual(first.first?.name, "Parcel 0")
+        // A value deep in the layer is found, and only it.
+        XCTAssertEqual(index.query("paint", near: near).map(\.id), ["id-31234"])
+        // The digits of the coordinates do not match: only names and values do.
+        XCTAssertEqual(index.query("0.00001", near: nil).count, 0)
+        XCTAssertTrue(index.query("parcel 4999", near: nil).map(\.id).contains("id-4999"))
+
+        let t = Date()
+        for _ in 0..<20 { _ = index.query("parcel 1", near: near) }
+        let each = Date().timeIntervalSince(t) / 20
+        XCTAssertLessThan(each, 0.5, "a search took \(each) s")
+        XCTAssertLessThan(builtSeconds, 120, "building took \(builtSeconds) s")
+    }
+
+    func testWithoutAFixTheListIsByNameAndAFeatureWithNoPlaceComesLastWithAFix() {
+        var index = PickIndex()
+        index.add(id: "b", featureText: #"{"type":"Feature","geometry":null,"properties":{"name":"Bravo"}}"#, order: ["name"])
+        index.add(id: "a", featureText: #"{"type":"Feature","geometry":{"type":"Point","coordinates":[-80,36]},"properties":{"name":"Alpha"}}"#, order: ["name"])
+        index.add(id: "c", featureText: #"{"type":"Feature","geometry":{"type":"Point","coordinates":[-80,35.001]},"properties":{"name":"Charlie"}}"#, order: ["name"])
+        XCTAssertEqual(index.query("", near: nil).map(\.name), ["Alpha", "Bravo", "Charlie"])
+        XCTAssertEqual(index.query("", near: LatLon(lat: 35, lon: -80)).map(\.name), ["Charlie", "Alpha", "Bravo"])
+    }
+}

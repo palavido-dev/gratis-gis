@@ -448,50 +448,74 @@ class MapRepository(
     return out
   }
 
-  /** The rows of a layer kept on this phone for a collection: each feature's id and its GeoJSON text. */
-  data class PickRows(val layerKey: String, val rows: List<Pair<String, String>>)
+  /** A layer kept on this phone for a collection: its key, field order and a signature that changes when its rows change. */
+  data class PickLayer(val layerKey: String, val order: List<String>, val count: Int, val newest: String?, val bytes: Long)
 
   /** What the portal answered for a search of a layer that is not kept on this phone. */
-  data class PickOnline(val layerKey: String, val body: String)
+  data class PickOnline(val layerKey: String, val order: List<String>, val body: String)
 
   /**
-   * The layer [dataLayerId] of [collectionId] as this phone keeps it, narrowed to the rows whose text holds [like] (a LIKE
-   * pattern already made literal), or null when the collection does not keep that layer. [wantedKey] names the sublayer;
-   * empty takes the first one kept. The phone only holds what the signed-in person was allowed to read.
+   * The layer [dataLayerId] of [collectionId] as this phone keeps it, or null when the collection does not keep it (or keeps
+   * no rows of it). [wantedKey] names the sublayer; empty takes the first one kept. The phone only holds what the signed-in
+   * person was allowed to read.
    */
-  suspend fun pickRows(collectionId: String, dataLayerId: String, wantedKey: String?, like: String?): PickRows? = withContext(Dispatchers.IO) {
+  suspend fun pickLayer(collectionId: String, dataLayerId: String, wantedKey: String?): PickLayer? = withContext(Dispatchers.IO) {
     val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == dataLayerId }
     val layer = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull() else layers.firstOrNull { it.layerKey == wantedKey }) ?: return@withContext null
-    val rows = if (like.isNullOrBlank()) db.features().forLayer(collectionId, dataLayerId, layer.layerKey)
-    else db.features().forLayerMentioning(collectionId, dataLayerId, layer.layerKey, like)
-    PickRows(layer.layerKey, rows.map { it.globalId to it.featureJson })
+    val sig = db.features().signature(collectionId, dataLayerId, layer.layerKey)
+    PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), sig.n, sig.newest, sig.bytes ?: 0L)
   }
 
-  /** One kept feature's GeoJSON text, or null when this phone does not hold it. */
-  suspend fun pickRow(collectionId: String, dataLayerId: String, layerKey: String, featureId: String): String? = withContext(Dispatchers.IO) {
-    db.features().get(collectionId, dataLayerId, layerKey, featureId)?.featureJson
+  /** The next [limit] features of a kept layer after [after] (feature id and GeoJSON text), in id order. */
+  suspend fun pickPage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int): List<Pair<String, String>> =
+    withContext(Dispatchers.IO) {
+      db.features().page(collectionId, dataLayerId, layerKey, after, limit).map { it.globalId to it.featureJson }
+    }
+
+  /** One kept feature's GeoJSON text and its layer's field order, or null when this phone does not hold it. */
+  suspend fun pickRow(collectionId: String, dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
+    val row = db.features().get(collectionId, dataLayerId, layerKey, featureId) ?: return@withContext null
+    val layer = db.layers().forCollection(collectionId).firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
+    row.featureJson to fieldNames(layer?.fieldsJson)
   }
 
   /**
    * Searches the layer on the portal, with the person's own access: the response body of its search (`results`) for
-   * [query], or of its first page (`features`) with no query. Null with no signal, no sign-in, or when the portal refused.
+   * [query], or of its first page (`features`) with no query, with the layer's field order. Null with no signal, no
+   * sign-in, or when the portal refused.
    */
-  suspend fun pickOnline(dataLayerId: String, wantedKey: String?, query: String): PickOnline? = withContext(Dispatchers.IO) {
+  suspend fun pickOnline(dataLayerId: String, wantedKey: String?, query: String, bbox: String? = null): PickOnline? = withContext(Dispatchers.IO) {
     val client = portal() ?: return@withContext null
     withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
       runCatching {
-        val key = wantedKey?.takeIf { it.isNotEmpty() }
-          ?: OnlineLayers.sublayers(dataLayerId, client.getItem(dataLayerId).data).firstOrNull()?.layerKey
-          ?: return@runCatching null
-        PickOnline(key, client.searchLayerFeatures(dataLayerId, key, query, 50))
+        val sub = onlineSublayer(client, dataLayerId, wantedKey) ?: return@runCatching null
+        PickOnline(sub.first, sub.second, client.searchLayerFeatures(dataLayerId, sub.first, query, 50, bbox))
       }.getOrNull()
     }
   }
 
-  /** One feature's GeoJSON text from the portal, or null when it answers no (gone, not allowed) or cannot be reached. */
-  suspend fun pickRowOnline(dataLayerId: String, layerKey: String, featureId: String): String? = withContext(Dispatchers.IO) {
+  /** A sublayer's key and field order from its item: the one named, else the first drawn one (as the web picks it). */
+  private suspend fun onlineSublayer(client: PortalClient, dataLayerId: String, wantedKey: String?): Pair<String, List<String>>? {
+    val layers = (client.getItem(dataLayerId).data?.get("layers") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val pick = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull { it["geometryType"] is JsonPrimitive } ?: layers.firstOrNull()
+      else layers.firstOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == wantedKey }) ?: return null
+    val key = (pick["id"] as? JsonPrimitive)?.contentOrNull ?: return null
+    return key to fieldNames(pick["fields"]?.toString())
+  }
+
+  private fun fieldNames(fieldsJson: String?): List<String> =
+    ((fieldsJson?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }) as? JsonArray).orEmpty()
+      .mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }
+
+  /** One feature's GeoJSON text from the portal and its layer's field order, or null when it answers no (gone, not allowed) or cannot be reached. */
+  suspend fun pickRowOnline(dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
     val client = portal() ?: return@withContext null
-    withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) { runCatching { client.getFeaturesByEntityChecked(dataLayerId, layerKey, featureId) }.getOrNull() }
+    withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
+      runCatching {
+        val body = client.getFeaturesByEntityChecked(dataLayerId, layerKey, featureId)
+        body to (onlineSublayer(client, dataLayerId, layerKey)?.second ?: emptyList())
+      }.getOrNull()
+    }
   }
 
   companion object {

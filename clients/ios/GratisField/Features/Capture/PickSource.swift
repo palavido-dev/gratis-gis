@@ -8,12 +8,14 @@ struct PickSource {
     let db: FieldDatabase
     let collectionId: String
     /// Asks the portal, or nil with no sign-in: the search answer for a layer (`layerKey` nil takes the first sublayer).
-    var live: ((_ itemId: String, _ layerKey: String?, _ query: String) async -> LiveAnswer?)?
+    var live: ((_ itemId: String, _ layerKey: String?, _ query: String, _ bbox: String?) async -> LiveAnswer?)?
     /// One feature as the portal has it (a GeoJSON collection), or nil when it answers no or cannot be reached.
-    var liveOne: ((_ itemId: String, _ layerKey: String, _ featureId: String) async -> Data?)?
+    var liveOne: ((_ itemId: String, _ layerKey: String, _ featureId: String) async -> (body: Data, order: [String])?)?
 
     struct LiveAnswer {
         var layerKey: String
+        /// The layer's field names in its own order, which decide a feature's name.
+        var order: [String]
         var body: Data
     }
 
@@ -29,36 +31,57 @@ struct PickSource {
         let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
         let layer = (wanted ?? "").isEmpty ? layers.first : layers.first { $0.layerKey == wanted }
         if let layer {
-            let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let rows = q.isEmpty ? ((try? await db.features(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey)) ?? [])
-                : ((try? await db.features(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, mentioning: q, orGlobalIds: [])) ?? [])
-            let all = rows.compactMap { Self.localCandidate($0.globalId, $0.featureJson) }
-            return .found(layerKey: layer.layerKey, items: PickAnswer.rank(all, query: query, near: near), kept: true)
+            let order = PickAnswer.fieldNames(json: layer.fieldsJson)
+            let index = await PickIndexCache.shared.index(db: db, collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, order: order)
+            if index.count > 0 { return .found(layerKey: layer.layerKey, items: index.query(query, near: near), kept: true) }
         }
-        guard online, let live, let answer = await live(itemId, wanted, query) else { return .notAvailable }
-        return .found(layerKey: answer.layerKey, items: PickAnswer.rank(Self.parseOnline(answer.body), query: "", near: near), kept: false)
+        guard online, let live else { return .notAvailable }
+        // A first list (no search typed) asks for the features around the person, so it can be nearest first; if there are
+        // none there, the layer's first page is used instead.
+        let around = query.trimmingCharacters(in: .whitespaces).isEmpty ? near.map(Self.aroundBox) : nil
+        var found: LiveAnswer?
+        if let around, let a = await live(itemId, wanted, query, around), !Self.parseOnline(a.body, order: a.order).isEmpty { found = a }
+        if found == nil { found = await live(itemId, wanted, query, nil) }
+        guard let answer = found else { return .notAvailable }
+        return .found(layerKey: answer.layerKey, items: PickAnswer.rank(Self.parseOnline(answer.body, order: answer.order), query: "", near: near), kept: false)
+    }
+
+    /// `west,south,east,north` about 20 km across, around `near`.
+    static func aroundBox(_ near: LatLon) -> String {
+        let d = 0.1
+        return "\(near.lon - d),\(near.lat - d),\(near.lon + d),\(near.lat + d)"
+    }
+
+    /// Whether a layer's features can be offered now: kept on this phone with rows, or the portal can be asked.
+    func reachable(itemId: String, layerKey wanted: String?, online: Bool) async -> Bool {
+        if online { return true }
+        let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
+        guard let layer = (wanted ?? "").isEmpty ? layers.first : layers.first(where: { $0.layerKey == wanted }) else { return false }
+        return ((try? await db.featureSignature(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey))?.count ?? 0) > 0
     }
 
     /// The name of the feature a stored answer points to, or nil when this person cannot read it (or it is gone).
     func name(of pick: PickAnswer.Pick, online: Bool) async -> String? {
         if pick.unavailable || pick.itemId.isEmpty || pick.layerKey.isEmpty { return nil }
         if let row = try? await db.feature(collectionId: collectionId, dataLayerId: pick.itemId, layerKey: pick.layerKey, globalId: pick.featureId) {
-            return Self.localCandidate(pick.featureId, row.featureJson)?.name
+            let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+            let order = PickAnswer.fieldNames(json: layers.first { $0.dataLayerId == pick.itemId && $0.layerKey == pick.layerKey }?.fieldsJson)
+            return Self.localCandidate(pick.featureId, row.featureJson, order)?.name
         }
-        guard online, let liveOne, let body = await liveOne(pick.itemId, pick.layerKey, pick.featureId),
-              let text = String(data: body, encoding: .utf8), let root = JSONValue.parse(text),
+        guard online, let liveOne, let one = await liveOne(pick.itemId, pick.layerKey, pick.featureId),
+              let text = String(data: one.body, encoding: .utf8), let root = JSONValue.parse(text),
               case .array(let features)? = root["features"], let first = features.first else { return nil }
-        return PickAnswer.label(first["properties"])
+        return PickAnswer.label(first["properties"], order: one.order)
     }
 
-    static func localCandidate(_ id: String, _ featureText: String) -> PickAnswer.Candidate? {
+    static func localCandidate(_ id: String, _ featureText: String, _ order: [String]) -> PickAnswer.Candidate? {
         guard let feature = JSONValue.parse(featureText), case .object = feature else { return nil }
         let props = feature["properties"]
-        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: haystack(props))
+        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: haystack(props))
     }
 
     /// What the portal answered: a search's `results` (with places) or a page's `features` (without).
-    static func parseOnline(_ body: Data) -> [PickAnswer.Candidate] {
+    static func parseOnline(_ body: Data, order: [String]) -> [PickAnswer.Candidate] {
         guard let text = String(data: body, encoding: .utf8), let root = JSONValue.parse(text) else { return [] }
         var out: [PickAnswer.Candidate] = []
         if case .array(let results)? = root["results"] {
@@ -66,14 +89,14 @@ struct PickSource {
                 guard let id = row["id"]?.stringValue else { continue }
                 var at: LatLon?
                 if case .array(let p)? = row["point"], p.count >= 2, case .number(let lon) = p[0], case .number(let lat) = p[1] { at = LatLon(lat: lat, lon: lon) }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"]) ?? "", at: at, haystack: haystack(row["properties"])))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"], order: order) ?? "", at: at, haystack: haystack(row["properties"])))
             }
         }
         if case .array(let features)? = root["features"] {
             for row in features {
                 let props = row["properties"]
                 guard let id = row["id"]?.stringValue ?? props?["_global_id"]?.stringValue else { continue }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: haystack(props)))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: haystack(props)))
             }
         }
         return out

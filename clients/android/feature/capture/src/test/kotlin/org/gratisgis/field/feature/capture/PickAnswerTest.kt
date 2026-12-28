@@ -9,6 +9,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 class PickAnswerTest {
   private val here = LatLon(35.0, -80.0)
@@ -30,11 +35,21 @@ class PickAnswerTest {
 
   @Test
   fun theNameIsTheFirstFilledTextOrNumberWithoutSystemKeys() {
-    val p = Json.parseToJsonElement("""{"_global_id":"x","a":"  ","b":null,"c":" Pump 4 ","d":9}""").jsonObject
+    val p = Json.parseToJsonElement("""{"_global_id":"x","a":"  ","b":null,"c":" Pump 4 ","d":"later"}""").jsonObject
     assertEquals("Pump 4", PickAnswer.label(p))
     val long = Json.parseToJsonElement("""{"a":"${"x".repeat(80)}"}""").jsonObject
     assertEquals(60, PickAnswer.label(long)!!.length)
     assertNull(PickAnswer.label(Json.parseToJsonElement("""{"_a":"x"}""").jsonObject))
+  }
+
+  @Test
+  fun aFieldCalledNameWinsAndOtherwiseTheLayersFieldOrderDecidesNotTheStoredKeyOrder() {
+    val props = Json.parseToJsonElement("""{"id":"A-1","asset_type":"Valve","name":"Main valve","d":"2026-01-01"}""").jsonObject
+    assertEquals("Main valve", PickAnswer.label(props, listOf("asset_type", "id", "name")))
+    val plain = Json.parseToJsonElement("""{"id":"A-1","asset_type":"Valve","n":7,"g":"123e4567-e89b-12d3-a456-426614174000"}""").jsonObject
+    assertEquals("Valve", PickAnswer.label(plain, listOf("asset_type", "id")))
+    assertEquals("A-1", PickAnswer.label(plain, listOf("id", "asset_type")))
+    assertNull(PickAnswer.label(Json.parseToJsonElement("""{"n":7,"ok":true}""").jsonObject))
   }
 
   @Test
@@ -64,8 +79,20 @@ class PickAnswerTest {
   }
 
   @Test
-  fun likeWildcardsInASearchAreLiteral() {
-    assertEquals("50\\% off\\_x", PickAnswer.likeText(" 50% off_x "))
-    assertFalse(PickAnswer.likeText("a").contains("%"))
+  fun everySharedNameCaseGivesTheSameNameAsTheWebAndTheOtherPhone() {
+    var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+    var file: File? = null
+    while (dir != null && file == null) {
+      File(dir, "fixtures/feature-name-cases.json").takeIf { it.exists() }?.let { file = it }
+      dir = dir.parentFile
+    }
+    val cases = Json.parseToJsonElement(file!!.readText()).jsonObject["cases"] as JsonArray
+    assertTrue(cases.size > 10)
+    for (c in cases) {
+      val o = c.jsonObject
+      val fields = (o["fields"] as JsonArray).map { (it as JsonPrimitive).content }
+      val expected = (o["expected"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+      assertEquals(o["why"].toString(), expected, PickAnswer.label(o["properties"]!!.jsonObject, fields))
+    }
   }
 }

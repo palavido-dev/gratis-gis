@@ -553,6 +553,27 @@ final class FieldDatabase {
         }
     }
 
+    /// What a layer's rows add up to (count, newest cache time, size in bytes): it changes when a row is added, removed or
+    /// rewritten. Android `signature`.
+    func featureSignature(collectionId: String, dataLayerId: String, layerKey: String) async throws -> (count: Int, newest: String?, bytes: Int64) {
+        try await queue.read { db in
+            let row = try Row.fetchOne(db, sql: "SELECT COUNT(*) AS n, MAX(cachedAt) AS newest, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
+                                       arguments: [collectionId, dataLayerId, layerKey])
+            let n: Int = row?["n"] ?? 0
+            let newest: String? = row?["newest"]
+            let bytes: Int64 = row?["bytes"] ?? 0
+            return (n, newest, bytes)
+        }
+    }
+
+    /// The next `limit` rows of a layer after `after`, in id order, for reading a big layer a page at a time. Android `page`.
+    func featurePage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.fetchAll(db, sql: "SELECT * FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId > ? ORDER BY globalId LIMIT ?",
+                                       arguments: [collectionId, dataLayerId, layerKey, after, limit])
+        }
+    }
+
     /// The cached features of one sublayer whose stored JSON mentions `needle` (a plain text match done in SQL, case
     /// insensitive for ASCII), plus the ones named in `globalIds`. Android `forLayerMentioning`.
     func features(collectionId: String, dataLayerId: String, layerKey: String, mentioning needle: String,

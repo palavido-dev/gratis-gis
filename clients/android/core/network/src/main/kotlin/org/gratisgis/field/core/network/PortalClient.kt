@@ -549,10 +549,16 @@ class PortalClient(
    * features the caller's own scope lets them read. A search answers `results` (with `id`, `properties`, `point`); a page
    * answers `features` (with `id`, `properties`; no places).
    */
-  suspend fun searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int): String {
+  suspend fun searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int, bbox: String? = null): String {
     val base = "items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}"
     return if (query.isBlank()) {
-      http.get("$base/features-page") { parameter("limit", limit) }.bodyAsText()
+      http.get("$base/features-page") {
+        parameter("limit", limit)
+        // A page carries no places unless asked: one point each is enough to say which is nearest.
+        parameter("geometry", "centroid")
+        // Only the features around the person, so a first list can be nearest first.
+        if (bbox != null) parameter("bbox", bbox)
+      }.bodyAsText()
     } else {
       http.get("$base/features-search") {
         parameter("q", query.trim())

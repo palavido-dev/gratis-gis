@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -140,9 +141,12 @@ fun FormCaptureScreen(
       onLeave = viewModel::leaveWithoutSaving,
     )
   }
+  val isOnline by viewModel.online.collectAsStateWithLifecycle()
+  val pickMissing by produceState(emptyList<String>(), s.model, s.snapshot, isOnline) { value = viewModel.pickMissing(s.model, s.snapshot) }
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
+      pickMissing = pickMissing,
       model = s.model,
       snapshot = s.snapshot,
       callbacks = FormCallbacks(

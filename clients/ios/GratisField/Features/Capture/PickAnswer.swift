@@ -6,8 +6,6 @@ import Foundation
 /// reader cannot see, or one that was deleted, reads as not available. The same answer and naming rule as the web form and
 /// Android's `PickAnswer`.
 enum PickAnswer {
-    private static let maxLabel = 60
-
     /// The most features the list shows at once.
     static let listLimit = 50
 
@@ -32,23 +30,36 @@ enum PickAnswer {
         .object(["itemId": .string(itemId), "layerKey": .string(layerKey), "featureId": .string(featureId)])
     }
 
-    /// A short name for a feature: its first filled text or number attribute (system keys that start with _ are skipped).
-    /// The portal writes properties as stored JSON, which orders keys shortest first, then by their bytes. Android reads them
-    /// in the order written; a Swift dictionary has no order, so the same order is rebuilt here and both phones pick the same name.
-    static func label(_ properties: JSONValue?) -> String? {
+    private static let nameKeys: Set<String> = ["name", "title", "label", "site_name", "sitename"]
+
+    /// The field names of a layer, in the layer's own order: from its stored `FeatureField[]` text or the item's list.
+    static func fieldNames(_ fields: JSONValue?) -> [String] {
+        guard case .array(let a)? = fields else { return [] }
+        return a.compactMap { $0["name"]?.stringValue }
+    }
+
+    static func fieldNames(json: String?) -> [String] { fieldNames(json.flatMap { JSONValue.parse($0) }) }
+
+    /// The name of a feature, the same on the web and both phones: the first of the layer's fields called name, title,
+    /// label, site_name or sitename that holds text, else the first field in the layer's own order that does (`order`; any
+    /// other value follows by name). Only text names a feature: numbers, yes/no, system keys (leading _), GUIDs and dates
+    /// do not. More than 60 characters are cut to 57 and "...".
+    static func label(_ properties: JSONValue?, order: [String] = []) -> String? {
         guard case .object(let props)? = properties else { return nil }
-        for key in props.keys.sorted(by: { $0.utf8.count != $1.utf8.count ? $0.utf8.count < $1.utf8.count : $0.utf8.lexicographicallyPrecedes($1.utf8) }) where !key.hasPrefix("_") {
-            let text: String
-            switch props[key] {
-            case .string(let s)?: text = s
-            case .number(let n)?: text = n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n)
-            default: continue
-            }
-            let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.isEmpty { continue }
-            return s.count > maxLabel ? String(s.prefix(maxLabel - 1)) + "\u{2026}" : s
+        func usable(_ v: JSONValue?) -> String? {
+            guard case .string(let raw)? = v else { return nil }
+            let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.isEmpty || isUuid(s) || RelatedRows.isDateShaped(s) { return nil }
+            return s.count > 60 ? String(s.prefix(57)) + "..." : s
         }
+        let keys = order + props.keys.filter { !order.contains($0) }.sorted()
+        for k in keys where nameKeys.contains(k.lowercased()) { if let t = usable(props[k]) { return t } }
+        for k in keys where !k.hasPrefix("_") { if let t = usable(props[k]) { return t } }
         return nil
+    }
+
+    private static func isUuid(_ s: String) -> Bool {
+        s.range(of: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", options: .regularExpression) != nil
     }
 
     /// One feature offered in the list. `at` is a representative point, when the feature has a place.

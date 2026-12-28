@@ -27,6 +27,44 @@ enum WebOnlyQuestions {
         return out
     }
 
+    /// A pick-a-feature question that is showing and required: where its features come from.
+    struct PickNeed: Equatable {
+        var label: String
+        var itemId: String?
+        var layerKey: String?
+    }
+
+    /// The required pick-a-feature questions showing now (the screen says up front when one has no layer to choose from).
+    static func requiredPicks(_ model: FormModel, _ snapshot: FormSnapshot) -> [PickNeed] {
+        var out: [PickNeed] = []
+        func walkPicks(_ qs: [FormQuestion], prefix: String, scope: JSONObject) {
+            for q in qs {
+                if q.kind == .skipped || q.kind == .page { continue }
+                let path = prefix + q.id
+                let state = snapshot.states[path]
+                if let state, !state.visible { continue }
+                switch q.kind {
+                case .group:
+                    walkPicks(q.children, prefix: prefix, scope: scope)
+                case .repeatGroup:
+                    guard case .array(let entries)? = scope[q.id] else { continue }
+                    for (i, entry) in entries.enumerated() {
+                        if case .object(let obj) = entry { walkPicks(q.children, prefix: "\(path)[\(i)].", scope: obj) }
+                    }
+                case .pickFeature:
+                    if state?.required == true && !answered(scope[q.id]) {
+                        let label = q.label.isEmpty ? q.id : q.label
+                        if !out.contains(where: { $0.label == label }) { out.append(PickNeed(label: label, itemId: q.sourceItemId, layerKey: q.sourceLayerKey)) }
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        walkPicks(model.questions, prefix: "", scope: snapshot.response)
+        return out
+    }
+
     /// What the person is told the form cannot be sent over: the names of the questions that block it.
     static func blocking(_ entries: [Entry]) -> [String] { entries.filter(\.blocksSubmit).map(\.label) }
 

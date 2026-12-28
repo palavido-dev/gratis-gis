@@ -3295,6 +3295,8 @@ export {
   type ExpressionOp,
 } from './engine-version';
 
+export { featureName } from './feature-name';
+
 // #103: XLSForm / Survey123 importer.  Pure translator from a
 // parsed XLSForm workbook into a FormSchema.  See xlsform-import.ts
 // for what we translate vs. preserve-as-meta.

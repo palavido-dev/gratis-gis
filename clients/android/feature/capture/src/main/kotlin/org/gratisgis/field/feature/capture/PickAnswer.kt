@@ -19,8 +19,6 @@ import org.gratisgis.field.feature.map.LatLon
  * form (packages/form-schema map-answers.ts, portal-web lib/pick-feature.ts).
  */
 object PickAnswer {
-  private const val MAX_LABEL = 60
-
   /** The most features the list shows at once. */
   const val LIST_LIMIT = 50
 
@@ -46,20 +44,28 @@ object PickAnswer {
     put("featureId", JsonPrimitive(featureId))
   }
 
-  /** A short name for a feature: its first filled text or number attribute (system keys that start with _ are skipped). */
-  fun label(properties: JsonObject?): String? {
+  private val NAME_KEYS = setOf("name", "title", "label", "site_name", "sitename")
+  private val UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+  private val DATE_SHAPED = Regex("^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}.*)?$")
+
+  /**
+   * The name of a feature, the same on the web and both phones: the first of the layer's fields called name, title, label,
+   * site_name or sitename that holds text, else the first field in the layer's own order that does ([order]; any other
+   * value follows by name). Only text names a feature: numbers, yes/no, system keys (leading _), GUIDs and dates do not.
+   * More than 60 characters are cut to 57 and "...".
+   */
+  fun label(properties: JsonObject?, order: List<String> = emptyList()): String? {
     if (properties == null) return null
-    for ((key, v) in properties) {
-      if (key.startsWith("_")) continue
-      val p = v as? JsonPrimitive ?: continue
-      if (p is JsonNull) continue
-      val isText = p.isString
-      val isNumber = !isText && p.doubleOrNull != null
-      if (!isText && !isNumber) continue
+    fun usable(v: JsonElement?): String? {
+      val p = v as? JsonPrimitive ?: return null
+      if (p is JsonNull || !p.isString) return null
       val s = p.content.trim()
-      if (s.isEmpty()) continue
-      return if (s.length > MAX_LABEL) s.take(MAX_LABEL - 1) + "\u2026" else s
+      if (s.isEmpty() || UUID.matches(s) || DATE_SHAPED.matches(s)) return null
+      return if (s.length > 60) s.take(57) + "..." else s
     }
+    val keys = order + properties.keys.filter { it !in order }.sorted()
+    for (k in keys) if (k.lowercase() in NAME_KEYS) usable(properties[k])?.let { return it }
+    for (k in keys) if (!k.startsWith("_")) usable(properties[k])?.let { return it }
     return null
   }
 
@@ -101,7 +107,4 @@ object PickAnswer {
     }
     return ordered.take(limit)
   }
-
-  /** The text that must appear in a stored row's JSON for it to match [query]: LIKE wildcards and the escape itself made literal. */
-  fun likeText(query: String): String = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }

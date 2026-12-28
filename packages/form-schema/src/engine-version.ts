@@ -118,10 +118,6 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'repeat-minimum': 4,
   /** A path, area, area buffer, pick a feature or route question with `required` set, once its type can be captured. */
   'required-map-capture': 10,
-  /** An area buffer question with `required` set, once both phones can place one. */
-  'required-area-buffer': 11,
-  /** A pick a feature question with `required` set, once both phones can choose one. */
-  'required-pick-feature': 12,
 } as const;
 
 /**
