@@ -308,6 +308,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { showSwitch(ms.sendAndRetry(), reopen = false) }
   }
 
+  /** Unsent work filed under another address that the current one accepts, waiting for the person's answer. */
+  val addressOffer get() = app.addressOffer
+
+  fun sendWorkHere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    viewModelScope.launch { app.moveWorkHere(offer) }
+  }
+
+  fun keepWorkThere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    viewModelScope.launch { app.keepWorkWhereItIs(offer) }
+  }
+
   fun dismissSwitchNotice() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(dismissed = true, confirming = false)) }
   fun askSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = true)) }
   fun cancelSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = false)) }
@@ -602,6 +613,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun signOut() {
+    app.endTrackRecording()
     app.auth.signOut()
     app.clearSessionCaches()
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()

@@ -266,6 +266,22 @@ class PortalClient(
     null
   }
 
+  /**
+   * [getFieldAccess] for a decision: tells apart an answer, the portal saying this account may not see the collection (or
+   * that it does not exist there), and no answer at all (no connection, a server fault, an expired session).
+   */
+  suspend fun checkFieldAccess(collectionId: String): FieldAccessCheck = try {
+    FieldAccessCheck.Answered(http.get("items/${collectionId.encodeURLPathPart()}/field-access").body<JsonObject>().toString())
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (e: PortalError.NotFound) {
+    FieldAccessCheck.Refused
+  } catch (e: PortalError.Auth) {
+    if (e.status == 403) FieldAccessCheck.Refused else FieldAccessCheck.NoAnswer
+  } catch (t: Throwable) {
+    FieldAccessCheck.NoAnswer
+  }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/${id.encodeURLPathPart()}").body()
 
@@ -912,4 +928,15 @@ private class FileBody(private val file: java.io.File, override val contentType:
   io.ktor.http.content.OutgoingContent.ReadChannelContent() {
   override val contentLength: Long = file.length()
   override fun readFrom(): io.ktor.utils.io.ByteReadChannel = file.readChannel()
+}
+
+/** What [PortalClient.checkFieldAccess] found. */
+sealed interface FieldAccessCheck {
+  data class Answered(val json: String) : FieldAccessCheck
+
+  /** The portal answered that this account has no access to the collection, or that it is not there. */
+  data object Refused : FieldAccessCheck
+
+  /** Nothing usable came back, so nothing is known. */
+  data object NoAnswer : FieldAccessCheck
 }

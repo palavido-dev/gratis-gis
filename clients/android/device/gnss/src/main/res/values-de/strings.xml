@@ -25,6 +25,7 @@
     <string name="loc_track_subtitle">Zeichnet Ihre Route bei ausgeschaltetem Bildschirm auf</string>
     <string name="loc_track_recording">Aufzeichnung: %1$d Punkte, %2$s</string>
     <string name="loc_track_need_location">Erlauben Sie den Standort, um eine Strecke aufzuzeichnen.</string>
+    <string name="loc_track_need_signin">Melden Sie sich an, um eine Strecke aufzuzeichnen.</string>
     <string name="loc_tracks_recent">Letzte Strecken</string>
     <string name="loc_tracks_none">Noch keine Strecken.</string>
     <string name="loc_track_summary">%1$d Punkte · %2$s</string>

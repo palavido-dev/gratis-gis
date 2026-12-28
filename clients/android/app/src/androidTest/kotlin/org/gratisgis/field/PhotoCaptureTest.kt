@@ -1220,7 +1220,7 @@ class PhotoCaptureTest {
       photosAfterRecord = photosAfterRecord,
     )
     app.db.forms().upsert(
-      FormEntity(id = CollectionFieldAccess.key(FixturePortal.Ids.COLLECTION), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
+      FormEntity(id = CollectionFieldAccess.keyFor(FixturePortal.Ids.COLLECTION, scope), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
     )
   }
 

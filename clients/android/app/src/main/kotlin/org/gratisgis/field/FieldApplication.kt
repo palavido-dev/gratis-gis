@@ -161,6 +161,7 @@ class FieldApplication : Application() {
       override val location: LocationSource get() = this@FieldApplication.locationSource
       override val receiver: ExternalGnssSource get() = gnssReceiver
       override val tracks: TrackDao get() = db.tracks()
+      override fun trackOwner() = accountScope()?.let { org.gratisgis.field.device.gnss.TrackOwner(it.userId, it.portal) }
     }
   }
 
@@ -234,6 +235,8 @@ class FieldApplication : Application() {
   private fun startTrackLog() {
     TrackLogHost.environment = object : TrackLogEnvironment {
       override val location: LocationSource get() = this@FieldApplication.locationSource
+      override fun hasOwner() = accountScope() != null
+      override fun ownerId() = accountScope()?.userId
       override fun storeFor(): TrackStore {
         val scope = accountScope()
         return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
@@ -413,8 +416,12 @@ class FieldApplication : Application() {
       try {
         // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
         org.gratisgis.field.ui.details.EditDrafts.settle()
+        // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+        if (org.gratisgis.field.device.gnss.TrackOwnership.endsForClear(TrackLogHost.recordingOwner, marker.scope.userId)) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
         val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
         clearSessionCaches()
+        // Saved utility network copies are downloaded data of the account too.
+        networks.removeAllFor(marker.scope.userId, marker.scope.portal)
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
         org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
         org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
@@ -481,6 +488,22 @@ class FieldApplication : Application() {
       // A file only that write named has no place left: set it aside now, with no network.
       accountScope()?.let { runCatching { org.gratisgis.field.feature.sync.EntryFileSweep.local(db, blobStore, row.collectionId, it) } }
     }
+    override suspend fun filedUnderAnotherAddress(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val waiting = org.gratisgis.field.feature.sync.AddressMove.waiting(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(waiting.from.substringAfter("://").substringBefore('/'), waiting.items)
+    }
+    override suspend fun reviewFiledUnderAnotherAddress() = lookForMovedWork(includeKept = true)
+    override suspend fun otherVersionKept(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(other.from.substringAfter("://").substringBefore('/'), other.records)
+    }
+    override suspend fun switchToOtherVersion(): Int {
+      val scope = this@FieldApplication.accountScope() ?: return 0
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return 0
+      return org.gratisgis.field.feature.sync.AddressMove.switchVersions(db, scope, other.from, org.gratisgis.field.ui.details.EditDrafts.openKeys()).open
+    }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
@@ -537,6 +560,28 @@ class FieldApplication : Application() {
     // the person signed out or the session was found dead.
     appScope.launch {
       auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
+    }
+    // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
+    // walking a line); someone else signing in does, and the track is saved under the person who made it.
+    // The stop also runs inside the sign-in itself, before the new tokens are stored, so no position of the new person
+    // lands in the old track in between.
+    auth.beforeSignIn = { subject -> runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) } }
+    appScope.launch {
+      auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
+        runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+      }
+    }
+    // Look for work filed under another address each time someone is signed in and the phone is online (so a look that
+    // found no connection is made again).
+    appScope.launch {
+      kotlinx.coroutines.flow.combine(auth.tokens.map { it?.subject }.distinctUntilChanged(), connectivity.online) { subject, online -> subject to online }
+        .distinctUntilChanged()
+        .collect { (subject, online) ->
+          // A question belongs to the person it was asked of: any change of who is signed in, even straight from one person
+          // to another, takes it away, and the new person is looked at on their own.
+          if (addressOffer.value?.userId != subject) addressOffer.value = null
+          if (subject != null && online) runCatching { lookForMovedWork() }
+        }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
@@ -632,6 +677,48 @@ class FieldApplication : Application() {
         plain = { url, max -> fetcher.fetch(url, max) },
       ),
     )
+  }
+
+  /**
+   * Work of this person filed under another address of what may be the same portal, offered once the new address has shown it
+   * knows the collection and lets this account do what the work needs. Nothing moves until the person says so.
+   */
+  val addressOffer = kotlinx.coroutines.flow.MutableStateFlow<org.gratisgis.field.feature.sync.AddressMove.Offer?>(null)
+  private val addressLook = kotlinx.coroutines.sync.Mutex()
+
+  /** Look for unsent work filed under another address. Changes nothing when offline or when nothing passes the new address's check. */
+  suspend fun lookForMovedWork(includeKept: Boolean = false) {
+    if (addressOffer.value != null) return
+    addressLook.withLock {
+      val scope = accountScope() ?: return
+      val client = connectFromCache() ?: return
+      val found = runCatching {
+        org.gratisgis.field.feature.sync.AddressMove.find(db, scope, includeKept) { client.checkFieldAccess(it) }
+      }.getOrNull()
+      // The person may have signed out or switched while the new address was being asked.
+      if (found is org.gratisgis.field.feature.sync.AddressMove.Found.Ask && accountScope() == scope) addressOffer.value = found.offer
+    }
+  }
+
+  suspend fun moveWorkHere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    val scope = accountScope()
+    addressOffer.value = null
+    // The question belongs to the person it was asked of: checked again here, not only when it was made.
+    if (!org.gratisgis.field.feature.sync.AddressMove.isFor(offer, scope) || scope == null) return
+    org.gratisgis.field.feature.sync.AddressMove.apply(db, scope, offer)
+    // What moved can send now.
+    runCatching { drainContext()?.let { org.gratisgis.field.feature.sync.DrainAll.run(it, manual = true) } }
+  }
+
+  suspend fun keepWorkWhereItIs(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    addressOffer.value = null
+    accountScope()?.takeIf { org.gratisgis.field.feature.sync.AddressMove.isFor(offer, it) }
+      ?.let { org.gratisgis.field.feature.sync.AddressMove.keep(db, it, offer.from) }
+  }
+
+  /** The person signed out themselves: a recording of theirs ends and is saved under them. */
+  fun endTrackRecording() {
+    if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */

@@ -83,4 +83,9 @@
     <string name="outbox_send_without">Enviar sin el archivo que falta</string>
     <string name="outbox_send_without_note">Estas preguntas pierden su archivo: %1$s. El resto del registro se envía.</string>
     <string name="outbox_send_without_go">Enviar</string>
+    <string name="outbox_filed_elsewhere">El trabajo sin enviar (%1$d) sigue guardado bajo la dirección anterior %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">Enviarlo aquí</string>
+    <string name="outbox_other_version">Se conserva otra versión de %1$d ediciones sin terminar de la dirección anterior %2$s.</string>
+    <string name="outbox_other_version_switch">Cambiar a esa versión</string>
+    <string name="outbox_other_version_open">Termine o cierre primero la edición abierta de ese registro y luego cambie.</string>
 </resources>

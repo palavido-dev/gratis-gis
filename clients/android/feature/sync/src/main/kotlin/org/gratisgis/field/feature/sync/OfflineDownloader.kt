@@ -189,7 +189,7 @@ class OfflineDownloader(
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
     val accessRows = mutableListOf<FormEntity>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules, accessRows).map { layer ->
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules, accessRows, scope).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
@@ -365,7 +365,7 @@ class OfflineDownloader(
     val links = mutableListOf<RelatedLink>()
     val layerRules = HashMap<String, JsonElement>()
     val accessRows = mutableListOf<FormEntity>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules, accessRows).map { layer ->
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules, accessRows, scope).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
@@ -888,6 +888,8 @@ class OfflineDownloader(
     rules: MutableMap<String, JsonElement> = HashMap(),
     /** Rows saved together with the layers (see [replaceLayers]); the access answer goes in here, not to the database. */
     alongside: MutableList<FormEntity> = mutableListOf(),
+    /** Whose access the answer is kept for. */
+    scope: AccountScope? = null,
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -975,7 +977,7 @@ class OfflineDownloader(
     // What this account may do on each layer through the collection. An answer replaces what was kept; none leaves it.
     val access = portal.getFieldAccess(collection.id)?.let { CollectionFieldAccess.decode(it) }
     if (access != null) {
-      alongside += FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString())
+      alongside += FormEntity(id = if (scope != null) CollectionFieldAccess.keyFor(collection.id, scope) else CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString())
       for (i in out.indices) {
         val a = access.entry(out[i].dataLayerId, out[i].layerKey) ?: continue
         out[i] = out[i].copy(addable = out[i].addable && a.canAdd)

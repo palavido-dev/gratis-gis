@@ -83,7 +83,12 @@ class FeatureLoader(private val app: FieldApplication) {
     val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext gone
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
-    val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    // The cache holds whatever the last person to download the collection pulled: only this account's own copy is read.
+    val cached = if (account.hasDownloadedCopy(app.db.collections().get(ref.collectionId))) {
+      app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    } else {
+      null
+    }
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A refused insert is not drawn on the map, but its sheet must still open so the person can discard it. The
     // portal has never had it, so nothing is asked of the portal for it.
@@ -126,7 +131,7 @@ class FeatureLoader(private val app: FieldApplication) {
     val row = app.db.collections().get(ref.collectionId)
     val account = app.accountScope() ?: return LiveFeature.Gone
     // Only this account's downloaded copy is read from Room; another account's is a live collection to this one.
-    if (row == null || (row.downloadedAt != null && account.ownsCollection(row))) return LiveFeature.Gone
+    if (row == null || account.hasDownloadedCopy(row)) return LiveFeature.Gone
     if (!app.connectivity.online.value) return LiveFeature.Unreachable
     val client = app.portal ?: return LiveFeature.Gone
     return try {
@@ -152,6 +157,8 @@ class FeatureLoader(private val app: FieldApplication) {
     releasing: (suspend () -> Unit)? = null,
     /** The kept unfinished edit of this record, removed in the same write that queues the save. */
     draftKey: String? = null,
+    /** Removes the kept edit that is this screen's, in the same write; used instead of [draftKey] by the edit screen. */
+    dropDraft: (suspend () -> Unit)? = null,
   ) {
     // [releasing] (letting the photos held for this edit go up) shares the write with the update, so a failed
     // queue write rolls the release back and no photo is sent for a save that showed an error.
@@ -159,8 +166,9 @@ class FeatureLoader(private val app: FieldApplication) {
       releasing?.invoke()
       enqueueUpdate(ref, loaded, properties, geometry)
       draftKey?.let { app.db.forms().delete(it) }
+      dropDraft?.invoke()
     }
-    if (releasing == null && draftKey == null) queueIt() else app.db.withTransaction { queueIt() }
+    if (releasing == null && draftKey == null && dropDraft == null) queueIt() else app.db.withTransaction { queueIt() }
   }
 
   private suspend fun enqueueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {

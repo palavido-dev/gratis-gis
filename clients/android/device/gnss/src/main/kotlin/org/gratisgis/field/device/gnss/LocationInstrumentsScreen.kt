@@ -53,7 +53,13 @@ interface InstrumentsEnvironment {
   val location: LocationSource
   val receiver: ExternalGnssSource
   val tracks: TrackDao
+
+  /** Who is signed in, for listing only their tracks. Null when nobody is. */
+  fun trackOwner(): TrackOwner?
 }
+
+/** The person and portal a track is recorded for and listed under. */
+data class TrackOwner(val userId: String, val portal: String)
 
 /**
  * Design screen 1k, reached by tapping the GPS banner: which receiver
@@ -67,7 +73,10 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
   val loc by env.location.state.collectAsState()
   val link by env.receiver.link.collectAsState()
   val recording by TrackLogHost.recording.collectAsState()
-  val tracks by env.tracks.observeAll().collectAsState(initial = emptyList())
+  val owner = remember { env.trackOwner() }
+  val tracks by remember(owner) {
+    owner?.let { env.tracks.observeFor(it.userId, it.portal) } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+  }.collectAsState(initial = emptyList())
   val colors = Contour.colors
 
   // The map underneath has stopped watching; this screen watches while it is open.
@@ -170,10 +179,15 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
       Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
           Text(stringResource(R.string.loc_track_title), style = MaterialTheme.typography.titleMedium)
-          Text(stringResource(R.string.loc_track_subtitle), color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+          Text(
+            stringResource(if (owner == null) R.string.loc_track_need_signin else R.string.loc_track_subtitle),
+            color = colors.muted,
+            style = MaterialTheme.typography.bodyMedium,
+          )
         }
         Switch(
           checked = recording != null,
+          enabled = owner != null || recording != null,
           onCheckedChange = { on ->
             if (!on) {
               TrackLogHost.stop(context)

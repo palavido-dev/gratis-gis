@@ -103,6 +103,19 @@ class NetworkHost(private val app: FieldApplication) {
     loader().forget(id)
   }
 
+  /**
+   * Delete every saved copy this account has (the organization's clear of a removed account). Takes the lock, so a
+   * network being opened for the same account is not written back after the clear.
+   */
+  suspend fun removeAllFor(userId: String, portal: String) = lock.withLock {
+    val key = keyFor(userId, portal)
+    if (holder?.key == key) {
+      holder?.engine?.close()
+      holder = null
+    }
+    File(app.filesDir, "networks/$key").deleteRecursively()
+  }
+
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
     val scope = app.accountScope() ?: return false

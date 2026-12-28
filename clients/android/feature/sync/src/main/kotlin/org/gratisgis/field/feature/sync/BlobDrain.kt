@@ -278,7 +278,9 @@ internal class BlobDrain(
   suspend fun recordFirst(row: QueueEntity): Boolean {
     // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
     if (db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).any { isEntryFile(it) }) return false
-    val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
+    val owner = row.ownerUserId
+    val ownerPortal = row.portal
+    val access = CollectionFieldAccess.load(db, row.collectionId, if (owner != null && ownerPortal != null) AccountScope(owner, ownerPortal) else null) ?: return false
     if (!access.photosAfterRecord) {
       if (access.hasOwnEditWindow) return false
       if (access.entry(row.dataLayerId, row.layerKey)?.canEdit != true) return false

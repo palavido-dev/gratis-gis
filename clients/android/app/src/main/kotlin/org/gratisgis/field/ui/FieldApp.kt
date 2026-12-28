@@ -138,6 +138,30 @@ import androidx.activity.compose.BackHandler
 fun FieldApp(viewModel: HomeViewModel) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   var openOutboxAfterSwitchNotice by remember { mutableStateOf(false) }
+  val addressOffer by viewModel.addressOffer.collectAsStateWithLifecycle()
+  addressOffer?.let { offer ->
+    // Work made on another address of this portal. Nothing moves until the person says so, and the answer names both addresses.
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = {},
+      title = { androidx.compose.material3.Text(stringResource(R.string.address_move_title)) },
+      text = {
+        androidx.compose.material3.Text(
+          stringResource(R.string.address_move_body, offer.items, offer.from, offer.to),
+          modifier = Modifier.testTag("address_move.body"),
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.TextButton(onClick = { viewModel.sendWorkHere(offer) }, modifier = Modifier.testTag("address_move.send")) {
+          androidx.compose.material3.Text(stringResource(R.string.address_move_send))
+        }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(onClick = { viewModel.keepWorkThere(offer) }, modifier = Modifier.testTag("address_move.keep")) {
+          androidx.compose.material3.Text(stringResource(R.string.address_move_keep))
+        }
+      },
+    )
+  }
   state.pendingSwitch?.takeIf { !it.dismissed }?.let { p ->
     // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
     // (it comes back on each resume), and nothing is deleted whichever way it ends.

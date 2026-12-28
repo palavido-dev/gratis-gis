@@ -63,6 +63,10 @@ class AuthSession(
    */
   private val stateLock = Any()
 
+  /** Called with the new person's user id after a sign-in is verified and before its tokens are stored. */
+  @Volatile
+  var beforeSignIn: ((String?) -> Unit)? = null
+
   private val _tokens = MutableStateFlow(store.load())
 
   /** Null when signed out. */
@@ -158,6 +162,8 @@ class AuthSession(
       throw SignInException("The sign-in server did not match the one confirmed")
     }
     revocation?.clear()
+    // Whatever the previous person had running (a track) ends before the new tokens are stored, not after.
+    beforeSignIn?.invoke(set.subject)
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set

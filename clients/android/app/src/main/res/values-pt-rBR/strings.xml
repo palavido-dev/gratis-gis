@@ -143,6 +143,7 @@
     <string name="edit_resumed">Suas alterações anteriores não salvas neste registro voltaram. Toque em Voltar e descarte-as para recomeçar.</string>
     <string name="edit_long_not_restored">Não foi possível recuperar sua edição não salva deste registro. As fotos que você tirou para ela continuam guardadas neste telefone.</string>
     <string name="edit_resumed_changed_form">Suas alterações anteriores não salvas voltaram. O formulário mudou desde então, então confira cada resposta antes de salvar.</string>
+    <string name="edit_draft_elsewhere">Outra versão desta edição foi colocada no lugar a partir da caixa de saída. Ela continua guardada como está. O que você mudar aqui é guardado ao lado dela, ou não é guardado até você salvar, então salve quando terminar.</string>
     <string name="edit_draft_unreadable">Não foi possível restaurar uma edição anterior não salva deste registro. Ela e suas fotos continuam neste telefone, intactas. Toque em Voltar e descarte para removê-las. Suas novas alterações não são mantidas neste telefone até você salvá-las.</string>
     <string name="edit_deleted_with_draft">Este registro não está mais no portal, ou você não pode mais vê-lo. Suas alterações não salvas ainda estão neste telefone. Toque em Voltar e descarte-as quando não precisar mais delas.</string>
     <plurals name="details_photos">
@@ -519,4 +520,8 @@
     <string name="draft_layer_gone_body">Este rascunho foi mantido, com suas respostas, mas a camada dele foi removida da coleção. Não é mais possível continuá-lo aqui; descarte-o quando não precisar mais dele.</string>
     <string name="voice_say_point_again">Diga “point” de novo</string>
     <string name="voice_saved_point">Salvo. Ponto %1$d</string>
+    <string name="address_move_title">Enviar o trabalho anterior para este endereço?</string>
+    <string name="address_move_body">%1$d itens não enviados foram feitos em %2$s. Este endereço, %3$s, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal.</string>
+    <string name="address_move_send">Enviar aqui</string>
+    <string name="address_move_keep">Deixar lá</string>
 </resources>
