@@ -26,6 +26,21 @@ export const fr: Partial<CatalogShape> = {
     feature: 'Un élément sur la carte',
     featureGone: 'Élément (non disponible)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Carte pour tracer un parcours',
+    mapArea: 'Carte pour tracer une zone',
+    hint: 'Touchez la carte pour ajouter un point. Faites glisser un point pour le déplacer.',
+    undo: 'Annuler le dernier point',
+    clear: 'Effacer',
+    useLocation: 'Ajouter ma position',
+    points: '{n, plural, one {# point} other {# points}}',
+    noPoints: 'Aucun point pour l’instant',
+    needPath: 'Ajoutez au moins 2 points',
+    needArea: 'Ajoutez au moins 3 points',
+    full: 'Cette forme contient déjà le maximum de points.',
+    mapFailed: 'La carte n’a pas pu être chargée. Vous pouvez quand même ajouter des points avec votre position.',
+  },
   common: {
     itemChangedElsewhere:
       'Quelqu\'un d\'autre a enregistré cet élément après son ouverture, votre enregistrement n\'a donc pas été appliqué. Vos modifications restent affichées. Rechargez pour voir la dernière version, puis refaites vos modifications.',

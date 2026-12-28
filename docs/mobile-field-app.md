@@ -727,13 +727,12 @@ bundle, hashed with each platform's SHA-256; see
 `packages/shared-types/src/layer-schema-canonical.ts` for why the text
 and not the hash is what is shared.
 
-Six question types parse but have no capture control anywhere today
-(`UNCAPTURABLE_QUESTION_TYPES` at `packages/form-schema/src/index.ts:125`):
-`signature`, `geotrace`, `geoshape`, `pick-feature`, `route`,
-`area-buffer`. A native app is the natural place to close signature,
-geotrace and geoshape. Treat that as a bonus, not as v1 scope. Note
-that closing one means a renderer only; the engine already validates
-them.
+Three question types parse but have no capture control on a phone or the web
+today (`UNCAPTURABLE_QUESTION_TYPES` in `packages/form-schema/src/index.ts`):
+`pick-feature`, `route`, `area-buffer`. Path (`geotrace`) and area
+(`geoshape`) can be drawn on the web form; the phones follow in their own
+change, and until then a required one blocks sending from the phone. Closing
+one means a renderer only; the engine already validates them.
 
 ## Play Store timeline
 

@@ -15,7 +15,9 @@ import {
   geolocationBlock,
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { profileUnitSystem } from '@/lib/profile-units';
+import type { LngLat } from '@/lib/shape-draw';
 import { LocalizedNumberInput } from '@/components/ui/localized-number-input';
 import { photoForUpload } from '@/lib/photo-format';
 import {
@@ -58,6 +60,7 @@ import {
 } from '@/lib/form-attachment-upload';
 import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
+import { ShapeMapPicker } from './form-inputs/shape-map-picker';
 import { SignatureInput } from './form-inputs/signature-input';
 import { useFormat } from '@/lib/i18n/format';
 import {
@@ -1269,6 +1272,7 @@ function Input({
       );
     case 'geotrace':
     case 'geoshape':
+      return <ShapeInput kind={q.type} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'pick-feature':
     case 'route':
     case 'area-buffer':
@@ -2739,6 +2743,69 @@ function AddressInput({
         </label>
       ))}
     </div>
+  );
+}
+
+/**
+ * A path or an area: the map to draw it on, with the labels in the portal's language, units that follow the reader's
+ * saved choice or the browser's region (like the readers), and the device's location as a way to add a point.
+ */
+function ShapeInput({
+  kind,
+  value,
+  readOnly,
+  onChange,
+}: {
+  kind: 'geotrace' | 'geoshape';
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  // The unit system reads the browser, so it is set after the first paint: the server-rendered form cannot know it.
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const labels = {
+    mapLabel: t(kind === 'geotrace' ? 'shapeInput.mapPath' : 'shapeInput.mapArea'),
+    hint: t('shapeInput.hint'),
+    undo: t('shapeInput.undo'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('shapeInput.useLocation'),
+    pointsText: (n: number) => t('shapeInput.points', { n }),
+    noPoints: t('shapeInput.noPoints'),
+    needMore: t(kind === 'geotrace' ? 'shapeInput.needPath' : 'shapeInput.needArea'),
+    full: t('shapeInput.full'),
+    mapFailed: t('shapeInput.mapFailed'),
+  };
+  const locate = (): Promise<LngLat> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve([pos.coords.longitude, pos.coords.latitude]),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <ShapeMapPicker
+      kind={kind}
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      locate={locate}
+    />
   );
 }
 

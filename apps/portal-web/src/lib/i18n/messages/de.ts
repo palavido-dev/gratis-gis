@@ -26,6 +26,21 @@ export const de: Partial<CatalogShape> = {
     feature: 'Ein Objekt auf der Karte',
     featureGone: 'Objekt (nicht verfügbar)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Karte zum Zeichnen eines Pfads',
+    mapArea: 'Karte zum Zeichnen einer Fläche',
+    hint: 'Tippen Sie auf die Karte, um einen Punkt hinzuzufügen. Ziehen Sie einen Punkt, um ihn zu verschieben.',
+    undo: 'Letzten Punkt entfernen',
+    clear: 'Leeren',
+    useLocation: 'Meinen Standort hinzufügen',
+    points: '{n, plural, one {# Punkt} other {# Punkte}}',
+    noPoints: 'Noch keine Punkte',
+    needPath: 'Mindestens 2 Punkte hinzufügen',
+    needArea: 'Mindestens 3 Punkte hinzufügen',
+    full: 'Diese Form enthält bereits die maximale Anzahl an Punkten.',
+    mapFailed: 'Die Karte konnte nicht geladen werden. Sie können weiterhin Punkte über Ihren Standort hinzufügen.',
+  },
   common: {
     itemChangedElsewhere:
       'Jemand anderes hat dieses Element gespeichert, nachdem Sie es geöffnet haben. Ihre Änderungen wurden daher nicht gespeichert, sind aber noch sichtbar. Laden Sie die Seite neu, um die aktuelle Version zu sehen, und nehmen Sie Ihre Änderungen erneut vor.',
