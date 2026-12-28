@@ -445,6 +445,16 @@ describe('ProviderEnforcementService', () => {
       const authTime = Math.floor(s.clockMs() / 1000);
       expect(await code(s.call({ iat: authTime, authTime }))).toBe('served');
     });
+
+    it('refuses a refreshed token with no auth_time when no token can be taken after the answer', async () => {
+      const s = await setup(async () => ({ status: 503, body: null }));
+      await s.call();
+      s.advance(80 * 3600_000);
+      expect(await code(s.call())).toBe('provider_signin_required');
+      s.gw.fetchStoredToken.mockResolvedValue(null);
+      s.advance(5000);
+      expect(await code(s.call({ iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
+    });
   });
 
   describe('API keys, Esri tokens, assistant credentials and custom-address sessions', () => {

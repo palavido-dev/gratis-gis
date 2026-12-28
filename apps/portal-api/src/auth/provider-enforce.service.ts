@@ -174,7 +174,7 @@ export class ProviderEnforcementService {
         // work must never lock out someone who just signed in). A password session proves nothing.
         if (input.alias === null) throw providerSigninRequired();
         // Only a real new sign-in (auth_time after the answer) counts; a refreshed token alone does not.
-        if (authTime !== undefined && answeredAt !== null && authTime * 1000 <= answeredAt.getTime()) throw providerSigninRequired();
+        if (answeredAt !== null && (authTime === undefined || authTime * 1000 <= answeredAt.getTime())) throw providerSigninRequired();
         await this.check.resetPending(input.userId, input.orgId, alias);
       }
       rec = await this.check.state(input.userId);
