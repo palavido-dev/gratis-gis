@@ -51,7 +51,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     val dataCollectionId: String? = null,
   )
 
-  private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int)
+  private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int, val code: String? = null, val html: Boolean = false)
   private class Conflict(val globalId: String, val currentJson: String, var remaining: Int)
 
   private val log = CopyOnWriteArrayList<Recorded>()
@@ -135,8 +135,8 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   }
 
   /** Make the next [times] requests whose path contains [pathContains] answer [status]. */
-  fun failNext(pathContains: String, status: Int, times: Int = 1, method: String? = null) {
-    failures += Failure(method, pathContains, status, times)
+  fun failNext(pathContains: String, status: Int, times: Int = 1, method: String? = null, code: String? = null, html: Boolean = false) {
+    failures += Failure(method, pathContains, status, times, code, html)
   }
 
   /** Requests whose path contains [fragment], in the order they arrived. */
@@ -170,7 +170,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     }
     if (failure != null) {
       failure.remaining -= 1
-      return refuse(failure.status, "fixture refused with ${failure.status}")
+      // A proxy's own error page is not JSON and carries no code; the portal's refusals carry one.
+      if (failure.html) return respond("<html><body>Forbidden</body></html>", HttpStatusCode.fromValue(failure.status), headersOf(HttpHeaders.ContentType, "text/html"))
+      return refuse(failure.status, "fixture refused with ${failure.status}", failure.code)
     }
     return route(request, method, path)
   }
@@ -284,9 +286,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   private fun MockRequestHandleScope.ok(body: String): HttpResponseData =
     respond(body.replace("{{BASE}}", baseUrl), HttpStatusCode.OK, jsonHeaders)
 
-  private fun MockRequestHandleScope.refuse(status: Int, message: String): HttpResponseData =
+  private fun MockRequestHandleScope.refuse(status: Int, message: String, code: String? = null): HttpResponseData =
     respond(
-      """{"statusCode":$status,"message":"$message"}""",
+      """{"statusCode":$status,"message":"$message"${if (code != null) ",\"code\":\"$code\"" else ""}}""",
       HttpStatusCode.fromValue(status),
       jsonHeaders,
     )
