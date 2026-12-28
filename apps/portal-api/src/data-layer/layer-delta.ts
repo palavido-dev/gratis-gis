@@ -111,13 +111,26 @@ export function parentClipFingerprint(parentIds: readonly string[]): string {
  * delete. A client that keeps a copy asks for this value (`?access=fingerprint`), stores it with its cursor, and reads
  * the layer whole when it differs. Nothing else goes in: a change to anything else must not force a full read.
  */
+/**
+ * The area as text, with the parts of a collection sorted: several area shares reach us in whatever order the query
+ * returned them, and the same reach must always give the same text.
+ */
+function stableGeoLimit(limit: unknown): string {
+  const g = limit as { type?: unknown; geometries?: unknown } | null;
+  if (g && g.type === 'GeometryCollection' && Array.isArray(g.geometries)) {
+    const parts = g.geometries.map((x) => stableGeoLimit(x)).sort();
+    return JSON.stringify({ type: 'GeometryCollection', geometries: parts });
+  }
+  return JSON.stringify(limit);
+}
+
 export function accessFingerprint(scope: {
   geoLimit?: unknown;
   ownRowsUserId?: string;
   parentIds?: readonly string[];
 }): string {
   const parts = [
-    scope.geoLimit === undefined ? '' : JSON.stringify(scope.geoLimit),
+    scope.geoLimit === undefined ? '' : stableGeoLimit(scope.geoLimit),
     scope.ownRowsUserId === undefined ? 'all' : `own:${scope.ownRowsUserId.toLowerCase()}`,
     scope.parentIds === undefined ? '' : parentClipFingerprint(scope.parentIds),
   ];

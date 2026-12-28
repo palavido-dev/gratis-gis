@@ -96,4 +96,14 @@ describe('accessFingerprint', () => {
     expect(accessFingerprint({ parentIds: ['a'] })).not.toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
     expect(accessFingerprint({ parentIds: ['b', 'a'] })).toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
   });
+
+  it('does not change when several area shares come back in another order', () => {
+    const other = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+    const ab = { type: 'GeometryCollection', geometries: [area, other] };
+    const ba = { type: 'GeometryCollection', geometries: [other, area] };
+    expect(accessFingerprint({ geoLimit: ba })).toBe(accessFingerprint({ geoLimit: ab }));
+    expect(accessFingerprint({ geoLimit: { type: 'GeometryCollection', geometries: [area] } })).not.toBe(
+      accessFingerprint({ geoLimit: ab }),
+    );
+  });
 });
