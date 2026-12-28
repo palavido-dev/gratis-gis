@@ -1017,7 +1017,7 @@ private fun MapTab(
     HandsFreeBar(
       handsFree,
       hidden = pending != null,
-      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
+      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = Spacing.s12),
     )
 
     battery?.takeIf { it.level != BatteryLevel.Fine }?.let { reading ->

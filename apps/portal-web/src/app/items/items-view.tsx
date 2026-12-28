@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { listParams, type ListScope } from './list-params';
 import { useFormat } from '@/lib/i18n/format';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -95,6 +96,8 @@ interface Props {
    * when viewing the unfiltered items list (#92).
    */
   activeFolder?: { id: string; title: string } | null | undefined;
+  /** The scope the server listed (see list-params.ts). */
+  scope: ListScope;
   /**
    * #80: geo_boundary items in the org, plumbed through to the
    * bulk-share modal so the Geographic-scope picker (parity with
@@ -173,6 +176,7 @@ export function ItemsView({
   folders = [],
   activeFolder = null,
   geoBoundaries = [],
+  scope: listScope,
 }: Props) {
   const t = useT();
   // The server render is capped at the API's default page size (500)
@@ -399,6 +403,49 @@ export function ItemsView({
     window.history.replaceState({}, '', url.toString());
   }, [templateFilter]);
 
+  // The access facet (Public, Org, Private) lives in the URL like the
+  // type facet, so a shared or reloaded link, and Back from an item
+  // page, keep it. Unknown values are dropped.
+  useEffect(() => {
+    const raw = searchParams?.get('access');
+    if (!raw) return;
+    const parsed = raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v): v is ItemAccess => v === 'public' || v === 'org' || v === 'private');
+    if (parsed.length > 0) setAccessFilter(new Set(parsed));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount-only hydrate
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (accessFilter.size === 0) {
+      if (!url.searchParams.has('access')) return;
+      url.searchParams.delete('access');
+    } else {
+      const next = Array.from(accessFilter).sort().join(',');
+      if (url.searchParams.get('access') === next) return;
+      url.searchParams.set('access', next);
+    }
+    window.history.replaceState({}, '', url.toString());
+  }, [accessFilter]);
+
+  // Remember where this list is (scope, search, type filters) so the
+  // item pages' "Back to items" returns here and not to the default
+  // list. Runs after the effects above that write the filters to the URL.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== '/items') return;
+    try {
+      window.sessionStorage.setItem(
+        'gg:lastItemsUrl',
+        window.location.pathname + window.location.search,
+      );
+    } catch {
+      /* storage unavailable: Back falls back to /items */
+    }
+  }, [typeFilter, templateFilter, accessFilter, searchParams]);
+
   function persistView(next: ViewMode) {
     setViewMode(next);
     try {
@@ -537,7 +584,7 @@ export function ItemsView({
       const label =
         ownerInfo?.fullName?.trim() ||
         ownerInfo?.username?.trim() ||
-        `${it.ownerId.slice(0, 8)}...`;
+        t('items.unknownOwner');
       out[it.ownerId] = label;
     }
     return out;
@@ -714,23 +761,7 @@ export function ItemsView({
   /** The list's scope and search text as query params, matching the
    *  server component's own query. */
   function listScopeParams(): URLSearchParams {
-    const params = new URLSearchParams();
-    const scopeParam = searchParams?.get('scope');
-    const legacyMine = searchParams?.get('mine');
-    const scopeIsMine =
-      scopeParam === 'all'
-        ? false
-        : scopeParam === 'mine'
-          ? true
-          : legacyMine === 'true'
-            ? true
-            : legacyMine === 'false'
-              ? false
-              : true;
-    if (scopeIsMine) params.set('mine', 'true');
-    const q = searchParams?.get('q');
-    if (q) params.set('q', q);
-    return params;
+    return listParams({ scope: listScope, q: searchParams?.get('q') });
   }
 
   async function loadMoreItems() {
@@ -2043,7 +2074,7 @@ function Toolbar({
   }
   if (ownerFilter.size > 0) {
     const labels = Array.from(ownerFilter)
-      .map((id) => ownerLabels[id] ?? id.slice(0, 8))
+      .map((id) => ownerLabels[id] ?? t('items.unknownOwner'))
       .sort()
       .join(', ');
     summaryParts.push({
@@ -2568,7 +2599,7 @@ function ItemGrid({
           ? item.owner.id === currentUser.id
             ? t('items.ownerYou')
             : (item.owner.fullName?.trim() || item.owner.username)
-          : item.ownerId.slice(0, 8);
+          : t('items.unknownOwner');
         const isSelected = selected.has(item.id);
         return (
           <li

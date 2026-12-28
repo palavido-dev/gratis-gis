@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.feature.camera.AudioRecorderScreen
+import org.gratisgis.field.feature.camera.VideoRecorderScreen
 import org.gratisgis.field.feature.camera.BarcodeDecoder
 import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 import org.gratisgis.field.feature.camera.PhotoTarget
@@ -38,6 +39,7 @@ import org.gratisgis.field.feature.forms.ui.FormScreenContent
 private sealed interface FormOverlay {
   data class Scan(val questionKey: String) : FormOverlay
   data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
+  data class Video(val questionKey: String, val maxSeconds: Int?) : FormOverlay
   data class PickOnMap(val questionKey: String) : FormOverlay
 }
 
@@ -47,6 +49,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (o) {
       is FormOverlay.Scan -> listOf("scan", o.questionKey)
       is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
+      is FormOverlay.Video -> listOf("video", o.questionKey, o.maxSeconds ?: -1)
       is FormOverlay.PickOnMap -> listOf("map", o.questionKey)
       null -> emptyList()
     }
@@ -55,6 +58,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (l.firstOrNull()) {
       "scan" -> FormOverlay.Scan(l[1] as String)
       "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
+      "video" -> FormOverlay.Video(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
       "map" -> FormOverlay.PickOnMap(l[1] as String)
       else -> null
     }
@@ -144,6 +148,7 @@ fun FormCaptureScreen(
         onScanBarcode = { question -> overlay = FormOverlay.Scan(question) },
         onRecordAudio = { question -> overlay = FormOverlay.Audio(question, viewModel.question(question)?.maxDurationSec) },
         fileRoom = viewModel::fileRoom,
+        onRecordVideo = { question -> overlay = FormOverlay.Video(question, viewModel.question(question)?.maxDurationSec) },
         onPickFile = { question, accept ->
           pickingFor = question
           picker.launch(AcceptFilter.mimeTypes(accept).toTypedArray())
@@ -213,6 +218,23 @@ fun FormCaptureScreen(
                 results = viewModel.photoResults,
                 onDone = { overlay = null },
                 maxSeconds = open.maxSeconds,
+                late = viewModel.lateClips,
+              )
+            }
+          }
+          is FormOverlay.Video -> {
+            val account = viewModel.account()
+            if (account == null) {
+              LaunchedEffect(Unit) { overlay = null }
+            } else {
+              VideoRecorderScreen(
+                target = viewModel.photoTarget(open.questionKey),
+                account = account,
+                store = viewModel.blobStore,
+                results = viewModel.photoResults,
+                onDone = { overlay = null },
+                maxSeconds = open.maxSeconds,
+                maxBytes = viewModel.question(open.questionKey)?.maxBytes,
                 late = viewModel.lateClips,
               )
             }

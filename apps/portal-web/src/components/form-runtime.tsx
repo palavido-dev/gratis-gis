@@ -108,7 +108,10 @@ export interface FormRuntimeProps {
   /** Async submit handler. Receives the pruned response (hidden
    *  fields stripped, calculations applied) and the form's
    *  schemaVersion so the caller can stamp the submission. */
-  onSubmit: (response: Response) => Promise<void>;
+  /** Resolves once the response is handled. A host that can say what
+   *  happened returns it, so the thank-you screen does not claim the
+   *  server has the answers when they are only saved on the device. */
+  onSubmit: (response: Response) => Promise<void | SubmitOutcome>;
   /** Override the submit button label ("Submit" / "Save" / "Send"). */
   submitLabel?: string;
   /** When true, the form renders read-only with an empty submit
@@ -147,6 +150,12 @@ function sameAnswers(a: Response, b: Response): boolean {
   return ak.every((k) => Object.is(a[k], b[k]));
 }
 
+/** What became of a submitted response. */
+export type SubmitOutcome =
+  | { kind: 'sent' }
+  | { kind: 'saved'; signIn?: boolean }
+  | { kind: 'failed'; reason: string };
+
 export function FormRuntime({
   form,
   initial,
@@ -167,6 +176,7 @@ export function FormRuntime({
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<SubmitOutcome>({ kind: 'sent' });
   // Scope for the "scroll to the first invalid question" lookup after
   // a refused submit, so a second form on the same page cannot be
   // scrolled instead of this one.
@@ -271,7 +281,8 @@ export function FormRuntime({
     setSubmitting(true);
     lockedRef.current = true;
     try {
-      await onSubmit(pruneHidden(form, response));
+      const result = await onSubmit(pruneHidden(form, response));
+      setOutcome(result ?? { kind: 'sent' });
       previews.clear();
       setSubmitted(true);
     } catch (err) {
@@ -287,14 +298,28 @@ export function FormRuntime({
   if (submitted) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 px-4 py-12 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/15 text-success">
+        <span
+          className={`flex h-12 w-12 items-center justify-center rounded-full ${
+            outcome.kind === 'sent' ? 'bg-success/15 text-success' : 'bg-warn/15 text-warn'
+          }`}
+        >
           <Check className="h-6 w-6" />
         </span>
         <h2 className="text-lg font-semibold tracking-tight text-ink-0">
-          {t('formRuntime.submittedHeading')}
+          {outcome.kind === 'saved'
+            ? t('formRuntime.savedHeading')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedHeading')
+              : t('formRuntime.submittedHeading')}
         </h2>
-        <p className="text-sm text-muted">
-          {t('formRuntime.submittedBody')}
+        <p role="status" className="text-sm text-muted">
+          {outcome.kind === 'saved'
+            ? outcome.signIn
+              ? t('formRuntime.savedSignInBody')
+              : t('formRuntime.savedBody')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedBody', { reason: outcome.reason })
+              : t('formRuntime.submittedBody')}
         </p>
         <button
           type="button"
@@ -3377,15 +3402,26 @@ function RankingInput({
   const rankedSet = new Set(ranked);
   const unranked = q.choices.filter((c) => !rankedSet.has(c.value));
 
+  // Said to screen readers after a change, since nothing else tells them where an item went.
+  const [said, setSaid] = useState('');
+
   function rank(value: string) {
     if (rankedSet.has(value)) return;
     const max = q.maxRanked ?? q.choices.length;
     if (ranked.length >= max) return;
     onChange([...ranked, value]);
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(value), position: ranked.length + 1, total: ranked.length + 1 }));
   }
 
   function unrank(value: string) {
     onChange(ranked.filter((v) => v !== value));
+  }
+
+  function move(from: number, to: number) {
+    const next = moveRankedItem(ranked, from, to);
+    onChange(next);
+    const v = ranked[from]!;
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(v), position: next.indexOf(v) + 1, total: next.length }));
   }
 
   function onDragStart(e: React.DragEvent<HTMLLIElement>, idx: number) {
@@ -3416,6 +3452,9 @@ function RankingInput({
 
   return (
     <div className="space-y-2">
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
       <div className="rounded-md border border-border bg-surface-1 p-2">
         <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-muted">
           {t('formRuntime.ranked')}
@@ -3457,18 +3496,18 @@ function RankingInput({
                     <button
                       type="button"
                       disabled={i === 0}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i - 1))}
+                      onClick={() => move(i, i - 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankUpAria')}
+                      aria-label={t('formRuntime.rankUpAria', { label: labelFor(v) })}
                     >
                       <ChevronUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       disabled={i === ranked.length - 1}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i + 1))}
+                      onClick={() => move(i, i + 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankDownAria')}
+                      aria-label={t('formRuntime.rankDownAria', { label: labelFor(v) })}
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
@@ -3479,7 +3518,7 @@ function RankingInput({
                     type="button"
                     onClick={() => unrank(v)}
                     className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
-                    aria-label={t('formRuntime.removeFromRankingAria')}
+                    aria-label={t('formRuntime.removeFromRankingAria', { label: labelFor(v) })}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -3501,6 +3540,7 @@ function RankingInput({
                 key={c.value}
                 disabled={readOnly}
                 onClick={() => rank(c.value)}
+                aria-label={t('formRuntime.rankAddAria', { label: c.label })}
                 className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs hover:bg-surface-2"
               >
                 <Plus className="h-3 w-3 text-muted" />

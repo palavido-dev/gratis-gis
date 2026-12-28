@@ -31,6 +31,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.util.cio.readChannel
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -681,6 +682,18 @@ class PortalClient(
   }
 
   /**
+   * Like [putPresigned], but the body is read from [file] as it is sent, a block at a time, so a clip of 25 MB is never
+   * held in memory whole. The size is the file's size now, and is what the URL was signed for.
+   */
+  suspend fun putPresignedFile(uploadUrl: String, file: java.io.File, contentType: String, onBytes: (() -> Unit)? = null) {
+    http.put(uploadUrl) {
+      timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+      setBody(FileBody(file, ContentType.parse(contentType)))
+      if (onBytes != null) onUpload { _, _ -> onBytes() }
+    }
+  }
+
+  /**
    * `POST .../features/{globalId}/attachments`: register an object that
    * is already in storage. The feature has to exist on the server.
    */
@@ -893,3 +906,10 @@ class PortalClient(
 
 /** What `rule-lists` answers: layer key to (name to pick list item id or null), and the org's time zone when it sent one. */
 data class RuleListsAnswer(val lists: Map<String, Map<String, String?>>, val timeZone: String?)
+
+/** A file sent as a request body, read as it goes out. */
+private class FileBody(private val file: java.io.File, override val contentType: ContentType) :
+  io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+  override val contentLength: Long = file.length()
+  override fun readFrom(): io.ktor.utils.io.ByteReadChannel = file.readChannel()
+}

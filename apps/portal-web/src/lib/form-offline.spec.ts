@@ -12,9 +12,21 @@ import {
   ANONYMOUS_SUBMISSION_OWNER,
   countForeignSubmissions,
   countUnsentSubmissions,
+  classifySendStatus,
   drain,
   listQueued,
+  getQueuedRow,
+  markFailed,
   markSent,
+  outcomeOfRow,
+  pruneSent,
+  effectiveStatus,
+  failureWasNotARefusal,
+  queueCorrection,
+  SendRefused,
+  SendRetry,
+  sendableOffset,
+  withoutLocalBytes,
   queueSubmission,
   removeForeignSubmissions,
   resetFormOfflineDbForTests,
@@ -57,7 +69,8 @@ describe('form outbox ownership', () => {
     });
     expect(sentFor).toEqual(['bob']);
     expect(result).toEqual({ sent: 1, failed: 0, remaining: 0 });
-    expect((await listQueued('bob')).map((r) => r.response.q1)).toEqual(['bob']);
+    // A sent row is no longer listed (the outbox shows what is waiting).
+    expect(await listQueued('bob')).toEqual([]);
   });
 
   it('sends nothing owned while nobody is signed in', async () => {
@@ -129,5 +142,205 @@ describe('updateQueuedResponse', () => {
     await updateQueuedResponse(row!.clientId, { a: 2 });
     const [after] = await listQueued('alice');
     expect(after).toMatchObject({ clientId: row!.clientId, status: 'queued', response: { a: 2 } });
+  });
+});
+
+describe('a finished response gives up its local bytes (M2)', () => {
+  const photo = { name: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 3, url: '/u/a', key: 'k', dataUrl: 'data:image/jpeg;base64,AAAA' };
+
+  it('strips dataUrl everywhere once accepted, keeping the uploaded descriptor', async () => {
+    const row = await queueSubmission({
+      formId: 'f',
+      schemaVersion: 1,
+      response: { photo, visits: [{ photo }] },
+      ownerUserId: 'alice',
+    });
+    await markSent(row.clientId);
+    const after = await getQueuedRow(row.clientId);
+    expect(after!.status).toBe('sent');
+    expect(JSON.stringify(after!.response)).not.toContain('dataUrl');
+    expect(after!.response).toMatchObject({ photo: { url: '/u/a', key: 'k' } });
+    expect(after!.sentAt).toBeTruthy();
+  });
+
+  it('keeps the bytes of a response that failed', async () => {
+    const row = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { photo }, ownerUserId: 'alice' });
+    await markFailed(row.clientId, 'refused');
+    const after = await getQueuedRow(row.clientId);
+    expect(after!.status).toBe('failed');
+    expect(JSON.stringify(after!.response)).toContain('dataUrl');
+    expect(withoutLocalBytes({ a: [{ dataUrl: 'x', b: 1 }] })).toEqual({ a: [{ b: 1 }] });
+  });
+
+  it('lists only unsent rows and prunes sent rows after a week', async () => {
+    const a = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    const b = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    await markSent(a.clientId);
+    expect((await listQueued('alice')).map((r) => r.clientId)).toEqual([b.clientId]);
+    expect(await pruneSent()).toBe(0);
+    expect(await pruneSent(Date.now() + 8 * 24 * 60 * 60 * 1000)).toBe(1);
+    expect(await getQueuedRow(a.clientId)).toBeNull();
+    expect(await getQueuedRow(b.clientId)).not.toBeNull();
+  });
+
+  it('a drain prunes old sent rows by itself', async () => {
+    const a = await queueSubmission({ formId: 'f', schemaVersion: 1, response: {}, ownerUserId: 'alice' });
+    await markSent(a.clientId);
+    jest.useFakeTimers({ now: Date.now() + 8 * 24 * 60 * 60 * 1000, doNotFake: ['setTimeout', 'setImmediate', 'queueMicrotask', 'nextTick'] });
+    try {
+      await drain('f', 'alice', async () => {});
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await getQueuedRow(a.clientId)).toBeNull();
+  });
+});
+
+describe('what the person is told after a send (U1)', () => {
+  it('maps the stored row to an outcome', () => {
+    expect(outcomeOfRow(null)).toEqual({ kind: 'sent' });
+    expect(outcomeOfRow({ status: 'sent' })).toEqual({ kind: 'sent' });
+    expect(outcomeOfRow({ status: 'queued' })).toEqual({ kind: 'saved' });
+    expect(outcomeOfRow({ status: 'sending' })).toEqual({ kind: 'saved' });
+    expect(outcomeOfRow({ status: 'failed', lastError: 'Choice removed' })).toEqual({
+      kind: 'failed',
+      reason: 'Choice removed',
+    });
+  });
+});
+
+describe('the capture offset (S1 follow-up)', () => {
+  it('sends only a whole number of minutes within +/-14 hours', () => {
+    expect(sendableOffset({ utcOffsetMinutes: -420 })).toEqual({ utcOffsetMinutes: -420 });
+    expect(sendableOffset({ utcOffsetMinutes: 0 })).toEqual({ utcOffsetMinutes: 0 });
+    expect(sendableOffset({ utcOffsetMinutes: 840 })).toEqual({ utcOffsetMinutes: 840 });
+    for (const bad of [841, -841, 5.5, NaN, Infinity, '60', null, undefined]) {
+      expect(sendableOffset({ utcOffsetMinutes: bad })).toEqual({});
+    }
+    expect(sendableOffset({})).toEqual({});
+  });
+});
+
+describe('correcting a refused response', () => {
+  const photo = { name: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 3, url: '/u/a', key: 'feature-attachment/o/x/a.jpg' };
+
+  it('adds the corrected copy and removes the refused one in one step', async () => {
+    const old = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { color: 'gone' }, ownerUserId: 'alice' });
+    await markFailed(old.clientId, 'color: not one of the choices');
+    const fixed = await queueCorrection({
+      formId: 'f', schemaVersion: 1, response: { color: 'red' }, ownerUserId: 'alice', replaces: old.clientId,
+    });
+    expect((await listQueued('alice')).map((r) => r.clientId)).toEqual([fixed.clientId]);
+    expect(await getQueuedRow(old.clientId)).toBeNull();
+  });
+
+  it('leaves the old row alone when something else has taken it since', async () => {
+    const old = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { color: 'gone' }, ownerUserId: 'alice' });
+    // Not refused any more (the background sender holds it, or it was sent): it is not deleted.
+    const fixed = await queueCorrection({
+      formId: 'f', schemaVersion: 1, response: { color: 'red' }, ownerUserId: 'alice', replaces: old.clientId,
+    });
+    expect(await getQueuedRow(old.clientId)).not.toBeNull();
+    expect(await getQueuedRow(fixed.clientId)).not.toBeNull();
+  });
+
+  it('brings the photos of the refused response along to the server', async () => {
+    const old = await queueSubmission({
+      formId: 'f', schemaVersion: 1, response: { color: 'gone', photo, visits: [{ photo }] }, ownerUserId: 'alice',
+    });
+    await markFailed(old.clientId, 'refused');
+    const refused = (await getQueuedRow(old.clientId))!;
+    // The form opens with the stored answers, the person fixes the colour, the runtime hands them back.
+    const fixed = await queueCorrection({
+      formId: 'f', schemaVersion: 2, response: { ...refused.response, color: 'red' }, ownerUserId: 'alice', replaces: old.clientId,
+    });
+    const posted: Array<Record<string, unknown>> = [];
+    await drain('f', 'alice', async (row) => {
+      posted.push(row.response);
+    });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ color: 'red', photo: { key: photo.key }, visits: [{ photo: { key: photo.key } }] });
+    expect((await getQueuedRow(fixed.clientId))!.schemaVersion).toBe(2);
+  });
+});
+
+describe('refused is not the same as no answer (M1)', () => {
+  async function one() {
+    return queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+  }
+
+  it('a real refusal marks the row failed with the reason', async () => {
+    const row = await one();
+    await drain('f', 'alice', async () => {
+      throw new SendRefused('Colour is not one of the choices');
+    });
+    const after = await getQueuedRow(row.clientId);
+    expect(after).toMatchObject({ status: 'failed', lastError: 'Colour is not one of the choices', attempts: 1 });
+    expect(outcomeOfRow(after)).toEqual({ kind: 'failed', reason: 'Colour is not one of the choices' });
+  });
+
+  it('no answer, a server error or anything unexpected keeps it waiting', async () => {
+    for (const thrown of [new SendRetry('Failed to fetch'), new TypeError('Failed to fetch'), new Error('boom')]) {
+      const row = await one();
+      await drain('f', 'alice', async () => {
+        throw thrown;
+      });
+      const after = await getQueuedRow(row.clientId);
+      expect(after).toMatchObject({ status: 'queued', attempts: 1 });
+      expect(outcomeOfRow(after)).toEqual({ kind: 'saved' });
+      // It is picked up again on the next drain, and sent when the network is back.
+      const result = await drain('f', 'alice', async () => {});
+      expect(result.sent).toBeGreaterThanOrEqual(1);
+      expect((await getQueuedRow(row.clientId))!.status).toBe('sent');
+    }
+  });
+
+  it('an expired sign-in keeps it waiting and says signing in again sends it', async () => {
+    const row = await one();
+    await drain('f', 'alice', async () => {
+      throw new SendRetry('Sign in again', true);
+    });
+    const after = await getQueuedRow(row.clientId);
+    expect(after).toMatchObject({ status: 'queued', needsSignIn: true });
+    expect(outcomeOfRow(after)).toEqual({ kind: 'saved', signIn: true });
+    await drain('f', 'alice', async () => {});
+    expect((await getQueuedRow(row.clientId))!.needsSignIn).toBeUndefined();
+  });
+});
+
+describe('classifySendStatus', () => {
+  it('only a 4xx with a reason is a refusal', () => {
+    expect([200, 201].map(classifySendStatus)).toEqual(['ok', 'ok']);
+    expect(classifySendStatus(401)).toBe('signin');
+    for (const s of [408, 429, 500, 502, 503, 504]) expect(classifySendStatus(s)).toBe('retry');
+    for (const s of [400, 403, 404, 409, 413, 422]) expect(classifySendStatus(s)).toBe('refused');
+  });
+});
+
+describe('rows an older build or the background sender stored as failed', () => {
+  it('treats 5xx, 401, 408, 429 and network errors as waiting, not refused', () => {
+    for (const e of ['502 Bad Gateway', '500 {"message":"x"}', '503', '401 Unauthorized', '408 Request Timeout', '429 Too Many Requests', 'Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed', 'The request timed out']) {
+      expect(failureWasNotARefusal(e)).toBe(true);
+      expect(effectiveStatus({ status: 'failed', lastError: e })).toBe('queued');
+      expect(outcomeOfRow({ status: 'failed', lastError: e })).toEqual({ kind: 'saved' });
+    }
+    for (const e of ['422 {"message":"color is not one of the choices"}', 'color: not one of the choices', '400 Bad Request', undefined, '']) {
+      expect(failureWasNotARefusal(e)).toBe(false);
+      expect(effectiveStatus({ status: 'failed', ...(e !== undefined ? { lastError: e } : {}) })).toBe('failed');
+    }
+  });
+
+  it('is sent again with its same id, and is not replaced by an edit', async () => {
+    const row = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+    await markFailed(row.clientId, '502 Bad Gateway');
+    const fixed = await queueCorrection({ formId: 'f', schemaVersion: 1, response: { q: 2 }, ownerUserId: 'alice', replaces: row.clientId });
+    // Not a refusal, so the old row is kept (it may be stored on the server already).
+    expect(await getQueuedRow(row.clientId)).not.toBeNull();
+    const sentIds: string[] = [];
+    await drain('f', 'alice', async (r) => {
+      sentIds.push(r.clientId);
+    });
+    expect(sentIds).toContain(row.clientId);
+    expect(sentIds).toContain(fixed.clientId);
   });
 });

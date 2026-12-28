@@ -167,6 +167,28 @@ export function HelpDrawerProvider({
     };
   }, [state.slug]);
 
+  // Keyboard users: remember what had focus when the drawer opens and
+  // hand focus back to it on close. The opener must be recorded in the
+  // handler that opens the drawer, before the search box takes focus.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const rememberOpener = () => {
+    if (wasOpenRef.current) return;
+    const el = document.activeElement;
+    openerRef.current =
+      el instanceof HTMLElement && el !== document.body ? el : null;
+  };
+  const rememberOpenerRef = useRef(rememberOpener);
+  rememberOpenerRef.current = rememberOpener;
+  useEffect(() => {
+    if (!state.open && wasOpenRef.current) {
+      const el = openerRef.current;
+      openerRef.current = null;
+      if (el && el.isConnected) el.focus();
+    }
+    wasOpenRef.current = state.open;
+  }, [state.open]);
+
   // Global keyboard shortcut: "?" opens the drawer with search
   // focused.  Doesn't fire when the user is typing in a form
   // input.  Escape closes.
@@ -181,6 +203,7 @@ export function HelpDrawerProvider({
         target?.isContentEditable === true;
       if (e.key === '?' && !editable && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
+        rememberOpenerRef.current();
         setState((s) => ({ open: true, slug: null, picking: false }));
       }
       if (e.key === 'Escape') {
@@ -220,14 +243,22 @@ export function HelpDrawerProvider({
 
   const ctx = useMemo<HelpDrawerContextValue>(
     () => ({
-      open: () => setState({ open: true, slug: null, picking: false }),
-      openSlug: (slug) => setState({ open: true, slug, picking: false }),
-      togglePicking: () =>
+      open: () => {
+        rememberOpenerRef.current();
+        setState({ open: true, slug: null, picking: false });
+      },
+      openSlug: (slug) => {
+        rememberOpenerRef.current();
+        setState({ open: true, slug, picking: false });
+      },
+      togglePicking: () => {
+        rememberOpenerRef.current();
         setState((s) => ({
           open: true,
           slug: null,
           picking: !s.picking,
-        })),
+        }));
+      },
       close: () => setState({ open: false, slug: null, picking: false }),
       state,
     }),

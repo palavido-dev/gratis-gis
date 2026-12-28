@@ -12,7 +12,7 @@ enum QuestionKind: Hashable {
     case photo, group
     /// A group the person adds entries to: each entry is an object of the children.
     case repeatGroup
-    case signature, geopoint, barcode, audio, file
+    case signature, geopoint, barcode, audio, video, file
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
@@ -65,7 +65,7 @@ struct FormQuestion: Equatable {
     var addLabel: String?
     /// The `accept` filter of a file question, as the author wrote it.
     var accept: String?
-    /// Declared clip length cap on an audio question, in seconds.
+    /// Declared clip length cap on an audio or video question, in seconds.
     var maxDurationSec: Int?
     /// Declared bounds of a number or integer question.
     var min: Double?
@@ -259,6 +259,7 @@ enum FormModelParser {
         case "photo": return .photo
         case "signature": return .signature
         case "audio": return .audio
+        case "video": return .video
         case "file": return .file
         case "geopoint": return .geopoint
         case "barcode": return .barcode

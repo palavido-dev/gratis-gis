@@ -77,6 +77,7 @@ class VoiceMic(private val context: Context) {
   @androidx.annotation.VisibleForTesting
   fun showForPreview(status: SpeechStatus?, partial: String?, notCommand: String?, saved: Int?, line: String?) {
     this.status = status
+    this.active = status != null
     this.partial = partial
     this.notCommand = notCommand
     this.savedNotice = saved

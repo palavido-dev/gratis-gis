@@ -212,7 +212,7 @@ enum RecordsInView {
     /// question (the layer's own field list is used).
     static func formFields(schemaJson: String?) -> String? {
         guard let schemaJson, case .object(let schema)? = JSONValue.parse(schemaJson), let top = schema["questions"]?.arrayValue else { return nil }
-        let skipped: Set<String> = ["note", "divider", "hidden", "image-display", "photo", "signature", "audio", "file", "page", "group"]
+        let skipped: Set<String> = ["note", "divider", "hidden", "image-display", "photo", "signature", "audio", "video", "file", "page", "group"]
         var out: [JSONValue] = []
         func walk(_ list: [JSONValue]) {
             for el in list {

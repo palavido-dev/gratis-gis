@@ -48,7 +48,7 @@ function build(
         },
       ),
       findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async (): Promise<{ orgId: string; username: string; orgRole: string } | null> => null),
+      findFirst: jest.fn(async (): Promise<{ orgId: string; username: string; orgRole: string } | null> => null),
       count: jest.fn(async () => 1),
     },
     apiKey: {
@@ -98,7 +98,7 @@ describe('KeycloakSyncService mirrors enabled', () => {
 
   it('still disables, but warns loudly, when that leaves the organization with no admin who can get in', async () => {
     const { svc, calls, prisma } = build({ ...base, enabled: false }, null);
-    prisma.user.findUnique.mockResolvedValue({ orgId: 'org-1', username: 'ana', orgRole: 'admin' });
+    prisma.user.findFirst.mockResolvedValue({ orgId: 'org-1', username: 'ana', orgRole: 'admin' });
     prisma.user.count.mockResolvedValue(0);
     const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
     await svc.reconcileAll();

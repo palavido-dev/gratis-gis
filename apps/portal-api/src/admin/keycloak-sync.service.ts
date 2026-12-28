@@ -62,7 +62,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
    */
   private async warnIfStrands(userId: string): Promise<void> {
     try {
-      const who = await this.prisma.user.findUnique({
+      const who = await this.prisma.user.findFirst({
         where: { id: userId },
         select: { orgId: true, username: true, orgRole: true },
       });

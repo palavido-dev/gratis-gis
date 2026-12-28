@@ -104,6 +104,7 @@ class FormTypesTest {
   private val soilRequired = """{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"pl1","choices":[]}"""
   private val clip = """{"id":"clip","type":"audio","label":"Clip"}"""
   private val doc = """{"id":"doc","type":"file","label":"Document"}"""
+  private val film = """{"id":"film","type":"video","label":"Video"}"""
 
   /** Signed in, the collection on the device with [formJson] bound, offline, a point placed: the form is open. */
   private fun openForm(formJson: String, withPickList: Boolean = false) {
@@ -578,6 +579,32 @@ class FormTypesTest {
     flow.tap("form.blob.remove.clip.$clipId")
     flow.tap("form.blob.discard.confirm.clip")
     flow.waitFor(what = "the add button to come back") { runCatching { node("form.blob.add.clip").assertIsEnabled() }.isSuccess }
+  }
+
+  @Test
+  fun aVideoClipIsListedAndSentAsAnAttachmentAndItsQuestionOpensTheRecorder() {
+    openForm(schema(name, film))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    flow.tapUntil("form.blob.add.film", "the video screen to open", scroll = true) { flow.hasTag("screen.video") }
+    // The clip a recording leaves, as it is stored: an MP4 named .mp4.
+    val clipId = addBlob("film", "mp4", "video/mp4", "video-20261226-120000-ab12.mp4")
+    flow.waitFor(what = "the clip to be listed") { flow.hasTag("video.clip.0") }
+    // Delete asks first: keeping it leaves the clip, confirming removes it from the question.
+    flow.tap("video.delete.0")
+    flow.waitForTag("video.delete.yes")
+    flow.tap("video.delete.no")
+    flow.waitFor(what = "the clip to stay") { flow.hasTag("video.clip.0") }
+    flow.tap("video.done")
+    flow.waitForTag("form.blob.film.$clipId")
+    flow.waitFor(what = "the answer to name the clip") { draftHas(clipId) }
+    submit()
+    flow.waitFor(what = "the record to be queued") { queued().isNotEmpty() }
+    assertFalse("a file is an attachment, not a column", "film" in properties())
+    val row = blobs().single { it.fieldKey == "film" }
+    assertEquals("video/mp4", row.mimeType)
+    assertTrue(row.fileName.endsWith(".mp4"))
+    assertTrue(blobs().none { it.state == BlobStates.HELD })
   }
 
   /** A stored file for [question] of the feature being filled in, as the recorder or picker leaves one. */

@@ -75,7 +75,7 @@ object FormReadout {
         val n = photoCount(response[q.id])
         listOf(ReadoutRow(q.id, q.label, if (n == 0) words.notSet else words.photos(n), n))
       }
-      QuestionKind.AUDIO, QuestionKind.FILE, QuestionKind.SIGNATURE -> {
+      QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE, QuestionKind.SIGNATURE -> {
         val shown = fileNames(response[q.id], names, words.unnamedFile)
         listOf(ReadoutRow(q.id, q.label, if (shown.isEmpty()) words.notSet else shown.joinToString(", "), files = files(response[q.id], names, words.unnamedFile)))
       }

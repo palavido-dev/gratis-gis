@@ -10,10 +10,12 @@ import type { SharingService } from '../items/sharing.service.js';
 import {
   collectionLayerViewOnly,
   collectionWriteGrant,
+  sameArea,
   type CollectionGrantDeps,
   type CollectionWriteGrant,
 } from './collection-grant.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
+import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 
 /** What the caller may do on one layer through a data collection. */
 export interface LayerFieldAccess {
@@ -31,6 +33,11 @@ export interface LayerFieldAccess {
    * collection, whatever the caller's own access to the layer is. Absent otherwise.
    */
   viewOnly?: true;
+  /**
+   * Nothing can be written through the collection here because the area the crew may work in and the area
+   * of the person who set the collection differ. Absent otherwise.
+   */
+  areasDiffer?: true;
 }
 
 export interface CollectionFieldAccess {
@@ -248,7 +255,9 @@ export async function collectionFieldAccess(
       const [add, edit, del] = [await probe('create'), await probe('update'), await probe('delete')];
       const own = await deps.sharing.featureScopeFor(user, item, shares, { action: 'read', layerPolicy: policy });
       // The caller's own area and the grant's area must agree, as on the write routes.
-      const closed = (g: CollectionWriteGrant | null) => !!(g && g.geoLimit && own.geoLimit);
+      const closed = (g: CollectionWriteGrant | null) =>
+        !!(g && g.geoLimit && (isClosedGeoLimit(g.geoLimit) || (own.geoLimit && !sameArea(g.geoLimit, own.geoLimit))));
+      const differ = [add, edit, del].some((g) => !!g && closed(g));
       const rowsOf = (g: CollectionWriteGrant | null) => (g?.rowScope === 'own' || own.rowScope === 'own' ? 'own' : 'all');
       layers.push({
         dataLayerId: id,
@@ -258,6 +267,7 @@ export async function collectionFieldAccess(
         canDelete: !!del && !closed(del),
         editRows: rowsOf(edit ?? del ?? add),
         via: add ? 'collection' : 'none',
+        ...(differ ? { areasDiffer: true as const } : {}),
       });
     }
   }
