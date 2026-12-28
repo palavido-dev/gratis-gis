@@ -70,6 +70,23 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(kc.ensureAliasClaim).toHaveBeenCalled();
   });
 
+  it('refuses to turn on when the method changed after the admin signed in', async () => {
+    const changed = '2026-12-28T10:00:00.000Z';
+    kc.listIdentityProviders.mockResolvedValue([
+      { alias: 'entra', displayName: 'Entra', enabled: true, domain: null, identityChangedAt: changed },
+    ]);
+    const at = (secs: number) =>
+      ({ id: 'a', orgId: 'o', orgSlug: 'o', signedInVia: 'entra', signedInAt: secs }) as unknown as AuthUser;
+    const t = Math.floor(Date.parse(changed) / 1000);
+    await expect(ctrl.putProviderOnly(at(t - 60), { enabled: true, alias: 'entra' })).rejects.toThrow(/changed after you signed in/);
+    await expect(ctrl.putProviderOnly({ ...at(t), signedInAt: null } as AuthUser, { enabled: true, alias: 'entra' })).rejects.toThrow(
+      ConflictException,
+    );
+    expect(prisma.organization.update).not.toHaveBeenCalled();
+    await ctrl.putProviderOnly(at(t + 60), { enabled: true, alias: 'entra' });
+    expect(prisma.organization.update).toHaveBeenCalled();
+  });
+
   it('refuses an emergency admin with no portal password', async () => {
     noPassword.add('bg');
     await expect(

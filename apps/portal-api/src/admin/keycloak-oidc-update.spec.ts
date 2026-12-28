@@ -81,4 +81,34 @@ describe('KeycloakAdminService.updateOidcProvider', () => {
     await svc.updateOidcProvider('microsoft', { displayName: 'Work' });
     expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.issuer).toBe('https://login.microsoftonline.com/t/v2.0');
   });
+  it('records when the client ID, an address or the secret changed, and only then', async () => {
+    const fresh = () =>
+      ({
+        clientId: 'c1',
+        clientSecret: '**********',
+        tokenUrl: 'https://x.example.com/t',
+        authorizationUrl: 'https://x.example.com/a',
+      }) as never;
+    row.config = fresh();
+    let { svc, calls } = build();
+    await svc.updateOidcProvider('microsoft', { displayName: 'Work', domain: 'example.org' });
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.gratisIdentityChangedAt).toBeUndefined();
+
+    row.config = fresh();
+    ({ svc, calls } = build());
+    await svc.updateOidcProvider('microsoft', { clientId: 'c2', clientSecret: 'fresh' });
+    const at = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.gratisIdentityChangedAt;
+    expect(Number.isNaN(Date.parse(at))).toBe(false);
+
+    row.config = fresh();
+    ({ svc, calls } = build());
+    await svc.updateOidcProvider('microsoft', { authorizationUrl: 'https://x.example.com/a2' });
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.gratisIdentityChangedAt).toBeDefined();
+
+    // The same values sent again are not a change.
+    row.config = fresh();
+    ({ svc, calls } = build());
+    await svc.updateOidcProvider('microsoft', { clientId: 'c1', authorizationUrl: 'https://x.example.com/a' });
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!).config.gratisIdentityChangedAt).toBeUndefined();
+  });
 });

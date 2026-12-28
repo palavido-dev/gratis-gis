@@ -59,6 +59,7 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException } from '@nestjs/common';
+import { signedInAfterChange } from './sign-in-tested.js';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -210,7 +211,12 @@ export class AdminSecurityController {
     ]);
     const maps = readIdpGroupMappings(org?.idpGroupMappings);
     return {
-      providers: providers.map((p) => ({ ...p, groupMapping: maps[p.alias] ?? null })),
+      providers: providers.map((p) => ({
+        ...p,
+        groupMapping: maps[p.alias] ?? null,
+        // True when this admin's own sign-in came through the method after its last identity change.
+        testedThisSession: signedInAfterChange(user, p.alias, p.identityChangedAt),
+      })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
       offlineSessions,
@@ -404,6 +410,12 @@ export class AdminSecurityController {
       throw new ConflictException(
         `Sign out and sign in again with ${provider.displayName}, then turn this on. ` +
           'That proves the method works for you, so you cannot lock yourself out.',
+      );
+    }
+    if (!signedInAfterChange(user, alias, provider.identityChangedAt)) {
+      throw new ConflictException(
+        `The client ID, addresses or secret of ${provider.displayName} changed after you signed in. ` +
+          'Sign out and sign in with it again to test the new settings, then turn this on.',
       );
     }
     const holders = await this.keycloak.accountRoleHolders();
@@ -846,7 +858,9 @@ function assertNotLocked(): void {
 function impactBody(impact: MappingImpact, actorId?: string) {
   return {
     admins: impact.admins.map(({ id: _id, ...rest }) => rest),
-    adminImpact: impact.admins.filter((a) => a.status !== 'keeps').map(({ username, fullName }) => ({ username, fullName })),
+    adminImpact: impact.admins
+      .filter((a) => a.status !== 'keeps')
+      .map(({ id, username, fullName }) => ({ username, fullName, ...(actorId !== undefined ? { isYou: id === actorId } : {}) })),
     gains: impact.gains,
     gainsUnknown: impact.gainsUnknown,
     unprovenOnly: impact.unprovenOnly,

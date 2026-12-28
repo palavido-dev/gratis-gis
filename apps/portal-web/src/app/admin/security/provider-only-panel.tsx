@@ -191,7 +191,7 @@ export function ProviderOnlyPanel({
   if (usable.length === 0) return <p className="text-sm text-ink-1">{t('adminSignIn.reqNeedMethod')}</p>;
 
   const works = alias !== '' && (tested[alias] ?? false);
-  const signedIn = alias !== '' && signedInVia === alias;
+  const signedIn = alias !== '' && signedInVia === alias && works;
   const candidates = s.emergencyCandidates ?? [];
   const emergencyOk = breakGlass !== '';
   const kept = emergencyOk && (unlinked?.names ?? []).includes(breakGlass);
@@ -226,10 +226,10 @@ export function ProviderOnlyPanel({
         </Check>
         <Check
           state={emergencyOk ? 'ok' : s.emergencyNoLongerValid || s.emergencyCheckFailed ? 'bad' : 'todo'}
-          title={emergencyOk ? t('adminSignIn.reqCheckEmergencyDone') : t('adminSignIn.reqCheckEmergency')}
+          title={t('adminSignIn.reqCheckEmergency')}
         >
           <span>{t('adminSignIn.reqCheckEmergencyHelp')}</span>
-          <select className={FIELD} value={breakGlass} onChange={(e) => setBreakGlass(e.target.value)} aria-label={t('adminSignIn.reqCheckEmergency')}>
+          <select className={FIELD} value={breakGlass} onChange={(e) => setBreakGlass(e.target.value)} aria-label={t('adminSignIn.reqEmergencyPick')}>
             <option value="">{t('adminSignIn.reqEmergencyPick')}</option>
             {(s.emergencyCheckFailed && s.breakGlassUsername && !candidates.includes(s.breakGlassUsername)
               ? [s.breakGlassUsername, ...candidates]

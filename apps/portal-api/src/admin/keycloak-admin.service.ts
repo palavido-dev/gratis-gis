@@ -118,6 +118,9 @@ function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Res
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
 
+/** Config key on a sign-in method: when its client ID, addresses or secret last changed. */
+export const IDENTITY_CHANGED_KEY = 'gratisIdentityChangedAt';
+
 /** The tenant ID in a Microsoft sign-in address, or null when it is not one. */
 function microsoftTenantOf(url: string | undefined): string | null {
   const m = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\//.exec(url ?? '');
@@ -1250,7 +1253,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; identityChangedAt: string | null }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1277,6 +1280,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
+        identityChangedAt: row.config?.[IDENTITY_CHANGED_KEY]?.trim() || null,
       }));
   }
 
@@ -1430,6 +1434,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     tokenUrl: string;
     defaultRole: 'viewer' | 'contributor';
     secretSet: boolean;
+    identityChangedAt: string | null;
   }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
@@ -1461,6 +1466,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       tokenUrl: config.tokenUrl ?? '',
       defaultRole,
       secretSet: (config.clientSecret ?? '') !== '',
+      identityChangedAt: config[IDENTITY_CHANGED_KEY]?.trim() || null,
     };
   }
 
@@ -1502,6 +1508,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         'Enter the client secret again to change the client ID or the token address. The stored secret only works for the old ones.',
       );
     }
+    // Any change to who the method signs in as, or to the credential it uses,
+    // needs a new test sign-in. The time is kept on the method itself so it
+    // outlives this request and applies to every admin.
+    const before = {
+      clientId: config.clientId,
+      authorizationUrl: config.authorizationUrl,
+      tokenUrl: config.tokenUrl,
+    };
     if (patch.clientId !== undefined) config.clientId = patch.clientId;
     if (patch.clientSecret !== undefined && patch.clientSecret !== '') config.clientSecret = patch.clientSecret;
     const oldTenant = microsoftTenantOf(config.authorizationUrl);
@@ -1521,6 +1535,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
           config[key] = value.split(from).join(to);
         }
       }
+    }
+    if (
+      newSecret ||
+      config.clientId !== before.clientId ||
+      config.authorizationUrl !== before.authorizationUrl ||
+      config.tokenUrl !== before.tokenUrl
+    ) {
+      config[IDENTITY_CHANGED_KEY] = new Date().toISOString();
     }
     if (patch.domain !== undefined) {
       if (patch.domain) config.gratisDomain = patch.domain;

@@ -75,7 +75,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // sign-in (a portal password) stops here, for every client alike.
     const via = typeof payload.idp_alias === 'string' ? payload.idp_alias : null;
     await this.providerOnly.enforce(user, via, req);
-    return { ...user, signedInVia: via };
+    const at = typeof payload.auth_time === 'number' ? payload.auth_time : typeof payload.iat === 'number' ? payload.iat : null;
+    return { ...user, signedInVia: via, signedInAt: at };
   }
 }
 
@@ -140,6 +141,9 @@ export interface KeycloakClaims {
   typ?: string;
   /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
+  /** When the person authenticated (seconds). Present on Keycloak access tokens; `iat` is the fallback. */
+  auth_time?: number;
+  iat?: number;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
 }

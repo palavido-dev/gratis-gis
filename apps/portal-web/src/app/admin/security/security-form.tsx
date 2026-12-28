@@ -17,6 +17,10 @@ export interface SecurityState {
     enabled: boolean;
     domain: string | null;
     groupMapping?: GroupMapping | null;
+    /** When its client ID, addresses or secret last changed, or null. */
+    identityChangedAt?: string | null;
+    /** This admin signed in through it after its last change (or it never changed). */
+    testedThisSession?: boolean;
   }>;
   mfaRequired: boolean;
   providerOnly?: ProviderOnlyState;
@@ -40,8 +44,6 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
   // Per method: how many people have signed in through it (null until known).
   const [linked, setLinked] = useState<Record<string, number | null>>({});
   const [addMenu, setAddMenu] = useState(false);
-  // Methods whose client ID or tenant changed in this visit: they need a fresh test.
-  const [retest, setRetest] = useState<string[]>([]);
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
   const [seen, setSeen] = useState<Record<string, Array<{ id: string; label: string | null }>>>({});
@@ -73,7 +75,13 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
   }, [aliases]);
 
   const tested: Record<string, boolean> = {};
-  for (const p of state.providers) tested[p.alias] = !retest.includes(p.alias) && (signedInVia === p.alias || (linked[p.alias] ?? 0) > 0);
+  // After a change to its client ID, addresses or secret only a sign-in made since then
+  // proves it, so people who signed in before no longer count. The server keeps the time.
+  for (const p of state.providers) {
+    tested[p.alias] = p.identityChangedAt
+      ? p.testedThisSession === true
+      : signedInVia === p.alias || (linked[p.alias] ?? 0) > 0;
+  }
   const anyTested = state.providers.some((p) => tested[p.alias]);
   const anyRoles = state.providers.some((p) => p.groupMapping);
   const has = state.providers.length > 0;
@@ -115,10 +123,18 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
         required={required === alias}
         onBack={() => setView({ kind: 'list' })}
         onChanged={(d) => {
-          if (d.identityChanged) setRetest((prev) => (prev.includes(alias) ? prev : [...prev, alias]));
           setState((prev) => ({
             ...prev,
-            providers: prev.providers.map((p) => (p.alias === alias ? { ...p, displayName: d.displayName, domain: d.domain } : p)),
+            providers: prev.providers.map((p) =>
+              p.alias === alias
+                ? {
+                    ...p,
+                    displayName: d.displayName,
+                    domain: d.domain,
+                    ...(d.identityChanged ? { identityChangedAt: new Date().toISOString(), testedThisSession: false } : {}),
+                  }
+                : p,
+            ),
           }));
         }}
         onRemoved={() => {

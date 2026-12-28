@@ -70,9 +70,14 @@ describe('JwtStrategy.validate', () => {
   });
 
   it('passes a complete payload on, saying it came through no provider', async () => {
-    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null });
+    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null });
     expect(upsert).toHaveBeenCalledWith(good);
     expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, null, req);
+  });
+
+  it('carries the time the person signed in, from auth_time or else iat', async () => {
+    await expect(strategy.validate(req, { ...good, auth_time: 1000, iat: 2000 })).resolves.toMatchObject({ signedInAt: 1000 });
+    await expect(strategy.validate(req, { ...good, iat: 2000 })).resolves.toMatchObject({ signedInAt: 2000 });
   });
 
   it('reports the provider alias the token carries', async () => {
