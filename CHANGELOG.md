@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: when a sign-in comes back from the provider and the portal cannot complete it (for example the sign-in cookie is gone because the first password change took a while or a second tab started over), the sign-in page now starts again by itself once, which finishes without asking for anything because the provider still has the session. If it fails again within a minute it shows the message instead of looping.
 - Fixed: on the web form page, a response the server refused (for example a choice that was removed from the form) can be opened from the outbox with Edit and resend, corrected and sent, instead of staying stuck. The move and remove buttons of a ranking question now name the choice they act on, and a screen reader hears the new position after a move.
 
 - Fixed: the web form page no longer says "Submitted" when a response is only saved on the device or the server refused it; it says which, with the reason. A response the server has accepted gives up the photo copies kept on the device, and finished rows are dropped after a week. The outbox, its statuses and its Try again button are translated and announced to screen readers, and the Receipts panel shows a load error with a Try again button instead of also saying there are no submissions.
