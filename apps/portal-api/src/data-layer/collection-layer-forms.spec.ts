@@ -83,7 +83,7 @@ describe('normalizeLayerForms', () => {
     const cleared = normalizeLayerForms(
       { ...d, layerForms: { [`${A}|sites`]: { formItemId: null } } },
       map(A),
-    ) as typeof d;
+    ) as unknown as typeof d;
     expect(cleared.formBindings).toEqual({});
   });
 
