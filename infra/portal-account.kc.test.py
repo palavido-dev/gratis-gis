@@ -186,6 +186,10 @@ def main() -> int:
     patch.ensure_org_attributes(schema)
     api("PUT", f"{R}/users/profile", schema)
     deploy_grants()
+    # deploy.sh adds the ArcGIS Pro client from this file when ENABLE_ARCGIS_PRO_ADDIN=1;
+    # it is not in the realm template, so load it here before the setup step runs.
+    with open(os.path.join(ROOT, "infra/keycloak/optional/arcgis-pro-addin.json"), encoding="utf-8") as fh:
+        api("POST", f"{R}/clients", json.load(fh), expect=(200, 201, 204))
     api("POST", f"{R}/identity-provider/instances", {
         "alias": "corp", "displayName": "Corp", "providerId": "oidc", "enabled": True, "trustEmail": True,
         "firstBrokerLoginFlowAlias": "first broker login",
@@ -238,6 +242,7 @@ def main() -> int:
     # Keycloak 26.8 checks a client's settings again on every write. Read each
     # client the realm file and the setup scripts made and save it back
     # unchanged; any refusal would also stop an admin saving the same client.
+    # This covers the production realm only; the NAS realm is built by nas-init.py.
     refused = []
     saved = 0
     for cl in api("GET", f"{R}/clients")[1]:
@@ -246,6 +251,9 @@ def main() -> int:
             saved += 1
         except SystemExit as e:
             refused.append(f"{cl.get('clientId')}: {e}"[:200])
+    ours = {"portal-web", "portal-api", "portal-api-admin", "field-app", "esri-desktop", "qgis-plugin", "arcgis-pro-addin"}
+    seen = {cl.get("clientId") for cl in api("GET", f"{R}/clients")[1]}
+    check("2 all seven of our clients exist to be saved", ours <= seen, f"missing {sorted(ours - seen)}")
     check("2 every client can be saved again unchanged", saved > 0 and not refused, f"saved {saved}, refused {refused}")
 
     # a normal user, with no account role of any kind

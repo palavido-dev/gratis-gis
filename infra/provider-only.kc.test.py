@@ -480,7 +480,10 @@ def main() -> int:
     #  - the linking step has the existing username filled in and read-only, a "Restart login"
     #    link (id="reset-login") and a line about authenticating to link the account.
     restart_link = 'id="reset-login"' in body
-    username_fixed = bool(re.search(r'<input[^>]+id="username"[^>]*(readonly|disabled)', body, re.I)) and "carol" in low
+    username_fixed = (
+        bool(re.search(r'<input[^>]+id="username"[^>]*(readonly|disabled)', body, re.I))
+        or bool(re.search(r'id="kc-(attempted-)?username"[^>]*>[^<]*carol', body, re.I))
+    ) and "carol" in low
     link_line = "link your account" in low or "authenticate to link" in low
     already_exists = "already exists" in low
     print(f"note 5 page: already_exists={already_exists} restart_link={restart_link} username_fixed={username_fixed} link_line={link_line}; steps: {trace}")
