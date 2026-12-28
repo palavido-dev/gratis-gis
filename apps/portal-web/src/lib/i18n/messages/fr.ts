@@ -5155,7 +5155,7 @@ export const fr: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Ce que voient les visiteurs non connectés à la racine du portail. Les changements sont appliqués immédiatement.',
+      'Ce que voient les visiteurs non connectés à la racine du portail. Les changements sont publiés à l’enregistrement.',
     errLoadTitle: 'Impossible de charger la configuration de marque',
     errLoad: 'Impossible de charger la configuration de marque.',
     orgNameLabel: 'Nom de l’organisation',

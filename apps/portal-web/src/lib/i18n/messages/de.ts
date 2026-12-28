@@ -5166,7 +5166,7 @@ export const de: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten sofort.',
+      'Was nicht angemeldete Besucher im Stammverzeichnis des Portals sehen. Änderungen gelten, sobald Sie speichern.',
     errLoadTitle: 'Branding-Konfiguration konnte nicht geladen werden',
     errLoad: 'Branding-Konfiguration konnte nicht geladen werden.',
     orgNameLabel: 'Organisationsname',

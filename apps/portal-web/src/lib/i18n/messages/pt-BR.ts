@@ -5143,7 +5143,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   adminBranding: {
     pageIntro:
-      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor imediatamente.',
+      'O que visitantes não autenticados veem na raiz do portal. As alterações entram em vigor ao salvar.',
     errLoadTitle: 'Não foi possível carregar a configuração de marca',
     errLoad: 'Não foi possível carregar a configuração de marca.',
     orgNameLabel: 'Nome da organização',
