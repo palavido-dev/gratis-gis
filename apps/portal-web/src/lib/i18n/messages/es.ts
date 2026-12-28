@@ -5267,6 +5267,7 @@ export const es: Partial<CatalogShape> = {
     poBreakGlassNone: 'Sin administrador de emergencia',
     poUnlinkedKept: '{name} es el administrador de emergencia y sigue iniciando sesión con contraseña, por lo que no se cuenta aquí.',
     poBreakGlassStale: 'El administrador de emergencia elegido antes ({name}) ya no se puede usar: la cuenta ya no es administradora o no tiene contraseña del portal. Elija otro.',
+    poBreakGlassMissing: 'No hay un administrador de emergencia designado, así que nadie podría iniciar sesión con contraseña si el proveedor falla. Pida a quien administra el servidor que establezca GRATIS_BREAK_GLASS_USER con un administrador que tenga contraseña.',
     poBreakGlassNobody: 'Ningún administrador tiene contraseña del portal, así que ninguno puede ser el administrador de emergencia.',
     poBreakGlassNoneWarn: 'Sin administrador de emergencia, nadie podrá iniciar sesión si el proveedor deja de funcionar hasta que el operador del servidor lo desactive.',
     poBreakGlassCheckFailed: 'No se pudo comprobar qué administradores tienen contraseña. Inténtelo de nuevo en un momento. Se conserva su elección guardada.',

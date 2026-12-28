@@ -77,6 +77,16 @@ warn() { printf 'WARN  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 section() { printf '\n== %s ==\n' "$*"; }
 
+# "Require your identity provider" forced by the server's own settings has no
+# page to choose an emergency admin on, so GRATIS_BREAK_GLASS_USER must name
+# one. The portal checks the account itself at start-up and in Admin > Sign-in.
+_po="$(gg_env_file_value "$ENV_FILE" GRATIS_SIGN_IN_PROVIDER_ONLY 2>/dev/null | tr 'A-Z' 'a-z')"
+if [ -n "$_po" ] && [ "$_po" != "off" ]; then
+  if [ -z "$(gg_env_file_value "$ENV_FILE" GRATIS_BREAK_GLASS_USER 2>/dev/null)" ]; then
+    warn "GRATIS_SIGN_IN_PROVIDER_ONLY is set to '${_po}' but GRATIS_BREAK_GLASS_USER is empty, so nobody can sign in with a password if the provider is down (remediation: set GRATIS_BREAK_GLASS_USER in ${ENV_FILE} to an admin who has a password, then restart)"
+  fi
+fi
+
 section "Dependencies"
 if command -v docker >/dev/null 2>&1; then
   pass "docker: $(docker --version 2>/dev/null | head -1)"

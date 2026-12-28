@@ -31,9 +31,10 @@ describe('AdminSecurityController provider-only switch', () => {
       findMany: jest.fn(async () =>
         users.filter((u) => u.orgRole === 'admin' && !u.deletedAt && !u.disabledAt).map((u) => ({ id: u.id, subject: null, username: u.username })),
       ),
-      findFirst: jest.fn(async ({ where }: { where: { username?: string; id?: string } }) =>
-        users.find((u) => u.username === where.username || u.id === where.id) ?? null,
-      ),
+      findFirst: jest.fn(async ({ where }: { where: { username?: string | { in: string[] }; id?: string } }) => {
+        const forms = typeof where.username === 'object' ? where.username.in : where.username !== undefined ? [where.username] : [];
+        return users.find((u) => forms.includes(String(u.username)) || u.id === where.id) ?? null;
+      }),
     },
   };
   const providerOnly = { invalidate: jest.fn(), policyFor: jest.fn(async () => policy) };
@@ -111,6 +112,19 @@ describe('AdminSecurityController provider-only switch', () => {
     prisma.organization.findFirst.mockImplementation(async () => ({ breakGlassUserId: null }) as never);
   });
 
+  it('looks the emergency admin up by exact name, so an underscore is not a wildcard', async () => {
+    users = [{ id: 'x', username: 'mattxadmin', orgRole: 'admin', deletedAt: null, disabledAt: null }];
+    process.env.GRATIS_BREAK_GLASS_USER = 'Matt_Admin';
+    try {
+      await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(/must be an active admin/);
+      const where = (prisma.user.findFirst.mock.calls as unknown as Array<[{ where: unknown }]>).map((c) => JSON.stringify(c[0].where));
+      expect(where.some((w) => w.includes('"in":["Matt_Admin","matt_admin"]'))).toBe(true);
+      expect(where.join()).not.toContain('insensitive');
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
+  });
+
   it('warns when the emergency admin named by the operator has lost its password', async () => {
     process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
     try {
@@ -118,6 +132,20 @@ describe('AdminSecurityController provider-only switch', () => {
       noPassword.add('bg');
       const state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyNoLongerValid: string | null };
       expect(state.emergencyNoLongerValid).toBe('rescue');
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
+  });
+
+  it('names an operator-named emergency admin that does not exist, and says when none is named while the server forces the requirement', async () => {
+    policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'env' };
+    try {
+      process.env.GRATIS_BREAK_GLASS_USER = 'nobody-here';
+      let state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyNoLongerValid: string | null; emergencyMissing: boolean };
+      expect(state.emergencyNoLongerValid).toBe('nobody-here');
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+      state = (await ctrl.get(admin('entra'))).providerOnly as typeof state;
+      expect(state.emergencyMissing).toBe(true);
     } finally {
       delete process.env.GRATIS_BREAK_GLASS_USER;
     }

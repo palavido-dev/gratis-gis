@@ -35,6 +35,7 @@ import {
   normalizeEmbedOrigins,
 } from '@gratis-gis/shared-types';
 
+import { exactNameForms } from '../auth/username-forms.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
@@ -268,7 +269,7 @@ export class AdminSecurityController {
     const bg = bgId
       ? await this.prisma.user.findFirst({ where: { id: bgId, orgId }, select: { username: true } })
       : envName
-        ? await this.prisma.user.findFirst({ where: { username: envName, orgId }, select: { username: true } })
+        ? await this.prisma.user.findFirst({ where: { username: { in: exactNameForms(envName) }, orgId }, select: { username: true } })
         : null;
     // Active admins of this org that have a portal password, for the
     // emergency-admin drop-down. An admin who only signs in through a provider
@@ -291,13 +292,24 @@ export class AdminSecurityController {
     }
     // A saved emergency admin that no longer qualifies must not just vanish
     // from the screen: the page names it and asks for another.
-    const staleEmergency = !checkFailed && bg && !candidates.includes(bg.username) ? bg.username : null;
+    // With the requirement forced by the server's settings nothing else checks
+    // the named account, so a name that matches no account is reported here too.
+    const forced = policy?.source === 'env';
+    const staleEmergency =
+      !checkFailed && bg && !candidates.includes(bg.username)
+        ? bg.username
+        : forced && !bg && envName
+          ? envName
+          : null;
+    // The requirement is on and no emergency admin is named at all.
+    const emergencyMissing = policy !== null && !bg && !envName;
     return {
       available: true as const,
       enabled: policy !== null,
       emergencyCandidates: candidates,
       emergencyCheckFailed: checkFailed,
       emergencyNoLongerValid: staleEmergency,
+      emergencyMissing,
       alias: policy?.alias ?? null,
       lockedByOperator: policy?.source === 'env' || envProviderAlias() !== null || envProviderForcedOff(),
       forcedOff: envProviderForcedOff(),
@@ -484,7 +496,7 @@ export class AdminSecurityController {
   private async checkEmergencyAdmin(orgId: string, username: string, fromEnvironment: boolean): Promise<string> {
     const who = fromEnvironment ? 'The emergency admin named by GRATIS_BREAK_GLASS_USER' : 'The emergency account';
     const row = await this.prisma.user.findFirst({
-      where: { orgId, username },
+      where: { orgId, username: { in: exactNameForms(username) } },
       select: { id: true, subject: true, orgRole: true, deletedAt: true, disabledAt: true },
     });
     if (!row || row.deletedAt !== null || row.disabledAt !== null || row.orgRole !== 'admin') {

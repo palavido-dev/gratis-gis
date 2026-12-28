@@ -24,6 +24,8 @@ export type ProviderOnlyState =
       breakGlassUsername: string | null;
       emergencyCandidates?: string[];
       emergencyNoLongerValid?: string | null;
+      /** The requirement is on and no emergency admin is named. */
+      emergencyMissing?: boolean;
       emergencyCheckFailed?: boolean;
       allowedIps: string[];
       forcedOff?: boolean;
@@ -175,6 +177,10 @@ export function ProviderOnlyPanel({
         <Notice tone="ok">
           {t('adminSignIn.reqOnBody')}
         </Notice>
+        {s.emergencyNoLongerValid ? (
+          <Notice tone="bad">{t('adminSecurity.poBreakGlassStale', { name: s.emergencyNoLongerValid })}</Notice>
+        ) : null}
+        {s.emergencyMissing ? <Notice tone="bad">{t('adminSecurity.poBreakGlassMissing')}</Notice> : null}
         <div className="mt-3 text-sm text-ink-1">
           <p>{t('adminSignIn.reqBackIn')}</p>
           {s.allowedIps.length > 0 ? <p className="mt-1">{t('adminSignIn.reqBackInIps', { ips: s.allowedIps.join(', ') })}</p> : null}

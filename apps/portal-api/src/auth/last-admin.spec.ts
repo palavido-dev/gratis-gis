@@ -69,17 +69,28 @@ describe('lowerAdminUnlessLast', () => {
 
 describe('withAdminFloor', () => {
   // The count sees active admins other than the one named, as the real query does.
-  const floorDb = (roles: Record<string, string>, org: Record<string, unknown> = {}) => {
+  const floorDb = (roles: Record<string, string>, org: Record<string, unknown> = {}, signedIn: Set<string> = new Set(Object.keys(roles))) => {
     let chain: Promise<unknown> = Promise.resolve();
     const user = {
-      count: jest.fn(async ({ where }: { where: { id: { not: string } } }) =>
-        Object.entries(roles).filter(([id, r]) => r === 'admin' && id !== where.id.not).length,
+      count: jest.fn(async ({ where }: { where: { id: { not: string }; lastProviderAlias?: string; NOT?: { id: string } } }) =>
+        Object.entries(roles).filter(
+          ([id, r]) =>
+            r === 'admin' &&
+            id !== where.id.not &&
+            id !== where.NOT?.id &&
+            (where.lastProviderAlias === undefined || signedIn.has(id)),
+        ).length,
       ),
       update: jest.fn(async ({ where, data }: { where: { id: string }; data: { orgRole: string } }) => {
         await new Promise((r) => setTimeout(r, 5));
         roles[where.id] = data.orgRole;
         return {};
       }),
+      // Who has an accepted sign-in through the provider: the ids in `signedIn`.
+      findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        username: where.id,
+        lastProviderAlias: signedIn.has(where.id) ? 'entra' : null,
+      })),
     };
     const organization = { findFirst: jest.fn(async () => ({ signInProviderOnly: null, breakGlassUserId: null, ...org })) };
     return {
@@ -147,6 +158,46 @@ describe('withAdminFloor', () => {
     process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
     const db = floorDb({ a: 'admin', r: 'admin' }, { signInProviderOnly: 'entra' });
     await expect(lowerTo(db, 'r', 'rescue')).rejects.toThrow('Pick another emergency admin first');
+  });
+
+  it('lets an admin who could not get in anyway be removed, even when no other admin has signed in through the provider', async () => {
+    const roles: Record<string, string> = { a: 'admin', e: 'admin' };
+    // a never signed in through the provider: removing a changes nobody's access.
+    const db = floorDb(roles, { signInProviderOnly: 'entra', breakGlassUserId: 'e' }, new Set());
+    await lowerTo(db, 'a');
+    expect(roles.a).toBe('viewer');
+  });
+
+  it('still refuses the last admin who can get in, and the emergency admin cannot be used to remove them', async () => {
+    const roles: Record<string, string> = { a: 'admin', e: 'admin' };
+    const db = floorDb(roles, { signInProviderOnly: 'entra', breakGlassUserId: 'e' }, new Set(['a']));
+    await expect(lowerTo(db, 'a')).rejects.toThrow('last admin who can sign in through the provider');
+    expect(roles.a).toBe('admin');
+  });
+
+  it('removes a doubtful admin, and of two who can get in only one', async () => {
+    const roles: Record<string, string> = { a: 'admin', b: 'admin', c: 'admin', e: 'admin' };
+    const db = floorDb(roles, { signInProviderOnly: 'entra', breakGlassUserId: 'e' }, new Set(['a', 'b']));
+    await lowerTo(db, 'c');
+    const out = await Promise.allSettled([lowerTo(db, 'a'), lowerTo(db, 'b')]);
+    expect(out.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(Object.entries(roles).filter(([id, r]) => r === 'admin' && ['a', 'b'].includes(id))).toHaveLength(1);
+  });
+
+  it('matches the operator-named emergency admin whatever the case', async () => {
+    process.env.GRATIS_BREAK_GLASS_USER = 'RESCUE';
+    const db = floorDb({ a: 'admin', r: 'admin' }, { signInProviderOnly: 'entra' });
+    await expect(lowerTo(db, 'r', 'rescue')).rejects.toThrow('Pick another emergency admin first');
+  });
+
+  it('matches the emergency admin exactly: an underscore in the name is not a wildcard', async () => {
+    process.env.GRATIS_BREAK_GLASS_USER = 'matt_admin';
+    const db = floorDb({ a: 'admin', m: 'admin', x: 'admin' }, { signInProviderOnly: 'entra' });
+    // A different account that an ILIKE match would also catch is not the emergency admin.
+    await lowerTo(db, 'x', 'mattxadmin');
+    expect(db.user.count.mock.calls[0]![0]).toMatchObject({ where: { username: { notIn: ['matt_admin'] } } });
+    expect(JSON.stringify(db.user.count.mock.calls[0]![0])).not.toContain('insensitive');
+    await expect(lowerTo(db, 'm', 'matt_admin')).rejects.toThrow('Pick another emergency admin first');
   });
 
   it('lets the emergency admin be changed when the provider is not required', async () => {

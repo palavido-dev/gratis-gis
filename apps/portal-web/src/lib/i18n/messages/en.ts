@@ -5606,6 +5606,7 @@ export const en = {
     poBreakGlassNone: 'No emergency admin',
     poUnlinkedKept: '{name} is the emergency admin and keeps signing in with a password, so it is not counted here.',
     poBreakGlassStale: 'The emergency admin you chose earlier ({name}) can no longer be used: the account is no longer an admin, or has no portal password. Pick another.',
+    poBreakGlassMissing: 'No emergency admin is named, so nobody can sign in with a password if the provider is down. Ask the person who runs the server to set GRATIS_BREAK_GLASS_USER to an admin who has a password.',
     poBreakGlassNobody: 'No admin has a portal password, so none can be the emergency admin.',
     poBreakGlassNoneWarn: 'With no emergency admin, nobody can sign in if the provider is down until the server operator turns this off.',
     poBreakGlassCheckFailed: 'Could not check which admins have a password. Try again in a moment. Your saved choice is kept.',

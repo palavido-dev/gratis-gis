@@ -4,6 +4,7 @@ import type { OrgRole, Prisma } from '@prisma/client';
 
 import { isMultiTenant } from '../common/tenancy.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { exactNameForms } from './username-forms.js';
 import { envProviderAlias, envProviderForcedOff } from './provider-only.service.js';
 
 /** The organization-wide lock every change to who is an admin takes first. Held until the transaction ends. */
@@ -50,7 +51,9 @@ export async function readAdminRules(
 export function isEmergencyAccount(rules: AdminRules, who: { id: string; username?: string | null }): boolean {
   return (
     (rules.emergencyUserId !== null && who.id === rules.emergencyUserId) ||
-    (rules.emergencyUsername !== undefined && who.username === rules.emergencyUsername)
+    (rules.emergencyUsername !== undefined &&
+      typeof who.username === 'string' &&
+      who.username.toLowerCase() === rules.emergencyUsername.toLowerCase())
   );
 }
 
@@ -78,10 +81,39 @@ export async function countOtherWorkingAdmins(
       id: { not: excludeUserId },
       OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
       ...(excludeEmergency && rules.emergencyUserId ? { NOT: { id: rules.emergencyUserId } } : {}),
-      ...(excludeEmergency && rules.emergencyUsername ? { username: { not: rules.emergencyUsername } } : {}),
+      ...(excludeEmergency && rules.emergencyUsername
+        ? { username: { notIn: exactNameForms(rules.emergencyUsername) } }
+        : {}),
       ...(rules.required ? { lastProviderAlias: rules.required } : {}),
     },
   });
+}
+
+/**
+ * Whether taking this person's admin access away would leave nobody who can
+ * get in. With the provider required, someone who could not get in anyway
+ * (never signed in through it) is not a working admin, so removing them
+ * never reduces who can: refused only when the person is a working admin and
+ * no other remains. That lets the emergency admin clean up during an outage
+ * or a misconfiguration, and cannot be used to remove the last admin who can.
+ */
+export async function leavesNoWorkingAdmin(
+  db: {
+    user: {
+      count: Prisma.TransactionClient['user']['count'];
+      findFirst: Prisma.TransactionClient['user']['findFirst'];
+    };
+  },
+  orgId: string,
+  target: { id: string; username?: string | null },
+  rules: AdminRules,
+): Promise<boolean> {
+  if (rules.required !== null) {
+    const row = await db.user.findFirst({ where: { id: target.id, orgId }, select: { lastProviderAlias: true, username: true } });
+    const works = row?.lastProviderAlias === rules.required && !isEmergencyAccount(rules, { id: target.id, username: row?.username ?? target.username });
+    if (!works) return false;
+  }
+  return (await countOtherWorkingAdmins(db, orgId, target.id, rules, rules.required !== null)) === 0;
 }
 
 /**
@@ -161,8 +193,7 @@ export async function withAdminFloor<T>(
         throw new BadRequestException(EMERGENCY_PROTECTED_MESSAGE);
       }
       if (args.guard) {
-        const others = await countOtherWorkingAdmins(tx, args.orgId, args.target.id, rules, rules.required !== null);
-        if (others === 0) throw new BadRequestException(rules.required !== null ? FLOOR_MESSAGE_PROVIDER : FLOOR_MESSAGE);
+        if (await leavesNoWorkingAdmin(tx, args.orgId, args.target, rules)) throw new BadRequestException(rules.required !== null ? FLOOR_MESSAGE_PROVIDER : FLOOR_MESSAGE);
       }
     }
     return write(tx);
@@ -184,5 +215,5 @@ export async function adminAccessRisk(
   if (who.orgRole !== 'admin') return null;
   const rules = await readAdminRules(prisma, orgId);
   if (rules.required !== null && isEmergencyAccount(rules, who)) return 'emergency';
-  return (await countOtherWorkingAdmins(prisma, orgId, who.id, rules, rules.required !== null)) === 0 ? 'last' : null;
+  return (await leavesNoWorkingAdmin(prisma, orgId, who, rules)) ? 'last' : null;
 }
