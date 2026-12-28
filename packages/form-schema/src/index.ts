@@ -12,15 +12,25 @@ export {
   bufferDistanceProblem,
   bufferDrawProblem,
   bufferInputProblem,
+  ENGLISH_MAP_PHRASE_LABELS,
+  describeMapAnswer,
+  formatMapArea,
+  formatMapLength,
   geometryChars,
   isLegacyPointList,
   isMapQuestionType,
+  lineLengthMeters,
   lineStringProblem,
   normalizeMapAnswer,
   pointProblem,
+  polygonAreaSquareMeters,
   polygonProblem,
+  ringAreaSquareMeters,
   roundCoord,
   withoutServerOwnedKeys,
+  type MapMeasureSystem,
+  type MapPhraseLabels,
+  type MapPhraseOptions,
   type MapQuestionType,
 } from './map-answers';
 /**
@@ -795,18 +805,21 @@ interface GeoPointQuestion extends QuestionBase {
   capture?: 'auto' | 'gps' | 'map' | 'manual';
 }
 
+/** A path. Stored as a GeoJSON LineString (see map-answers.ts); an older list of `{lat, lng}` points still reads. */
 interface GeoTraceQuestion extends QuestionBase {
   type: 'geotrace';
 }
 
+/** An area. Stored as a GeoJSON Polygon, one closed ring (see map-answers.ts). */
 interface GeoShapeQuestion extends QuestionBase {
   type: 'geoshape';
 }
 
 /**
  * Pick-feature (#148). Respondent taps a feature on a referenced
- * data_layer; the captured value is the feature's `global_id` plus
- * a snapshot of any display fields the author requested. Distinct
+ * data_layer; the captured value is a reference to that feature and
+ * nothing copied from it (the label is looked up when the record is
+ * read, with the reader's own access). Distinct
  * from `geopoint` because the location is constrained to features
  * that actually exist (poles, parcels, transect waypoints, etc.).
  *
@@ -815,8 +828,9 @@ interface GeoShapeQuestion extends QuestionBase {
  * to the geotrace / geoshape Phase-1 placeholders that already
  * ship in form-runtime.tsx.
  *
- * Response shape:
- *   { itemId; layerKey?; featureId; displayLabel?; geometry? }
+ * Response shape (see map-answers.ts):
+ *   { itemId; layerKey; featureId }, plus `unavailable: true` written by
+ *   the server when the person who saved it could not read the feature.
  */
 interface PickFeatureQuestion extends QuestionBase {
   type: 'pick-feature';

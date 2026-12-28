@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -1214,7 +1216,7 @@ function FieldEditor({
 function formatCellValue(v: unknown, locale?: string): string {
   if (v === null || v === undefined) return '-';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale as SupportedLocale | undefined) ?? JSON.stringify(v);
   const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   const s = String(v);

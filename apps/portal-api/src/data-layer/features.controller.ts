@@ -323,7 +323,35 @@ export class DataLayerFeaturesController {
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
     @Optional() private readonly authSync?: AuthSyncService,
-  ) {}
+  ) {
+    // The save of a picked-feature answer asks this (see map-pick-check.ts), so the check uses the access every read here uses.
+    this.v3.pickReader = (user, itemId, layerKey, featureId) => this.canReadPickedFeature(user, itemId, layerKey, featureId);
+  }
+
+  /**
+   * Whether `user` may read one feature of a layer: the layer's read rules (own rows, area limit) applied exactly as a
+   * list does. A missing item, layer or feature, a layer the person cannot read, a feature outside their scope and an id
+   * that is not an id all give false, so no answer tells them which it was. Any other failure (a database error, a
+   * timeout) is thrown: it is not an answer, and the save leaves the pick unmarked.
+   */
+  private async canReadPickedFeature(user: AuthUser, itemId: string, layerKey: string, featureId: string): Promise<boolean> {
+    try {
+      const { opts } = await this.buildScopedReadOpts(user, itemId, layerKey, {
+        bbox: undefined,
+        clip: undefined,
+        parentFk: undefined,
+        parentId: undefined,
+        timeField: undefined,
+        timeFrom: undefined,
+        timeTo: undefined,
+      });
+      const found = await this.v3.listFeatures(itemId, layerKey, { ...opts, entity: featureId, limit: 1 });
+      return found.features.length > 0;
+    } catch (e) {
+      if (e instanceof HttpException && [400, 401, 403, 404].includes(e.getStatus())) return false;
+      throw e;
+    }
+  }
 
   @GuestAllowed()
   @Get('features')

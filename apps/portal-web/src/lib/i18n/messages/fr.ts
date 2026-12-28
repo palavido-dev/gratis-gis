@@ -15,6 +15,17 @@
 import type { CatalogShape } from '../locales';
 
 export const fr: Partial<CatalogShape> = {
+  // How a path, area, route, buffer or picked feature reads in a table or a response (see form-schema describeMapAnswer).
+  mapAnswer: {
+    path: 'Tracé, {n} points, {size}',
+    pathNoSize: 'Tracé, {n} points',
+    area: 'Zone, {n} sommets, {size}',
+    areaNoSize: 'Zone, {n} sommets',
+    route: 'Itinéraire, {n} arrêts',
+    buffer: 'Zone tampon de {size}',
+    feature: 'Un élément sur la carte',
+    featureGone: 'Élément (non disponible)',
+  },
   common: {
     itemChangedElsewhere:
       'Quelqu\'un d\'autre a enregistré cet élément après son ouverture, votre enregistrement n\'a donc pas été appliqué. Vos modifications restent affichées. Rechargez pour voir la dernière version, puis refaites vos modifications.',
@@ -359,6 +370,9 @@ export const fr: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Application {title}',
+    optionalDetails: 'Détails facultatifs',
+    createAndOpenBuilder: 'Créer et ouvrir le concepteur',
     templateOmitted:
       'Application créée. Ces éléments du modèle sont introuvables, l’application ne les inclut donc pas : {ids}',
     pageTitle: 'Créer un nouvel élément',
@@ -586,7 +600,7 @@ export const fr: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "Les personnes sur le terrain l’ouvrent pour collecter des données, avec un formulaire ou sur une carte.",
   },
   custom: {
     label: 'Web app',
@@ -1147,12 +1161,33 @@ export const fr: Partial<CatalogShape> = {
     needsLocation: 'Demande un emplacement',
     count: '{count} sélectionnées',
   },
+  dataCollectionForm: {
+    createCollection: "Créer la collecte",
+    backToForms: "Retour au choix d’un formulaire",
+    pickForm: "Choisissez un formulaire pour cette collecte.",
+    title: 'Choisissez un formulaire',
+    answersGoTo: 'Les réponses vont à : {form} › Envois',
+    preview: 'Aperçu du formulaire',
+    change: 'Changer de formulaire',
+    searchPlaceholder: 'Rechercher un formulaire par nom',
+    loadFailed: 'Impossible de charger vos formulaires.',
+    loading: 'Chargement des formulaires...',
+    none: 'Aucun formulaire trouvé.',
+    keep: 'Garder ce formulaire',
+    noCustomForm: 'Pas de formulaire personnalisé ?',
+    useLayers: 'Utiliser une couche sans formulaire',
+    noAnswersTable: 'Ce formulaire n’a pas encore de table de réponses, une collecte ne peut donc pas y enregistrer. Ouvrez le formulaire et enregistrez-le une fois.',
+    loadFormFailed: 'Impossible de charger ce formulaire.',
+    noEditAnswers: 'Vous pouvez utiliser ce formulaire, mais vous ne pouvez pas ajouter à ses réponses. Demandez un accès en modification à son propriétaire ou choisissez un autre formulaire.',
+    noEditAnswersNamed: 'Vous pouvez utiliser ce formulaire, mais vous ne pouvez pas ajouter à ses réponses. Demandez un accès en modification à {owner} ou choisissez un autre formulaire.',
+    checkFailed: 'Impossible de vérifier si vous pouvez ajouter aux réponses de ce formulaire. Réessayez.',
+  },
   dataCollectionMode: {
     label: 'Comment les données seront-elles collectées ?',
     map: 'Sur une carte',
     mapHelp: 'Les personnes ouvrent une carte, touchent une couche et placent un objet.',
     form: 'Avec un formulaire',
-    formHelp: 'Les personnes ouvrent un formulaire et l\'envoient. Un emplacement n\'est demandé que lorsqu\'une couche a une forme.',
+    formHelp: "Les personnes ouvrent un formulaire et l’envoient. Un emplacement n’est demandé que lorsque le formulaire en a besoin.",
     pickTargets: 'Choisissez au moins une table ou une couche pour cette collecte.',
   },
   tapButtons: {
@@ -1507,6 +1542,13 @@ export const fr: Partial<CatalogShape> = {
     title: 'Paramètres de l’organisation',
     pageIntro: 'Valeurs par défaut pour les cartes et le travail de terrain.',
     mapDefaultsTitle: 'Valeurs par défaut des cartes',
+  },
+  appSuggestions: {
+    heading: 'Suggestions tirées de vos données',
+    hint: 'Champs de cette couche. Un clic remplit la prochaine tuile ou le prochain graphique vide.',
+    countBy: 'Nombre par {field}',
+    average: 'Moyenne de {field}',
+    total: 'Total de {field}',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom sur {title}',

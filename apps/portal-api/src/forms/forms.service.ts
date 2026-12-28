@@ -555,6 +555,164 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     return repaired;
   }
 
+  /**
+   * Operator command (`forms:repair-rows`). Finds submissions whose
+   * repeat entry rows are missing from the paired layer, however old,
+   * and with `apply` writes them. Same rule as the repair pass: nothing
+   * is written under a main row that was deleted, and only entry rows
+   * with no history in the layer are written, so a row deleted on
+   * purpose stays deleted. Without `apply` it writes nothing and counts.
+   */
+  async repairRepeatRows(opts: {
+    apply: boolean;
+    /** The organization to repair; nothing outside it is read or written. */
+    orgId: string;
+    formId?: string;
+    days?: number;
+    max?: number;
+    /** Continue after this position (the `next` of an earlier run). */
+    after?: string;
+    log?: (message: string) => void;
+  }): Promise<{
+    organization: { id: string; name: string };
+    submissionsChecked: number;
+    submissionsMissingRows: number;
+    rowsMissing: number;
+    rowsWritten: number;
+    parentDeleted: number;
+    /** No main row in the layer at all. Needs a full mirror, not this command. */
+    parentNeverWritten: number;
+    failed: number;
+    /** Pass as `after` to continue; null when this run reached the end. */
+    next: string | null;
+  }> {
+    const organization = await this.prisma.organization.findFirst({
+      where: { id: opts.orgId },
+      select: { id: true, name: true },
+    });
+    if (!organization) throw new Error(`No organization ${opts.orgId}.`);
+    opts.log?.(`Organization: ${organization.name} (${organization.id})`);
+    if (opts.formId) {
+      const owned = await this.prisma.item.findFirst({
+        where: { id: opts.formId, orgId: opts.orgId, type: 'form', deletedAt: null },
+        select: { id: true },
+      });
+      if (!owned) throw new Error(`Form ${opts.formId} is not a form of ${organization.name}.`);
+    }
+    let afterAt: string | null = null;
+    let afterId: string | null = null;
+    if (opts.after !== undefined) {
+      const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)_([0-9a-f-]{36})$/i.exec(opts.after);
+      if (!m) throw new Error('--after is not a position printed by an earlier run.');
+      afterAt = m[1]!;
+      afterId = m[2]!;
+    }
+    const days = opts.days ?? 365;
+    const max = Math.max(1, Math.min(opts.max ?? 1000, 100_000));
+    const out = {
+      organization: { id: organization.id, name: organization.name },
+      submissionsChecked: 0,
+      submissionsMissingRows: 0,
+      rowsMissing: 0,
+      rowsWritten: 0,
+      parentDeleted: 0,
+      parentNeverWritten: 0,
+      failed: 0,
+      next: null as string | null,
+    };
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; parent_last_kind: string | null; position: string }>
+    >`
+      SELECT s.id,
+        to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position,
+        (
+          SELECT o.kind
+          FROM observation o
+          WHERE o.entity = s.id
+            AND o.scope = 'data_layer:' || (f.data_json->>'linkedLayerId')
+              || ':' || COALESCE(f.data_json->>'linkedLayerKey', 'submissions')
+          ORDER BY o.tx_time DESC
+          LIMIT 1
+        ) AS parent_last_kind
+      FROM form_submission s
+      JOIN item f ON f.id = s.form_id AND f.deleted_at IS NULL AND f.org_id = ${opts.orgId}::uuid
+      JOIN item l ON l.id::text = f.data_json->>'linkedLayerId'
+        AND l.org_id = f.org_id
+        AND l.deleted_at IS NULL
+      WHERE jsonb_typeof(f.data_json->'linkedLayerId') = 'string'
+        AND s.org_id = ${opts.orgId}::uuid
+        AND s.created_at > now() - make_interval(days => ${days})
+        AND s.mirrored_at IS NULL
+        AND (${opts.formId ?? null}::uuid IS NULL OR s.form_id = ${opts.formId ?? null}::uuid)
+        AND (${afterAt}::timestamptz IS NULL OR (s.created_at, s.id) > (${afterAt}::timestamptz, ${afterId}::uuid))
+      ORDER BY s.created_at, s.id
+      LIMIT ${max}
+    `;
+    if (rows.length === max) out.next = `${rows[rows.length - 1]!.position}_${rows[rows.length - 1]!.id}`;
+    for (const row of rows) {
+      out.submissionsChecked += 1;
+      if (row.parent_last_kind === null) {
+        out.parentNeverWritten += 1;
+        continue;
+      }
+      const submission = await this.prisma.formSubmission.findFirst({ where: { id: row.id } });
+      if (!submission) continue;
+      if (row.parent_last_kind === 'delete') {
+        out.parentDeleted += 1;
+        if (opts.apply) await this.markMirrored(submission.id);
+        continue;
+      }
+      const form = await this.prisma.item.findFirst({ where: { id: submission.formId } });
+      if (!form) continue;
+      const user = {
+        id: submission.submittedBy ?? 'system',
+        orgId: submission.orgId,
+        orgSlug: '',
+        username: 'mirror-repair',
+        email: '',
+        orgRole: 'admin' as const,
+        groupIds: [],
+        capabilities: new Set<string>(),
+      } as AuthUser;
+      const args = {
+        form,
+        clientId: submission.clientId,
+        submissionId: submission.id,
+        schemaVersion: submission.schemaVersion,
+        response: submission.response as Record<string, unknown>,
+        submittedBy: user.id,
+        capturedAt: submission.capturedAt,
+        user,
+        fromStoredSubmission: true,
+        verifiedAttachmentKeys: submission.verifiedAttachmentKeys ?? [],
+      };
+      try {
+        const report = { missing: 0 };
+        await this.mirrorChildrenOnly(args, report);
+        if (report.missing > 0) out.submissionsMissingRows += 1;
+        out.rowsMissing += report.missing;
+        if (opts.apply) {
+          if (report.missing > 0) {
+            if (!(await this.mirrorWithRetry({ ...args, childrenOnly: true }))) {
+              out.failed += 1;
+              opts.log?.(`submission ${submission.id}: could not write the missing rows`);
+              continue;
+            }
+            out.rowsWritten += report.missing;
+          } else {
+            await this.markMirrored(submission.id);
+          }
+        }
+      } catch (err) {
+        out.failed += 1;
+        opts.log?.(
+          `submission ${submission.id}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return out;
+  }
+
   private async mirrorToPairedLayer(args: {
     form: Pick<Item, 'id' | 'orgId' | 'ownerId' | 'data'>;
     clientId: string;
@@ -818,6 +976,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   private async mirrorChildrenOnly(
     args: Parameters<FormsService['mirrorToPairedLayer']>[0],
+    report?: { missing: number },
   ): Promise<void> {
     const data = args.form.data as
       | { linkedLayerId?: unknown; linkedLayerKey?: unknown }
@@ -842,6 +1001,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       submittedBy: args.submittedBy,
       user: args.user,
       onlyNeverExisted: true,
+      ...(report ? { report } : {}),
     });
   }
 
@@ -960,6 +1120,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     /** Repair: write only rows with no history in the layer, so a row
      *  deleted on purpose stays deleted. */
     onlyNeverExisted?: boolean;
+    /** With onlyNeverExisted: count the rows that would be written and write none. */
+    report?: { missing: number };
   }): Promise<void> {
     const formData = args.formData;
     if (!formData || typeof formData !== 'object') return;
@@ -1090,11 +1252,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
           properties,
         };
         // Per-instance geometry (#336). Same shape contract as the
-        // parent path: { lat, lng } -> Point. The runtime only
-        // ships geopoint capture today; line / polygon arrive as
-        // undefined and the row inserts without a geom (which is
-        // the correct outcome for a malformed answer -- partial
-        // rows are better than dropped rows).
+        // parent path: { lat, lng } -> Point, a path -> LineString and an
+        // area -> Polygon (responseValueToGeoJson). Anything malformed
+        // arrives as undefined and the row inserts without a geom
+        // (partial rows are better than dropped rows).
         if (childGeoBinding) {
           const geometry = responseValueToGeoJson(
             instObj[childGeoBinding.questionId],
@@ -1120,6 +1281,10 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         }
       }
       if (toWrite.length === 0) continue;
+      if (args.report) {
+        args.report.missing += toWrite.length;
+        continue;
+      }
 
       try {
         await this.dataLayerFeatures.insertFeatures(
@@ -1791,6 +1956,13 @@ function formatAnswerValue(
   type: string,
   choicesRaw: unknown,
 ): string | null {
+  // Map answers read as a short phrase, never as raw coordinates (an older path saved as a list of points is an array,
+  // so this comes before the arrays below). The email is in English, so the phrase is English and metric.
+  if (value && typeof value === 'object') {
+    const phrase = mapAnswerPhrase(type, value);
+    if (phrase) return phrase;
+  }
+
   // Attachment arrays render as a compact count.
   if (Array.isArray(value)) {
     if (value.length === 0) return null;
@@ -1824,12 +1996,6 @@ function formatAnswerValue(
     } catch {
       return null;
     }
-  }
-
-  // Map answers read as a short phrase, never as raw coordinates.
-  if (value && typeof value === 'object') {
-    const phrase = mapAnswerPhrase(type, value);
-    if (phrase) return phrase;
   }
 
   // Object value (matrix, signature object, etc.) -- compact JSON.
