@@ -1744,7 +1744,7 @@ export function validateKeepingStoredShapes(form: FormSchema, response: Response
 function valueAtPath(root: unknown, path: string): unknown {
   let cur: unknown = root;
   for (const part of path.split('.')) {
-    const m = /^([^\[]+)(?:\[(\d+)\])?$/.exec(part);
+    const m = /^([^[]+)(?:\[(\d+)\])?$/.exec(part);
     if (!m || cur === null || typeof cur !== 'object') return undefined;
     cur = (cur as Record<string, unknown>)[m[1]!];
     if (m[2] !== undefined) cur = Array.isArray(cur) ? cur[Number(m[2])] : undefined;
