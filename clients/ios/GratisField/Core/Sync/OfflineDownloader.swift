@@ -685,12 +685,8 @@ final class OfflineDownloader {
             }
         }
         // What this account may do on each layer through the collection. An answer replaces what was kept; no answer leaves it.
+        // The layer rows keep the layer's own Add setting; this person's right is laid over it when the rows are read.
         if let access = await api.fieldAccess(collectionId: collection.id) {
-            out = out.map { layer in
-                var layer = layer
-                if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
-                return layer
-            }
             alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id, scope: scope), schemaJson: access.encoded,
                                         requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
