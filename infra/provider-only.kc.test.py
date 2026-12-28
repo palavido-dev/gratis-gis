@@ -414,8 +414,11 @@ def main() -> int:
             len(mine) == 1 and mine[0].get("emailVerified") is new_flag,
             str([u.get("emailVerified") for u in mine]),
         )
-        if isinstance(first, dict) and "email_verified" in first:
-            check(f"{tag} and the token says {new_flag}", first["email_verified"] is new_flag, str(first["email_verified"]))
+        check(
+            f"{tag} and the token says {new_flag}",
+            isinstance(first, dict) and first.get("email_verified") is new_flag,
+            str(first.get("email_verified") if isinstance(first, dict) else first)[:200],
+        )
         # nobody ends up in another person's account: carol-up carries carol's email (case 3d)
         thief = sign_in_claims("carol-up")
         carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
@@ -465,9 +468,13 @@ def main() -> int:
     set_upstream_verified("carol-up", False)
     gc_result = sign_in_claims("carol-up")
     carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
+    # Keycloak stops the first sign-in at its account-linking step: the "account already exists"
+    # page, or the sign-in page that asks for the existing account's own password. Either way no
+    # token is issued and nothing is linked.
+    stopped = isinstance(gc_result, str) and ("already exists" in gc_result.lower() or "sign in to" in gc_result.lower())
     check(
-        "5 switch off: an unverified account with an existing email is stopped at 'account already exists'",
-        isinstance(gc_result, str) and "already exists" in gc_result.lower(),
+        "5 switch off: an unverified account with an existing email is stopped at the account-linking step, with no token",
+        stopped,
         str(gc_result)[:300],
     )
     check("5 switch off: and is not linked to the existing person", not carol_links, str(carol_links))
