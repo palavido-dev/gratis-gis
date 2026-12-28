@@ -36,5 +36,6 @@ what was found and fixed. Pages that describe the code and are not records
 - [../cloud/pitr-test-plan.md](../cloud/pitr-test-plan.md): the backup test plan,
   with its status.
 - Reviews by the project itself: source reviews of the whole code base were done
-  in December 2026 by reading, without running a live system. Their reports are
-  not published; what they led to is in the [CHANGELOG](../../CHANGELOG.md).
+  in December 2026 by reading, without running a live system. They are our own
+  reviews, not an outside audit or a penetration test. What they led to is in the
+  [CHANGELOG](../../CHANGELOG.md).

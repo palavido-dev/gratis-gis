@@ -830,5 +830,8 @@ notes on outbound traffic, Defender and scanning are in
   If a policy requires it, the retention settings need to be designed
   together. The file copy does use a retention policy
   ([file-backup.md](file-backup.md)).
-- A measured restore time on Azure. The restore drill
-  ([pitr-test-plan.md](pitr-test-plan.md)) records it.
+- A measured time for rebuilding the whole VM. Restoring the database to a
+  chosen minute was timed on Azure (69 seconds from an empty directory to an
+  open database, on a small database; see
+  [../testing/azure-tests.md](../testing/azure-tests.md)). The restore drill
+  ([pitr-test-plan.md](pitr-test-plan.md)) records the rest.
