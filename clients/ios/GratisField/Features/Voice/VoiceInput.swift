@@ -189,6 +189,8 @@ struct VoiceBar: View {
                     .background(mic.active ? Contour.accent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
+            // Says what is being stopped; on screen the button reads just "Stop".
+            .accessibilityLabel(Text(LocalizedStringKey(mic.active ? "voice_stop_spoken" : "voice_start")))
             .accessibilityIdentifier("form.voice.toggle")
             VoiceStoppedLine(mic: mic, notice: notice)
             if let status = mic.status {

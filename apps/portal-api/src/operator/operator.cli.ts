@@ -27,6 +27,7 @@ import {
   CollectionLayerSwitchReportService,
   summarizeLayerSwitchReport,
 } from '../data-layer/collection-layer-switch-report.service.js';
+import { CollectionSetterLimitReportService } from '../data-layer/collection-setter-limit-report.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
@@ -54,6 +55,7 @@ const USAGE = `Usage:
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
   operator collections:grant-report [--org <org id>]
   operator collections:layer-switch-report [--org <org id>]
+  operator collections:setter-limit-report [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
 
@@ -79,6 +81,16 @@ map's "Editable in field deployments" switch says for each (true, false, or miss
 lends on it (recorded) and how many edit shares its data layer has. It only reads and prints JSON, then a
 count. A single-org install uses its only organization; a hosted install needs --org.
 Works on any install.
+
+collections:setter-limit-report lists the collections that lend less than before: their settings were last
+chosen by someone other than the owner, and that person's edit right on a layer the collection uses is limited
+to their own records or to an area. Nothing is switched off, except where that person's area differs from
+another area that applies: closes: true means nobody can write on any recorded layer (the area differs from
+the owner's, or from the area of every way crews reach the collection: each share, and the organization
+tier when the collection is shared with the organization), and closesSome: true means some crew members
+cannot write. The owner gets the whole lend back
+by opening the collection settings and confirming them once. It only reads. A single-org install uses its
+only organization; a hosted install needs --org. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -131,7 +143,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report' && command !== 'collections:setter-limit-report') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -248,7 +260,7 @@ async function main(): Promise<number> {
       );
       return 0;
     }
-    if (command === 'collections:layer-switch-report') {
+    if (command === 'collections:layer-switch-report' || command === 'collections:setter-limit-report') {
       const { values } = parseArgs({ args: rest, options: { org: { type: 'string' } } });
       let orgId = values.org;
       if (!orgId) {
@@ -264,13 +276,22 @@ async function main(): Promise<number> {
         orgId = orgs[0]!.id;
       }
       const target = orgId;
-      const reporter = app.get(CollectionLayerSwitchReportService);
+      if (command === 'collections:layer-switch-report') {
+        const reporter = app.get(CollectionLayerSwitchReportService);
+        const rows = await runAsOrg(target, () => reporter.report(target));
+        const sum = summarizeLayerSwitchReport(rows);
+        console.log(JSON.stringify(rows, null, 2));
+        console.error(
+          `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
+            `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
+        );
+        return 0;
+      }
+      const reporter = app.get(CollectionSetterLimitReportService);
       const rows = await runAsOrg(target, () => reporter.report(target));
-      const sum = summarizeLayerSwitchReport(rows);
       console.log(JSON.stringify(rows, null, 2));
       console.error(
-        `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
-          `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
+        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely and ${rows.filter((r) => r.closesSome).length} would close for some people. Nothing was changed.`,
       );
       return 0;
     }

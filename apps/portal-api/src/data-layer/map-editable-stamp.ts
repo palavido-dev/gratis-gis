@@ -76,3 +76,21 @@ export function withoutEditableSetBy(mapData: unknown): unknown {
     }),
   };
 }
+
+/**
+ * What each data layer a map draws says about the switch, keyed by `itemId|layerKey`. A layer drawn twice is
+ * ticked when any entry of it is, and carries the first name found on a ticked entry.
+ */
+export function mapLayerTicks(mapData: unknown): Map<string, { ticked: boolean; setBy: string | null }> {
+  const out = new Map<string, { ticked: boolean; setBy: string | null }>();
+  const layers = asData(mapData).layers;
+  for (const l of Array.isArray(layers) ? layers : []) {
+    const src = dataLayerSource(asData(l));
+    if (!src) continue;
+    const ref = `${src.itemId}|${src.layerKey}`;
+    const prev = out.get(ref) ?? { ticked: false, setBy: null };
+    const ticked = layerTicked(l);
+    out.set(ref, { ticked: prev.ticked || ticked, setBy: prev.setBy ?? (ticked ? editableSetBy(l) : null) });
+  }
+  return out;
+}

@@ -19,7 +19,7 @@ export async function collectingSwitchedOff(
 ): Promise<boolean> {
   const data = (item.data ?? null) as { mapId?: unknown; collectorAccess?: unknown } | null;
   const access = resolveCollectorAccess(data);
-  if (!access.canAdd && !access.canEdit && !access.canDelete) return false;
+  if (!access.canAdd) return false;
   if (typeof data?.mapId === 'string' && data.mapId.length > 0 && !collectorMapLayers(data)) return true;
   const setter = collectorAccessSetBy(data);
   if (setter && setter !== item.ownerId) {

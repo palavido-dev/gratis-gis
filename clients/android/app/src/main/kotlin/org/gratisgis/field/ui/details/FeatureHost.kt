@@ -182,7 +182,9 @@ fun FeatureHost(
         // A voice recording opens over the form; Back closes it and the clip is kept.
         var audioFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         BackHandler(enabled = audioFor != null) { audioFor = null }
-        BackHandler(enabled = audioFor == null) { back() }
+        var videoFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        BackHandler(enabled = videoFor != null) { videoFor = null }
+        BackHandler(enabled = audioFor == null && videoFor == null) { back() }
         Surface(
           Modifier
             .fillMaxSize()
@@ -220,6 +222,7 @@ fun FeatureHost(
               onRemoveEntry = vm::removeEntry,
               onRecordAudio = { question -> audioFor = question },
               fileRoom = vm::fileRoom,
+              onRecordVideo = { question -> videoFor = question },
               onPickFile = { question, accept ->
                 fileFor = question
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
@@ -254,6 +257,21 @@ fun FeatureHost(
                 results = vm.photoResults,
                 onDone = { audioFor = null },
                 maxSeconds = vm.question(recording)?.maxDurationSec,
+                late = vm.lateClips,
+              )
+            }
+          }
+          val filming = videoFor
+          if (filming != null && owner != null) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+              org.gratisgis.field.feature.camera.VideoRecorderScreen(
+                target = vm.photoTarget(filming),
+                account = owner,
+                store = vm.blobStore,
+                results = vm.photoResults,
+                onDone = { videoFor = null },
+                maxSeconds = vm.question(filming)?.maxDurationSec,
+                maxBytes = vm.question(filming)?.maxBytes,
                 late = vm.lateClips,
               )
             }

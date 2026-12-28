@@ -11,6 +11,8 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -249,6 +251,29 @@ class PortalClientTest {
     }
     assertEquals("one try, no retry with a token", listOf<String?>(null), seen)
     assertEquals(0, tokens.refreshCalls)
+  }
+
+  @Test
+  fun aFileIsSentFromDiskWithItsLengthAndWithoutTheToken() = runTest {
+    val file = java.io.File.createTempFile("clip", ".mp4")
+    val content = ByteArray(3_000_000) { (it % 251).toByte() }
+    file.writeBytes(content)
+    var length: Long? = null
+    var auth: String? = "unset"
+    var received = ByteArray(0)
+    val engine = MockEngine { request ->
+      length = request.body.contentLength
+      auth = request.headers[HttpHeaders.Authorization]
+      received = (request.body as io.ktor.http.content.OutgoingContent.ReadChannelContent).readFrom().readRemaining().readByteArray()
+      respond("", HttpStatusCode.OK)
+    }
+    PortalClient("https://portal.example/api", FakeTokens("secret"), engine).use { client ->
+      client.putPresignedFile("https://storage.example/bucket/key?sig=1", file, "video/mp4")
+    }
+    assertEquals(content.size.toLong(), length)
+    assertEquals(null, auth)
+    assertTrue(content.contentEquals(received))
+    file.delete()
   }
 
   @Test

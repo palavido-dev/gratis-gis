@@ -83,7 +83,8 @@
     <string name="form_stored_unnamed">Fichier</string>
     <string name="form_pick_on_map">Choisir sur la carte</string>
     <string name="voice_start">Voix</string>
-    <string name="voice_stop">Arrêter la voix</string>
+    <string name="voice_stop">Arrêter</string>
+    <string name="voice_stop_spoken">Arrêter la voix</string>
     <string name="voice_status_listening">À l\'écoute</string>
     <string name="voice_status_hearing">Je vous entends</string>
     <string name="voice_status_working">Traitement</string>
@@ -157,7 +158,13 @@
     <string name="form_sketch_clear_title">Effacer ce dessin ?</string>
     <string name="form_sketch_clear_body">Le dessin enregistré est retiré de cette réponse.</string>
     <string name="form_sketch_keep_it">Le garder</string>
+    <string name="form_no_video">Aucune vidéo enregistrée. Les clips restent sur cet appareil et sont envoyés avec l’enregistrement.</string>
+    <string name="form_video_count">Clips vidéo : %1$d</string>
+    <string name="form_record_video">Enregistrer une vidéo</string>
+    <string name="form_record_video_again">Enregistrer une autre vidéo</string>
+    <string name="form_video_length">%1$d s</string>
     <string name="voice_you_said">Vous avez dit</string>
     <string name="voice_not_command">Vous avez dit, pas une commande</string>
     <string name="voice_just_set">à l’instant</string>
+    <string name="voice_next_question">Question suivante</string>
 </resources>

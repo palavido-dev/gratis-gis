@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { useFormat } from '@/lib/i18n/format';
+import { receiptsPanelState } from './submission-receipts-state';
 import { useT } from '@/lib/i18n/locale-context';
 
 interface SubmissionRow {
@@ -63,6 +64,8 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
   const [rows, setRows] = useState<SubmissionRow[] | null>(null);
   const [hidden, setHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -79,22 +82,23 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
         }
         if (!res.ok) {
           setRows([]);
-          setError(t('submissionReceipts.loadFailed'));
+          setLoadFailed(true);
           return;
         }
+        setLoadFailed(false);
         const body = (await res.json()) as SubmissionRow[];
         setRows(Array.isArray(body) ? body : []);
       } catch {
         if (!cancelled) {
           setRows([]);
-          setError(t('submissionReceipts.loadFailed'));
+          setLoadFailed(true);
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [formId, t]);
+  }, [formId, reloadKey]);
 
   if (hidden || rows === null) return null;
 
@@ -132,6 +136,8 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
     }
   }
 
+  const state = receiptsPanelState({ loadFailed, rowCount: rows.length });
+
   return (
     <div className="mb-4 rounded-md border border-border bg-surface-1 px-3 py-3">
       <h2 className="text-sm font-medium text-ink-0">
@@ -140,8 +146,29 @@ export function SubmissionReceipts({ formId }: { formId: string }) {
       <p className="mt-1 text-2xs text-muted">
         {t('submissionReceipts.intro')}
       </p>
-      {error ? <p className="mt-2 text-xs text-ink-0">{error}</p> : null}
-      {rows.length === 0 ? (
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-ink-0">
+          {error}
+        </p>
+      ) : null}
+      {loadFailed ? (
+        <div className="mt-2 flex items-center gap-2">
+          <p role="alert" className="text-xs text-ink-0">
+            {t('submissionReceipts.loadFailed')}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setRows(null);
+              setLoadFailed(false);
+              setReloadKey((n) => n + 1);
+            }}
+            className="inline-flex h-7 items-center rounded-md border border-border bg-surface-0 px-2 text-xs text-ink-0 hover:bg-surface-2"
+          >
+            {t('submissionReceipts.retry')}
+          </button>
+        </div>
+      ) : state === 'empty' ? (
         <p className="mt-2 text-xs text-muted">
           {t('submissionReceipts.empty')}
         </p>
