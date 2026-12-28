@@ -109,13 +109,25 @@ final class PickIndexTests: XCTestCase {
         XCTAssertEqual(final.count, 2040)
     }
 
-    func testABuildThatIsCancelledNeverHandsBackAPartialList() async throws {
+    func testABuildThatIsStoppedNeverHandsBackAPartialList() async throws {
         let db = try FieldDatabase()
         try await db.insertFeatures(rows("points", 0..<1500))
         let cache = PickIndexCache()
         async let waiting = cache.index(db: db, account: "a", collectionId: "c1", dataLayerId: "dl1", layerKey: "points", order: ["name"])
         await cache.forget()
         let got = await waiting
-        XCTAssertEqual(got.count, 1500)
+        // The account left: the search gets a whole list or none, and the layer is not read again for it.
+        XCTAssertTrue(got.count == 0 || got.count == 1500)
+    }
+
+    /// A migration that rebuilds the feature table drops its triggers, so every migration's end state is checked here.
+    func testTheCountTriggersExistAfterAllMigrations() async throws {
+        let db = try FieldDatabase()
+        let names = try await db.queue.read { d in try String.fetchAll(d, sql: "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'feature' ORDER BY name") }
+        XCTAssertEqual(names, ["feature_writes_delete", "feature_writes_insert", "feature_writes_update"])
+        let before = await db.featureWrites(collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        try await db.insertFeatures(rows("points", 0..<1))
+        let after = await db.featureWrites(collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        XCTAssertGreaterThan(after, before)
     }
 }

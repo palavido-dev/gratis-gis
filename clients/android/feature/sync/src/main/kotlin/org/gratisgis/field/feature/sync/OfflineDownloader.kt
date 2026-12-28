@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.sync
 
+import org.gratisgis.field.core.database.PickSources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -167,6 +168,7 @@ class OfflineDownloader(
       // start from nothing: no features, no cursors to delta from.
       db.features().deleteForCollection(collection.id)
       db.layers().deleteForCollection(collection.id)
+      db.forms().delete(PickSources.key(collection.id))
     }
     val own = stored != null && scope.ownsCollection(stored)
 
@@ -268,7 +270,9 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter, now, scope, shortfalls, progress, ::report)
+    val wantedPicks = fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter, now, scope, shortfalls, progress, ::report)
+    // The layers its pick questions choose from, kept with the collection (only when every form was read).
+    val pickSources = pullPickSources(collection.id, own, wantedPicks, layersAfter, now, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -325,7 +329,7 @@ class OfflineDownloader(
     // `layers` and keep their rows. Basemap packages of removed areas
     // stay until the collection itself is removed from the device.
     if (fetchedAny) {
-      for (gone in OfflineDownloadRules.layersToPrune(db.features().cachedLayers(collection.id), layers)) {
+      for (gone in OfflineDownloadRules.layersToPrune(db.features().cachedLayers(collection.id), layers + PickSources.asLayers(collection.id, pickSources))) {
         db.features().deleteForLayer(collection.id, gone.dataLayerId, gone.layerKey)
       }
     }
@@ -356,6 +360,7 @@ class OfflineDownloader(
     if (stored != null && !scope.ownsCollection(stored)) {
       db.features().deleteForCollection(collection.id)
       db.layers().deleteForCollection(collection.id)
+      db.forms().delete(PickSources.key(collection.id))
     }
     val own = stored != null && scope.ownsCollection(stored)
     val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
@@ -407,10 +412,11 @@ class OfflineDownloader(
     shortfalls: MutableList<String>,
     start: DownloadProgress,
     emit: (DownloadProgress) -> Unit,
-  ) {
+  ): List<PickSources.Wanted>? {
     var progress = start
     fun report(p: DownloadProgress) { progress = p; emit(p) }
     report(progress.copy(phase = "forms"))
+    val wantedPicks = LinkedHashSet<PickSources.Wanted>()
     var formCount = 0
     // The pick lists the forms need, from the layers' fields and from hand-built forms.
     val pickListIds = linkedSetOf<String>()
@@ -430,6 +436,7 @@ class OfflineDownloader(
           ),
         )
         pickListIds += PickListRefs.fromQuestions(schema["questions"])
+        wantedPicks += PickSources.wanted(schema["questions"])
         pictureAddresses += PictureRefs.fromQuestions(schema["questions"])
         formCount += 1
         report(progress.copy(forms = formCount))
@@ -469,6 +476,86 @@ class OfflineDownloader(
         rethrowIfCancelled()
       }
     }
+    // A form that could not be read leaves the sources as they were: what it asks for is not known this time.
+    return if (formFailed) null else wantedPicks.toList()
+  }
+
+  /**
+   * Keep, with the collection, the layers its forms' pick questions choose from, so the question works with no signal.
+   * They are read with the signed-in person's own access (so only what they may read ever reaches the phone), whole, a
+   * delta from the kept cursor on a refresh, and with no collection header (they are not the collection's own layers).
+   * A layer this big is not kept (it is searched on the portal when there is a signal) and the run says so. Returns the
+   * sources now kept, which the prune step must not delete.
+   */
+  private suspend fun pullPickSources(
+    collectionId: String,
+    own: Boolean,
+    wanted: List<PickSources.Wanted>?,
+    layersAfter: List<LayerEntity>,
+    now: String,
+    shortfalls: MutableList<String>,
+    start: DownloadProgress,
+    emit: (DownloadProgress) -> Unit,
+  ): List<PickSources.Source> {
+    val prior = if (own) PickSources.load(db, collectionId) else emptyList()
+    // Forms unknown this time: carry on with what was kept.
+    if (wanted == null) return prior
+    val kept = mutableListOf<PickSources.Source>()
+    var progress = start
+    for (w in wanted) {
+      // The collection's own layers are read through the collection already.
+      if (layersAfter.any { it.dataLayerId == w.dataLayerId && (w.layerKey == null || it.layerKey == w.layerKey) }) continue
+      val before = prior.firstOrNull { it.dataLayerId == w.dataLayerId && (w.layerKey == null || it.layerKey == w.layerKey) }
+      try {
+        val item = portal.getItem(w.dataLayerId)
+        val sublayers = item.data?.takeIf { it["version"]?.jsonPrimitive?.intOrNull == 3 }?.get("layers") as? JsonArray
+        val sub = (
+          if (w.layerKey != null) sublayers?.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == w.layerKey }
+          else sublayers?.firstOrNull { (it as? JsonObject)?.get("geometryType")?.jsonPrimitive?.contentOrNull != null } ?: sublayers?.firstOrNull()
+          ) as? JsonObject
+        val subId = sub?.get("id")?.jsonPrimitive?.contentOrNull
+        if (sub == null || subId == null) {
+          shortfalls += "pick source ${w.dataLayerId.take(8)}: layer not found"
+          continue
+        }
+        val label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId
+        progress = progress.copy(detail = label)
+        emit(progress)
+        val count = (sub["featureCount"] as? JsonPrimitive)?.longOrNull
+        if (count != null && count > PickSources.LARGE_FEATURES) {
+          // Too big to keep on a phone: no rows (an older copy is dropped by the prune step), searched on the portal instead.
+          shortfalls += "$label: $count features is more than a phone keeps for a pick list; it is searched on the portal when online"
+          continue
+        }
+        val fields = sub["fields"] ?: JsonArray(emptyList())
+        var src = (before ?: PickSources.Source(w.dataLayerId, subId)).copy(label = label, fieldsJson = fields.toString())
+        val layer = src.asLayer(collectionId)
+        val have = layer.syncVersion
+        val pulled = if (have != null) {
+          try {
+            pullLayerDelta(collectionId, layer, have, now, null)
+          } catch (t: Throwable) {
+            rethrowIfCancelled()
+            if (OfflineDownloadRules.shouldFallbackToFull(t)) pullFullAndSeed(collectionId, layer, now, null, withCollection = false) else throw t
+          }
+        } else {
+          pullFullAndSeed(collectionId, layer, now, null, withCollection = false)
+        }
+        src = src.copy(
+          syncVersion = pulled.layer.syncVersion, syncBboxJson = null, syncClipFingerprint = pulled.layer.syncClipFingerprint,
+          featureCount = count ?: db.features().countForLayer(collectionId, w.dataLayerId, subId).toLong(),
+        )
+        kept += src
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "pick source ${w.dataLayerId.take(8)}: ${t.message}"
+        // This time's read failed: what was kept stays as it was.
+        if (before != null) kept += before
+        emit(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+    db.forms().upsert(PickSources.entity(collectionId, kept, now))
+    return kept
   }
 
   /**
@@ -798,6 +885,8 @@ class OfflineDownloader(
     layer: LayerEntity,
     now: String,
     bbox: Box?,
+    /** False for a layer that is not one of the collection's own (a pick question's source): no collection header. */
+    withCollection: Boolean = true,
   ): LayerPull {
     val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
     val seeded = head?.syncVersion
@@ -814,7 +903,7 @@ class OfflineDownloader(
         limit = FULL_PAGE_LIMIT,
         cursor = cursor,
         at = at,
-        dataCollectionId = collectionId,
+        dataCollectionId = if (withCollection) collectionId else null,
       )
       val body = json.parseToJsonElement(text).jsonObject
       val features = body["features"]?.jsonArray ?: JsonArray(emptyList())

@@ -84,6 +84,8 @@ interface FeatureDao {
       "AND layerKey = :layerKey AND globalId = :globalId AND cachedAt = :expectedCachedAt AND length(featureJson) = :expectedLength",
   )
   suspend fun replaceJson(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
+  @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun countForLayer(collectionId: String, dataLayerId: String, layerKey: String): Int
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?

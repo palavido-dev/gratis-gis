@@ -20,6 +20,8 @@ import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.database.PickSources
 import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.hasMap
@@ -460,10 +462,14 @@ class MapRepository(
    * person was allowed to read.
    */
   suspend fun pickLayer(collectionId: String, dataLayerId: String, wantedKey: String?): PickLayer? = withContext(Dispatchers.IO) {
-    val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == dataLayerId }
+    val layers = layersWithPickSources(collectionId).filter { it.dataLayerId == dataLayerId }
     val layer = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull() else layers.firstOrNull { it.layerKey == wantedKey }) ?: return@withContext null
     PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), db.features().hasRows(collectionId, dataLayerId, layer.layerKey))
   }
+
+  /** The collection's own layers, then the layers its pick questions choose from that it keeps for them (see [PickSources]). */
+  private suspend fun layersWithPickSources(collectionId: String): List<LayerEntity> =
+    db.layers().forCollection(collectionId) + PickSources.asLayers(collectionId, PickSources.load(db, collectionId))
 
   /** Goes up every time a row of this layer is written (an edit, a sync, a clear), so a search index knows it is out of date. */
   fun featureWrites(collectionId: String, dataLayerId: String, layerKey: String): Long =
@@ -481,7 +487,7 @@ class MapRepository(
   /** One kept feature's GeoJSON text and its layer's field order, or null when this phone does not hold it. */
   suspend fun pickRow(collectionId: String, dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
     val row = db.features().get(collectionId, dataLayerId, layerKey, featureId) ?: return@withContext null
-    val layer = db.layers().forCollection(collectionId).firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
+    val layer = layersWithPickSources(collectionId).firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
     row.featureJson to fieldNames(layer?.fieldsJson)
   }
 

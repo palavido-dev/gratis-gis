@@ -143,6 +143,7 @@ final class OfflineDownloader {
             // Another account's copy: its rows were read with that account's access. Start from nothing.
             try await db.deleteFeatures(collectionId: collection.id)
             try await db.deleteLayers(collectionId: collection.id)
+            try await db.deleteForm(id: PickSources.key(collection.id))
         }
         let own = stored.map(scope.ownsCollection) ?? false
         var priorLayers: [LayerRecord] = []
@@ -231,6 +232,7 @@ final class OfflineDownloader {
         var pickListIds: [String] = []
         var pictureAddresses: [String] = []
         var formFailed = false
+        var wantedPicks: [PickSources.Wanted] = []
         func addPickLists(_ ids: [String]) { for id in ids where !pickListIds.contains(id) { pickListIds.append(id) } }
         for layer in layersAfter { addPickLists(PickListRefs.fromFields(layer.fieldsJson)) }
         var formIds: [String] = []
@@ -243,6 +245,7 @@ final class OfflineDownloader {
                 try await db.upsert(FormRecord(id: formId, schemaJson: schema.jsonString,
                                                requiredEngineVersion: schema["requiredEngineVersion"]?.intValue, cachedAt: cachedAt))
                 addPickLists(PickListRefs.fromQuestions(schema["questions"]))
+                for w in PickSources.wanted(schema["questions"]) where !wantedPicks.contains(w) { wantedPicks.append(w) }
                 for a in PictureRefs.fromQuestions(schema["questions"]) where !pictureAddresses.contains(a) { pictureAddresses.append(a) }
                 formCount += 1
                 report { $0.forms = formCount }
@@ -265,6 +268,13 @@ final class OfflineDownloader {
                 try Task.checkCancellation()
                 shortfall("pick list \(listId.prefix(8)): \(AppModel.describe(error))")
             }
+        }
+
+        // The layers its pick questions choose from, kept with the collection (a provisioning run keeps no features, so none).
+        var pickSources: [PickSources.Source] = []
+        if !schemasOnly {
+            pickSources = try await pullPickSources(collectionId: collection.id, own: own, wanted: formFailed ? nil : wantedPicks,
+                                                    layersAfter: layersAfter, runStamp: runStamp, shortfall: shortfall)
         }
 
         // The pick lists the layers' calculation and check rules read, so a save with no signal still fills. A layer
@@ -311,12 +321,76 @@ final class OfflineDownloader {
         try await db.upsert(record(downloadedAt: fetchedAny ? runStamp : priorDownloadedAt))
         // Features of layers the map no longer has cannot be opened from this collection.
         if fetchedAny {
-            for gone in DownloadRules.layersToPrune(cached: try await db.cachedLayers(collectionId: collection.id), current: layers) {
+            for gone in DownloadRules.layersToPrune(cached: try await db.cachedLayers(collectionId: collection.id), current: layers + PickSources.asLayers(collectionId: collection.id, sources: pickSources)) {
                 try await db.deleteFeatures(collectionId: collection.id, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey)
             }
         }
         report { $0.phase = .done; $0.detail = "" }
         return progress
+    }
+
+    /// Keep, with the collection, the layers its forms' pick questions choose from, so the question works with no signal. They are
+    /// read with the signed-in person's own access (only what they may read ever reaches the phone), whole, a delta from the
+    /// kept cursor on a refresh, and with no collection header (they are not the collection's own layers). A layer too big for a
+    /// phone is not kept (it is searched on the portal when there is a signal) and the run says so. Returns the sources now
+    /// kept, which the prune step must not delete. Mirrors Android's `pullPickSources`.
+    private func pullPickSources(collectionId: String, own: Bool, wanted: [PickSources.Wanted]?, layersAfter: [LayerRecord],
+                                 runStamp: String, shortfall: (String) -> Void) async throws -> [PickSources.Source] {
+        let prior = own ? await PickSources.load(db: db, collectionId: collectionId) : []
+        // Forms unknown this time: carry on with what was kept.
+        guard let wanted else { return prior }
+        var kept: [PickSources.Source] = []
+        for w in wanted {
+            // The collection's own layers are read through the collection already.
+            if layersAfter.contains(where: { $0.dataLayerId == w.dataLayerId && (w.layerKey == nil || $0.layerKey == w.layerKey) }) { continue }
+            let before = prior.first { $0.dataLayerId == w.dataLayerId && (w.layerKey == nil || $0.layerKey == w.layerKey) }
+            do {
+                let item = try await api.getItem(id: w.dataLayerId)
+                let subs = item.data.flatMap { $0["version"]?.intValue == 3 ? $0["layers"]?.arrayValue : nil }
+                let sub: JSONValue? = w.layerKey != nil
+                    ? subs?.first { $0["id"]?.stringValue == w.layerKey }
+                    : (subs?.first { $0["geometryType"]?.stringValue != nil } ?? subs?.first)
+                guard let sub, let subId = sub["id"]?.stringValue else {
+                    shortfall("pick source \(w.dataLayerId.prefix(8)): layer not found")
+                    continue
+                }
+                let label = sub["label"]?.stringValue ?? subId
+                let count = sub["featureCount"]?.doubleValue.flatMap { $0.isFinite && $0 >= 0 ? Int64($0) : nil }
+                if let count, count > PickSources.largeFeatures {
+                    // Too big to keep on a phone: no rows (an older copy is dropped by the prune step), searched on the portal instead.
+                    shortfall("\(label): \(count) features is more than a phone keeps for a pick list; it is searched on the portal when online")
+                    continue
+                }
+                var src = before ?? PickSources.Source(dataLayerId: w.dataLayerId, layerKey: subId)
+                src.label = label
+                src.fieldsJson = (sub["fields"] ?? .array([])).jsonString
+                let layer = src.asLayer(collectionId: collectionId)
+                let pulled: (LayerRecord, Int)
+                if let have = layer.syncVersion {
+                    do {
+                        pulled = try await pullLayerDelta(collectionId: collectionId, layer: layer, sinceStart: have, cachedAt: runStamp, bbox: nil)
+                    } catch {
+                        try Task.checkCancellation()
+                        guard DownloadRules.shouldFallbackToFull(error) else { throw error }
+                        pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false)
+                    }
+                } else {
+                    pulled = try await pullFullAndSeed(collectionId: collectionId, layer: layer, runStamp: runStamp, bbox: nil, withCollection: false)
+                }
+                src.syncVersion = pulled.0.syncVersion
+                src.syncBboxJson = nil
+                src.syncClipFingerprint = pulled.0.syncClipFingerprint
+                src.featureCount = count ?? Int64((try? await db.featureCount(collectionId: collectionId, dataLayerId: w.dataLayerId, layerKey: subId)) ?? 0)
+                kept.append(src)
+            } catch {
+                try Task.checkCancellation()
+                shortfall("pick source \(w.dataLayerId.prefix(8)): \(AppModel.describe(error))")
+                // This time's read failed: what was kept stays as it was.
+                if let before { kept.append(before) }
+            }
+        }
+        try await db.upsert(PickSources.record(collectionId: collectionId, sources: kept, now: runStamp))
+        return kept
     }
 
     /// Download or update one area's package. Throws `DownloadError.noMap` when the portal has no ready
@@ -519,7 +593,7 @@ final class OfflineDownloader {
     /// first page's `asOf`). Each page is written as it arrives under a stamp of its own, and
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
-    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?, withCollection: Bool = true) async throws -> (LayerRecord, Int) {
         let head = try await seedCursor(layer)
         let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
@@ -529,7 +603,7 @@ final class OfflineDownloader {
         var seen = Set<String>()
         while true {
             let data = try await api.getLayerGeoJson(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, bbox: bbox,
-                                                     limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: collectionId)
+                                                     limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: withCollection ? collectionId : nil)
             guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
                 throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "layer features"))
             }

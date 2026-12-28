@@ -351,6 +351,8 @@ final class FieldDatabase {
                 let prefix = RuleLists.layerPrefix(layer.dataLayerId, layer.layerKey)
                 try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
             }
+            // The layers its pick questions choose from were kept with it (their rows went just above).
+            _ = try FormRecord.deleteOne(db, key: PickSources.key(id))
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }
@@ -521,6 +523,13 @@ final class FieldDatabase {
         try await queue.write { db in
             try db.execute(sql: "DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
                            arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+
+    /// How many features one layer holds.
+    func featureCount(collectionId: String, dataLayerId: String, layerKey: String) async throws -> Int {
+        try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId && Column("layerKey") == layerKey).fetchCount(db)
         }
     }
 

@@ -74,4 +74,33 @@ class FeatureWritesTest {
     db.features().insertAll(listOf(row("{}")))
     assertTrue(FeatureWrites.of(db, "c1", "dl1", "points") > before)
   }
+
+  /** The triggers live in the file, so a reopened database (after any migration) still counts; a rebuilt table gets them back. */
+  @Test
+  fun theTriggersSurviveAReopenAndComeBackAfterTheTableIsRebuilt() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val name = "writes-reopen-test.db"
+    context.deleteDatabase(name)
+    val first = Room.databaseBuilder(context, FieldDatabase::class.java, name).build()
+    FeatureWrites.of(first, "c1", "dl1", "points")
+    first.features().insertAll(listOf(row("{}")))
+    first.close()
+
+    val second = Room.databaseBuilder(context, FieldDatabase::class.java, name).build()
+    val before = FeatureWrites.of(second, "c1", "dl1", "points")
+    second.features().insertAll(listOf(row("""{"a":1}""")))
+    assertTrue(FeatureWrites.of(second, "c1", "dl1", "points") > before)
+    // A migration that rebuilds the feature table drops its triggers: the next database to open puts them back.
+    second.openHelper.writableDatabase.execSQL("DROP TRIGGER feature_writes_insert")
+    second.openHelper.writableDatabase.execSQL("DROP TRIGGER feature_writes_update")
+    second.openHelper.writableDatabase.execSQL("DROP TRIGGER feature_writes_delete")
+    second.close()
+
+    val third = Room.databaseBuilder(context, FieldDatabase::class.java, name).build()
+    val base = FeatureWrites.of(third, "c1", "dl1", "points")
+    third.features().insertAll(listOf(row("""{"a":2}""")))
+    assertTrue(FeatureWrites.of(third, "c1", "dl1", "points") > base)
+    third.close()
+    context.deleteDatabase(name)
+  }
 }

@@ -30,7 +30,7 @@ struct PickSource {
 
     /// The features to offer for `query`, nearest `near` first. `online` says whether the portal can be asked.
     func search(itemId: String, layerKey wanted: String?, query: String, near: LatLon?, online: Bool) async -> Search {
-        let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
+        let layers = (await PickSources.layersWithSources(db: db, collectionId: collectionId)).filter { $0.dataLayerId == itemId }
         let layer = (wanted ?? "").isEmpty ? layers.first : layers.first { $0.layerKey == wanted }
         if let layer {
             let order = PickAnswer.fieldNames(json: layer.fieldsJson)
@@ -57,7 +57,7 @@ struct PickSource {
     /// Whether a layer's features can be offered now: kept on this phone with rows, or the portal can be asked.
     func reachable(itemId: String, layerKey wanted: String?, online: Bool) async -> Bool {
         if online { return true }
-        let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
+        let layers = (await PickSources.layersWithSources(db: db, collectionId: collectionId)).filter { $0.dataLayerId == itemId }
         guard let layer = (wanted ?? "").isEmpty ? layers.first : layers.first(where: { $0.layerKey == wanted }) else { return false }
         return (try? await db.featureHasRows(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey)) ?? false
     }
@@ -66,7 +66,7 @@ struct PickSource {
     func name(of pick: PickAnswer.Pick, online: Bool) async -> String? {
         if pick.unavailable || pick.itemId.isEmpty || pick.layerKey.isEmpty { return nil }
         if let row = try? await db.feature(collectionId: collectionId, dataLayerId: pick.itemId, layerKey: pick.layerKey, globalId: pick.featureId) {
-            let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+            let layers = await PickSources.layersWithSources(db: db, collectionId: collectionId)
             let order = PickAnswer.fieldNames(json: layers.first { $0.dataLayerId == pick.itemId && $0.layerKey == pick.layerKey }?.fieldsJson)
             return Self.localCandidate(pick.featureId, row.featureJson, order)?.name
         }

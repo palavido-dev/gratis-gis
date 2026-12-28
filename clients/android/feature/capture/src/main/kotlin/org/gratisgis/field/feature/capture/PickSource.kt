@@ -71,6 +71,9 @@ object PickSource {
   private val built = java.util.LinkedHashMap<String, Built>()
   private val builder = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
   private const val PAGE = 300
+  /** A layer with at least this many features keeps showing its old list while a refreshed index is read. */
+  private const val KEEP_SHOWING_FROM = 5_000
+  private val showing = HashMap<String, PickIndex>()
   private var clock = 0L
 
   /** True while the index of this layer is being read, so the screen can say it is getting ready. */
@@ -91,6 +94,9 @@ object PickSource {
       var have = built[key]
       // Out of date, and nothing is being built for it now: start one build, and only one.
       if (have == null || (have.writes != writes && have.index.isCompleted)) {
+        // A big layer that syncs keeps showing its old list while the new index is read; a small one is read at once.
+        val old = have?.index?.takeIf { it.isCompleted && !it.isCancelled }?.getCompleted()?.takeIf { it.size >= KEEP_SHOWING_FROM }
+        if (old != null) showing[key] = old
         have?.index?.cancel()
         have = Built(
           writes,
@@ -108,6 +114,9 @@ object PickSource {
       }
       have
     }
+    val stale = synchronized(built) { showing[key]?.takeIf { !current.index.isCompleted } }
+    if (stale != null) return stale
+    synchronized(built) { showing.remove(key) }
     return try {
       current.index.await()
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -131,6 +140,7 @@ object PickSource {
 
   /** Forgets every index built (when the phone's copies are cleared). */
   fun forgetIndexes() = synchronized(built) {
+    showing.clear()
     built.values.forEach { it.index.cancel() }
     built.clear()
   }

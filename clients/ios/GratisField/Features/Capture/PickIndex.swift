@@ -92,6 +92,8 @@ actor PickIndexCache {
     }
     private var entries: [String: Entry] = [:]
     private var clock = 0
+    /// Goes up on every `forget`, so a build stopped by a sign-out is not read again for the person who left.
+    private var generation = 0
     private static let pageSize = 300
     private static let keep = 2
 
@@ -110,6 +112,7 @@ actor PickIndexCache {
 
     func index(db: FieldDatabase, account: String, collectionId: String, dataLayerId: String, layerKey: String, order: [String]) async -> PickIndex {
         let key = "\(account)|\(collectionId)|\(dataLayerId)|\(layerKey)"
+        let started = generation
         let writes = await db.featureWrites(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey)
         clock += 1
         var entry = entries[key]
@@ -133,6 +136,8 @@ actor PickIndexCache {
         // A build that was stopped (pushed out of the cache, or the account left) never hands back a partial list: read the
         // layer for this search directly.
         if let built { return built }
+        // Stopped because the account left or memory was let go: nothing is read again for this search.
+        if generation != started { return PickIndex() }
         return await Self.build(db: db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, order: order, cancellable: false) ?? PickIndex()
     }
 
@@ -151,6 +156,7 @@ actor PickIndexCache {
     }
 
     func forget() {
+        generation += 1
         for e in entries.values { e.task.cancel() }
         entries.removeAll()
     }

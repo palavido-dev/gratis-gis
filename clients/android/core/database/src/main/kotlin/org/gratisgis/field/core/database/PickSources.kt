@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-package org.gratisgis.field.feature.sync
+package org.gratisgis.field.core.database
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -9,9 +9,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import org.gratisgis.field.core.database.FieldDatabase
-import org.gratisgis.field.core.database.FormEntity
-import org.gratisgis.field.core.database.LayerEntity
 
 /**
  * The layers a collection's forms choose features from (pick a feature questions), kept on the phone with the collection so
