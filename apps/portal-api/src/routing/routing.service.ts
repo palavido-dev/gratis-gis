@@ -21,6 +21,7 @@ import {
   type IsochroneInput,
   type IsochroneRing,
 } from './isochrone.js';
+import { parseRoute, valhallaRouteQuery, type RouteInput, type RouteLine } from './route.js';
 import { readRoutingSetting, type RoutingSettings } from './routing-settings.js';
 
 const USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/gratis-gis)';
@@ -165,6 +166,48 @@ export class RoutingService {
     }
     this.cache.set(key, rings);
     return { rings, cached: false };
+  }
+
+  /**
+   * The road line through the stops. Shares the travel-time engine's limit on drawings at once, and gives up after
+   * `timeoutMs` (a save never waits long on the engine: the caller keeps the stops and asks again later).
+   */
+  async route(input: RouteInput, timeoutMs = REQUEST_TIMEOUT_MS): Promise<RouteLine> {
+    const base = routingBase();
+    const s = base ? await this.current() : null;
+    if (!base || !s || s.status !== 'ready' || s.builtRegions.length === 0) {
+      throw new ServiceUnavailableException('Routes are not set up on this portal.');
+    }
+    if (this.inFlight >= MAX_IN_FLIGHT) {
+      throw new ServiceUnavailableException('Routing is busy right now. Try again in a moment.');
+    }
+    this.inFlight += 1;
+    try {
+      let res: Response;
+      try {
+        res = await fetch(`${base}/route?${new URLSearchParams({ json: valhallaRouteQuery(input) })}`, {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch {
+        throw new ServiceUnavailableException('The routing service did not answer. Try again shortly.');
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error_code?: number } | null;
+        // No road or path near a stop, or no tiles there, or no way between the stops.
+        if (res.status === 400 && [170, 171, 172, 442, 443, 444, 445].includes(body?.error_code ?? 0)) {
+          throw new UnprocessableEntityException(
+            'No route could be found between those stops, or a stop has no road or path nearby.',
+          );
+        }
+        throw new BadGatewayException('The routing service could not draw that route.');
+      }
+      const line = parseRoute(await res.json().catch(() => null));
+      if (line === null) throw new BadGatewayException('The routing service could not draw that route.');
+      return line;
+    } finally {
+      this.inFlight -= 1;
+    }
   }
 
   private async requireNearRoad(base: string, input: IsochroneInput): Promise<void> {
