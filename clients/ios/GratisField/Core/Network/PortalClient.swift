@@ -613,6 +613,19 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         guard http.statusCode < 400 else { throw await failed(body, http) }
     }
 
+    /// The same, sending a file from disk as a stream. The token never goes with it, as above.
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws {
+        guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
+            throw PortalError.validation(status: 400, message: "Bad upload address")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 120)
+        request.httpMethod = "PUT"
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (body, response) = try await session.upload(for: request, fromFile: file, delegate: RedirectTokenGuard(apiBase: apiBaseUrl, onBytes: uploadProgress))
+        guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+        guard http.statusCode < 400 else { throw await failed(body, http) }
+    }
+
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }

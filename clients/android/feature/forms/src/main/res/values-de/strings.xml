@@ -158,6 +158,11 @@
     <string name="form_sketch_clear_title">Diese Zeichnung löschen?</string>
     <string name="form_sketch_clear_body">Die gespeicherte Zeichnung wird aus dieser Antwort entfernt.</string>
     <string name="form_sketch_keep_it">Behalten</string>
+    <string name="form_no_video">Noch kein Video aufgenommen. Clips bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_video_count">Videoclips: %1$d</string>
+    <string name="form_record_video">Video aufnehmen</string>
+    <string name="form_record_video_again">Weiteres Video aufnehmen</string>
+    <string name="form_video_length">%1$d s</string>
     <string name="voice_you_said">Sie sagten</string>
     <string name="voice_not_command">Sie sagten, kein Befehl</string>
     <string name="voice_just_set">gerade gesetzt</string>

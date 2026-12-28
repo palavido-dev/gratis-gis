@@ -80,6 +80,8 @@ class FormCallbacks(
   val onRecordAudio: (questionKey: String) -> Unit = {},
   /** How many more recordings or files an audio or file question takes (its count less what the record holds), or null for any. */
   val fileRoom: (questionKey: String) -> Int? = { null },
+  /** A video question's Record: the host opens the video recorder for the question. */
+  val onRecordVideo: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
   val onPickFile: (questionKey: String, accept: String?) -> Unit = { _, _ -> },
   /** The names of the files a question already holds on the record (an edit), in order; empty for none. */
@@ -420,7 +422,7 @@ private fun QuestionBody(
         full = ids.size >= (q.maxCount ?: 1).coerceAtLeast(1),
       )
     }
-    QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE -> if (cb.filesWebOnly) {
+    QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE -> if (cb.filesWebOnly) {
       ExistingFilesQuestion(path, label, (value as? kotlinx.serialization.json.JsonArray)?.size ?: 0)
     } else when (q.kind) {
     QuestionKind.SIGNATURE -> SignatureQuestion(
@@ -439,6 +441,18 @@ private fun QuestionBody(
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
         full = cb.fileRoom(path)?.let { ids.size >= it } == true,
+      )
+    }
+    QuestionKind.VIDEO -> {
+      val ids = AnswerCodec.toBlobIds(value)
+      BlobQuestion(
+        path, label, ids, blobs, enabled, tagKind = "blob",
+        emptyText = stringResource(R.string.form_no_video),
+        countText = stringResource(R.string.form_video_count, ids.size),
+        addText = stringResource(if (ids.isEmpty()) R.string.form_record_video else R.string.form_record_video_again),
+        onAdd = { cb.onRecordVideo(path) },
+        onRemove = { blob -> cb.onRemovePhoto(path, blob) },
+        showImages = false,
       )
     }
     QuestionKind.FILE -> {
@@ -480,7 +494,7 @@ private fun QuestionBody(
     else -> UnsupportedQuestion(path, label, required, listMissing = q.type == "select-one" || q.type == "select-many" || q.type == "ranking")
   }
   // What the record already holds for a file question, from before this edit: listed, and removable.
-  if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) {
+  if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.VIDEO || q.kind == QuestionKind.FILE) {
     val stored = cb.storedFiles(path)
     if (stored.isNotEmpty()) StoredFiles(path, stored, enabled) { index -> cb.onRemoveStored(path, index) }
   }

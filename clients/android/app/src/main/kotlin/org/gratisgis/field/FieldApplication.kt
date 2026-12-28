@@ -223,6 +223,7 @@ class FieldApplication : Application() {
     watchHeldWork(managed)
     // Held photos of an edit the system killed, with no draft to lead back to them (#1367).
     appScope.launch { runCatching { blobStore.sweepOrphanedHeld(java.time.Instant.now().minus(java.time.Duration.ofDays(7))) } }
+    appScope.launch { runCatching { blobStore.sweepUnfinishedRecordings(java.time.Instant.now().minus(java.time.Duration.ofHours(1))) } }
   }
 
   /**

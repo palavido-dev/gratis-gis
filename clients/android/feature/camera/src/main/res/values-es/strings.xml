@@ -33,4 +33,27 @@
     <string name="camera_stamp_no_fix">Aún sin ubicación</string>
     <string name="camera_limit_reached">Esta pregunta está llena. Elimina una foto para tomar otra.</string>
     <string name="audio_limit_reached">Esta pregunta está llena. Elimine una grabación para hacer otra.</string>
+    <string name="video_permission_body">Permita que la cámara grabe vídeo para este formulario.</string>
+    <string name="video_permission_allow">Permitir la cámara</string>
+    <string name="video_no_sound">El micrófono no está permitido, así que el vídeo no tendrá sonido.</string>
+    <string name="video_ready">Listo para grabar. Hasta %1$d segundos.</string>
+    <string name="video_recording">Grabando: %1$d de %2$d s</string>
+    <string name="video_record">Grabar</string>
+    <string name="video_stop">Detener</string>
+    <string name="video_play">Reproducir</string>
+    <string name="video_close">Cerrar</string>
+    <string name="video_no_space">No hay espacio libre suficiente en este teléfono para grabar un vídeo. Libere espacio e inténtelo de nuevo.</string>
+    <string name="video_unavailable">La cámara no está disponible para vídeo en este dispositivo.</string>
+    <string name="video_save_failed">No se pudo guardar el vídeo. Inténtelo de nuevo.</string>
+    <string name="video_not_added">No se pudo añadir el vídeo. Grábelo de nuevo.</string>
+    <string name="video_over_limit">Esta pregunta ya contiene más vídeos de los permitidos. Elimine uno antes de grabar otro.</string>
+    <string name="video_too_big">El vídeo supera el tamaño permitido (%1$s) y no se guardó.</string>
+    <string name="video_retake">Grabar de nuevo</string>
+    <string name="video_retake_title">¿Reemplazar el video anterior?</string>
+    <string name="video_retake_body">El video anterior se elimina cuando se guarda el nuevo.</string>
+    <string name="video_delete_title">¿Eliminar este video?</string>
+    <string name="video_delete_body">Se quita de este registro.</string>
+    <string name="video_keep">Conservar</string>
+    <string name="video_length">%1$d s</string>
+    <string name="video_full_stored">Ya hay un video guardado en este registro. Quítelo primero para grabar otro.</string>
 </resources>

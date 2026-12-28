@@ -66,7 +66,7 @@ enum FormReadout {
         case .photo:
             let n = photoCount(response[q.id])
             return [ReadoutRow(id: q.id, label: q.label, value: n == 0 ? words.notSet : words.photos(n), photoCount: n)]
-        case .audio, .file, .signature:
+        case .audio, .video, .file, .signature:
             let shown = fileNames(response[q.id], names, words.unnamedFile)
             return [ReadoutRow(id: q.id, label: q.label, value: shown.isEmpty ? words.notSet : shown.joined(separator: ", "),
                                files: files(response[q.id], names, words.unnamedFile))]
