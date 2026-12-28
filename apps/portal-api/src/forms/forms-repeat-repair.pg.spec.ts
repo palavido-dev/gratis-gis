@@ -76,9 +76,15 @@ d('repeat entry rows repair against Postgres', () => {
     const prisma = {
       $queryRaw: client.$queryRaw.bind(client),
       formSubmission: client.formSubmission,
-      item: {
+      organization: {
         findFirst: async ({ where }: { where: { id: string } }) =>
-          where.id === form
+          where.id === org ? { id: org, name: 'Test org' } : null,
+      },
+      item: {
+        findFirst: async ({ where }: { where: { id: string; orgId?: string } }) =>
+          where.orgId !== undefined && where.orgId !== org
+            ? null
+            : where.id === form
             ? { id: form, orgId: org, ownerId: owner, type: 'form', data: formData }
             : where.id === layer
               ? { id: layer, orgId: org, ownerId: owner, type: 'data_layer', deletedAt: null, data: layerData }
@@ -284,5 +290,87 @@ d('repeat entry rows repair against Postgres', () => {
     expect(writes).toEqual([]);
     // Settled: it is not picked up again.
     expect(await markerOf(id)).not.toBeNull();
+  });
+
+  describe('operator command (repairRepeatRows)', () => {
+    it('counts without writing, then restores only rows that never existed, however old', async () => {
+      const old = await addSubmission({ ageDays: 40, withParent: true });
+      const [first, second] = childIds(old);
+      // The first entry was deleted on purpose; the second never existed.
+      held.set('checks', new Set([first!]));
+      await admin.query(
+        `INSERT INTO ${schema}.observation (scope, entity, kind) VALUES ($1, $2, 'create')`,
+        [`data_layer:${layer}:checks`, first],
+      );
+      await deleteRow('checks', first!);
+      const gone = await addSubmission({ ageDays: 40, withParent: true });
+      await deleteRow('submissions', gone);
+
+      const dry = await service().repairRepeatRows({ apply: false, orgId: org });
+      expect(dry).toMatchObject({ submissionsMissingRows: 1, rowsMissing: 1, rowsWritten: 0, parentDeleted: 1 });
+      expect(childCount()).toBe(0);
+      expect(await markerOf(old)).toBeNull();
+
+      const done = await service().repairRepeatRows({ apply: true, orgId: org });
+      expect(done).toMatchObject({ rowsMissing: 1, rowsWritten: 1, failed: 0 });
+      expect([...(held.get('checks') ?? [])]).toEqual([second]);
+      expect(await markerOf(old)).not.toBeNull();
+      expect(await markerOf(gone)).not.toBeNull();
+
+      // Nothing is left to do.
+      await expect(service().repairRepeatRows({ apply: true, orgId: org })).resolves.toMatchObject({
+        submissionsChecked: 0,
+      });
+    });
+
+    it('limits itself to one form when asked and to the days given', async () => {
+      await addSubmission({ ageDays: 40, withParent: true });
+      await expect(service().repairRepeatRows({ apply: false, orgId: org, days: 10 })).resolves.toMatchObject({
+        submissionsChecked: 0,
+      });
+      await expect(
+        service().repairRepeatRows({ apply: false, orgId: org, formId: randomUUID() }),
+      ).rejects.toThrow(/not a form of/);
+      await expect(service().repairRepeatRows({ apply: false, orgId: org, formId: form })).resolves.toMatchObject({
+        submissionsChecked: 1,
+        rowsMissing: 2,
+      });
+    });
+
+    it('stays inside the organization it is given', async () => {
+      await addSubmission({ ageDays: 40, withParent: true });
+      const other = randomUUID();
+      await expect(service().repairRepeatRows({ apply: true, orgId: other })).rejects.toThrow(/No organization/);
+      // The same rows, seen from another organization's id that exists, are not touched.
+      const lines: string[] = [];
+      const out = await service().repairRepeatRows({ apply: false, orgId: org, log: (m) => lines.push(m) });
+      expect(lines[0]).toBe(`Organization: Test org (${org})`);
+      expect(out.organization).toEqual({ id: org, name: 'Test org' });
+      await admin.query(`UPDATE ${schema}.form_submission SET org_id = $1`, [other]);
+      await expect(service().repairRepeatRows({ apply: true, orgId: org })).resolves.toMatchObject({
+        submissionsChecked: 0,
+      });
+      expect(childCount()).toBe(0);
+      await admin.query(`UPDATE ${schema}.form_submission SET org_id = $1`, [org]);
+    });
+
+    it('counts a submission with no main row and pages past rows it cannot finish', async () => {
+      const lonely = await addSubmission({ ageDays: 40 });
+      const a = await addSubmission({ ageDays: 39, withParent: true });
+      const b = await addSubmission({ ageDays: 38, withParent: true });
+      const first = await service().repairRepeatRows({ apply: false, orgId: org, max: 2 });
+      expect(first).toMatchObject({ submissionsChecked: 2, parentNeverWritten: 1, submissionsMissingRows: 1 });
+      expect(first.next).not.toBeNull();
+      // Dry-run rows stay unmarked, yet the next run moves on to the rest.
+      const second = await service().repairRepeatRows({ apply: false, orgId: org, max: 2, after: first.next! });
+      expect(second).toMatchObject({ submissionsChecked: 1, parentNeverWritten: 0, submissionsMissingRows: 1 });
+      expect(second.next).toBeNull();
+      expect(await markerOf(lonely)).toBeNull();
+      void a;
+      void b;
+      await expect(
+        service().repairRepeatRows({ apply: false, orgId: org, after: 'nonsense' }),
+      ).rejects.toThrow(/--after/);
+    });
   });
 });

@@ -292,17 +292,24 @@ async function listPending(): Promise<QueuedSubmission[]> {
 }
 
 /**
+
  * True for a stored failure that was not a refusal: the reason starts
  * with a 401, 408, 429 or 5xx status (the background sender writes
- * "502 ..."), or reads like a network error (older pages stored
- * "Failed to fetch" as a refusal). Such a row is treated as waiting:
+ * "502 ..."), or is exactly a browser's network error message (older
+ * pages stored "Failed to fetch" as a refusal). LOCKSTEP: public/sw.js
+ * claims the same rows. Such a row is treated as waiting:
  * it is sent again with its same id and offers no Edit button.
  */
 export function failureWasNotARefusal(lastError: string | undefined): boolean {
   const text = (lastError ?? '').trim();
   if (!text) return false;
-  if (/^(401|408|429|5\d\d)\b/.test(text)) return true;
-  return /failed to fetch|networkerror|network request failed|load failed|network error|timed? ?out|connection (?:reset|refused|closed)|ERR_(?:INTERNET|NETWORK|CONNECTION)/i.test(text);
+  // A reason that starts with a status code is decided by the code alone.
+  if (/^\d{3}\b/.test(text)) return /^(401|408|429|5\d\d)\b/.test(text);
+  // An older page stored the photo upload step's failure as "Upload failed: HTTP 502".
+  if (/^upload failed: http \d{3}\b/i.test(text)) return /^upload failed: http (401|408|429|5\d\d)\b/i.test(text);
+  // Otherwise only the browsers' own messages for "no answer", whole, so a
+  // refusal that happens to mention "timed out" is still a refusal.
+  return /^(failed to fetch|networkerror when attempting to fetch resource\.?|load failed|network request failed|the network connection was lost\.?|the internet connection appears to be offline\.?|the request timed out\.?)$/i.test(text);
 }
 
 /** 'failed' only for a real refusal; a stored failure that was not one counts as waiting. */
@@ -506,12 +513,16 @@ function update(
  * only manages queue state. Errors per row don't abort the drain --
  * the failed row stays queued for the next attempt.
  *
+ * A response the server refused is left alone unless `retryRefused` is set
+ * (the "Try again" button).
+ *
  * Returns counts so the caller can update the UI.
  */
 export async function drain(
   formId: string,
   currentUserId: string | null,
   send: (s: QueuedSubmission) => Promise<void>,
+  opts: { retryRefused?: boolean } = {},
 ): Promise<{ sent: number; failed: number; remaining: number }> {
   try {
     await pruneSent();
@@ -519,7 +530,15 @@ export async function drain(
     /* housekeeping only */
   }
   const all = await listSendable(currentUserId);
-  const mine = all.filter((r) => r.formId === formId && r.status !== 'sent');
+  // A response the server really refused is not sent again by itself: it
+  // would go back every time the page opens, photos included, and get the
+  // same answer. Only an explicit "Try again" (retryRefused) includes it.
+  const mine = all.filter(
+    (r) =>
+      r.formId === formId &&
+      r.status !== 'sent' &&
+      (opts.retryRefused === true || effectiveStatus(r) !== 'failed'),
+  );
   let sent = 0;
   let failed = 0;
   for (const row of mine) {

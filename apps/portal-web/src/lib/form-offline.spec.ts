@@ -8,6 +8,7 @@
  */
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
+import { REFUSAL_REASONS, STATUS_CLASSES, WAITING_REASONS } from './form-send-rules.fixtures';
 import {
   ANONYMOUS_SUBMISSION_OWNER,
   countForeignSubmissions,
@@ -309,11 +310,58 @@ describe('refused is not the same as no answer (M1)', () => {
 });
 
 describe('classifySendStatus', () => {
-  it('only a 4xx with a reason is a refusal', () => {
-    expect([200, 201].map(classifySendStatus)).toEqual(['ok', 'ok']);
-    expect(classifySendStatus(401)).toBe('signin');
-    for (const s of [408, 429, 500, 502, 503, 504]) expect(classifySendStatus(s)).toBe('retry');
-    for (const s of [400, 403, 404, 409, 413, 422]) expect(classifySendStatus(s)).toBe('refused');
+  it('only a 4xx with a reason is a refusal (shared list)', () => {
+    for (const [status, expected] of STATUS_CLASSES) {
+      expect([status, classifySendStatus(status)]).toEqual([status, expected]);
+    }
+  });
+});
+
+describe('rows an older build or the background sender stored as failed', () => {
+  it('treats 5xx, 401, 408, 429 and network errors as waiting, not refused (shared list)', () => {
+    for (const e of WAITING_REASONS) {
+      expect(failureWasNotARefusal(e)).toBe(true);
+      expect(effectiveStatus({ status: 'failed', lastError: e })).toBe('queued');
+      expect(outcomeOfRow({ status: 'failed', lastError: e })).toEqual({ kind: 'saved' });
+    }
+    for (const e of REFUSAL_REASONS) {
+      expect(failureWasNotARefusal(e)).toBe(false);
+      expect(effectiveStatus({ status: 'failed', ...(e !== undefined ? { lastError: e } : {}) })).toBe('failed');
+    }
+  });
+
+  it('is sent again with its same id, and is not replaced by an edit', async () => {
+    const row = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+    await markFailed(row.clientId, '502 Bad Gateway');
+    const fixed = await queueCorrection({ formId: 'f', schemaVersion: 1, response: { q: 2 }, ownerUserId: 'alice', replaces: row.clientId });
+    // Not a refusal, so the old row is kept (it may be stored on the server already).
+    expect(await getQueuedRow(row.clientId)).not.toBeNull();
+    const sentIds: string[] = [];
+    await drain('f', 'alice', async (r) => {
+      sentIds.push(r.clientId);
+    });
+    expect(sentIds).toContain(row.clientId);
+    expect(sentIds).toContain(fixed.clientId);
+  });
+});
+
+describe('a response the server refused is not sent again by itself', () => {
+  it('skips it on an ordinary drain and sends it only on Try again', async () => {
+    const refused = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 1 }, ownerUserId: 'alice' });
+    await markFailed(refused.clientId, '422 color is not one of the choices');
+    const waiting = await queueSubmission({ formId: 'f', schemaVersion: 1, response: { q: 2 }, ownerUserId: 'alice' });
+    await markFailed(waiting.clientId, '502 Bad Gateway');
+    const sent: string[] = [];
+    const send = async (r: { clientId: string }) => {
+      sent.push(r.clientId);
+    };
+    await drain('f', 'alice', send);
+    expect(sent).toEqual([waiting.clientId]);
+    expect((await getQueuedRow(refused.clientId))!.status).toBe('failed');
+    sent.length = 0;
+    await drain('f', 'alice', send, { retryRefused: true });
+    expect(sent).toEqual([refused.clientId]);
+    expect((await getQueuedRow(refused.clientId))!.status).toBe('sent');
   });
 });
 

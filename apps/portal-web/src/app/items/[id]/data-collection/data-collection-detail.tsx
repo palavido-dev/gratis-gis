@@ -265,7 +265,7 @@ export function DataCollectionDetail({
         }
       />
 
-      {layerSummary || bindings.length > 0 ? (
+      {layerSummary || bindings.length > 0 || Object.keys(initial.layerForms ?? {}).length > 0 ? (
         <FormsPanel
           itemId={itemId}
           data={initial}
@@ -275,7 +275,10 @@ export function DataCollectionDetail({
               ? layerSummary.rows
                   .filter((r) => r.state !== 'view-only' || (r.ownEditors ?? 0) > 0)
                   .map((r) => ({ ref: r.ref, title: r.title }))
-              : bindings.map(([key]) => ({ ref: `|${key}`, title: key }))
+              : [
+                  ...bindings.map(([key]) => ({ ref: `|${key}`, title: key })),
+                  ...Object.keys(initial.layerForms ?? {}).map((ref) => ({ ref, title: ref.split('|')[1] ?? ref })),
+                ]
           }
         />
       ) : null}

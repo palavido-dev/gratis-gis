@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { suggestMeasures, widgetSourceId, type KpiSuggestion, type SuggestField } from '@/lib/kpi-suggestions';
 import { isStaleItemSave, useGuardedItemPatch } from '@/lib/item-version';
 import { useT } from '@/lib/i18n/locale-context';
 import { inlineMdToHtml } from '@/lib/inline-md';
@@ -4062,8 +4063,145 @@ function AppProperties({
             </div>
           ) : null}
         </Field>
+        {canEdit && app.blueprint === 'dashboard' && sources[0] ? (
+          <DashboardSuggestions
+            source={sources[0]}
+            sourceIds={sources.map((o) => o.id)}
+            page={page}
+            onUpdatePage={onUpdatePage}
+          />
+        ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Suggested from your data" for a dashboard with empty tiles: up to
+ * three starting points built only from fields the first layer really
+ * has. A click fills the next empty tile or the first chart that has
+ * no grouping. Hidden when there is nothing suitable or nowhere to put
+ * it, so it never offers something it cannot do.
+ */
+export function DashboardSuggestions({
+  source,
+  sourceIds,
+  page,
+  onUpdatePage,
+}: {
+  source: AppDataSource;
+  /** Every source's id in author order, to resolve legacy indexes. */
+  sourceIds: string[];
+  page: CustomPage;
+  onUpdatePage: (patch: Partial<CustomPage>) => void;
+}) {
+  const t = useT();
+  const [fields, setFields] = useState<SuggestField[] | null>(null);
+  const { dataLayerId, layerKey } = source.layer;
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLayerItem(dataLayerId).then((item) => {
+      if (cancelled) return;
+      const layer = item?.data?.layers?.find((l) => l.id === layerKey);
+      setFields(
+        (layer?.fields ?? [])
+          .filter((f) => typeof f.name === 'string' && f.name.length > 0)
+          .map((f) => ({
+            name: f.name!,
+            label: f.label,
+            type: f.type,
+            domainType: f.domain?.type,
+          })),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataLayerId, layerKey]);
+
+  // Only widgets that read the same source the fields came from: a
+  // tile on another layer must not get a field it does not have.
+  const widgets = allWidgetsDeep(page.widgets ?? []).filter(
+    (w) =>
+      (w.config.kind === 'indicator' || w.config.kind === 'chart') &&
+      widgetSourceId(w.config, sourceIds) === source.id,
+  );
+  const emptyTile = widgets.find(
+    (w) =>
+      w.config.kind === 'indicator' &&
+      w.config.aggregate !== 'count' &&
+      !w.config.valueField,
+  );
+  const plainChart = widgets.find(
+    (w) => w.config.kind === 'chart' && !w.config.groupBy,
+  );
+  const textOf = (s: KpiSuggestion) =>
+    t(
+      s.kind === 'count-by'
+        ? 'appSuggestions.countBy'
+        : s.kind === 'avg'
+          ? 'appSuggestions.average'
+          : 'appSuggestions.total',
+      { field: s.fieldLabel },
+    );
+  // Not offered again once a widget on the page already uses it.
+  const used = (s: KpiSuggestion) =>
+    widgets.some((w) =>
+      s.kind === 'count-by'
+        ? w.config.kind === 'chart' && w.config.groupBy === s.field
+        : w.config.kind === 'indicator' &&
+          w.config.aggregate === s.kind &&
+          w.config.valueField === s.field,
+    );
+  const suggestions = (fields ? suggestMeasures(fields) : []).filter(
+    (s) =>
+      !used(s) && (s.kind === 'count-by' ? Boolean(plainChart) : Boolean(emptyTile)),
+  );
+  if (suggestions.length === 0) return null;
+
+  const apply = (s: KpiSuggestion) => {
+    const target = s.kind === 'count-by' ? plainChart : emptyTile;
+    if (!target) return;
+    onUpdatePage({
+      widgets: updateWidgetDeep(page.widgets ?? [], target.id, (w) => {
+        if (w.config.kind === 'chart' && s.kind === 'count-by') {
+          return { ...w, config: { ...w.config, groupBy: s.field } } as CustomWidget;
+        }
+        if (w.config.kind === 'indicator' && s.kind !== 'count-by') {
+          return {
+            ...w,
+            config: {
+              ...w.config,
+              aggregate: s.kind,
+              valueField: s.field,
+              // A caption the person typed stays.
+              ...(w.config.label?.trim() ? {} : { label: textOf(s) }),
+            },
+          } as CustomWidget;
+        }
+        return w;
+      }),
+    });
+  };
+
+  return (
+    <Field
+      label={t('appSuggestions.heading')}
+      hint={t('appSuggestions.hint')}
+    >
+      <div className="flex flex-wrap gap-1.5">
+        {suggestions.map((s) => (
+          <button
+            key={`${s.kind}:${s.field}`}
+            type="button"
+            onClick={() => apply(s)}
+            className="inline-flex h-7 items-center rounded-full border border-border bg-surface-1 px-2.5 text-xs text-ink-1 hover:border-accent/50 hover:bg-surface-2"
+          >
+            {textOf(s)}
+          </button>
+        ))}
+      </div>
+    </Field>
   );
 }
 
@@ -8236,7 +8374,12 @@ type LayerItemLite = {
       id?: string;
       label?: string;
       geometryType?: string | null;
-      fields?: Array<{ name?: string; type?: string }>;
+      fields?: Array<{
+        name?: string;
+        type?: string;
+        label?: string;
+        domain?: { type?: string };
+      }>;
     }>;
   };
 };

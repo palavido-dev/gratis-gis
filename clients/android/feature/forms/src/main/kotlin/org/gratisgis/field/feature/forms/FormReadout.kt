@@ -133,6 +133,7 @@ object FormReadout {
       QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
+      QuestionKind.MATRIX_SINGLE, QuestionKind.MATRIX_RATING -> matrixText(q, answer)
       QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
       QuestionKind.SKETCH -> if ((answer as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) "" else words.drawing
       QuestionKind.IMAGE_CHOICE ->
@@ -142,6 +143,18 @@ object FormReadout {
       else -> if (answer is JsonPrimitive || answer is JsonArray) AnswerCodec.toText(answer) else answer.toString()
     }
     return shown.ifBlank { words.notSet }
+  }
+
+  /** A grid answer as "Row: choice" lines, in the form's own row order, then rows the form no longer has by their id. */
+  private fun matrixText(q: FormQuestion, answer: JsonElement): String {
+    val stored = AnswerCodec.toRows(answer)
+    val known = q.rows.map { it.id }.toSet()
+    val ordered = q.rows.map { it.id to it.label } + stored.keys.filter { it !in known }.sorted().map { it to it }
+    return ordered.mapNotNull { (id, rowLabel) ->
+      val cell = stored[id] as? JsonPrimitive ?: return@mapNotNull null
+      val shown = if (q.kind == QuestionKind.MATRIX_SINGLE) q.columns.firstOrNull { it.value == cell.content }?.label ?: cell.content else cell.content
+      "$rowLabel: $shown"
+    }.joinToString("\n")
   }
 
   /** The parts of a name and of an address in the order a person reads them, as the web lays them out. */

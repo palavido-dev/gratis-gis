@@ -129,6 +129,8 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
+        case .matrixSingle, .matrixRating:
+            shown = matrixText(q, answer)
         case .imageHotspot:
             let placed = HotspotPoints.read(answer)
             shown = placed.isEmpty ? "" : words.points(placed.count, HotspotPoints.limit(q))
@@ -143,6 +145,24 @@ enum FormReadout {
             if case .object = answer { shown = answer.jsonString } else { shown = AnswerCodec.toText(answer) }
         }
         return shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? words.notSet : shown
+    }
+
+    /// A grid answer as "Row: choice" lines, in the form's own row order, then rows the form no longer has by their id.
+    static func matrixText(_ q: FormQuestion, _ answer: JSONValue) -> String {
+        let stored = AnswerCodec.toRows(answer)
+        let known = Set(q.rows.map(\.id))
+        let ordered = q.rows.map { ($0.id, $0.label) } + stored.keys.filter { !known.contains($0) }.sorted().map { ($0, $0) }
+        return ordered.compactMap { id, rowLabel -> String? in
+            guard let cell = stored[id] else { return nil }
+            let text: String
+            switch cell {
+            case .string(let s): text = s
+            case .number(let n): text = n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+            default: return nil
+            }
+            let shown = q.kind == .matrixSingle ? (q.columns.first(where: { $0.value == text })?.label ?? text) : text
+            return "\(rowLabel): \(shown)"
+        }.joined(separator: "\n")
     }
 
     /// The parts of a name and of an address in the order a person reads them, as the web lays them out.

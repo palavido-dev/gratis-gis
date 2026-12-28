@@ -357,6 +357,9 @@ export const ptBR: Partial<CatalogShape> = {
   },
 
   newItem: {
+    suggestedAppName: 'Aplicativo {title}',
+    optionalDetails: 'Detalhes opcionais',
+    createAndOpenBuilder: 'Criar e abrir o construtor',
     templateOmitted:
       'Aplicativo criado. Estes itens do modelo não foram encontrados, então o aplicativo os deixa de fora: {ids}',
     pageTitle: 'Criar um novo item',
@@ -584,7 +587,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   data_collection: {
     label: 'Data collection',
-    desc: 'Field-mode deployment: tap features on a map to add or edit them. Forms come from the layer schema by default.',
+    desc: "As pessoas em campo abrem isto para coletar dados, com um formulário ou em um mapa.",
   },
   custom: {
     label: 'Web app',
@@ -1145,12 +1148,33 @@ export const ptBR: Partial<CatalogShape> = {
     needsLocation: 'Pede uma localização',
     count: '{count} selecionadas',
   },
+  dataCollectionForm: {
+    createCollection: "Criar coleta",
+    backToForms: "Voltar a escolher um formulário",
+    pickForm: "Escolha um formulário para esta coleta.",
+    title: 'Escolha um formulário',
+    answersGoTo: 'As respostas vão para: {form} › Envios',
+    preview: 'Ver formulário',
+    change: 'Trocar formulário',
+    searchPlaceholder: 'Buscar formulários pelo nome',
+    loadFailed: 'Não foi possível carregar seus formulários.',
+    loading: 'Carregando formulários...',
+    none: 'Nenhum formulário encontrado.',
+    keep: 'Manter este formulário',
+    noCustomForm: 'Sem formulário próprio?',
+    useLayers: 'Usar uma camada sem formulário',
+    noAnswersTable: 'Este formulário ainda não tem tabela de respostas, então uma coleta não pode registrar nele. Abra o formulário e salve uma vez.',
+    loadFormFailed: 'Não foi possível carregar esse formulário.',
+    noEditAnswers: 'Você pode usar este formulário, mas não pode adicionar às respostas dele. Peça acesso de edição ao proprietário ou escolha outro formulário.',
+    noEditAnswersNamed: 'Você pode usar este formulário, mas não pode adicionar às respostas dele. Peça acesso de edição a {owner} ou escolha outro formulário.',
+    checkFailed: 'Não foi possível verificar se você pode adicionar às respostas deste formulário. Tente novamente.',
+  },
   dataCollectionMode: {
     label: 'Como os dados serão coletados?',
     map: 'Em um mapa',
     mapHelp: 'As pessoas abrem um mapa, tocam em uma camada e posicionam um elemento.',
     form: 'Com um formulário',
-    formHelp: 'As pessoas abrem um formulário e o enviam. A localização só é pedida quando uma camada tem forma.',
+    formHelp: "As pessoas abrem um formulário e o enviam. A localização só é pedida quando o formulário precisa de uma.",
     pickTargets: 'Escolha pelo menos uma tabela ou camada para esta coleta.',
   },
   tapButtons: {
@@ -1503,6 +1527,13 @@ export const ptBR: Partial<CatalogShape> = {
     title: 'Configurações da organização',
     pageIntro: 'Padrões que valem para mapas e trabalho de campo.',
     mapDefaultsTitle: 'Padrões de mapa',
+  },
+  appSuggestions: {
+    heading: 'Sugestões a partir dos seus dados',
+    hint: 'Campos desta camada. Um clique preenche o próximo bloco ou gráfico vazio.',
+    countBy: 'Contagem por {field}',
+    average: 'Média de {field}',
+    total: 'Total de {field}',
   },
   mapEditor: {
     zoomedToFirstLayer: 'Zoom em {title}',
@@ -8727,6 +8758,7 @@ export const ptBR: Partial<CatalogShape> = {
     mapLoading: "Carregando mapa...",
     mapMissing: "O mapa não foi encontrado ou você não tem acesso a ele.",
     formsSharedKey: "Outra camada aqui tem o mesmo nome de camada, então também usa este formulário.",
+    formsNeedsUpdate: "Os telefones precisam da próxima versão do app para usar este formulário.",
   },
   landingSignedIn: {
     publicItemsEmpty: 'Nada foi compartilhado publicamente ainda. Seus mapas e dados estão em Meus itens.',

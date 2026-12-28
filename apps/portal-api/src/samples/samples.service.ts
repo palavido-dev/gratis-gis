@@ -30,6 +30,7 @@ import {
   type PickListEntry,
   type ToolItemData,
   type ViewerData,
+  layerFormRef,
   type WebAppData,
 } from '@gratis-gis/shared-types';
 import type { FormSchema, Question } from '@gratis-gis/form-schema';
@@ -506,6 +507,7 @@ export class SamplesService {
         version: 1,
         mapId: fieldMap.id,
         formBindings: { [linkedLayerKey]: { formItemId: form.id } },
+        layerForms: { [layerFormRef(linkedLayerId, linkedLayerKey)]: { formItemId: form.id } },
       } satisfies DataCollectionData,
     }));
 
