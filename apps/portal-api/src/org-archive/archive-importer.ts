@@ -1522,7 +1522,7 @@ export class ArchiveImportService {
         const bufferRules = mapRulesFor(
           (
             await this.prisma.$queryRaw<Array<{ data: unknown }>>(
-              Prisma.sql`SELECT data_json AS data FROM item WHERE type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb ORDER BY id LIMIT 200`,
+              Prisma.sql`SELECT data_json AS data FROM item WHERE org_id = ${orgId}::uuid AND type = 'form' AND deleted_at IS NULL AND data_json @> ${JSON.stringify({ linkedLayerId: itemId })}::jsonb ORDER BY id LIMIT 200`,
             )
           ).map((r) => r.data),
           layer.id,

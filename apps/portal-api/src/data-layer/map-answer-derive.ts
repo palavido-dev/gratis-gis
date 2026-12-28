@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { MAX_BUFFER_DISTANCE_M, roundCoord } from '@gratis-gis/form-schema';
+import { MAX_BUFFER_DISTANCE_M, bufferDrawProblem, roundCoord } from '@gratis-gis/form-schema';
 
 /**
  * What the server works out from a map answer (and the only place that does): today the polygon of an area buffer. The
@@ -26,8 +26,8 @@ export function bufferRing(lon: number, lat: number, meters: number): Array<[num
   const lat1 = lat * rad;
   const lon1 = lon * rad;
   const d = meters / EARTH_RADIUS_M;
-  // A circle that holds or touches a pole has no ring around it.
-  if (Math.abs(lat) + (d * 180) / Math.PI >= 90) return null;
+  // One rule with the form's own check: no ring around a pole, and none across the 180 degree line.
+  if (bufferDrawProblem(lon, lat, meters) !== null) return null;
   const ring: Array<[number, number]> = [];
   for (let i = 0; i < SIDES; i++) {
     const bearing = (2 * Math.PI * i) / SIDES;

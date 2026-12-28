@@ -287,7 +287,7 @@ describe('composite answer export columns', () => {
       const extra = await resolve([grid], [[{ properties: props }]]);
       // The form's own row, 50 removed rows, then one column for the other 20.
       expect(extra).toHaveLength(1 + 50 + 1);
-      expect(extra[51]!.header).toBe('Grid / 20 removed rows (as JSON)');
+      expect(extra[51]!.header).toBe('Grid / 20 more removed rows');
       const json = JSON.parse(String(extra[51]!.get(props)));
       expect(Object.keys(json)).toEqual(removed.slice(50));
       expect(extra[50]!.header).toBe('Grid / old_49');
@@ -364,6 +364,18 @@ describe('map answers as WKT columns', () => {
     expect(get('Buffer (WKT)')).toBe('POLYGON ((0 0, 1 0, 1 1, 0 0))');
     expect(get('Buffer (distance, m)')).toBe(250);
     expect(get('Route (WKT)')).toBeNull();
+  });
+
+  it('puts the shape columns after the older extra columns, so those keep their positions', () => {
+    const cols = compositeExportColumns(
+      [
+        { id: 'p', type: 'geotrace', label: 'Path' },
+        { id: 'who', type: 'name', label: 'Who' },
+        { id: 'a', type: 'address', label: 'Where' },
+      ],
+      [],
+    );
+    expect(cols.map((c) => c.header)).toEqual(['Who', 'Where', 'Path (WKT)']);
   });
 
   it('keeps the WKT column when the layer also declares a field for the question', () => {

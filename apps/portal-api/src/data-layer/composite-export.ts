@@ -30,6 +30,9 @@ export interface ExtraColumn {
   kind?: 'wkt';
 }
 
+/** Columns that came after the others existed: written last, so no existing column changes position. */
+type Late = { late?: true };
+
 interface QuestionLike {
   type?: unknown;
   id?: unknown;
@@ -89,7 +92,7 @@ function columnLabels(q: QuestionLike): Map<string, string> {
 
 const WKT_TYPES = new Set(['geotrace', 'geoshape', 'route', 'area-buffer']);
 
-type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] };
+type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] } & Late;
 
 /**
  * A path, area or route answer as Well-Known Text (longitude then latitude, EPSG:4326), or null when it holds none. A
@@ -165,7 +168,7 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
           : [
               {
                 // The removed rows past the cap: only their own answers, as JSON text, so nothing is lost.
-                header: `${label} / ${more.length} removed rows (as JSON)`,
+                header: `${label} / ${more.length} more removed rows`,
                 get: (p) => {
                   const grid = p[id];
                   if (!isObject(grid)) return null;
@@ -204,14 +207,15 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
     case 'geoshape':
     case 'route': {
       const type = q.type;
-      return [{ header: `${label} (WKT)`, kind: 'wkt', get: (p) => mapAnswerWkt(type, p[id]) }];
+      return [{ header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt(type, p[id]) }];
     }
     case 'area-buffer':
       return [
-        { header: `${label} (WKT)`, kind: 'wkt', get: (p) => mapAnswerWkt('area-buffer', p[id]) },
+        { header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt('area-buffer', p[id]) },
         {
           header: `${label} (distance, m)`,
           type: 'number',
+          late: true,
           get: (p) => {
             const v = p[id];
             return isObject(v) && typeof v.distanceMeters === 'number' ? v.distanceMeters : null;
@@ -260,6 +264,7 @@ export function compositeExportColumns(
   const taken = new Set<string>(declared);
   const used = new Set<string>([...reservedHeaders].map((h) => h.toLowerCase()));
   const out: ExtraColumn[] = [];
+  const late: ExtraColumn[] = [];
   const walk = (list: unknown): void => {
     if (!Array.isArray(list)) return;
     for (const raw of list) {
@@ -275,13 +280,15 @@ export function compositeExportColumns(
         if (used.has(header.toLowerCase())) header = `${c.header} [${id}]`;
         for (let n = 2; used.has(header.toLowerCase()); n++) header = `${c.header} [${id}] ${n}`;
         used.add(header.toLowerCase());
-        out.push({ ...c, type: c.type ?? 'string', header, questionId: id });
+        const { late: isLate, ...rest } = c;
+        (isLate ? late : out).push({ ...rest, type: c.type ?? 'string', header, questionId: id });
       }
       if (id) taken.add(id);
     }
   };
   walk(questions);
-  return out;
+  // Shapes (and a buffer's distance) go last: the extra columns that existed before keep their positions.
+  return [...out, ...late];
 }
 
 const NAME_PARTS = new Set(['prefix', 'first', 'middle', 'last', 'suffix']);

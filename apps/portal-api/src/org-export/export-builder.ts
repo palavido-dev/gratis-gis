@@ -161,6 +161,9 @@ export interface ExportReport {
 }
 
 /** Items whose body is a stored file, by type. */
+/** A shape text longer than this may be cut by a File Geodatabase text column. */
+const SHAPE_TEXT_WARN = 254;
+
 const FILE_ITEM_TYPES = new Set(['file', 'tile_layer', 'point_cloud']);
 
 const FILE_KEY_PREFIX: Record<string, string> = {
@@ -612,6 +615,7 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
         }
 
         let read = 0;
+        let longShape = false;
         for await (const rawBatch of source.layerFeatures(item, def.id)) {
           read += rawBatch.length;
           const batch =
@@ -621,6 +625,14 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
                   ...f,
                   properties: extraProperties((f.properties ?? {}) as Record<string, unknown>, extra),
                 }) as FeatureRecord);
+          if (!longShape && wktHeaders.size > 0) {
+            for (const f of batch) {
+              for (const h of wktHeaders) {
+                const v = (f.properties as Record<string, unknown> | null)?.[h];
+                if (typeof v === 'string' && v.length > SHAPE_TEXT_WARN) longShape = true;
+              }
+            }
+          }
           for (const f of batch) {
             for (const d of photoDescriptors(f.properties)) {
               attrPhotos.push({
@@ -648,6 +660,12 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
               warn(`${item.title} / ${def.name}: not written as ${sink.format}: ${err.message}`);
             }
           }
+        }
+        const gdbSink = sinks.find((s) => s.format === 'gdb');
+        if (longShape && gdbSink && writers.has(gdbSink)) {
+          warn(
+            `${item.title} / ${def.name}: a path or area is longer than 254 characters. A File Geodatabase text column may cut it; GeoPackage, GeoJSON and CSV hold it whole.`,
+          );
         }
         for (const [sink, writer] of writers) {
           const written = await writer.end();

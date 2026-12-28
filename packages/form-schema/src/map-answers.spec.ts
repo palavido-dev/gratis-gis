@@ -54,6 +54,12 @@ describe('map answers are checked against their stored shapes', () => {
     expect(validate(buffer, at(-5)).ok).toBe(false);
     expect(validate(form({ type: 'area-buffer' }), at(100_001)).ok).toBe(false);
     expect(validate(form({ type: 'area-buffer' }), at(100_000)).ok).toBe(true);
+    // What the server cannot draw is refused at submit too, with a plain reason.
+    const near = validate(form({ type: 'area-buffer' }), { q: { input: { type: 'Point', coordinates: [179.99, 0] }, distanceMeters: 10_000 } });
+    expect(near.ok).toBe(false);
+    expect(near.errors[0]?.message).toMatch(/180 degree line or reach a pole/);
+    expect(validate(form({ type: 'area-buffer' }), { q: { input: { type: 'Point', coordinates: [0, 89.99] }, distanceMeters: 10_000 } }).ok).toBe(false);
+    expect(validate(form({ type: 'area-buffer' }), { q: { input: { type: 'Point', coordinates: [179, 0] }, distanceMeters: 10_000 } }).ok).toBe(true);
     const pick = form({ type: 'pick-feature', sourceItemId: 'i' });
     expect(validate(pick, { q: { itemId: 'i', layerKey: 'l', featureId: 'f1' } }).ok).toBe(true);
     expect(validate(pick, { q: { itemId: 'i' } }).ok).toBe(false);

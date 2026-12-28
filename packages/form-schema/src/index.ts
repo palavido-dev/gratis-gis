@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { bufferDistanceProblem, bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
+import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
@@ -10,6 +10,7 @@ export {
   MAX_RECORD_GEOMETRY_CHARS,
   SERVER_OWNED_ANSWER_KEYS,
   bufferDistanceProblem,
+  bufferDrawProblem,
   bufferInputProblem,
   geometryChars,
   isLegacyPointList,
@@ -2450,10 +2451,12 @@ function validateType(q: Question, value: unknown): string | null {
       if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
-      return bufferDistanceProblem(
-        (value as { distanceMeters: number }).distanceMeters,
-        q.maxDistanceMeters,
-      );
+      const meters = (value as { distanceMeters: number }).distanceMeters;
+      const distanceProblem = bufferDistanceProblem(meters, q.maxDistanceMeters);
+      if (distanceProblem) return distanceProblem;
+      // The server draws the buffer, so what it cannot draw is refused here too (not accepted and then lost).
+      const at = (value as { input: { coordinates: number[] } }).input.coordinates;
+      return bufferDrawProblem(at[0] as number, at[1] as number, meters);
     }
     case 'likert': {
       if (typeof value !== 'number' || !Number.isInteger(value)) {
