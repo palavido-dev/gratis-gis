@@ -420,6 +420,7 @@
     <string name="tap_recent_flagged">vérifier le GPS</string>
     <string name="tap_signed_out">Connectez-vous pour saisir.</string>
     <string name="tap_layer_gone">La couche de %1$s n\'est pas sur ce téléphone.</string>
+    <string name="tap_no_add">Vous ne pouvez pas ajouter à cette couche.</string>
     <string name="tap_need_fix">En attente d\'une position GPS. Réessayez dans un instant.</string>
     <string name="tap_saved_coarse">%1$s enregistré. La position GPS était à %2$d m, moins précise que les %3$d m exigés, et elle est signalée pour vérification.</string>
     <string name="tap_saved_no_accuracy">%1$s enregistré. La position GPS n\'avait pas de précision indiquée et elle est signalée pour vérification.</string>
