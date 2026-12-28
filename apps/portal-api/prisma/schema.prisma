@@ -365,6 +365,7 @@ model Organization {
   provisioningSteps     OrgProvisioning[]
   orgInvites            OrgInvite[]
   itemSourceFingerprints ItemSourceFingerprint[]
+  providerGroupsSeen ProviderGroupSeen[]
 
   @@map("organization")
 }
@@ -713,7 +714,9 @@ model BackupRestoreTest {
 }
 
 model User {
+  providerToken   ProviderToken?
   restoreSearches RestoreSearch[]
+  offlineRequests OfflineRequest[]
   restoreRuns     RestoreRun[]
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
@@ -751,6 +754,8 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// The sign-in method (alias) this person last signed in through; null for a password sign-in.
+  lastProviderAlias String? @map("last_provider_alias")
   /// Set for a person an organization import created, who has no
   /// Keycloak account yet. The Keycloak sync leaves such a row alone
   /// (no account is not "removed from the realm"), and the invite
@@ -1806,6 +1811,11 @@ model FormSubmission {
   /// submission was stored. The mirror repair pass re-registers only
   /// these without a live grant (finding 10-2).
   verifiedAttachmentKeys String[] @default([]) @map("verified_attachment_keys")
+  /// Set once the paired layer holds the submission's row and every
+  /// repeat entry row. Null means the mirror has not finished, so the
+  /// repair pass still owns it. Rows from before this column existed
+  /// are null and get one check (see reconcileFormMirrors).
+  mirroredAt             DateTime? @map("mirrored_at") @db.Timestamptz(6)
 
   // The migration created these foreign keys; declaring them keeps a
   // future `migrate diff` from proposing to drop them. Deleting a form
@@ -2538,9 +2548,11 @@ model OfflineRequest {
   lastUsedAt DateTime @default(now()) @map("last_used_at")
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "offline_request_item_fkey")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "offline_request_user_id_fkey")
 
   @@unique([itemId, userId, areaId], map: "offline_request_item_user_area_key")
   @@index([itemId, areaId], map: "offline_request_item_area_idx")
+  @@index([userId], map: "offline_request_user_idx")
   @@map("offline_request")
 }
 
@@ -3461,4 +3473,58 @@ model ItemSourceFingerprint {
 
   @@index([orgId, fingerprint])
   @@map("item_source_fingerprint")
+}
+
+/// The refresh token a person's own identity provider gave at sign-in, kept
+/// so the portal can ask the provider whether the account is still on
+/// (docs/auth-model.md, "When an identity provider turns someone off").
+/// Encrypted with the credential key; AAD is `provider-token:<user id>:<alias>`.
+model ProviderToken {
+  userId     String    @id @map("user_id") @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  alias      String
+  ciphertext String
+  iv         String
+  /// Last time the provider accepted the token.
+  lastOkAt   DateTime? @map("last_ok_at") @db.Timestamptz(6)
+  lastTryAt  DateTime? @map("last_try_at") @db.Timestamptz(6)
+  /// ok, off, reauth, expired, unreachable, misconfigured
+  lastState  String    @default("new") @map("last_state")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "provider_token_user_fkey")
+
+  @@index([orgId], map: "provider_token_org_idx")
+  @@map("provider_token")
+}
+
+/// The sign-in app's client secret for one sign-in method, needed to redeem
+/// a provider refresh token. Encrypted; AAD is `provider-check-secret:<org id>:<alias>`.
+model ProviderCheckSecret {
+  orgId      String   @map("org_id") @db.Uuid
+  alias      String
+  ciphertext String
+  iv         String
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_check_secret_pkey")
+  @@map("provider_check_secret")
+}
+
+/// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in
+/// claims so Admin > Sign-in can offer a pick list; `label` is the friendly name an admin gave
+/// the group id. Provider group ids are the key because names change and Microsoft sends ids.
+model ProviderGroupSeen {
+  orgId     String   @map("org_id") @db.Uuid
+  alias     String
+  groupId   String   @map("provider_group_id")
+  label     String?
+  firstSeen DateTime @default(now()) @map("first_seen") @db.Timestamptz(6)
+  lastSeen  DateTime @default(now()) @map("last_seen") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, alias, groupId])
+  @@map("provider_group_seen")
 }

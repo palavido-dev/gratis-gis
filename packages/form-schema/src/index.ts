@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
+import { bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
+export {
+  COORD_DECIMALS,
+  MAX_GEOMETRY_VERTICES,
+  MAX_RECORD_GEOMETRY_CHARS,
+  SERVER_OWNED_ANSWER_KEYS,
+  geometryChars,
+  isLegacyPointList,
+  isMapQuestionType,
+  lineStringProblem,
+  normalizeMapAnswer,
+  pointProblem,
+  polygonProblem,
+  roundCoord,
+  withoutServerOwnedKeys,
+  type MapQuestionType,
+} from './map-answers';
 /**
  * Form schema for the Data Collection workflow (#131).
  *
@@ -1801,10 +1818,12 @@ function validateLevel(
       continue;
     }
     // Matrix questions with perRowRequired enforce row-level checks
-    // even when nothing is filled, so we let validateType run.
+    // even when nothing is filled, so we let validateType run. A grid
+    // with several choices per row does not: its per-row minimum applies
+    // to the rows that have a list, so a blank optional grid passes (a
+    // required one is already refused above).
     const skipIfEmpty =
       !(q.type === 'matrix-single' && q.perRowRequired) &&
-      !(q.type === 'matrix-multi' && q.perRowMinSelected) &&
       !(q.type === 'matrix-rating' && q.perRowRequired);
     if (empty && skipIfEmpty) continue;
 
@@ -2363,20 +2382,27 @@ function validateType(q: Question, value: unknown): string | null {
         return `Expected a number from ${q.min} to ${q.max}.`;
       }
       return null;
-    case 'geotrace':
-    case 'geoshape':
     case 'calculated':
       return null;
+    // An old-shaped value (a list of {lat, lng}) is accepted so a record that holds one stays editable.
+    case 'geotrace':
+      return isLegacyPointList(value) ? null : lineStringProblem(value);
+    case 'geoshape':
+      return isLegacyPointList(value) ? null : polygonProblem(value);
     case 'pick-feature': {
-      // Required pick: must be an object carrying a featureId.
+      // Required pick: must be an object carrying a featureId (the feature's stable global id), and only the
+      // reference is stored (itemId, layerKey, featureId): the label is looked up when the record is read.
       // Author-side validation (sourceItemId is required) lives in
       // the designer / save path; runtime only enforces shape.
+      const v = value as { featureId?: unknown; itemId?: unknown; layerKey?: unknown };
       if (
         typeof value !== 'object' ||
         value === null ||
         Array.isArray(value) ||
-        typeof (value as { featureId?: unknown }).featureId !== 'string' ||
-        (value as { featureId: string }).featureId.length === 0
+        typeof v.featureId !== 'string' ||
+        v.featureId.length === 0 ||
+        (v.itemId !== undefined && typeof v.itemId !== 'string') ||
+        (v.layerKey !== undefined && typeof v.layerKey !== 'string')
       ) {
         return 'Pick a feature on the map.';
       }
@@ -2397,14 +2423,7 @@ function validateType(q: Question, value: unknown): string | null {
       if (wps.length < min) return `Pick at least ${min} stops on the map.`;
       if (wps.length > max) return `At most ${max} stops allowed.`;
       for (const wp of wps) {
-        if (
-          !Array.isArray(wp) ||
-          wp.length < 2 ||
-          typeof wp[0] !== 'number' ||
-          typeof wp[1] !== 'number'
-        ) {
-          return 'Each stop must be a [lon, lat] pair.';
-        }
+        if (!isLonLat(wp)) return 'Each stop must be a [lon, lat] pair.';
       }
       return null;
     }
@@ -2419,6 +2438,13 @@ function validateType(q: Question, value: unknown): string | null {
         !(value as { input?: unknown }).input ||
         typeof (value as { input: unknown }).input !== 'object'
       ) {
+        return 'Capture a location and a buffer distance.';
+      }
+      // v1 captures a point; a stored line stays valid.
+      if (bufferInputProblem((value as { input: unknown }).input)) {
+        return 'Capture a location and a buffer distance.';
+      }
+      if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
       if (
@@ -2980,6 +3006,14 @@ export function collectIds(form: FormSchema): Set<string> {
 /** Ensure a candidate id is unique; appends `_2`, `_3`, ... as needed. */
 export function uniqueQuestionId(form: FormSchema, candidate: string): string {
   const existing = collectIds(form);
+  // Ids of questions this form once had (kept by the server, which also
+  // keeps answers saved under them) are not handed out again, so a new
+  // question never inherits answers meant for a removed one. A form from
+  // before the list existed has none, so nothing is avoided there.
+  const retired = (form as unknown as { retiredQuestionIds?: unknown }).retiredQuestionIds;
+  if (Array.isArray(retired)) {
+    for (const id of retired) if (typeof id === 'string') existing.add(id);
+  }
   if (!existing.has(candidate)) return candidate;
   let i = 2;
   while (existing.has(`${candidate}_${i}`)) i += 1;
@@ -3196,6 +3230,7 @@ export {
   BUILTIN_ENGINE_VERSION,
   FORM_SCHEMA_ENGINE_VERSION,
   BEHAVIOUR_ENGINE_VERSION,
+  REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   engineRequirement,
   requiredEngineVersion,
   engineSupports,

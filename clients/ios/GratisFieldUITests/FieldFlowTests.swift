@@ -569,14 +569,24 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<4 where !edit.isHittable { app.swipeUp() }
         edit.tap()
         XCTAssertTrue(waitFor(canvas, 15, "the drawing screen did not open again"))
-        // Wait for the saved drawing to load: Done stays off until it has.
+        // The canvas ignores touches until the saved drawing has loaded, and Done stays off until then: wait for Done to be
+        // enabled before drawing, or the stroke is lost.
         let done = element("form.sketch.done.plan")
-        stroke(from: CGVector(dx: 0.1, dy: 0.8), to: CGVector(dx: 0.9, dy: 0.8))
         XCTAssertTrue(waitFor(done, 10, "no Done on the second go"))
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: done)], timeout: 15)
+        XCTAssertTrue(done.isEnabled, "the saved drawing did not load")
+        stroke(from: CGVector(dx: 0.1, dy: 0.8), to: CGVector(dx: 0.9, dy: 0.8))
         done.tap()
+        // The picture from the first round still exists, so wait for the drawing screen to close, then read the ink until it
+        // has grown (the new picture decodes after the screen is gone).
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: canvas)], timeout: 15)
         XCTAssertTrue(waitFor(preview, 20, "the second Done did not save"))
-        sleep(1)
-        let second = darkPixels(preview.screenshot().image)
+        var second = 0
+        for _ in 0..<20 {
+            second = darkPixels(preview.screenshot().image)
+            if Double(second) > Double(first) * 1.5 { break }
+            usleep(500_000)
+        }
         XCTAssertGreaterThan(second, first, "the second drawing has no more ink than the first")
         XCTAssertGreaterThan(Double(second), Double(first) * 1.5, "the earlier drawing is missing: the second picture has only about one stroke of ink (\(first) then \(second))")
         shot("sketch-edited")

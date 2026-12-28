@@ -27,6 +27,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  isUUID,
   Max,
   MaxLength,
   Min,
@@ -116,9 +117,13 @@ function toSearchFilters(dto: SearchFiltersDto): SearchFilters {
 }
 
 /** Tile filters come in the query string: a few simple values, and a drawn area as short GeoJSON. */
-function tileFilters(q: Record<string, string | undefined>): SearchFilters {
+export function tileFilters(q: Record<string, string | undefined>): SearchFilters {
   const f: SearchFilters = {};
-  if (q.editor) f.editor = q.editor;
+  if (q.editor) {
+    // The same rule the POST routes' DTOs apply.
+    if (!isUUID(q.editor)) throw new BadRequestException('editor must be a person id.');
+    f.editor = q.editor;
+  }
   if (q.kinds) {
     const kinds = q.kinds.split(',').filter(Boolean);
     if (kinds.length > 5 || kinds.some((k) => !(RESTORE_KINDS as readonly string[]).includes(k))) {
@@ -132,7 +137,9 @@ function tileFilters(q: Record<string, string | undefined>): SearchFilters {
   if (q.includeNoLocation === 'true') f.includeNoLocation = true;
   if (q.bbox) {
     const b = q.bbox.split(',').map(Number);
-    if (b.length !== 4) throw new BadRequestException('bbox must be west,south,east,north.');
+    if (b.length !== 4 || !b.every((n) => Number.isFinite(n))) {
+      throw new BadRequestException('bbox must be west,south,east,north.');
+    }
     f.bbox = b as [number, number, number, number];
   }
   if (q.area) {
@@ -141,7 +148,9 @@ function tileFilters(q: Record<string, string | undefined>): SearchFilters {
         'The area is too detailed for a map request. Draw a simpler shape.',
       );
     try {
-      f.area = JSON.parse(q.area);
+      const area: unknown = JSON.parse(q.area);
+      if (!area || typeof area !== 'object' || Array.isArray(area)) throw new Error('not an object');
+      f.area = area as Record<string, unknown>;
     } catch {
       throw new BadRequestException('area must be GeoJSON.');
     }

@@ -71,6 +71,11 @@ export const PRIVATE_BEFORE_DISABLE = 2;
 @Injectable()
 export class ProviderAddressCheckService {
   private readonly log = new Logger(ProviderAddressCheckService.name);
+  /**
+   * Kept in this replica's memory only. After a change of leader the new one
+   * starts counting again, so the two-in-a-row rule can take longer than two
+   * hours. That only delays turning a method off.
+   */
   private readonly privateRuns = new Map<string, number>();
   private readonly unknownRuns = new Map<string, number>();
   /** Methods an alert was sent for and that have not recovered yet. */

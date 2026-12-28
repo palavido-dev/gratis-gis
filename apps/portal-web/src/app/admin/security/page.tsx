@@ -5,7 +5,7 @@ import { apiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { SecurityForm, type SecurityState } from './security-form';
-import { EmbedOriginsForm } from './embed-origins-form';
+import { EmbedOriginsForm, EmbedOriginsLoadError } from './embed-origins-form';
 import { CustomDomainsForm, type CustomDomain } from './custom-domains-form';
 
 const EMPTY: SecurityState = { providers: [], mfaRequired: false };
@@ -71,11 +71,13 @@ export default async function AdminSecurityPage() {
           <CustomDomainsForm initial={domains.domains} />
         </div>
       ) : null}
-      {embed ? (
-        <div className="mt-8">
+      <div className="mt-8">
+        {embed ? (
           <EmbedOriginsForm initial={embed.origins} />
-        </div>
-      ) : null}
+        ) : (
+          <EmbedOriginsLoadError />
+        )}
+      </div>
     </div>
   );
 }

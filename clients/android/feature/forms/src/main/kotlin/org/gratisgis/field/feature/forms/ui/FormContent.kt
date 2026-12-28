@@ -2,28 +2,44 @@
 package org.gratisgis.field.feature.forms.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -35,8 +51,8 @@ import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
-import org.gratisgis.field.feature.forms.model.SketchBudget
 import org.gratisgis.field.feature.forms.model.ResponsePath
+import org.gratisgis.field.feature.forms.model.SketchBudget
 
 /**
  * What a question control may call. Plain parameters only, so this
@@ -62,6 +78,8 @@ class FormCallbacks(
   /** A barcode question's Scan button: the host opens the scanner and answers through [onAnswer]. */
   val onScanBarcode: (questionKey: String) -> Unit = {},
   val onRecordAudio: (questionKey: String) -> Unit = {},
+  /** How many more recordings or files an audio or file question takes (its count less what the record holds), or null for any. */
+  val fileRoom: (questionKey: String) -> Int? = { null },
   /** A video question's Record: the host opens the video recorder for the question. */
   val onRecordVideo: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
@@ -104,9 +122,18 @@ fun FormContent(
   callbacks: FormCallbacks,
   modifier: Modifier = Modifier,
   blobs: Map<String, BlobInfo> = emptyMap(),
+  /** The answer path just filled by voice: that question is scrolled into view and highlighted for a moment. */
+  spotlight: String? = null,
+  /** False while the person is dragging the list or typing: a highlighted question is then not scrolled to. */
+  allowScroll: Boolean = true,
+  /** The answer path of the next question waiting for a spoken answer, outlined with a dashed line; null for none. */
+  nextUp: String? = null,
+  /** Voice is listening on this form: questions get the highlight and outline treatment (and its padding). */
+  voiceOn: Boolean = false,
 ) {
+  val voice = VoiceHints(voiceOn, spotlight, allowScroll, nextUp)
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response)
+    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response, spotlight = voice)
   }
 }
 
@@ -120,6 +147,7 @@ private fun QuestionRow(
   prefix: String,
   /** The object this question's answer lives in: the response, or the entry. */
   scope: JsonObject,
+  spotlight: VoiceHints = VoiceHints.NONE,
 ) {
   if (q.kind == QuestionKind.SKIPPED || q.kind == QuestionKind.PAGE) return
   val path = prefix + q.id
@@ -133,7 +161,7 @@ private fun QuestionRow(
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(q.label, style = MaterialTheme.typography.titleMedium)
-      for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope)
+      for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope, spotlight)
     }
     QuestionKind.REPEAT -> if (path in cb.lockedRepeats) {
       Column(modifier = Modifier.fillMaxWidth().testTag("form.repeat.locked.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -141,27 +169,119 @@ private fun QuestionRow(
         Text(stringResource(R.string.form_repeat_picture_too_large), style = MaterialTheme.typography.bodyMedium)
       }
     } else {
-      RepeatGroup(q, path, snap, cb, blobs, scope, error)
+      RepeatGroup(q, path, snap, cb, blobs, scope, error, spotlight)
     }
     QuestionKind.DIVIDER -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
     QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.$path")) {
       Text(q.label, style = MaterialTheme.typography.bodyLarge)
       q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
-    else -> Column(
-      modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      QuestionBody(q, path, scope, snap, state, cb, blobs)
-      q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-      if (error != null) {
-        Text(
-          error,
-          color = MaterialTheme.colorScheme.error,
-          style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.testTag("form.error.$path"),
-        )
+    else -> if (!spotlight.on) {
+      // Without voice listening the question is drawn as it always was: no extra padding, border or tint.
+      PlainQuestion(q, path, scope, snap, state, cb, blobs, error)
+    } else {
+      val lit = spotlight.lit == path
+      val next = !lit && spotlight.next == path
+      val inView = remember { BringIntoViewRequester() }
+      val scrollOk by rememberUpdatedState(spotlight.allowScroll)
+      // The question a spoken value just went into: scrolled into view (unless the person is dragging or typing) and
+      // tinted for a moment, so they see it land.
+      LaunchedEffect(lit) { if (lit && scrollOk) inView.bringIntoView() }
+      val primary = MaterialTheme.colorScheme.primary
+      val outline = MaterialTheme.colorScheme.outline
+      // While voice is listening every question has the same padding and a border (clear unless lit), so lighting one
+      // up never changes its size. The "just set" badge sits on the top border and takes no room.
+      Box(Modifier.fillMaxWidth().bringIntoViewRequester(inView)) {
+        // Placed first so TalkBack says it before the question; zIndex keeps it drawn on top.
+        if (next) {
+          Text(
+            stringResource(R.string.voice_next_question),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .zIndex(1f)
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
+              }
+              .padding(end = 12.dp)
+              .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+              .border(1.dp, outline, MaterialTheme.shapes.small)
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("form.voice.next"),
+          )
+        }
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(if (lit) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, MaterialTheme.shapes.medium)
+            .then(
+              if (next) {
+                Modifier.drawBehind {
+                  drawRoundRect(
+                    color = outline,
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                  )
+                }
+              } else {
+                Modifier.border(2.dp, if (lit) primary else Color.Transparent, MaterialTheme.shapes.medium)
+              },
+            )
+            .padding(8.dp),
+        ) {
+          CompositionLocalProvider(LocalContentColor provides if (lit) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current) {
+            PlainQuestion(q, path, scope, snap, state, cb, blobs, error)
+          }
+        }
+        if (lit) {
+          Text(
+            stringResource(R.string.voice_just_set),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              // Placed just above the border and reported as no height, so it never moves anything or sits on a label.
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
+              }
+              .padding(end = 12.dp)
+              .background(primary, MaterialTheme.shapes.small)
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("form.voice.just_set"),
+          )
+        }
       }
+    }
+  }
+}
+
+@Composable
+private fun PlainQuestion(
+  q: FormQuestion,
+  path: String,
+  scope: JsonObject,
+  snap: FormSnapshot,
+  state: QuestionState?,
+  cb: FormCallbacks,
+  blobs: Map<String, BlobInfo>,
+  error: String?,
+) {
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    QuestionBody(q, path, scope, snap, state, cb, blobs)
+    q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    if (error != null) {
+      Text(
+        error,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("form.error.$path"),
+      )
     }
   }
 }
@@ -176,6 +296,7 @@ private fun RepeatGroup(
   blobs: Map<String, BlobInfo>,
   scope: JsonObject,
   error: String?,
+  spotlight: VoiceHints = VoiceHints.NONE,
 ) {
   val entries = (scope[q.id] as? JsonArray).orEmpty()
   val atMax = q.maxEntries != null && entries.size >= q.maxEntries
@@ -219,7 +340,7 @@ private fun RepeatGroup(
             }
           }
           for (child in q.children) {
-            QuestionRow(child, snap, cb, blobs, prefix = ResponsePath.entryPrefix(path, i), scope = entryObject)
+            QuestionRow(child, snap, cb, blobs, prefix = ResponsePath.entryPrefix(path, i), scope = entryObject, spotlight = spotlight)
           }
         }
       }
@@ -319,6 +440,7 @@ private fun QuestionBody(
         onAdd = { cb.onRecordAudio(path) },
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
+        full = cb.fileRoom(path)?.let { ids.size >= it } == true,
       )
     }
     QuestionKind.VIDEO -> {
@@ -343,6 +465,7 @@ private fun QuestionBody(
         onAdd = { cb.onPickFile(path, q.accept) },
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = false,
+        full = cb.fileRoom(path)?.let { ids.size >= it } == true,
       )
     }
     else -> Unit
@@ -419,4 +542,34 @@ internal fun ReadOnlyValue(id: String, label: String, text: String) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     Text(text.ifEmpty { "-" }, style = MaterialTheme.typography.bodyLarge)
   }
+}
+
+/** What the form shows while voice is filling it: the question just set, the next one to answer, and whether to scroll. */
+internal data class VoiceHints(val on: Boolean, val lit: String?, val allowScroll: Boolean, val next: String?) {
+  companion object {
+    val NONE = VoiceHints(false, null, true, null)
+  }
+}
+
+/**
+ * The first visible question, in form order, that has no answer yet and that voice can fill ([voiceIds], the ids the
+ * form's voice vocabulary offers): what to say next. Photos, signatures, locations, barcodes, audio, files, calculated
+ * and read-only questions are never named, and neither are questions in repeating groups.
+ */
+fun firstUnanswered(questions: List<FormQuestion>, snapshot: FormSnapshot, voiceIds: Set<String>): String? {
+  for (q in questions) {
+    if (snapshot.states[q.id]?.visible == false) continue
+    when (q.kind) {
+      QuestionKind.GROUP -> firstUnanswered(q.children, snapshot, voiceIds)?.let { return it }
+      QuestionKind.REPEAT -> Unit
+      else -> {
+        if (q.id !in voiceIds) continue
+        val v = snapshot.response[q.id]
+        val empty = v == null || v is kotlinx.serialization.json.JsonNull ||
+          (v is kotlinx.serialization.json.JsonPrimitive && v.isString && v.content.isEmpty())
+        if (empty && snapshot.states[q.id]?.readOnly != true) return q.id
+      }
+    }
+  }
+  return null
 }

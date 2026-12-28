@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { collectingSwitchedOff } from '../data-layer/collecting-status.js';
+import { AuthSyncService } from '../auth/auth-sync.service.js';
+import { collectingSwitchedOff, collectorLayersWaitingList } from '../data-layer/collecting-status.js';
+import { setterLimitsOf } from '../data-layer/collection-setter-limits.js';
+import { collectorAccessSetBy } from '../data-layer/collection-provenance.js';
 import { isUuidShape, UuidPathPipe } from '../common/uuid-shape.js';
 import {
   BadRequestException,
@@ -296,6 +299,12 @@ class ShareDto {
   @IsOptional() @IsDateString() expiresAt?: string | null;
 }
 
+/** True when the collector settings were last chosen by someone other than `ownerId`. */
+function collectorSettingsChosenByAnother(data: unknown, ownerId: string): boolean {
+  const setBy = collectorAccessSetBy(data);
+  return setBy !== null && setBy !== ownerId;
+}
+
 @ApiTags('items')
 @ApiBearerAuth()
 @Controller('items')
@@ -327,6 +336,7 @@ export class ItemsController {
     private readonly sharing: SharingService,
     private readonly prisma: PrismaService,
     @Optional() private readonly basemapKeys?: BasemapKeyResolver,
+    @Optional() private readonly authSync?: AuthSyncService,
   ) {
     this.lastUsage = new LastUsageStamp(
       this.prisma,
@@ -703,17 +713,88 @@ export class ItemsController {
     // they know to save its settings again.
     const switchedOff =
       item.type === 'data_collection' && canFix && (await collectingSwitchedOff(this.prisma, item));
+    // Tell the owner when the collector settings were last chosen by someone else (the previous owner, or
+    // a co-manager), so the settings page can ask them to check the settings before changing them.
+    const inherited =
+      item.type === 'data_collection' &&
+      item.ownerId === user.id &&
+      collectorSettingsChosenByAnother(item.data, item.ownerId);
+    // Map layers added since the settings were last saved are closed to collectors until the owner saves.
+    const waitingResult =
+      item.type === 'data_collection' && canFix
+        ? await collectorLayersWaitingList(
+            this.prisma,
+            item,
+            async (layerId) => {
+              try {
+                const layer = await this.items.get(user, layerId);
+                return this.sharing.canRead(user, layer, layer.shares ?? []);
+              } catch {
+                return false;
+              }
+            },
+            switchedOff,
+          )
+        : { layers: [], hidden: 0 };
+    const waitingList = waitingResult.layers;
+    const waiting = waitingList.length + waitingResult.hidden;
+    // Tell the people who manage a collection when what it lends is narrower than its owner holds, because the
+    // person who last set it holds a limited edit right on a recorded layer.
+    const narrowed =
+      item.type === 'data_collection' && this.authSync && (canFix || this.sharing.canConfigure(user, item, item.shares ?? []))
+        ? await this.lendNarrowedBy(item)
+        : null;
+    const flags = {
+      ...(narrowed ? { collectorLendNarrowed: narrowed } : {}),
+      ...(switchedOff ? { collectingSwitchedOff: true } : {}),
+      ...(inherited ? { collectorAccessInherited: true } : {}),
+      ...(waiting > 0
+        ? {
+            collectorLayersWaiting: waiting,
+            collectorLayersWaitingList: waitingList,
+            ...(waitingResult.hidden > 0 ? { collectorLayersWaitingHidden: waitingResult.hidden } : {}),
+          }
+        : {}),
+    };
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
-        return {
-          ...item,
-          publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING,
-          ...(switchedOff ? { collectingSwitchedOff: true } : {}),
-        };
+        return { ...item, publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING, ...flags };
       }
     }
-    return switchedOff ? { ...item, collectingSwitchedOff: true } : item;
+    return Object.keys(flags).length > 0 ? { ...item, ...flags } : item;
+  }
+
+  /** Who set a collection and how their own edit right narrows what it lends, for the collection page. */
+  private async lendNarrowedBy(item: {
+    id: string;
+    data: unknown;
+    ownerId: string;
+    orgId: string;
+    access?: string | null;
+    orgGeoBoundaryId?: string | null;
+  }): Promise<{ setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null> {
+    const authSync = this.authSync!;
+    const shares = await this.prisma.itemShare.findMany({
+      where: { itemId: item.id },
+      select: { geoLimit: true, geoBoundaryId: true },
+    });
+    const limits = await setterLimitsOf(
+      { items: this.items, sharing: this.sharing, prisma: this.prisma, principalFor: (id) => authSync.principalForUserId(id) },
+      { ...item, shares },
+    );
+    if (!limits) return null;
+    const who = await this.prisma.user.findFirst({
+      where: { id: limits.setterId, orgId: item.orgId },
+      select: { fullName: true },
+    });
+    return {
+      setterName: who?.fullName ?? '',
+      ownRecords: limits.layers.some((l) => l.limit !== 'area'),
+      area: limits.layers.some((l) => l.limit !== 'own-records'),
+      closed: limits.closes,
+      closedSome: limits.closesSome,
+    };
   }
 
   /**

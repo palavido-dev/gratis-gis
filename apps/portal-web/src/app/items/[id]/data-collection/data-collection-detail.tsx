@@ -40,12 +40,27 @@ export function DataCollectionDetail({
   initial,
   canEdit,
   switchedOff = false,
+  inherited = false,
+  layersWaiting = 0,
+  waitingLayers = [],
+  hiddenLayers = 0,
+  viewerIsOwner = false,
+  lendNarrowed = null,
 }: {
   itemId: string;
   initial: DataCollectionData;
   canEdit: boolean;
   /** The server reports collecting is off until the owner saves the settings again. */
   switchedOff?: boolean;
+  /** The collector settings were last chosen by someone other than the owner viewing them. */
+  inherited?: boolean;
+  /** Map layers added since the settings were last saved, closed to collectors until the owner saves. */
+  layersWaiting?: number;
+  waitingLayers?: { ref: string; title: string }[];
+  hiddenLayers?: number;
+  viewerIsOwner?: boolean;
+  /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
+  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -78,6 +93,41 @@ export function DataCollectionDetail({
 
   return (
     <div className="space-y-4">
+      {viewerIsOwner && canEdit && (layersWaiting > 0 || switchedOff) && (
+        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
+          {t('collectorAccess.pageBanner')}{' '}
+          <a href="#collector-access" className="font-medium underline">
+            {t('collectorAccess.pageBannerLink')}
+          </a>
+        </p>
+      )}
+      {lendNarrowed && (
+        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
+          {lendNarrowed.closed || lendNarrowed.closedSome
+            ? t(lendNarrowed.closed ? 'collectorAccess.narrowedClosedBanner' : 'collectorAccess.narrowedClosedSomeBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+              })
+            : t('collectorAccess.narrowedBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+                what: t(
+                  lendNarrowed.ownRecords && lendNarrowed.area
+                    ? 'collectorAccess.narrowedBoth'
+                    : lendNarrowed.area
+                      ? 'collectorAccess.narrowedArea'
+                      : 'collectorAccess.narrowedOwn',
+                ),
+              })}
+          {viewerIsOwner && canEdit && (
+            <>
+              {' '}
+              {t('collectorAccess.narrowedOwnerHint')}{' '}
+              <a href="#collector-access" className="font-medium underline">
+                {t('collectorAccess.pageBannerLink')}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       <header className="flex items-start gap-3 rounded-md border border-border bg-surface-1 p-4">
         <span
           aria-hidden="true"
@@ -212,7 +262,7 @@ export function DataCollectionDetail({
 
       {hasMap ? <NetworkPanel itemId={itemId} data={initial} canEdit={canEdit} /> : null}
 
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} inherited={inherited} layersWaiting={layersWaiting} waitingLayers={waitingLayers} hiddenLayers={hiddenLayers} viewerIsOwner={viewerIsOwner} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

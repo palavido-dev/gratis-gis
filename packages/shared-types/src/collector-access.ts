@@ -90,7 +90,8 @@ export function resolveCollectorAccess(
   const s = raw;
   return {
     canAdd: actions !== 'none',
-    canEdit: actions !== 'add',
+    // 'none' grants nothing at all: not even a later edit of what could never be added.
+    canEdit: actions === 'add-edit' || actions === 'add-edit-delete',
     canDelete: actions === 'add-edit-delete',
     rows: s.rows ?? 'all',
   };

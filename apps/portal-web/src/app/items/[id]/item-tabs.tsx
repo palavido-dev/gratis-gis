@@ -133,3 +133,42 @@ export function ItemTabs({
     </div>
   );
 }
+
+/**
+ * A link that opens one of this page's tabs. Next's own client
+ * navigation to a same-page hash pushes history without firing
+ * `hashchange`, so the tab shell never heard about it and the header
+ * Share link changed the address while Overview stayed selected.
+ * This sets the hash and fires the event itself, so the link, the tab
+ * strip and a pasted address all end on the same panel, including when
+ * the address already ends in that hash.
+ */
+export function ItemTabLink({
+  tab,
+  className,
+  title,
+  children,
+}: {
+  tab: string;
+  className?: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={`#${tab}`}
+      className={className}
+      title={title}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        if (window.location.hash !== `#${tab}`) {
+          window.history.pushState(null, '', `#${tab}`);
+        }
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      }}
+    >
+      {children}
+    </a>
+  );
+}

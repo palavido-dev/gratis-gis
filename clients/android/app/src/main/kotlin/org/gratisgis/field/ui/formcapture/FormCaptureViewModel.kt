@@ -615,7 +615,7 @@ class FormCaptureViewModel(
     layerKey = layer.layerKey,
     globalId = _state.value.draftId,
     questionKey = questionKey,
-    maxPhotos = _state.value.model?.photoCap(questionKey),
+    maxPhotos = _state.value.model?.let { it.photoCap(questionKey) ?: it.fileCap(questionKey) },
     entryKeys = if (questionKey.contains('[')) LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
     entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )
@@ -773,10 +773,18 @@ class FormCaptureViewModel(
     }
   }
 
+  /** How many more recordings or files question [questionKey] takes, or null for any. */
+  fun fileRoom(questionKey: String): Int? = _state.value.model?.fileCap(questionKey)
+
   /** A file the person picked for a file question: copy it into app-private storage. */
   fun addPickedFile(questionKey: String, uri: Uri) {
     viewModelScope.launch {
       try {
+        val room = fileRoom(questionKey)
+        if (room != null && app.photoResults.photos.value[questionKey].orEmpty().size >= room) {
+          _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_limit)) }
+          return@launch
+        }
         val owner = scope ?: error("Signed out")
         val resolver = getApplication<Application>().contentResolver
         var name: String? = null

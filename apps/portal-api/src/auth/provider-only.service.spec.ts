@@ -55,6 +55,16 @@ describe('ProviderOnlyService', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it('says which sign-in method to use, with a code a page can read', async () => {
+    org = { signInProviderOnly: 'entra', breakGlassUserId: null, breakGlassAllowedIps: null };
+    const err = await make().enforce({ id: 'u', orgId: 'o' }, null, req).catch((e: unknown) => e);
+    expect((err as UnauthorizedException).getResponse()).toMatchObject({
+      statusCode: 401,
+      code: 'provider_required',
+      provider: 'entra',
+    });
+  });
+
   it('lets the break-glass account in by password and audits each request', async () => {
     org = { signInProviderOnly: 'entra', breakGlassUserId: 'bg', breakGlassAllowedIps: null };
     await make().enforce({ id: 'bg', orgId: 'o' }, null, req);

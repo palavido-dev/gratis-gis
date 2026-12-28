@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -63,11 +65,30 @@ class SketchControlTest {
 
   private fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-  private fun waitFor(tag: String) = compose.waitUntil(10_000) { has(tag) }
+  private fun waitFor(tag: String) = waitUntilOrSay(10_000, "the $tag tag appears") { has(tag) }
+
+  /** A timeout that says what the screen looked like: whether the drawing was still open, had strokes, was refused or spinning. */
+  private fun waitUntilOrSay(ms: Long, what: String, condition: () -> Boolean) {
+    try {
+      compose.waitUntil(ms, condition)
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+      val strokes = runCatching { compose.onNodeWithTag("form.sketch.undo.s").assertIsEnabled() }.isSuccess
+      throw AssertionError(
+        "Still waiting after $ms ms for: $what. Drawing open=${has("form.sketch.canvas.s")}, has strokes (Undo on)=$strokes, " +
+          "refused=${has("form.sketch.refused.s")}, saved picture shown=${has("form.sketch.picture.s")}, stored set=${stored != null}",
+        e,
+      )
+    }
+  }
 
   private fun openAndDraw() {
     compose.onNodeWithTag("form.sketch.open.s").performClick()
     waitFor("form.sketch.canvas.s")
+    // The canvas ignores touches until the picture behind it has loaded, and Done stays off until then: a slow runner
+    // would otherwise lose the stroke, and Done would have nothing to save.
+    compose.waitUntil(15_000) { runCatching { compose.onNodeWithTag("form.sketch.done.s").assertIsEnabled() }.isSuccess }
+    // Done must have a real size on the screen (it was squeezed to nothing on a narrow phone, so a click on it did nothing).
+    compose.onNodeWithTag("form.sketch.done.s").assertWidthIsAtLeast(48.dp).assertIsDisplayed()
     compose.onNodeWithTag("form.sketch.canvas.s").performTouchInput {
       down(Offset(width * 0.1f, height * 0.1f))
       moveTo(Offset(width * 0.5f, height * 0.5f))
@@ -83,7 +104,7 @@ class SketchControlTest {
     assertTrue(has("form.sketch.empty.s"))
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
-    compose.waitUntil(15_000) { stored != null }
+    waitUntilOrSay(15_000, "the drawing is saved after Done") { stored != null }
     val url = (stored as JsonPrimitive).contentOrNull.orEmpty()
     assertTrue("a plain page is saved as a PNG", url.startsWith("data:image/png;base64,"))
     compose.waitUntil(10_000) { has("form.sketch.picture.s") }
@@ -131,7 +152,7 @@ class SketchControlTest {
     show()
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
-    compose.waitUntil(15_000) { stored != null }
+    waitUntilOrSay(15_000, "the drawing is saved after Done") { stored != null }
     val saved = stored
     compose.waitUntil(10_000) { has("form.sketch.open.s") }
     compose.onNodeWithTag("form.sketch.open.s").performClick()
@@ -146,7 +167,7 @@ class SketchControlTest {
     show(direction = LayoutDirection.Rtl)
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
-    compose.waitUntil(15_000) { stored != null }
+    waitUntilOrSay(15_000, "the drawing is saved after Done") { stored != null }
   }
 
   @Test
@@ -171,7 +192,7 @@ class SketchControlTest {
     show()
     openAndDraw()
     compose.onNodeWithTag("form.sketch.done.s").performClick()
-    compose.waitUntil(15_000) { stored != null }
+    waitUntilOrSay(15_000, "the drawing is saved after Done") { stored != null }
     compose.waitUntil(10_000) { has("form.sketch.clear.s") }
     compose.onNodeWithTag("form.sketch.clear.s").performClick()
     waitFor("form.sketch.clear_cancel.s")

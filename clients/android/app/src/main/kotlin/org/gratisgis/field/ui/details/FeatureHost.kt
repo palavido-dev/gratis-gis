@@ -221,6 +221,7 @@ fun FeatureHost(
               onAddEntry = vm::addEntry,
               onRemoveEntry = vm::removeEntry,
               onRecordAudio = { question -> audioFor = question },
+              fileRoom = vm::fileRoom,
               onRecordVideo = { question -> videoFor = question },
               onPickFile = { question, accept ->
                 fileFor = question

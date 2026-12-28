@@ -84,7 +84,8 @@
     <string name="form_stored_unnamed">Archivo</string>
     <string name="form_pick_on_map">Elegir en el mapa</string>
     <string name="voice_start">Voz</string>
-    <string name="voice_stop">Detener voz</string>
+    <string name="voice_stop">Detener</string>
+    <string name="voice_stop_spoken">Detener voz</string>
     <string name="voice_status_listening">Escuchando</string>
     <string name="voice_status_hearing">Te escucho</string>
     <string name="voice_status_working">Procesando</string>
@@ -132,6 +133,7 @@
     <string name="form_hotspot_move_up">Mover hacia arriba</string>
     <string name="form_hotspot_move_down">Mover hacia abajo</string>
     <string name="form_hotspot_remove">Quitar el punto</string>
+    <string name="form_file_limit">Algunos archivos no se agregaron: esta pregunta alcanzó su límite.</string>
     <string name="form_sketch_draw">Dibujar</string>
     <string name="form_sketch_edit">Editar el dibujo</string>
     <string name="form_sketch_clear">Borrar</string>
@@ -143,6 +145,7 @@
     <string name="form_sketch_keep">Seguir dibujando</string>
     <string name="form_sketch_empty">Aún no hay dibujo</string>
     <string name="form_sketch_too_detailed">Este dibujo es demasiado detallado para guardarlo en el teléfono. Bórrelo y dibuje algo más simple, o quite la imagen de fondo.</string>
+    <string name="form_sketch_failed">No se pudo guardar el dibujo. Sus trazos siguen aquí, así que vuelva a pulsar Listo.</string>
     <string name="form_sketch_record_full">Este formulario ya tiene todos los dibujos que caben en el teléfono. Borre primero otro dibujo.</string>
     <string name="form_sketch_desc">Dibujo</string>
     <string name="form_sketch_canvas">Área de dibujo. Dibuje con un dedo o un lápiz óptico.</string>
@@ -161,4 +164,8 @@
     <string name="form_record_video">Grabar vídeo</string>
     <string name="form_record_video_again">Grabar otro vídeo</string>
     <string name="form_video_length">%1$d s</string>
+    <string name="voice_you_said">Dijiste</string>
+    <string name="voice_not_command">Dijiste, no es un comando</string>
+    <string name="voice_just_set">recién puesto</string>
+    <string name="voice_next_question">Siguiente pregunta</string>
 </resources>

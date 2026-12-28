@@ -108,7 +108,10 @@ export interface FormRuntimeProps {
   /** Async submit handler. Receives the pruned response (hidden
    *  fields stripped, calculations applied) and the form's
    *  schemaVersion so the caller can stamp the submission. */
-  onSubmit: (response: Response) => Promise<void>;
+  /** Resolves once the response is handled. A host that can say what
+   *  happened returns it, so the thank-you screen does not claim the
+   *  server has the answers when they are only saved on the device. */
+  onSubmit: (response: Response) => Promise<void | SubmitOutcome>;
   /** Override the submit button label ("Submit" / "Save" / "Send"). */
   submitLabel?: string;
   /** When true, the form renders read-only with an empty submit
@@ -147,6 +150,12 @@ function sameAnswers(a: Response, b: Response): boolean {
   return ak.every((k) => Object.is(a[k], b[k]));
 }
 
+/** What became of a submitted response. */
+export type SubmitOutcome =
+  | { kind: 'sent' }
+  | { kind: 'saved'; signIn?: boolean }
+  | { kind: 'failed'; reason: string };
+
 export function FormRuntime({
   form,
   initial,
@@ -167,6 +176,7 @@ export function FormRuntime({
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<SubmitOutcome>({ kind: 'sent' });
   // Scope for the "scroll to the first invalid question" lookup after
   // a refused submit, so a second form on the same page cannot be
   // scrolled instead of this one.
@@ -271,7 +281,8 @@ export function FormRuntime({
     setSubmitting(true);
     lockedRef.current = true;
     try {
-      await onSubmit(pruneHidden(form, response));
+      const result = await onSubmit(pruneHidden(form, response));
+      setOutcome(result ?? { kind: 'sent' });
       previews.clear();
       setSubmitted(true);
     } catch (err) {
@@ -287,14 +298,28 @@ export function FormRuntime({
   if (submitted) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 px-4 py-12 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/15 text-success">
+        <span
+          className={`flex h-12 w-12 items-center justify-center rounded-full ${
+            outcome.kind === 'sent' ? 'bg-success/15 text-success' : 'bg-warn/15 text-warn'
+          }`}
+        >
           <Check className="h-6 w-6" />
         </span>
         <h2 className="text-lg font-semibold tracking-tight text-ink-0">
-          {t('formRuntime.submittedHeading')}
+          {outcome.kind === 'saved'
+            ? t('formRuntime.savedHeading')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedHeading')
+              : t('formRuntime.submittedHeading')}
         </h2>
-        <p className="text-sm text-muted">
-          {t('formRuntime.submittedBody')}
+        <p role="status" className="text-sm text-muted">
+          {outcome.kind === 'saved'
+            ? outcome.signIn
+              ? t('formRuntime.savedSignInBody')
+              : t('formRuntime.savedBody')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedBody', { reason: outcome.reason })
+              : t('formRuntime.submittedBody')}
         </p>
         <button
           type="button"
