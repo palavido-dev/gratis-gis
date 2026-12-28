@@ -84,6 +84,7 @@
     <string name="form_pick_on_map">Auf Karte wählen</string>
     <string name="voice_start">Sprache</string>
     <string name="voice_stop">Stopp</string>
+    <string name="voice_stop_spoken">Sprache beenden</string>
     <string name="voice_status_listening">Ich höre zu</string>
     <string name="voice_status_hearing">Ich höre dich</string>
     <string name="voice_status_working">Einen Moment</string>

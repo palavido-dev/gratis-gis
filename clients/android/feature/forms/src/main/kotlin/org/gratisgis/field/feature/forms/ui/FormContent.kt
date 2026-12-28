@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -189,6 +190,26 @@ private fun QuestionRow(
       // While voice is listening every question has the same padding and a border (clear unless lit), so lighting one
       // up never changes its size. The "just set" badge sits on the top border and takes no room.
       Box(Modifier.fillMaxWidth().bringIntoViewRequester(inView)) {
+        // Placed first so TalkBack says it before the question; zIndex keeps it drawn on top.
+        if (next) {
+          Text(
+            stringResource(R.string.voice_next_question),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .zIndex(1f)
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
+              }
+              .padding(end = 12.dp)
+              .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+              .border(1.dp, outline, MaterialTheme.shapes.small)
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+              .testTag("form.voice.next"),
+          )
+        }
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -211,24 +232,6 @@ private fun QuestionRow(
           CompositionLocalProvider(LocalContentColor provides if (lit) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current) {
             PlainQuestion(q, path, scope, snap, state, cb, blobs, error)
           }
-        }
-        if (next) {
-          Text(
-            stringResource(R.string.voice_next_question),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, 0) { placeable.place(0, -placeable.height + 4.dp.roundToPx()) }
-              }
-              .padding(end = 12.dp)
-              .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
-              .border(1.dp, outline, MaterialTheme.shapes.small)
-              .padding(horizontal = 8.dp, vertical = 2.dp)
-              .testTag("form.voice.next"),
-          )
         }
         if (lit) {
           Text(

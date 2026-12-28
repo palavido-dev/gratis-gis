@@ -84,6 +84,7 @@
     <string name="form_pick_on_map">Pick on map</string>
     <string name="voice_start">Voice</string>
     <string name="voice_stop">Stop</string>
+    <string name="voice_stop_spoken">Stop voice</string>
     <string name="voice_status_listening">Listening</string>
     <string name="voice_status_hearing">Hearing you</string>
     <string name="voice_status_working">Working it out</string>
