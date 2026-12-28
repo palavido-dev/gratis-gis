@@ -366,13 +366,22 @@ export default async function ItemsPage(props: Props) {
                       {t('itemsPage.newItem', undefined, locale)}
                     </Link>
                   </div>
-                ) : isMine && !activeFolder ? (
+                ) : isMine && !activeFolder && canPublish ? (
                   <Link
                     href="/items/new"
                     className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90"
                   >
                     <Plus className="h-4 w-4" />
                     {t('itemsPage.createAnItem', undefined, locale)}
+                  </Link>
+                ) : isMine && !activeFolder ? (
+                  // No publish capability: creating is refused, so the
+                  // way forward is what others have shared.
+                  <Link
+                    href="/items?scope=all"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90"
+                  >
+                    {t('itemsPage.browseAvailable', undefined, locale)}
                   </Link>
                 ) : null
               }

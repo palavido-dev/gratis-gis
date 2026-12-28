@@ -2546,6 +2546,7 @@ export const de: Partial<CatalogShape> = {
     sessionExpiredBody: 'Melden Sie sich erneut an, um die Einsätze zu laden. Das ist kein leerer Katalog. Auf diesem Gerät gespeicherte Daten bleiben und werden nach der Anmeldung synchronisiert.',
     emptyTitle: 'Noch keine Feldeinsätze',
     emptyBody: 'Ein Einsatz zeigt auf eine Karte und das Formular, das beim Hinzufügen von Objekten ausgefüllt wird.',
+    emptyBodyReader: 'Bitten Sie jemanden mit Veröffentlichungsrechten, einen Einsatz mit Ihnen zu teilen. Er erscheint dann hier.',
     createDeployment: 'Einsatz erstellen',
     loadFailedTitle: 'Feldeinsätze konnten nicht geladen werden',
     loadFailedBody: 'Der Katalog hat nicht geantwortet. Das ist keine leere Liste. Versuchen Sie es gleich noch einmal.',
@@ -4061,6 +4062,7 @@ export const de: Partial<CatalogShape> = {
     emptySharedDescription:
       'Wenn Kollegen Inhalte mit Ihnen oder Ihrer Gruppe teilen, erscheinen sie hier.',
     createAnItem: 'Element erstellen',
+    browseAvailable: 'Verfügbare Elemente durchsuchen',
   },
   trash: {
     restore: 'Wiederherstellen',

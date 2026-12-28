@@ -2538,6 +2538,7 @@ export const es: Partial<CatalogShape> = {
     sessionExpiredBody: 'Vuelve a iniciar sesión para cargar los despliegues. Esto no es un catálogo vacío. Lo guardado en este dispositivo permanece y se sincroniza al entrar.',
     emptyTitle: 'Aún no hay despliegues de campo',
     emptyBody: 'Un despliegue apunta a un mapa y al formulario que se rellena al añadir entidades.',
+    emptyBodyReader: 'Pida a alguien que publique que comparta un despliegue con usted. Aparecerá aquí.',
     createDeployment: 'Crear un despliegue',
     loadFailedTitle: 'No se pudieron cargar los despliegues',
     loadFailedBody: 'El catálogo no respondió. Esto no es una lista vacía. Inténtalo de nuevo en un momento.',
@@ -4036,6 +4037,7 @@ export const es: Partial<CatalogShape> = {
     emptySharedDescription:
       'Cuando un compañero comparta contenido contigo o con tu grupo, aparecerá aquí.',
     createAnItem: 'Crear un elemento',
+    browseAvailable: 'Explorar elementos disponibles',
   },
   trash: {
     restore: 'Restaurar',

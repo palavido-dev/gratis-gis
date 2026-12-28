@@ -2538,6 +2538,7 @@ export const ptBR: Partial<CatalogShape> = {
     sessionExpiredBody: 'Entre de novo para carregar as implantações. Isto não é um catálogo vazio. O que já foi salvo neste dispositivo permanece e sincroniza depois do acesso.',
     emptyTitle: 'Nenhuma implantação de campo ainda',
     emptyBody: 'Uma implantação aponta para um mapa e para o formulário preenchido ao adicionar feições.',
+    emptyBodyReader: 'Peça a alguém que publica para compartilhar uma implantação com você. Ela aparecerá aqui.',
     createDeployment: 'Criar uma implantação',
     loadFailedTitle: 'Não foi possível carregar as implantações',
     loadFailedBody: 'O catálogo não respondeu. Isto não é uma lista vazia. Tente de novo em instantes.',
@@ -4037,6 +4038,7 @@ export const ptBR: Partial<CatalogShape> = {
     emptySharedDescription:
       'Quando um colega compartilhar conteúdo com você ou seu grupo, ele aparecerá aqui.',
     createAnItem: 'Criar um item',
+    browseAvailable: 'Explorar itens disponíveis',
   },
   trash: {
     restore: 'Restaurar',
