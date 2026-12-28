@@ -12,9 +12,9 @@ the facts.
 - **AI writes much of the first draft of the code.** The maintainer
   directs it with written plans, design docs, and coding rules kept
   in the repository.
-- **The project is built on languages the maintainer already knows
-  well.** If AI tools disappeared tomorrow, the maintainer could keep
-  supporting and developing GratisGIS, only more slowly.
+- **The core of the project is built on languages the maintainer
+  already knows well.** If AI tools disappeared tomorrow, the
+  maintainer could keep supporting GratisGIS, only more slowly.
 - **People own the result.** The maintainer answers for the project,
   whoever or whatever typed the code.
 
