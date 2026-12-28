@@ -97,6 +97,18 @@ describe('AdminSecurityController provider-only switch', () => {
     prisma.organization.findFirst.mockImplementation(async () => ({ breakGlassUserId: null }) as never);
   });
 
+  it('warns when the emergency admin named by the operator has lost its password', async () => {
+    process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
+    try {
+      policy = { alias: 'entra', breakGlassUserId: null, allowedIps: [], source: 'env' };
+      noPassword.add('bg');
+      const state = (await ctrl.get(admin('entra'))).providerOnly as { emergencyNoLongerValid: string | null };
+      expect(state.emergencyNoLongerValid).toBe('rescue');
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
+  });
+
   it('still loads, keeping the saved choice, when Keycloak cannot be asked about passwords', async () => {
     kc.usersWithPassword.mockRejectedValueOnce(new Error('keycloak down'));
     policy = { alias: 'entra', breakGlassUserId: 'bg', allowedIps: [], source: 'org' };
@@ -134,14 +146,41 @@ describe('AdminSecurityController provider-only switch', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'admin.security', targetType: 'provider_only' }));
   });
 
-  it('refuses to turn on without an emergency admin, unless the operator named one', async () => {
+  it('refuses to turn on without an emergency admin, unless the operator named a working one', async () => {
     await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).rejects.toThrow(
       /Choose an emergency admin/,
     );
     expect(kc.setAccountLinking).not.toHaveBeenCalled();
-    process.env.GRATIS_BREAK_GLASS_USER = 'ops-rescue';
+    process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
     try {
       await expect(ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' })).resolves.toBeDefined();
+      expect(prisma.organization.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ breakGlassUserId: 'bg' }) }),
+      );
+    } finally {
+      delete process.env.GRATIS_BREAK_GLASS_USER;
+    }
+  });
+
+  it('checks the emergency admin named by the operator like a picked one', async () => {
+    const turnOn = () => ctrl.putProviderOnly(admin('entra'), { enabled: true, alias: 'entra' });
+    try {
+      // A typo, or an account that does not exist.
+      process.env.GRATIS_BREAK_GLASS_USER = 'rescu';
+      await expect(turnOn()).rejects.toThrow(/must be an active admin/);
+      // Not an admin.
+      process.env.GRATIS_BREAK_GLASS_USER = 'rescue';
+      users[0]!.orgRole = 'viewer';
+      await expect(turnOn()).rejects.toThrow(/must be an active admin/);
+      // Disabled.
+      users[0]!.orgRole = 'admin';
+      users[0]!.disabledAt = new Date();
+      await expect(turnOn()).rejects.toThrow(/must be an active admin/);
+      // No password.
+      users[0]!.disabledAt = null;
+      noPassword.add('bg');
+      await expect(turnOn()).rejects.toThrow(/no portal password/);
+      expect(prisma.organization.update).not.toHaveBeenCalled();
     } finally {
       delete process.env.GRATIS_BREAK_GLASS_USER;
     }
