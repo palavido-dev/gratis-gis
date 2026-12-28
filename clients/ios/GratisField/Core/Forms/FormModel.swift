@@ -20,6 +20,9 @@ enum QuestionKind: Hashable {
     /// A grid with one choice per row (the answer is row id to the chosen column's value) and one with a rating per row
     /// (row id to a whole number).
     case matrixSingle, matrixRating
+    /// A grid with several choices per row (row id to a list of column values) and one with a dropdown for each column of
+    /// each row (row id to column value to the chosen value).
+    case matrixMulti, matrixDropdown
     /// A consent box with long text, a name in parts and an address in parts.
     case acknowledge, name, address
     /// Choices drawn as pictures with their labels: the answer is the chosen value, or a list of values when `multi`.
@@ -48,6 +51,8 @@ struct MatrixRow: Equatable {
 struct MatrixColumn: Equatable {
     var value: String
     var label: String
+    /// A dropdown grid's own choices for this column.
+    var choices: [FormChoice] = []
 }
 
 struct FormChoice: Equatable {
@@ -95,6 +100,9 @@ struct FormQuestion: Equatable {
     var rows: [MatrixRow] = []
     var columns: [MatrixColumn] = []
     var perRowRequired = false
+    /// A several-choices grid's bounds on how many columns a row may have chosen.
+    var perRowMin: Int?
+    var perRowMax: Int?
     /// An image choice's multiple selection, and its bounds on how many may be picked.
     var multi = false
     var minSelected: Int?
@@ -218,9 +226,16 @@ enum FormModelParser {
         }
         var columns: [MatrixColumn] = []
         if case .array(let raw)? = q["columns"] {
-            for c in raw { if case .object(let o) = c, let v = str(o["value"]) { columns.append(MatrixColumn(value: v, label: str(o["label"]) ?? v)) } }
+            for c in raw {
+                guard case .object(let o) = c, let v = str(o["value"]) else { continue }
+                var colChoices: [FormChoice] = []
+                if case .array(let rawChoices)? = o["choices"] {
+                    for ch in rawChoices { if case .object(let co) = ch, let cv = str(co["value"]) { colChoices.append(FormChoice(value: cv, label: str(co["label"]) ?? cv)) } }
+                }
+                columns.append(MatrixColumn(value: v, label: str(o["label"]) ?? v, choices: colChoices))
+            }
         }
-        let hasGrid = !rows.isEmpty && (type != "matrix-single" || !columns.isEmpty)
+        let hasGrid = !rows.isEmpty && (type == "matrix-rating" || !columns.isEmpty)
         let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat, hasGrid: hasGrid)
         var repeatObj: JSONObject?
         if case .object(let o)? = q["repeat"] { repeatObj = o }
@@ -257,6 +272,8 @@ enum FormModelParser {
         question.rows = rows
         question.columns = columns
         if case .bool(true)? = q["perRowRequired"] { question.perRowRequired = true }
+        question.perRowMin = int(q["perRowMinSelected"])
+        question.perRowMax = int(q["perRowMaxSelected"])
         if case .bool(true)? = q["multi"] { question.multi = true }
         question.minSelected = int(q["minSelected"])
         question.maxSelected = int(q["maxSelected"])
@@ -301,6 +318,8 @@ enum FormModelParser {
         case "address": return .address
         case "ranking": return hasInlineChoices ? .ranking : .unsupported
         case "matrix-single": return hasGrid ? .matrixSingle : .unsupported
+        case "matrix-multi": return hasGrid ? .matrixMulti : .unsupported
+        case "matrix-dropdown": return hasGrid ? .matrixDropdown : .unsupported
         case "matrix-rating": return hasGrid ? .matrixRating : .unsupported
         case "slider": return .slider
         case "rating": return .rating

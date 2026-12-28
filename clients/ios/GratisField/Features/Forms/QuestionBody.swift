@@ -73,11 +73,21 @@ struct QuestionBody: View {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
         case .matrixSingle:
-            MatrixSingleView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+            MatrixSingleView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled,
+                             showMissing: controller.snapshot.errors[path] != nil) {
                 controller.answer(path, AnswerCodec.fromRows($0))
             }
         case .matrixRating:
-            MatrixRatingView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+            MatrixRatingView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled,
+                             showMissing: controller.snapshot.errors[path] != nil) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixMulti:
+            MatrixMultiView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixDropdown:
+            MatrixDropdownView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromRows($0))
             }
         case .imageChoice:

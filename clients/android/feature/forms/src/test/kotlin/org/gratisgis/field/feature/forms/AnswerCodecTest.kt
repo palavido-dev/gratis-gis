@@ -168,7 +168,8 @@ class AnswerCodecTest {
     assertEquals(setOf("r1", "gone"), rows.keys)
     val back = AnswerCodec.fromRows(rows + ("r2" to JsonPrimitive("b")) - "r1") as kotlinx.serialization.json.JsonObject
     assertEquals(setOf("gone", "r2"), back.keys)
-    assertNull(AnswerCodec.fromRows(emptyMap()))
+    // Clearing the last row leaves {} (as the web does), not no answer.
+    assertEquals(emptySet<String>(), (AnswerCodec.fromRows(emptyMap()) as kotlinx.serialization.json.JsonObject).keys)
     assertTrue(AnswerCodec.toRows(null).isEmpty())
   }
 }

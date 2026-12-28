@@ -5,6 +5,7 @@
     <string name="form_no">No</string>
     <string name="form_clear">Clear</string>
     <string name="form_matrix_clear_row">Clear %1$s</string>
+    <string name="form_matrix_gone">Saved answer: %1$s (no longer offered)</string>
     <string name="form_slider_unanswered">Slide to answer</string>
     <string name="form_scale_point">%1$d of %2$d</string>
     <string name="form_nps_low">Not at all likely</string>

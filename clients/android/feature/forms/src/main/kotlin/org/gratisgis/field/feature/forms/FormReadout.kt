@@ -133,7 +133,7 @@ object FormReadout {
       QuestionKind.NAME -> AnswerCodec.toParts(answer).let { parts -> NAME_ORDER.mapNotNull { parts[it] }.joinToString(" ") }
       QuestionKind.ADDRESS -> AnswerCodec.toParts(answer).let { parts -> ADDRESS_ORDER.mapNotNull { parts[it] }.joinToString(", ") }
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
-      QuestionKind.MATRIX_SINGLE, QuestionKind.MATRIX_RATING -> matrixText(q, answer)
+      QuestionKind.MATRIX_SINGLE, QuestionKind.MATRIX_RATING, QuestionKind.MATRIX_MULTI, QuestionKind.MATRIX_DROPDOWN -> matrixText(q, answer)
       QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
       QuestionKind.SKETCH -> if ((answer as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) "" else words.drawing
       QuestionKind.IMAGE_CHOICE ->
@@ -151,9 +151,23 @@ object FormReadout {
     val known = q.rows.map { it.id }.toSet()
     val ordered = q.rows.map { it.id to it.label } + stored.keys.filter { it !in known }.sorted().map { it to it }
     return ordered.mapNotNull { (id, rowLabel) ->
-      val cell = stored[id] as? JsonPrimitive ?: return@mapNotNull null
-      val shown = if (q.kind == QuestionKind.MATRIX_SINGLE) q.columns.firstOrNull { it.value == cell.content }?.label ?: cell.content else cell.content
-      "$rowLabel: $shown"
+      val shown = when (val cell = stored[id]) {
+        is JsonPrimitive -> if (q.kind == QuestionKind.MATRIX_SINGLE) q.columns.firstOrNull { it.value == cell.content }?.label ?: cell.content else cell.content
+        // Several choices: the column labels in the order they were chosen.
+        is JsonArray -> cell.mapNotNull { (it as? JsonPrimitive)?.content }.joinToString(", ") { v -> q.columns.firstOrNull { it.value == v }?.label ?: v }
+        // A dropdown per column: "Column: choice" for each column that has one, in the form's column order, then others by value.
+        is kotlinx.serialization.json.JsonObject -> {
+          val colsKnown = q.columns.map { it.value }.toSet()
+          val ordered = q.columns.map { it.value } + cell.keys.filter { it !in colsKnown }.sorted()
+          ordered.mapNotNull { cv ->
+            val chosen = (cell[cv] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val col = q.columns.firstOrNull { it.value == cv }
+            "${col?.label ?: cv}: ${col?.choices?.firstOrNull { it.value == chosen }?.label ?: chosen}"
+          }.joinToString("; ")
+        }
+        else -> return@mapNotNull null
+      }
+      if (shown.isEmpty()) null else "$rowLabel: $shown"
     }.joinToString("\n")
   }
 

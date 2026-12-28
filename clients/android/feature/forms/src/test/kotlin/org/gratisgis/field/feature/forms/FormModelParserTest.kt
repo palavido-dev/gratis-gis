@@ -141,6 +141,27 @@ class FormModelParserTest {
   }
 
   @Test
+  fun severalChoiceAndDropdownGridsKeepTheirBoundsAndEachColumnsOwnChoices() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"m","type":"matrix-multi","label":"M","rows":[{"id":"a","label":"A"}],"columns":[{"value":"x","label":"X"}],"perRowMinSelected":1,"perRowMaxSelected":2},
+        {"id":"d","type":"matrix-dropdown","label":"D","rows":[{"id":"a","label":"A"}],
+         "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"},{"value":"b"}]},{"value":"goal","label":"Goal","choices":[]}]},
+        {"id":"d2","type":"matrix-dropdown","label":"D2","rows":[{"id":"a","label":"A"}]},
+        {"id":"m2","type":"matrix-multi","label":"M2","columns":[{"value":"x","label":"X"}]}
+      ]}""",
+    )
+    val by = m.questions.associateBy { it.id }
+    assertEquals(QuestionKind.MATRIX_MULTI, by.getValue("m").kind)
+    assertEquals(1, by.getValue("m").perRowMin)
+    assertEquals(2, by.getValue("m").perRowMax)
+    assertEquals(QuestionKind.MATRIX_DROPDOWN, by.getValue("d").kind)
+    assertEquals(listOf("Good", "b"), by.getValue("d").columns.first().choices.map { it.label })
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("d2").kind)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("m2").kind)
+  }
+
+  @Test
   fun choicesNeedChoicesAndAPickListWithNoneYetStaysAWebRow() {
     val m = parse(
       """{"title":"T","questions":[
