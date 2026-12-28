@@ -188,6 +188,7 @@ export const es: Partial<CatalogShape> = {
       sharing: { title: 'Revisión de uso compartido', desc: 'Quién puede abrir cada elemento ahora, incluido el acceso de personas o grupos que ya no existen.' },
       audit: { title: 'Registro de auditoría', desc: 'Cambios con privilegios: usuarios, roles, uso compartido, propiedad, copias y ajustes.' },
       signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que pueden incrustar tus apps.' },
+      organization: { title: 'Ajustes de la organización', desc: 'Nombre, zona horaria y mapa base predeterminado para mapas nuevos.' },
       landing: { title: 'Página de inicio', desc: 'Lo que ven los visitantes en la portada antes de iniciar sesión.' },
       ai: { title: 'Asistente de IA', desc: 'Conectar un proveedor de IA para redactar y crear. Desactivado hasta que añada uno.' },
       geocoding: { title: 'Geocodificación', desc: 'Elegir las regiones que cubre la búsqueda de direcciones. El portal descarga los datos del mapa y los mantiene al día.' },
@@ -1498,6 +1499,11 @@ export const es: Partial<CatalogShape> = {
       'Incluso la opción más alejada genera un libro muy grande. Elija un área más pequeña.',
     errBestFit: 'No se pudo calcular el mejor ajuste. Elija usted la cercanía.',
     errIndexNeedsField: 'Añada una capa y elija un campo para el índice, o desactive el índice.',
+  },
+  adminOrganization: {
+    title: 'Ajustes de la organización',
+    pageIntro: 'Valores predeterminados para mapas y trabajo de campo.',
+    mapDefaultsTitle: 'Valores de mapa',
   },
   mapEditor: {
     legendButton: 'Leyenda',
