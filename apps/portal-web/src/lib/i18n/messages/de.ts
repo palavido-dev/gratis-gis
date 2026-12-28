@@ -5104,6 +5104,7 @@ export const de: Partial<CatalogShape> = {
     poBreakGlassNone: 'Kein Notfall-Admin',
     poUnlinkedKept: '{name} ist der Notfall-Admin und meldet sich weiterhin mit einem Passwort an, daher wird das Konto hier nicht mitgezählt.',
     poBreakGlassStale: 'Der zuvor gewählte Notfall-Admin ({name}) kann nicht mehr verwendet werden: Das Konto ist kein Admin mehr oder hat kein Portal-Passwort. Wählen Sie einen anderen.',
+    poBreakGlassMissing: 'Es ist kein Notfall-Administrator benannt. Fällt der Anbieter aus, kann sich niemand mit einem Passwort anmelden. Bitten Sie die Person, die den Server betreibt, GRATIS_BREAK_GLASS_USER auf einen Administrator mit Passwort zu setzen.',
     poBreakGlassNobody: 'Kein Admin hat ein Portal-Passwort, daher kann keiner der Notfall-Admin sein.',
     poBreakGlassNoneWarn: 'Ohne Notfall-Admin kann sich niemand anmelden, wenn der Anbieter ausfällt, bis der Server-Betreiber dies ausschaltet.',
     poBreakGlassCheckFailed: 'Es konnte nicht geprüft werden, welche Admins ein Passwort haben. Versuchen Sie es gleich noch einmal. Ihre gespeicherte Auswahl bleibt erhalten.',

@@ -5093,6 +5093,7 @@ export const fr: Partial<CatalogShape> = {
     poBreakGlassNone: 'Aucun administrateur de secours',
     poUnlinkedKept: '{name} est l\'administrateur de secours et continue de se connecter avec un mot de passe ; il n\'est donc pas compté ici.',
     poBreakGlassStale: 'L\'administrateur de secours choisi précédemment ({name}) ne peut plus être utilisé : le compte n\'est plus administrateur ou n\'a pas de mot de passe du portail. Choisissez-en un autre.',
+    poBreakGlassMissing: 'Aucun administrateur d\'urgence n\'est désigné : personne ne pourrait se connecter avec un mot de passe si le fournisseur tombait en panne. Demandez à la personne qui gère le serveur de définir GRATIS_BREAK_GLASS_USER sur un administrateur qui a un mot de passe.',
     poBreakGlassNobody: 'Aucun administrateur n\'a de mot de passe du portail, donc aucun ne peut être l\'administrateur de secours.',
     poBreakGlassNoneWarn: 'Sans administrateur de secours, personne ne peut se connecter si le fournisseur est indisponible, jusqu\'à ce que l\'opérateur du serveur désactive cette option.',
     poBreakGlassCheckFailed: 'Impossible de vérifier quels administrateurs ont un mot de passe. Réessayez dans un instant. Votre choix enregistré est conservé.',

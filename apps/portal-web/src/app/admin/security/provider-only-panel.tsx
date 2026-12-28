@@ -15,6 +15,7 @@ export type ProviderOnlyState =
       breakGlassUsername: string | null;
       emergencyCandidates?: string[];
       emergencyNoLongerValid?: string | null;
+      emergencyMissing?: boolean;
       emergencyCheckFailed?: boolean;
       allowedIps: string[];
       forcedOff?: boolean;
@@ -125,6 +126,16 @@ export function ProviderOnlyPanel({
       <p className="mt-2 text-sm font-medium text-ink-0">
         {on ? t('adminSecurity.poOnNow', { name }) : t('adminSecurity.poOffNow')}
       </p>
+      {on && state.emergencyNoLongerValid ? (
+        <p role="alert" className="mt-2 text-sm text-ink-0">
+          {t('adminSecurity.poBreakGlassStale', { name: state.emergencyNoLongerValid })}
+        </p>
+      ) : null}
+      {on && state.emergencyMissing ? (
+        <p role="alert" className="mt-2 text-sm text-ink-0">
+          {t('adminSecurity.poBreakGlassMissing')}
+        </p>
+      ) : null}
       {state.lockedByOperator ? (
         <p className="mt-2 text-sm text-ink-1">
           {state.forcedOff ? t('adminSecurity.poLockedOff') : t('adminSecurity.poLocked')}
