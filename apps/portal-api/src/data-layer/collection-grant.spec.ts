@@ -353,6 +353,12 @@ describe('a collection that follows the map\'s marks', () => {
     await expect(run(d, 'create')).rejects.toThrow(/map was deleted or its owner can no longer open it/);
   });
 
+  it('lets a failure that is not a refusal through, so the client retries', async () => {
+    const d = deps({ mapLayers: [entry()], data: { layerMarks: 'map', collectorMapLayers: undefined } });
+    d.items.assertCanEditData.mockRejectedValue(new Error('connection lost'));
+    await expect(run(d, 'create')).rejects.toThrow('connection lost');
+  });
+
   it('closes when the owner can no longer edit the layer', async () => {
     const d = deps({ mapLayers: [entry()], ownerCanEdit: false, data: { layerMarks: 'map', collectorMapLayers: undefined } });
     await expect(run(d, 'create')).resolves.toBeNull();

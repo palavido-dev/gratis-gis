@@ -6622,6 +6622,8 @@ export class ItemsService {
    */
   /** The data collections that use this map (see collection-use.ts). */
   async collectionsUsingMap(user: AuthUser, mapId: string) {
+    // Only someone who can edit the map asks: the count is for the editor's warning.
+    await this.assertCanEdit(user, mapId);
     const map = await this.get(user, mapId);
     if (map.type !== 'map') return { count: 0, collections: [] };
     return collectionsUsingMap(this.prisma, this.sharing.visibleWhere(user), user.orgId, mapId);

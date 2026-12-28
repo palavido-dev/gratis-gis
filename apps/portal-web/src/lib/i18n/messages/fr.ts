@@ -1920,6 +1920,7 @@ export const fr: Partial<CatalogShape> = {
   featureEditingHint: 'L\'édition d\'entités est disponible quand la source de la couche autorise l\'écriture.',
   collectionUse: {
     note: "Utilisée par {count} collectes de données. Les personnes qui peuvent modifier cette couche peuvent la modifier là.",
+    noteOne: "Utilisée par 1 collecte de données. Les personnes qui peuvent modifier cette couche peuvent la modifier là.",
     listTitle: "Collectes qui utilisent cette carte :",
     more: "Et {count} de plus.",
     alsoEditable: "Cette couche figure aussi sur la carte sous le nom \"{name}\", où elle est modifiable. Sur cette carte, elle est modifiable dans les deux cas.",

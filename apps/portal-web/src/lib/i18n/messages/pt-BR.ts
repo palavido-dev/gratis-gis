@@ -1916,6 +1916,7 @@ export const ptBR: Partial<CatalogShape> = {
   featureEditingHint: 'A edição de feições é habilitada quando a fonte da camada permite escrita.',
   collectionUse: {
     note: "Usada por {count} coletas de dados. Quem pode editar esta camada pode editá-la lá.",
+    noteOne: "Usada por 1 coleta de dados. Quem pode editar esta camada pode editá-la lá.",
     listTitle: "Coletas que usam este mapa:",
     more: "E mais {count}.",
     alsoEditable: "Esta camada também está no mapa como \"{name}\", onde é editável. Neste mapa ela é editável de qualquer forma.",

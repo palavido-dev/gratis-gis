@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { ForbiddenException } from '@nestjs/common';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import { collectionLayerSummary } from './collection-layer-summary.js';
 
@@ -70,7 +71,7 @@ function deps(
         },
       })),
       assertCanEditData: jest.fn(async (u: { id: string }, id: string) => {
-        if (o.cannotEdit?.[u.id]?.includes(id)) throw new Error('no');
+        if (o.cannotEdit?.[u.id]?.includes(id)) throw new ForbiddenException();
       }),
     },
     sharing: {

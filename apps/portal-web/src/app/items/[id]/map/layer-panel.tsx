@@ -287,7 +287,10 @@ export function LayerPanel({
   function editableNotes(layer: MapLayer): { crews?: string; other?: string } {
     const out: { crews?: string; other?: string } = {};
     if (crewsUseMap && layer.interactions?.editingEnabled === true) {
-      out.crews = t('mapLayerPanel.collectionUse.note', { count: collectionUse!.count });
+      out.crews =
+        collectionUse!.count === 1
+          ? t('mapLayerPanel.collectionUse.noteOne')
+          : t('mapLayerPanel.collectionUse.note', { count: collectionUse!.count });
     }
     const other = otherEntryOf(layers, layer);
     if (other) {

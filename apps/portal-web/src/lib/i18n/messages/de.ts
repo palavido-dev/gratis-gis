@@ -1923,6 +1923,7 @@ export const de: Partial<CatalogShape> = {
   featureEditingHint: 'Feature-Bearbeitung ist verfügbar, wenn die Ebenenquelle Schreibzugriff erlaubt.',
   collectionUse: {
     note: "Von {count} Datenerfassungen genutzt. Wer diese Ebene bearbeiten darf, kann sie dort bearbeiten.",
+    noteOne: "Von 1 Datenerfassung genutzt. Wer diese Ebene bearbeiten darf, kann sie dort bearbeiten.",
     listTitle: "Erfassungen, die diese Karte nutzen:",
     more: "Und {count} weitere.",
     alsoEditable: "Diese Ebene ist auch als \"{name}\" in der Karte, dort ist sie bearbeitbar. In dieser Karte ist sie so oder so bearbeitbar.",

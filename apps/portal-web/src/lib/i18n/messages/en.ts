@@ -2079,6 +2079,7 @@ export const en = {
   featureEditingHint: 'Feature editing unlocks when the layer\'s source supports writes.',
   collectionUse: {
     note: "Used by {count} data collections. People who can edit this layer can edit it there.",
+    noteOne: "Used by 1 data collection. People who can edit this layer can edit it there.",
     listTitle: "Collections that use this map:",
     more: "And {count} more.",
     alsoEditable: "This layer is also on the map as \"{name}\", where it is editable. It is editable on this map either way.",

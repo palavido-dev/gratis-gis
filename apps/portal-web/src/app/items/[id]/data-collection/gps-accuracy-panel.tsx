@@ -29,7 +29,7 @@ export async function collectionLayerIds(data: DataCollectionData): Promise<stri
       const map = (await res.json()) as Item<MapData>;
       for (const l of map.data?.layers ?? []) {
         if (l.source?.kind !== 'data-layer') continue;
-        if (l.interactions?.editingEnabled === false) continue;
+        if (l.interactions?.editingEnabled !== true) continue;
         ids.add(l.source.itemId);
       }
     }

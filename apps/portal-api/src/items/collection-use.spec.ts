@@ -7,7 +7,7 @@ function fakePrisma(all: Array<{ id: string; title: string }>, seen: string[]) {
     item: {
       findMany: jest.fn(
         async (args: { where: { id?: { in: string[] }; data?: unknown }; take?: number }) => {
-          if (args.where.data) return all.map((c) => ({ id: c.id }));
+          if (args.where.data) return all.map((c) => ({ id: c.id, data: { layerMarks: c.title === 'Old' ? undefined : 'map' } }));
           return all
             .filter((c) => args.where.id!.in.includes(c.id) && seen.includes(c.id))
             .slice(0, args.take);
@@ -23,9 +23,10 @@ describe('collectionsUsingMap', () => {
       { id: 'a', title: 'Signs' },
       { id: 'b', title: 'Hidden one' },
       { id: 'c', title: 'Culverts' },
+      { id: 'd', title: 'Old' },
     ];
     const out = await collectionsUsingMap(fakePrisma(all, ['a', 'c']), {}, 'org', 'map');
-    expect(out.count).toBe(3);
+    expect(out.count).toBe(3); // the older collection, which does not follow the map's marks, is not counted
     expect(out.collections.map((c) => c.title)).toEqual(['Signs', 'Culverts']);
   });
 

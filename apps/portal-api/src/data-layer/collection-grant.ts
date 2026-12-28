@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { resolveCollectorAccess } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
@@ -157,6 +157,14 @@ export function sublayersUsedByCollection(
   return used;
 }
 
+/**
+ * Lets a refusal through as "no" and rethrows anything else, so a database hiccup while checking someone's right
+ * reaches the client as a server error it retries, not as a refusal it keeps.
+ */
+function onlyRefusal(e: unknown): void {
+  if (!(e instanceof ForbiddenException || e instanceof NotFoundException)) throw e;
+}
+
 /** The refusal when collecting through a collection is off until its owner saves the settings again. */
 export function switchedOffError(): ForbiddenException {
   return new ForbiddenException(
@@ -175,7 +183,8 @@ export async function collectionMapGone(
   try {
     await deps.items.get(owner, mapId);
     return false;
-  } catch {
+  } catch (e) {
+    onlyRefusal(e);
     return true;
   }
 }
@@ -230,7 +239,8 @@ export async function collectionLendBasis(
   try {
     layerItem = await deps.items.get(owner, dataLayerId);
     await deps.items.assertCanEditData(owner, dataLayerId);
-  } catch {
+  } catch (e) {
+    onlyRefusal(e);
     return { ok: false, reason: 'owner-cannot-edit' };
   }
   // Whoever last set the targets and the collector access must have been
@@ -246,7 +256,8 @@ export async function collectionLendBasis(
       return { ok: false, reason: 'switched-off', why: 'setter' };
     try {
       await deps.items.assertCanEditData(found, dataLayerId);
-    } catch {
+    } catch (e) {
+      onlyRefusal(e);
       return { ok: false, reason: 'switched-off', why: 'setter' };
     }
     setter = found;
@@ -314,7 +325,8 @@ export async function collectionLendBasis(
             try {
               await deps.items.assertCanEditData(marker, dataLayerId);
               return marker;
-            } catch {
+            } catch (e) {
+              onlyRefusal(e);
               return null;
             }
           })(),

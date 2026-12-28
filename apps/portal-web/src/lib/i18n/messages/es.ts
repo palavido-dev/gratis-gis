@@ -1916,6 +1916,7 @@ export const es: Partial<CatalogShape> = {
   featureEditingHint: 'La edición de entidades se habilita cuando la fuente de la capa admite escritura.',
   collectionUse: {
     note: "Usada por {count} recopilaciones de datos. Quien puede editar esta capa puede editarla allí.",
+    noteOne: "Usada por 1 recopilación de datos. Quien puede editar esta capa puede editarla allí.",
     listTitle: "Recopilaciones que usan este mapa:",
     more: "Y {count} más.",
     alsoEditable: "Esta capa también está en el mapa como \"{name}\", donde se puede editar. En este mapa es editable de cualquiera de las dos formas.",
