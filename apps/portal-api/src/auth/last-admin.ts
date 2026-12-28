@@ -4,6 +4,7 @@ import type { OrgRole, Prisma } from '@prisma/client';
 
 import { isMultiTenant } from '../common/tenancy.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { exactNameForms } from './username-forms.js';
 import { envProviderAlias, envProviderForcedOff } from './provider-only.service.js';
 
 /** The organization-wide lock every change to who is an admin takes first. Held until the transaction ends. */
@@ -81,7 +82,7 @@ export async function countOtherWorkingAdmins(
       OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
       ...(excludeEmergency && rules.emergencyUserId ? { NOT: { id: rules.emergencyUserId } } : {}),
       ...(excludeEmergency && rules.emergencyUsername
-        ? { username: { not: rules.emergencyUsername, mode: 'insensitive' as const } }
+        ? { username: { notIn: exactNameForms(rules.emergencyUsername) } }
         : {}),
       ...(rules.required ? { lastProviderAlias: rules.required } : {}),
     },

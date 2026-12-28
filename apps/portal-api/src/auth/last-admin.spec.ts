@@ -190,6 +190,16 @@ describe('withAdminFloor', () => {
     await expect(lowerTo(db, 'r', 'rescue')).rejects.toThrow('Pick another emergency admin first');
   });
 
+  it('matches the emergency admin exactly: an underscore in the name is not a wildcard', async () => {
+    process.env.GRATIS_BREAK_GLASS_USER = 'matt_admin';
+    const db = floorDb({ a: 'admin', m: 'admin', x: 'admin' }, { signInProviderOnly: 'entra' });
+    // A different account that an ILIKE match would also catch is not the emergency admin.
+    await lowerTo(db, 'x', 'mattxadmin');
+    expect(db.user.count.mock.calls[0]![0]).toMatchObject({ where: { username: { notIn: ['matt_admin'] } } });
+    expect(JSON.stringify(db.user.count.mock.calls[0]![0])).not.toContain('insensitive');
+    await expect(lowerTo(db, 'm', 'matt_admin')).rejects.toThrow('Pick another emergency admin first');
+  });
+
   it('lets the emergency admin be changed when the provider is not required', async () => {
     const roles: Record<string, string> = { a: 'admin', e: 'admin' };
     const db = floorDb(roles, { signInProviderOnly: null, breakGlassUserId: 'e' });

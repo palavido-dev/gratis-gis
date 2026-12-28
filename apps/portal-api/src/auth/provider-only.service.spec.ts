@@ -14,9 +14,9 @@ describe('ProviderOnlyService', () => {
   const prisma = {
     organization: { findFirst: jest.fn(async () => org) },
     user: {
-      findFirst: jest.fn(async ({ where }: { where: { username?: string | { equals: string }; id?: string } }) => {
-        const name = typeof where.username === 'object' ? where.username.equals : where.username;
-        return users.find((u) => (name !== undefined && String(u.username).toLowerCase() === name.toLowerCase()) || u.id === where.id) ?? null;
+      findFirst: jest.fn(async ({ where }: { where: { username?: string | { in: string[] }; id?: string } }) => {
+        const forms = typeof where.username === 'object' ? where.username.in : where.username !== undefined ? [where.username] : [];
+        return users.find((u) => forms.includes(String(u.username)) || u.id === where.id) ?? null;
       }),
     },
   };
