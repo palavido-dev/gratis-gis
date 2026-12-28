@@ -329,9 +329,10 @@ export class DataLayerFeaturesController {
   }
 
   /**
-   * Whether `user` may read one feature of a layer: the layer's read rules (own rows, area limit, boundary) applied
-   * exactly as a list does. A missing item, layer or feature, a layer the person cannot read and a feature outside
-   * their scope all give false, so no answer tells them which it was.
+   * Whether `user` may read one feature of a layer: the layer's read rules (own rows, area limit) applied exactly as a
+   * list does. A missing item, layer or feature, a layer the person cannot read, a feature outside their scope and an id
+   * that is not an id all give false, so no answer tells them which it was. Any other failure (a database error, a
+   * timeout) is thrown: it is not an answer, and the save leaves the pick unmarked.
    */
   private async canReadPickedFeature(user: AuthUser, itemId: string, layerKey: string, featureId: string): Promise<boolean> {
     try {
@@ -346,8 +347,9 @@ export class DataLayerFeaturesController {
       });
       const found = await this.v3.listFeatures(itemId, layerKey, { ...opts, entity: featureId, limit: 1 });
       return found.features.length > 0;
-    } catch {
-      return false;
+    } catch (e) {
+      if (e instanceof HttpException && [400, 401, 403, 404].includes(e.getStatus())) return false;
+      throw e;
     }
   }
 

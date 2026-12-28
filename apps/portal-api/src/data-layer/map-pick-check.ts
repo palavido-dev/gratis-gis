@@ -5,11 +5,12 @@ import type { MapRules } from './map-answer-write';
 /**
  * Whether the person saving may read this feature, by the same access every read uses (own rows, area limit, boundary).
  * A missing item, layer or feature and a feature that is not theirs to see both give false: nothing here ever tells a
- * saver which of the two it was.
+ * saver which of the two it was. Any other failure (a database timeout, say) is not an answer: it throws, and the pick
+ * is left unmarked.
  */
 export type PickReader = (itemId: string, layerKey: string, featureId: string) => Promise<boolean>;
 
-/** The most distinct features looked up for one save. The rest are marked without a lookup, so one request stays cheap. */
+/** The most distinct features looked up for one save. A pick past that is left unmarked, so one request stays cheap. */
 export const MAX_PICK_LOOKUPS = 100;
 
 type Props = Record<string, unknown>;
@@ -51,7 +52,7 @@ export async function markPickedFeatures(
   properties: Props | undefined,
   existing: Props | undefined,
   canRead: PickReader,
-  lookups: Map<string, Promise<boolean>> = new Map(),
+  lookups: Map<string, Promise<boolean | undefined>> = new Map(),
 ): Promise<Props | undefined> {
   if (properties === undefined) return properties;
   const picks: Array<[string, 'pick-feature']> = [];
@@ -63,12 +64,16 @@ export async function markPickedFeatures(
   }
   if (picks.length === 0 && repeatPicks.length === 0) return properties;
 
-  const look = (p: Pick): Promise<boolean> => {
+  /** True or false when the lookup answered; undefined when it could not (an error, or past the cap): no mark then. */
+  const look = (p: Pick): Promise<boolean | undefined> => {
     const key = `${p.itemId}\u0000${p.layerKey}\u0000${p.featureId}`;
     const hit = lookups.get(key);
     if (hit) return hit;
-    if (lookups.size >= MAX_PICK_LOOKUPS) return Promise.resolve(false);
-    const made = canRead(p.itemId, p.layerKey, p.featureId).catch(() => false);
+    if (lookups.size >= MAX_PICK_LOOKUPS) return Promise.resolve(undefined);
+    const made = canRead(p.itemId, p.layerKey, p.featureId).then(
+      (ok): boolean | undefined => ok,
+      () => undefined,
+    );
     lookups.set(key, made);
     return made;
   };
@@ -85,6 +90,9 @@ export async function markPickedFeatures(
       return had ? { ...rest, unavailable: true } : rest;
     }
     const readable = await look(pick);
+    // The lookup could not answer: the answer stays as it is, with no mark. A mark is only ever set on a "no", so a
+    // valid pick is never marked for good by a timeout or a busy request; labels use the reader's own access either way.
+    if (readable === undefined) return unmarked(value);
     const marked = value.unavailable === true;
     if (readable && !marked) return value;
     if (!readable && marked) return value;
@@ -138,7 +146,7 @@ export async function markPickedFeaturesBatch(
   rows: ReadonlyArray<Props | undefined>,
   canRead: PickReader,
 ): Promise<Array<Props | undefined>> {
-  const lookups = new Map<string, Promise<boolean>>();
+  const lookups = new Map<string, Promise<boolean | undefined>>();
   const out: Array<Props | undefined> = [];
   for (const r of rows) out.push(await markPickedFeatures(rules, r, undefined, canRead, lookups));
   return out;

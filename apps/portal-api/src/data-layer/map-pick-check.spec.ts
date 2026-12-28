@@ -24,11 +24,17 @@ describe('markPickedFeatures', () => {
     expect(hidden).toEqual({ pole: { ...ref('hidden'), unavailable: true } });
   });
 
-  it('never refuses: a lookup that throws counts as not readable', async () => {
+  it('never refuses, and a lookup that fails for any other reason leaves the answer unmarked', async () => {
     const out = await markPickedFeatures(rules, { pole: ref('a') }, undefined, async () => {
-      throw new Error('boom');
+      throw new Error('connection timed out');
     });
-    expect(out).toEqual({ pole: { ...ref('a'), unavailable: true } });
+    expect(out).toEqual({ pole: ref('a') });
+    // A mark set by an earlier save stays when a changed-then-reverted answer cannot be looked up.
+    const stored = { pole: { ...ref('a'), unavailable: true } };
+    const same = await markPickedFeatures(rules, { pole: ref('a') }, stored, async () => {
+      throw new Error('connection timed out');
+    });
+    expect(same).toEqual({ pole: { ...ref('a'), unavailable: true } });
   });
 
   it('keeps a stored answer that is not changed, without a lookup, and its stored mark', async () => {
@@ -67,14 +73,20 @@ describe('markPickedFeatures', () => {
     expect(await markPickedFeatures(none, p, undefined, canRead)).toBe(p);
   });
 
-  it('asks once per distinct feature in a batch and caps the lookups of one request', async () => {
+  it('asks once per distinct feature in a batch', async () => {
     const canRead = jest.fn(async () => true);
     await markPickedFeaturesBatch(rules, [{ pole: ref('a') }, { pole: ref('a') }, { pole: ref('b') }], canRead);
     expect(canRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks up at most 100 distinct features in a request and leaves the rest unmarked, readable or not', async () => {
     const many = Array.from({ length: MAX_PICK_LOOKUPS + 5 }, (_, i) => ({ pole: ref(`f${i}`) }));
-    const asked = jest.fn(async () => true);
+    const asked = jest.fn(async () => false);
     const out = await markPickedFeaturesBatch(rules, many, asked);
     expect(asked).toHaveBeenCalledTimes(MAX_PICK_LOOKUPS);
-    expect((out[MAX_PICK_LOOKUPS + 2]!.pole as { unavailable?: boolean }).unavailable).toBe(true);
+    expect((out[0]!.pole as { unavailable?: boolean }).unavailable).toBe(true);
+    // Row 101 and after: no lookup, so no mark (a valid pick is never marked for good because a request was big).
+    expect(out[MAX_PICK_LOOKUPS]!.pole).toEqual(ref(`f${MAX_PICK_LOOKUPS}`));
+    expect(out[MAX_PICK_LOOKUPS + 4]!.pole).toEqual(ref(`f${MAX_PICK_LOOKUPS + 4}`));
   });
 });
