@@ -160,10 +160,10 @@ export interface ExportReport {
   warnings: string[];
 }
 
-/** Items whose body is a stored file, by type. */
 /** A shape text longer than this may be cut by a File Geodatabase text column. */
 const SHAPE_TEXT_WARN = 254;
 
+/** Items whose body is a stored file, by type. */
 const FILE_ITEM_TYPES = new Set(['file', 'tile_layer', 'point_cloud']);
 
 const FILE_KEY_PREFIX: Record<string, string> = {
