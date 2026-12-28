@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +87,12 @@ class TapViewModel(application: Application, private val collectionId: String) :
       val buttons = TapBoard.buttons(dataJson)
       val noAdd = withContext(Dispatchers.IO) { buttons.filter { !mayAdd(it) }.map { it.id }.toSet() }
       _state.update { it.copy(buttons = buttons, loaded = true, noAdd = noAdd) }
+      // A sync stores a fresh answer from the portal: read the buttons again so one that became allowed (or refused) follows it.
+      val scope = app.accountScope() ?: return@launch
+      app.db.forms().observeCachedAt(org.gratisgis.field.feature.sync.CollectionFieldAccess.keyFor(collectionId, scope)).drop(1).collect {
+        val again = withContext(Dispatchers.IO) { buttons.filter { !mayAdd(it) }.map { it.id }.toSet() }
+        _state.update { st -> st.copy(noAdd = again) }
+      }
     }
   }
 

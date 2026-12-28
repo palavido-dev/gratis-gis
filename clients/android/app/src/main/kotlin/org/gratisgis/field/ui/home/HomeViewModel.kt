@@ -558,7 +558,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           val layers = if (row != null) CollectionFieldAccess.lowerAdd(app.db, item.id, scope, app.db.layers().forCollection(item.id)) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
-          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data)
+          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data) &&
+            // A board where no button can add opens on the map instead: a page of unavailable buttons is no place to land.
+            org.gratisgis.field.ui.tap.TapBoard.buttons(data).any { b -> layers.firstOrNull { it.dataLayerId == b.dataLayerId && it.layerKey == b.layerKey }?.addable ?: true }
           Triple(
             row?.downloadedAt != null,
             CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
