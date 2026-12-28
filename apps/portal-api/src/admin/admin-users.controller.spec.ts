@@ -59,12 +59,15 @@ function makeFakePrisma(opts: {
 }) {
   const txRef: { current: unknown } = { current: null };
   const fake = {
+    $queryRaw: jest.fn(async () => []),
+    organization: { findFirst: jest.fn(async (): Promise<{ signInProviderOnly: string | null; breakGlassUserId: string | null }> => ({ signInProviderOnly: null, breakGlassUserId: null })) },
     user: {
       findFirst: jest.fn(async ({ where }: { where: { username: string } }) => {
         return opts.localByUsername.get(where.username) ?? null;
       }),
       findMany: jest.fn(async () => [...opts.localByUsername.values()]),
-      count: jest.fn(async () => opts.adminCount),
+      // Admins other than the one being changed, as the rule counts them.
+      count: jest.fn(async () => Math.max(opts.adminCount - 1, 0)),
       update: jest.fn(async (_args: unknown) => ({})),
       updateMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
       delete: jest.fn(async (_args: unknown) => ({})),
@@ -365,6 +368,51 @@ describe('AdminUsersController guards (#133 / #134)', () => {
     await expect(
       controller.update(caller, 'kc-other', { orgRole: 'viewer' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('the emergency admin while the provider is required', () => {
+    const target = {
+      id: 'kc-em',
+      kc: { id: 'kc-em', username: 'rescue' } as KeycloakUserRep,
+      local: { id: 'kc-em', orgId: 'org-1', orgRole: 'admin' as const, isProtected: false, username: 'rescue' },
+    };
+    const required = (prisma: ReturnType<typeof makeFakePrisma>) =>
+      prisma.organization.findFirst.mockImplementation(async () => ({ signInProviderOnly: 'entra', breakGlassUserId: 'kc-em' }));
+    const MSG = 'Pick another emergency admin first, or turn off the requirement.';
+
+    it.each([
+      ['lowering the role', { orgRole: 'viewer' as const }],
+      ['turning the account off', { enabled: false }],
+    ])('refuses %s', async (_name, dto) => {
+      const caller = makeAuthUser({ username: 'me-admin' });
+      const { controller, prisma, kc } = makeController({ caller, targets: [target], adminCount: 3 });
+      required(prisma);
+      await expect(controller.update(caller, 'kc-em', dto)).rejects.toThrow(MSG);
+      expect(kc.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses deleting the account', async () => {
+      const caller = makeAuthUser({ username: 'me-admin' });
+      const { controller, prisma, kc } = makeController({ caller, targets: [target], adminCount: 3 });
+      required(prisma);
+      await expect(controller.remove(caller, 'kc-em')).rejects.toThrow(MSG);
+      expect(kc.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it("refuses another admin's password reset, but not their own", async () => {
+      const caller = makeAuthUser({ username: 'me-admin' });
+      const { controller, prisma, kc } = makeController({ caller, targets: [target], adminCount: 3 });
+      required(prisma);
+      await expect(controller.resetPassword(caller, 'kc-em')).rejects.toThrow('only the emergency admin can change that password');
+      expect(kc.sendExecuteActionsEmail).not.toHaveBeenCalled();
+    });
+
+    it('still allows the same changes when the provider is not required', async () => {
+      const caller = makeAuthUser({ username: 'me-admin' });
+      const { controller, kc } = makeController({ caller, targets: [target], adminCount: 3 });
+      await controller.update(caller, 'kc-em', { orgRole: 'viewer' });
+      expect(kc.updateUser).toHaveBeenCalled();
+    });
   });
 
   it('allows demoting an admin when other active admins exist', async () => {

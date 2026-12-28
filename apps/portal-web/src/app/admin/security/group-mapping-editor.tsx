@@ -13,6 +13,17 @@ function namesOf(list: AdminImpact[] | undefined): string[] {
   return (list ?? []).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
 }
 
+type ProviderState = 'signed-in' | 'linked' | 'never';
+interface AdminRow extends AdminImpact {
+  status?: string;
+  provider?: ProviderState;
+}
+
+/** Admins who stay admin but have no accepted sign-in through the provider, by what is known about them. */
+function unprovenOf(list: AdminRow[] | undefined, state: ProviderState): string[] {
+  return namesOf((list ?? []).filter((a) => a.status === 'keeps' && a.provider === state));
+}
+
 export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 export interface GroupMapping {
@@ -55,6 +66,9 @@ export function GroupMappingEditor({
   const [includesYou, setIncludesYou] = useState(false);
   const [gaining, setGaining] = useState<string[]>([]);
   const [gainsUnknown, setGainsUnknown] = useState(false);
+  const [linkedOnly, setLinkedOnly] = useState<string[]>([]);
+  const [neverSignedIn, setNeverSignedIn] = useState<string[]>([]);
+  const [onlyEmergency, setOnlyEmergency] = useState(false);
   const [offConfirm, setOffConfirm] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
@@ -86,9 +100,14 @@ export function GroupMappingEditor({
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
         gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
       };
       if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
         setGainsUnknown(body.gainsUnknown === true);
+        setLinkedOnly(unprovenOf(body.admins, 'linked'));
+        setNeverSignedIn(unprovenOf(body.admins, 'never'));
+        setOnlyEmergency(body.onlyEmergency === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setLoseSelf(true);
@@ -101,6 +120,9 @@ export function GroupMappingEditor({
       }
       setOutside(namesOf(body.adminImpact));
       setGaining(namesOf(body.gains));
+      setLinkedOnly([]);
+      setNeverSignedIn([]);
+      setOnlyEmergency(false);
       onSaved(body.groupMapping);
       setSaved(true);
     } catch {
@@ -125,9 +147,14 @@ export function GroupMappingEditor({
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
         gainsUnknown?: boolean;
+        admins?: AdminRow[];
+        onlyEmergency?: boolean;
       };
       if (body.code === 'admin_change_needs_confirm') {
         setGainsUnknown(body.gainsUnknown === true);
+        setLinkedOnly(unprovenOf(body.admins, 'linked'));
+        setNeverSignedIn(unprovenOf(body.admins, 'never'));
+        setOnlyEmergency(body.onlyEmergency === true);
         setOutside(namesOf(body.adminImpact));
         setGaining(namesOf(body.gains));
         setOffConfirm(true);
@@ -257,6 +284,13 @@ export function GroupMappingEditor({
             <p className="text-ink-0">{t('adminSecurity.gmAdminsGain', { names: gaining.join(', ') })}</p>
           ) : null}
           {gainsUnknown ? <p className="text-ink-0">{t('adminSecurity.gmGainsUnknown')}</p> : null}
+          {linkedOnly.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmLinkedNotSignedIn', { names: linkedOnly.join(', ') })}</p>
+          ) : null}
+          {neverSignedIn.length > 0 ? (
+            <p className="text-ink-0">{t('adminSecurity.gmNeverSignedIn', { names: neverSignedIn.join(', ') })}</p>
+          ) : null}
+          {onlyEmergency ? <p className="text-ink-0">{t('adminSecurity.gmOnlyEmergency')}</p> : null}
           {offConfirm ? (
             <div className="space-y-2">
               <p className="text-ink-0">{t('adminSecurity.gmLoseOthers')}</p>
