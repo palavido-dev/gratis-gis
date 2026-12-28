@@ -156,7 +156,7 @@ be revoked on its own and never stands for the account password.
 - Native clients (`qgis-plugin`, `field-app`) request `offline_access`
   and get Keycloak offline sessions instead. By default they idle out
   after 30 days of not being used and have no hard maximum. An admin
-  changes both in Admin > Security ("Phone and plugin sign-ins"): the
+  changes both in Admin > Sign-in ("Phone and plugin sign-ins"): the
   idle limit (1 to 365 days) and an optional maximum from the first
   sign-in (up to 730 days, off by default). The realm template starts
   new installs at 30 days idle. Deploys no longer reset the value.
@@ -215,7 +215,7 @@ Keycloak account so token refreshes fail.
 Practical rule for an organization that signs in through a provider:
 when someone leaves, disable them at the provider **and** in Admin >
 Users. If that second step might be forgotten, shorten the phone and
-plugin idle limit, and set a maximum, in Admin > Security. There is no
+plugin idle limit, and set a maximum, in Admin > Sign-in. There is no
 automatic sync of provider-side disables yet; it would need group or
 user events from the provider (SCIM or a periodic check) and is not
 built.
@@ -225,7 +225,7 @@ built.
 The fix for the gap above: when a person who signed in through a provider
 uses the portal, the portal redeems the refresh token their own provider gave
 at sign-in and acts on the answer. An admin switches it on for one sign-in
-method in Admin, Security (it needs the sign-in app's client secret, entered
+method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
 cannot turn it on. Only Microsoft Entra has been tested, so only Entra is
 supported.

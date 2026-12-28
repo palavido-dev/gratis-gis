@@ -226,7 +226,7 @@ export class CustomDomainService {
     if (lapsed) {
       await this.mailAdmins(row.orgId, `${row.hostname} was released`, [
         `The DNS records for ${row.hostname} were not right for more than a week, so the address was released and no longer reaches your organization.`,
-        'To use it again, add it once more under Admin > Security and follow the steps shown there.',
+        'To use it again, add it once more under Admin > Addresses and follow the steps shown there.',
       ]);
     } else if (!wasFailing) {
       await this.mailAdmins(row.orgId, `Check the DNS records for ${row.hostname}`, [

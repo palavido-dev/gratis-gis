@@ -97,7 +97,7 @@ By default everyone who signs in through a method gets the one role chosen
 above. If your provider already knows who should be a viewer, contributor
 or admin, you can let its groups decide instead.
 
-1. In **Admin -> Security**, find the sign-in method and choose **Set roles
+1. In **Admin -> Sign-in**, find the sign-in method and choose **Set roles
    from provider groups**.
 2. Enter the name of the groups entry in your provider's token. It is
    usually `groups`. Then list each group and the role it gives.
