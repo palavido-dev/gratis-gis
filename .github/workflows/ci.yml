@@ -676,12 +676,27 @@ jobs:
       # WebKit is the closest engine to Safari that runs here. It reports
       # without gating until it has run clean a few times.
       - name: Check that spatial loads in WebKit
+        id: webkit
         continue-on-error: true
         env:
           E2E_DUCKDB_CHECK: "1"
         run: |
-          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=webkit --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
+          # Its own output folder: each Playwright run empties the default one.
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=webkit --output=webkit-results --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
           grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
+
+      # A failed step that continues stays green, so say so where the PR shows it.
+      - name: Say that WebKit failed
+        if: steps.webkit.outcome == 'failure'
+        run: echo "::warning title=WebKit::DuckDB spatial failed in WebKit (reported only, the job still passes)"
+
+      - name: Upload WebKit traces
+        if: steps.webkit.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: duckdb-spatial-webkit-report
+          path: e2e/webkit-results/
+          retention-days: 7
 
       - name: Upload traces on failure
         if: failure()
