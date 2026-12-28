@@ -210,6 +210,27 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
   }
 
   /**
+   * Stop Keycloak keeping this provider's tokens (the check was switched off). Tokens already stored are left to
+   * Keycloak; the scope the method asks for is not narrowed again.
+   */
+  async releaseProvider(alias: string): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = `${this.base}/admin/realms/${this.realm}/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const got = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!got.ok) throw new Error(`sign-in method read ${got.status}`);
+    const rep = (await got.json()) as Record<string, unknown>;
+    if (rep.storeToken !== true && rep.addReadTokenRoleOnCreate !== true) return;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...rep, storeToken: false, addReadTokenRoleOnCreate: false }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!put.ok) throw new Error(`sign-in method update ${put.status}`);
+  }
+
+  /**
    * The broker read-token role must already be part of the realm's default role. The portal's own account cannot
    * give it (it has no manage-clients right on purpose), so the deploy step does (reconcile-sign-in.py). Without
    * the role nobody can read their stored token, so refuse to switch the check on rather than fail silently.

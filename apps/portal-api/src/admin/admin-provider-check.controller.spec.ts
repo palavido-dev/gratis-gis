@@ -16,6 +16,8 @@ function make(opts: { hasSecret: boolean; known?: string[] }) {
       opts.hasSecret = true;
     }),
     prepareProvider: jest.fn(async () => undefined),
+    releaseProvider: jest.fn(async () => undefined),
+    deleteTokens: jest.fn(async () => 4),
   };
   const prisma = {
     providerCheckSecret: { findFirst: async () => (opts.hasSecret ? { alias: 'entra' } : null) },
@@ -66,6 +68,44 @@ describe('AdminProviderCheckController', () => {
     await ctl.put(user, 'entra', { enabled: false, limitHours: null });
     expect(check.prepareProvider).not.toHaveBeenCalled();
     expect(saved).toEqual([{ enabled: false, limitHours: null, limitSaved: true }]);
+  });
+
+  it('switching off stops Keycloak storing tokens, and drops the portal copies only when asked', async () => {
+    const a = make({ hasSecret: true });
+    await a.ctl.put(user, 'entra', { enabled: false });
+    expect(a.check.releaseProvider).toHaveBeenCalledWith('entra');
+    expect(a.check.deleteTokens).not.toHaveBeenCalled();
+    const b = make({ hasSecret: true });
+    await b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(b.check.deleteTokens).toHaveBeenCalledWith('o1', 'entra');
+  });
+
+  it('switching off still saves when Keycloak cannot be told, says so, and saving again tries again', async () => {
+    const a = make({ hasSecret: true });
+    a.check.releaseProvider.mockRejectedValueOnce(new Error('down'));
+    const first = await a.ctl.put(user, 'entra', { enabled: false });
+    expect(a.saved).toHaveLength(1);
+    expect(first.tokenStorageStillOn).toBe(true);
+    const second = await a.ctl.put(user, 'entra', { enabled: false });
+    expect(a.check.releaseProvider).toHaveBeenCalledTimes(2);
+    expect(second.tokenStorageStillOn).toBe(false);
+  });
+
+  it('saves the switch before deleting copies, and reports how many were deleted', async () => {
+    const a = make({ hasSecret: true });
+    const out = await a.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(a.saved).toHaveLength(1);
+    expect(out.deletedTokens).toBe(4);
+    const b = make({ hasSecret: true });
+    b.check.deleteTokens.mockRejectedValueOnce(new Error('db'));
+    const failed = await b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(b.saved).toHaveLength(1);
+    expect(failed.deleteFailed).toBe(true);
+    expect(failed.deletedTokens).toBeUndefined();
+    // Saving again tries the delete again.
+    const again = await b.ctl.put(user, 'entra', { enabled: false, clearStoredTokens: true });
+    expect(again.deleteFailed).toBeUndefined();
+    expect(again.deletedTokens).toBe(4);
   });
 
   it('leaving the limit out keeps what was saved and does not turn the default into a choice', async () => {

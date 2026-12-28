@@ -47,6 +47,15 @@ export class MemStore implements ProviderCheckStore {
     if (!ok && t.ciphertext !== expected) return;
     this.rows.set(u, { ...t, lastState: state, lastTryAt: at, lastOkAt: ok ? at : t.lastOkAt });
   }
+  async deleteTokens(orgId: string, alias: string): Promise<number> {
+    let n = 0;
+    for (const [k, v] of [...this.rows]) {
+      if (v.orgId !== orgId || v.alias !== alias) continue;
+      this.rows.delete(k);
+      n += 1;
+    }
+    return n;
+  }
   providerAliases = new Map<string, string>();
   async lastProviderAlias(userId: string): Promise<string | null> {
     return this.providerAliases.get(userId) ?? null;
@@ -97,6 +106,7 @@ export function makeGateway(refresh: () => Promise<RefreshResult>) {
     endSessions: jest.fn(async () => undefined),
     disableUser: jest.fn(async () => undefined),
     prepareProvider: jest.fn(async () => undefined),
+    releaseProvider: jest.fn(async () => undefined),
   };
   return gw satisfies ProviderCheckGateway;
 }

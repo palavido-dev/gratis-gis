@@ -76,5 +76,23 @@ struct CollectionFieldAccess: Codable, Equatable {
         return try? JSONDecoder().decode(CollectionFieldAccess.self, from: Data(record.schemaJson.utf8))
     }
 
+    /// `layers` as this person sees them: Add is off wherever the portal said this account may not add. The layer's own
+    /// setting (from the download) is never changed, so another person on the phone keeps Add, and Add is back as soon as a
+    /// later answer allows it. A layer the answer does not name keeps its own setting.
+    func lowerAdd(_ layers: [LayerRecord]) -> [LayerRecord] {
+        layers.map { layer in
+            guard layer.addable, let entry = entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey), !entry.canAdd else { return layer }
+            var lowered = layer
+            lowered.addable = false
+            return lowered
+        }
+    }
+
+    /// `layers` with this person's Add right laid over them; unchanged when no access is kept for them.
+    static func lowerAdd(db: FieldDatabase, collectionId: String, scope: AccountScope?, layers: [LayerRecord]) async -> [LayerRecord] {
+        if layers.isEmpty { return layers }
+        return await load(db: db, collectionId: collectionId, scope: scope)?.lowerAdd(layers) ?? layers
+    }
+
     var encoded: String { (try? String(data: JSONEncoder().encode(self), encoding: .utf8)) ?? "{\"layers\":[]}" }
 }

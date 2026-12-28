@@ -387,6 +387,7 @@
     <string name="tap_recent_flagged">revisar GPS</string>
     <string name="tap_signed_out">Inicia sesión para capturar.</string>
     <string name="tap_layer_gone">La capa de %1$s no está en este teléfono.</string>
+    <string name="tap_no_add">No puedes añadir a esta capa.</string>
     <string name="tap_need_fix">Esperando una posición GPS. Inténtalo de nuevo en un momento.</string>
     <string name="tap_saved_coarse">Se guardó %1$s. La posición GPS tenía %2$d m, peor que los %3$d m exigidos, y queda marcada para revisión.</string>
     <string name="tap_saved_no_accuracy">Se guardó %1$s. La posición GPS no tenía lectura de precisión y queda marcada para revisión.</string>

@@ -80,7 +80,8 @@ Someone who signs in this way for the first time gets a GratisGIS
 account in your organization with the role you pick in **Role for new
 people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
-addresses you control.
+addresses you control. A person whose provider reports no email address is
+asked to type one at their first sign-in; there is no setting for this.
 
 Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first
@@ -178,6 +179,8 @@ the client ID and secret differ. Use the application's bindings to decide
 who may sign in.
 
 ### Microsoft Entra ID
+
+Running the whole install on Azure? See [cloud/azure.md](cloud/azure.md).
 
 In the Entra admin center, go to **App registrations -> New
 registration**.
@@ -353,8 +356,10 @@ Then:
    that each token says which method it came through. Tokens issued
    before that do not say, so you will be asked to **sign out and sign in
    again with your provider**, then turn it on.
-3. Optionally name an **emergency admin**. This is one local admin who can
-   still use a password if your provider is down. You can also limit that
+3. Choose an **emergency admin**. This is one local admin who can
+   still use a password if your provider is down. The server refuses to turn
+   the requirement on without one, unless the server operator named one with
+   `GRATIS_BREAK_GLASS_USER`. You can also limit that
    account to some addresses (one address or range per line, such as
    `203.0.113.7` or `10.0.0.0/8`).
 4. Choose **Turn on**.
@@ -403,7 +408,7 @@ An operator can force the setting with environment variables on the
 `portal-api` service, which also stops admins changing it in the app:
 
 - `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>` of the method everyone must use, or `off` to force the requirement off.
-- `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (optional).
+- `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (without it, an admin must choose one in the app).
 - `GRATIS_BREAK_GLASS_IPS=<address or range>,<address or range>` limiting
   that account (optional).
 

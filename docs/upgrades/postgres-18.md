@@ -242,7 +242,7 @@ No migration or service calls `AddGeometryColumn`.
 
 Production (`infra/docker-compose.prod.yml`) and the NAS stack
 (`infra/docker-compose.nas.yml`) run Keycloak 26.8
-(`quay.io/keycloak/keycloak:26.8.2`) with
+(`quay.io/keycloak/keycloak:26.8.4`) with
 `KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak` on the same
 Postgres instance. The dev stack does not: `infra/docker-compose.yml`
 sets `KC_DB: dev-file` (H2). The image's init script still creates a
@@ -253,7 +253,7 @@ unused.
 
 Keycloak 26.5.0 is the release whose upgrade notes add PostgreSQL 18
 ("The latest major release of PostgreSQL 18 is now supported"). The
-image is now pinned to 26.8.2, which is past 26.5. A report against 26.4.5
+image is now pinned to 26.8.4, which is past 26.5. A report against 26.4.5
 ([keycloak#44274](https://github.com/keycloak/keycloak/issues/44274))
 said an informal test worked and that 18 was not in the supported
 list yet. Keycloak is already on a release that lists Postgres 18, so

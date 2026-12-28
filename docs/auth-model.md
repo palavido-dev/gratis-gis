@@ -227,8 +227,10 @@ uses the portal, the portal redeems the refresh token their own provider gave
 at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
-cannot turn it on. Only Microsoft Entra has been tested, so only Entra is
-supported.
+cannot turn it on. It is built for Microsoft Entra, so only Entra is
+supported. It has not been run against a real Entra tenant yet; run that
+test (disable a user, revoke sessions, expire the client secret) before
+relying on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
@@ -277,7 +279,9 @@ supported.
 - If the check itself is not working (the client secret expired, the endpoint
   cannot be read) the panel shows it in red and the admins get one email.
 - To cut someone off, disable them at the provider and select Revoke sessions.
-  A bare password reset does not end an Entra refresh token.
+  A password reset alone does not end refresh tokens from passwordless or
+  federated sign-ins (Microsoft's refresh token page lists which sign-ins a
+  password change or admin reset revokes).
 - A phone that stays offline keeps showing the data it already downloaded until
   it reconnects. Use the device manager's wipe for a phone that must be cleared
   at once, or `clear_on_revoke` (docs/mobile-device-management.md).
@@ -286,8 +290,14 @@ supported.
   `provider_check_secret`, both covered by key rotation. Turning the check on
   also means Keycloak's own database holds the providers' tokens for the people
   who sign in (stored tokens must be on for the portal to capture them), so
-  encrypt Keycloak's disk and its backups. Switching the check off does not
-  clear the tokens Keycloak already stored.
+  encrypt Keycloak's disk and its backups. Switching the check off turns Keycloak's
+  token storage off for the method and can delete the portal's own copies; tokens
+  Keycloak already stored are not deleted by the portal. Switching off also
+  turns "Store tokens" off for the method, so if someone turned it on by hand in
+  Keycloak for another purpose, it goes off too. If Keycloak cannot be reached
+  at that moment the panel says so, and saving again tries again. Keep the method's scopes
+  minimal (openid, email, profile and offline_access): any extra scope, such as
+  mail access, would end up in a token every signed-in person can read.
 - People who own an API key but have no captured token cannot be checked; the
   panel counts them. Reaching one of them needs the person to sign in once
   through the provider after the check is on.
