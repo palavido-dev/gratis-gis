@@ -3479,6 +3479,8 @@ function PickFeatureSettings({
   const [sourceGone, setSourceGone] = useState(false);
   const [sourceAccess, setSourceAccess] = useState<string | null>(null);
   const [formAccess, setFormAccess] = useState<string | null>(null);
+  const [formGroups, setFormGroups] = useState<string[]>([]);
+  const [sourceGroups, setSourceGroups] = useState<string[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -3486,8 +3488,11 @@ function PickFeatureSettings({
       try {
         const res = await fetch(`/api/portal/items/${encodeURIComponent(formItemId)}`);
         if (!res.ok) return;
-        const item = (await res.json()) as { access?: string };
-        if (live) setFormAccess(item.access ?? null);
+        const item = (await res.json()) as { access?: string; shares?: Array<{ principalType?: string; principalId?: string }> };
+        if (live) {
+          setFormAccess(item.access ?? null);
+          setFormGroups((item.shares ?? []).filter((x) => x.principalType === 'group' && x.principalId).map((x) => x.principalId!));
+        }
       } catch {
         // The warning below is only a help; no answer means no warning.
       }
@@ -3517,6 +3522,7 @@ function PickFeatureSettings({
   useEffect(() => {
     setSourceGone(false);
     setSourceAccess(null);
+    setSourceGroups([]);
     if (!sourceItemId) {
       setSublayers([]);
       return;
@@ -3533,8 +3539,11 @@ function PickFeatureSettings({
           return;
         }
         if (!res.ok) throw new Error(String(res.status));
-        const item = (await res.json()) as { access?: string; data?: { layers?: RawSublayer[] } };
-        if (live) setSourceAccess(item.access ?? null);
+        const item = (await res.json()) as { access?: string; shares?: Array<{ principalType?: string; principalId?: string }>; data?: { layers?: RawSublayer[] } };
+        if (live) {
+          setSourceAccess(item.access ?? null);
+          setSourceGroups((item.shares ?? []).filter((x) => x.principalType === 'group' && x.principalId).map((x) => x.principalId!));
+        }
         const found = (item.data?.layers ?? []).flatMap((l) => {
           const key = l.id ?? l.key;
           return key ? [{ key, name: l.label ?? l.name ?? key }] : [];
@@ -3571,7 +3580,8 @@ function PickFeatureSettings({
         {!sourceGone && sourceItemId && sublayers.length > 0 && sourceLayerKey && !sublayers.some((l) => l.key === sourceLayerKey) ? (
           <p role="alert" className="mt-0.5 text-2xs text-danger">{t('formDesigner.properties.pickSublayerGone')}</p>
         ) : null}
-        {sourceAccess !== null && formAccess !== null && ACCESS_RANK[formAccess] !== undefined && ACCESS_RANK[sourceAccess] !== undefined && ACCESS_RANK[formAccess]! > ACCESS_RANK[sourceAccess]! ? (
+        {sourceAccess !== null && formAccess !== null && ACCESS_RANK[formAccess] !== undefined && ACCESS_RANK[sourceAccess] !== undefined && (ACCESS_RANK[formAccess]! > ACCESS_RANK[sourceAccess]! ||
+          (sourceAccess === 'private' && formGroups.some((g) => !sourceGroups.includes(g)))) ? (
           <p role="status" className="mt-0.5 text-2xs text-ink-1">{t('formDesigner.properties.pickSourceNarrower')}</p>
         ) : null}
       </Field>

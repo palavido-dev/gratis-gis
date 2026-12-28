@@ -46,6 +46,7 @@ import {
   labelForAddressComponent,
   labelForNameComponent,
   pruneHidden,
+  UNCAPTURABLE_QUESTION_TYPES,
   validateKeepingStoredShapes,
   walkQuestions,
   type FormSchema,
@@ -2832,7 +2833,9 @@ function ShapeInput({
  */
 function PickSourceNotice({ form }: { form: FormSchema }) {
   const t = useT();
-  const needed = [...walkQuestions(form)].filter(
+  // "Required" is not enforced for this type until the field apps can answer it, so the notice would only worry people.
+  const enforced = !UNCAPTURABLE_QUESTION_TYPES.has('pick-feature');
+  const needed = (enforced ? [...walkQuestions(form)] : []).filter(
     (q): q is Extract<Question, { type: 'pick-feature' }> => q.type === 'pick-feature' && q.required !== undefined && q.required !== false,
   );
   const key = needed.map((q) => `${q.id}:${q.sourceItemId}`).join('|');
