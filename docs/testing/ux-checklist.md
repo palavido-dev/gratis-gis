@@ -407,11 +407,17 @@ item.
 
 ### 10.1 Branding (`/admin/branding`)
 
-- [x] **Page renders.** Org name, landing title, subtitle, hero image.
+- [x] **Page renders.** Landing title, subtitle, hero image.
 - [x] **Edit landing title.** Save; public landing reflects it.
 - [x] **Upload hero image.** Save; renders behind hero band.
 - [x] **Toggle "show public items".** Save; public landing grid disappears or reappears.
 - [x] **Featured items picker.** Pick 1-3 items to surface first; they reorder on the public landing.
+
+### 10.1a Organization settings (`/admin/organization`)
+
+- [ ] **Page renders.** Organization name, time zone and default basemap, with the current values filled in.
+- [ ] **Edit and save.** Change one field; only that field is sent, and the change shows after a reload.
+- [ ] **Old links still land.** `/admin/branding#org-name`, `#org-timezone` and `#org-basemap` open this page.
 
 ### 10.2 Users (`/admin/users`)
 
