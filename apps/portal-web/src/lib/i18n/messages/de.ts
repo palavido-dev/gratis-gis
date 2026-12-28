@@ -5130,7 +5130,7 @@ export const de: Partial<CatalogShape> = {
     poChoose: 'Anmeldemethode, die alle nutzen müssen',
     poPick: 'Methode wählen',
     poBreakGlass: 'Notfall-Admin (optional)',
-    poBreakGlassHelp: 'Ein Admin, der sich mit einem Passwort anmelden kann, falls der Anbieter ausfällt. Alles, was dieses Konto tut, wird im Prüfprotokoll festgehalten.',
+    poBreakGlassHelp: 'Dieses Konto meldet sich mit seinem Passwort an und funktioniert daher auch, wenn der Anbieter ausfällt. Alles, was dieses Konto tut, wird im Prüfprotokoll festgehalten.',
     poIps: 'Erlaubte Adressen für den Notfall-Admin (optional)',
     poIpsHelp: 'Eine Adresse oder ein Bereich pro Zeile, zum Beispiel 203.0.113.7 oder 10.0.0.0/8. Leer bedeutet jede Adresse.',
     poTurnOn: 'Einschalten',

@@ -5104,7 +5104,7 @@ export const es: Partial<CatalogShape> = {
     poChoose: 'Método de inicio de sesión obligatorio',
     poPick: 'Elija un método',
     poBreakGlass: 'Administrador de emergencia (opcional)',
-    poBreakGlassHelp: 'Un administrador que aún puede iniciar sesión con contraseña si el proveedor deja de funcionar. Todo lo que haga esta cuenta queda en el registro de auditoría.',
+    poBreakGlassHelp: 'Esta cuenta inicia sesión con su contraseña, así que sigue funcionando si el proveedor deja de funcionar. Todo lo que haga esta cuenta queda en el registro de auditoría.',
     poIps: 'Direcciones permitidas para el administrador de emergencia (opcional)',
     poIpsHelp: 'Una dirección o rango por línea, por ejemplo 203.0.113.7 o 10.0.0.0/8. Vacío significa cualquier dirección.',
     poTurnOn: 'Activar',

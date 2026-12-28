@@ -5497,7 +5497,7 @@ export const en = {
     poChoose: 'Sign-in method everyone must use',
     poPick: 'Choose a method',
     poBreakGlass: 'Emergency admin (optional)',
-    poBreakGlassHelp: 'One admin who can still sign in with a password if the provider is down. Everything this account does is written to the audit log.',
+    poBreakGlassHelp: 'This account signs in with its password, so it still works if the provider is down. Everything this account does is written to the audit log.',
     poIps: 'Allowed addresses for the emergency admin (optional)',
     poIpsHelp: 'One address or range per line, for example 203.0.113.7 or 10.0.0.0/8. Empty means any address.',
     poTurnOn: 'Turn on',

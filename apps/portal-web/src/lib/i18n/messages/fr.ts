@@ -5119,7 +5119,7 @@ export const fr: Partial<CatalogShape> = {
     poChoose: 'Méthode de connexion obligatoire',
     poPick: 'Choisir une méthode',
     poBreakGlass: 'Administrateur de secours (facultatif)',
-    poBreakGlassHelp: 'Un administrateur qui peut encore se connecter avec un mot de passe si le fournisseur est indisponible. Tout ce que fait ce compte est inscrit dans le journal d\'audit.',
+    poBreakGlassHelp: 'Ce compte se connecte avec son mot de passe, il fonctionne donc encore si le fournisseur est indisponible. Tout ce que fait ce compte est inscrit dans le journal d\'audit.',
     poIps: 'Adresses autorisées pour l\'administrateur de secours (facultatif)',
     poIpsHelp: 'Une adresse ou une plage par ligne, par exemple 203.0.113.7 ou 10.0.0.0/8. Vide signifie toute adresse.',
     poTurnOn: 'Activer',

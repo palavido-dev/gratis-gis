@@ -5107,7 +5107,7 @@ export const ptBR: Partial<CatalogShape> = {
     poChoose: 'Método de entrada obrigatório',
     poPick: 'Escolha um método',
     poBreakGlass: 'Administrador de emergência (opcional)',
-    poBreakGlassHelp: 'Um administrador que ainda pode entrar com senha se o provedor estiver fora do ar. Tudo o que essa conta faz é registrado na auditoria.',
+    poBreakGlassHelp: 'Esta conta entra com a senha, então continua funcionando se o provedor estiver fora do ar. Tudo o que essa conta faz é registrado na auditoria.',
     poIps: 'Endereços permitidos para o administrador de emergência (opcional)',
     poIpsHelp: 'Um endereço ou faixa por linha, por exemplo 203.0.113.7 ou 10.0.0.0/8. Vazio significa qualquer endereço.',
     poTurnOn: 'Ativar',
