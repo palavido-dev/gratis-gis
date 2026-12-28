@@ -10,6 +10,13 @@ import { ProviderDetail } from './provider-detail';
 import { ProviderOnlyPanel, type ProviderOnlyState } from './provider-only-panel';
 import { Badge, CopyField, Notice, PRIMARY, SECONDARY, StepCard } from './sign-in-ui';
 
+/** The step number badge in each state. */
+const STEP_DONE_TONE = {
+  done: 'bg-green-700 text-white',
+  now: 'bg-accent text-accent-foreground',
+  later: 'bg-surface-1 text-ink-1',
+} as const;
+
 export interface SecurityState {
   providers: Array<{
     alias: string;
@@ -254,7 +261,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
             >
               <span
                 aria-hidden="true"
-                className={`mr-1.5 inline-grid h-5 w-5 place-items-center rounded-full text-xs ${s.done ? 'bg-green-700 text-white' : s.now ? 'bg-accent text-accent-foreground' : 'bg-surface-1 text-ink-1'}`}
+                className={`mr-1.5 inline-grid h-5 w-5 place-items-center rounded-full text-xs ${STEP_DONE_TONE[s.done ? 'done' : s.now ? 'now' : 'later']}`}
               >
                 {s.done ? '✓' : i + 1}
               </span>
