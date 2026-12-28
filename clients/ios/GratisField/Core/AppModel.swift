@@ -17,6 +17,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var heldWorks: [HeldWork] = []
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
+    /// Unsent work filed under another address that the current one accepts, waiting for the person's answer.
+    @Published var addressOffer: AddressMove.Offer?
+    /// Work the person left under an earlier address, for the quiet line in the Outbox.
+    @Published var addressWaiting: AddressMove.Waiting?
+    /// Records whose unfinished edit exists in two versions, one made at an earlier address. Both are kept.
+    @Published var addressOtherVersion: AddressMove.OtherVersions?
+    var addressLooking = false
     struct PendingSwitch: Equatable {
         let newHost: String
         let oldHost: String
@@ -738,7 +745,7 @@ final class AppModel: ObservableObject {
         let rows = Self.ownEdits(queuedAll, of: globalId, dataLayerId: dataLayerId, layerKey: layerKey, account: account)
         // Another account's downloaded copy is not read; the portal answers for it below.
         let collectionRow = try? await db.collection(id: collectionId)
-        let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
+        let readable = account?.hasDownloadedCopy(collectionRow) ?? false
         var cached: FeatureRecord?
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
@@ -970,7 +977,7 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
-                    let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
+                    let access = (await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope))?
                         .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
@@ -1544,6 +1551,8 @@ final class AppModel: ObservableObject {
             tried.append(marker)
             let found: HeldWork?
             do {
+                // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+                if TrackOwnership.endsForClear(owner: trackLog.recordingOwner, clearedUser: marker.scope.userId) { await trackLog.stopAndWait() }
                 found = try await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks)
                     .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
             } catch {
@@ -1556,6 +1565,8 @@ final class AppModel: ObservableObject {
             LayerVisibility.clearAll()
             CameraMemory.clearAll()
             clearSessionCaches()
+            // Saved utility network copies are downloaded data of the account too.
+            await networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
             var list = HeldWork.removing(heldWorks, scope: marker.scope)
             if let found { list = HeldWork.replacing(list, with: found) }
             saveHeld(list)
@@ -1602,6 +1613,9 @@ final class AppModel: ObservableObject {
 
     /// Read the stored session at launch.
     func restore() async {
+        await auth.setBeforeSignIn { [weak self] subject in
+            await MainActor.run { self?.trackLog.stopIfNotFor(subject) }
+        }
         let tokens = await auth.currentTokens
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
@@ -1614,6 +1628,7 @@ final class AppModel: ObservableObject {
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
+        if tokens != nil { Task { await self.lookForMovedWork() } }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1625,6 +1640,12 @@ final class AppModel: ObservableObject {
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
                     // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
                     if !self.isSignedIn { self.clearSessionCaches() }
+                    // A session that ends by itself does not stop a recording (the person may be walking a line). Someone
+                    // else signing in does, and the track is saved under the person who made it.
+                    if self.isSignedIn { self.trackLog.stopIfNotFor(tokens?.subject) }
+                    await self.trackLog.refresh()
+                    // Work made on another address of this portal is asked about once the person is signed in.
+                    if self.isSignedIn { await self.lookForMovedWork() } else { self.clearAddressQuestion() }
                 }
             }
         }
@@ -1775,9 +1796,14 @@ final class AppModel: ObservableObject {
         PreviewFiles.clear()
         CollectionPreviews().clear()
         FormPictures.shared.clearAll()
+        // A rescue file is a copy made from work still in the database, so it is not kept for whoever holds the phone next.
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-rescue", isDirectory: true))
     }
 
     func signOut() async {
+        // A recording belongs to the person who started it: it ends and is saved under them, so the next person's
+        // movements are never added to it.
+        trackLog.stop()
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
         downloadModels = [:]
@@ -1787,6 +1813,7 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+        await trackLog.refresh()
     }
 
     /// What the person is told after a failed sign-in: plain words for the usual refusals and a lost connection.

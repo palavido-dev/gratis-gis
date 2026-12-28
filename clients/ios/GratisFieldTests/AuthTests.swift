@@ -70,7 +70,13 @@ final class AuthTests: XCTestCase {
         let pending = try XCTUnwrap(store.loadPending())
         XCTAssertEqual(q["code_challenge"], Pkce.challenge(for: pending.verifier))
 
+        final class Saw: @unchecked Sendable { var subject: String?; var hadTokens = true }
+        let saw = Saw()
+        await auth.setBeforeSignIn { subject in saw.subject = subject; saw.hadTokens = store.load() != nil }
         let set = try await auth.completeSignIn(redirect: redirect(state: stateOf(url)))
+        // The hook runs with the new person's id, before their tokens are stored.
+        XCTAssertEqual(saw.subject, set.subject)
+        XCTAssertFalse(saw.hadTokens)
         XCTAssertEqual(set.username, "matt")
         XCTAssertNil(store.loadPending(), "the pending record is cleared")
         XCTAssertEqual(store.load(), set)

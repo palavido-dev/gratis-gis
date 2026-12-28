@@ -206,6 +206,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         self.capturedHash = capturedHash
     }
 
+    /// The kept edit this screen told `OpenEdits` it has open, so it is told again when the screen goes.
+    private var openEditKey: String?
+
+    deinit {
+        if let openEditKey { OpenEdits.markClosed(openEditKey) }
+    }
+
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
@@ -275,6 +282,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
         model.fetchPickList = fetchPickList
+        // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
+        if setup.editing != nil, !unreadable {
+            model.openEditKey = model.editDraftKey
+            OpenEdits.markOpen(model.editDraftKey)
+            // The id of this edit: the stored row's, else a new one. A stored row from before ids were kept becomes this screen's own now.
+            if let id = resumed?.editId { model.editId = id }
+            else if resumed != nil { try? await db.claimEditDraft(key: model.editDraftKey, mine: model.editId) }
+        }
         if placedByForm {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
@@ -577,13 +592,35 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                       layerKey: setup.layer.layerKey, globalId: setup.featureId)
     }
 
+    /// The id of this edit, written into every row it keeps (see `DraftGuard`).
+    private var editId = UUID().uuidString
+    private var toldElsewhere = false
+
+    private var draftTail: String {
+        EditDraft.tail(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                       layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// What `persistEdit` and a save do about another version standing where this screen writes: it is left alone, and the person is told once.
+    private func noteWhereKept(_ placed: DraftPlace) {
+        if placed != .here, !toldElsewhere {
+            toldElsewhere = true
+            message = String(localized: "edit_draft_elsewhere")
+        }
+    }
+
+    /// Remove this screen's own kept edit; another version that stands in its place stays.
+    private func dropKeptEdit() async {
+        if let placed = try? await db.placeEditDraft(key: editDraftKey, tail: draftTail, mine: editId, draft: nil, at: Self.now()) { noteWhereKept(placed) }
+    }
+
     /// Keep the edit in progress, so it is still there after the app closes. The files taken in it stay held with it.
     private func persistEdit() async {
         guard !closed, !saving, !draftUnreadable, controller.ready, let editing = setup.editing, controller.touched else { return }
         let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
                               schemaHash: draftHash ?? setup.layer.schemaHash, entryIds: controller.snapshot.entryIds,
                               entryLineage: controller.snapshot.entryLineage)
-        try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
+        if let placed = try? await db.placeEditDraft(key: editDraftKey, tail: draftTail, mine: editId, draft: draft, at: Self.now()) { noteWhereKept(placed) }
     }
 
     /// Beside a kept edit that could not be read, a save sends only the files taken on this screen (never "all but the ones the
@@ -722,7 +759,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             } else if editDiscarded || !controller.touched {
                 // Thrown away, or never changed: the files taken for it go, and so does anything it kept.
                 await attachmentSupport?.deleteHeld()
-                try? await db.deleteForm(id: editDraftKey)
+                await dropKeptEdit()
             } else {
                 // Left unsaved: the edit and its files stay, and come back when the record's edit is opened again.
                 await persist()
@@ -848,7 +885,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
         // An engine error must not block the save: the portal decides when the device could not.
         guard let result = try? await ParentLinker(db: db, engine: engine)
-            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry, account: setup.scope)
         else { return properties }
         var next = result.properties
         for choice in result.choices {
@@ -947,7 +984,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                                     layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope,
                                                     only: onlyThisScreen(newFiles))
                 }
-                if !draftUnreadable { try? await db.deleteForm(id: editDraftKey) }
+                if !draftUnreadable { await dropKeptEdit() }
                 closed = true
                 submitted = true
                 return true
@@ -960,7 +997,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
                                    releasing: release,
                                    label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson),
-                                   clearingForm: draftUnreadable ? nil : editDraftKey)
+                                   clearingForm: draftUnreadable ? nil : editDraftKey,
+                                   clearingGuard: draftUnreadable ? nil : DraftGuard(tail: draftTail, mine: editId))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true

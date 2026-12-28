@@ -47,4 +47,23 @@ final class SavedNetworksTests: XCTestCase {
         let after = await host.savedCopies().map(\.id)
         XCTAssertTrue(after.isEmpty)
     }
+
+    func testClearingAnAccountRemovesItsSavedNetworksAndNoOneElses() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("saved-networks-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let one = AccountScope(userId: "u1", portal: "https://p.example.org")
+        let two = AccountScope(userId: "u2", portal: "https://p.example.org")
+        for scope in [one, two] {
+            let dir = root.appendingPathComponent(NetworkHost.key(userId: scope.userId, portal: scope.portal), isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(count: 10).write(to: dir.appendingPathComponent("network-a.ndjson"))
+        }
+        let host = NetworkHost(client: { nil }, scope: { one }, directory: root)
+        await host.removeAll(userId: one.userId, portal: one.portal)
+        let mine = await host.savedCopies()
+        XCTAssertTrue(mine.isEmpty)
+        let other = NetworkHost(client: { nil }, scope: { two }, directory: root)
+        let theirs = await other.savedCopies()
+        XCTAssertEqual(theirs.map(\.id), ["a"])
+    }
 }

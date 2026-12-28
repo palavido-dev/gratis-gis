@@ -154,6 +154,32 @@ final class VideoQuestionTests: XCTestCase {
         XCTAssertNil(VideoPending.readSidecar(for: original))
     }
 
+    func testARecordingWaitingAtAnAddressChangeFollowsTheWork() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pending-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func make(_ name: String, user: String, portal: String, collection: String) throws -> URL {
+            let url = dir.appendingPathComponent(name + ".mov")
+            try Data([1]).write(to: url)
+            VideoPending.write(VideoPending.Sidecar(blobId: name, questionKey: "clip", path: "clip", entryKeys: [:], lineage: nil,
+                                                    started: Date(timeIntervalSince1970: 1_700_000_000), maxBytes: nil, userId: user, portal: portal,
+                                                    collectionId: collection, dataLayerId: "d", layerKey: "k", featureId: "f"), for: url)
+            return url
+        }
+        let mine = try make("mine", user: "u", portal: "https://old", collection: "c")
+        let otherCollection = try make("other-collection", user: "u", portal: "https://old", collection: "c2")
+        let otherPerson = try make("other-person", user: "v", portal: "https://old", collection: "c")
+        let otherAddress = try make("other-address", user: "u", portal: "https://elsewhere", collection: "c")
+        VideoPending.moveRecordings(userId: "u", from: "https://old", to: "https://new", collectionId: "c", in: dir)
+        XCTAssertEqual(VideoPending.readSidecar(for: mine)?.portal, "https://new")
+        XCTAssertEqual(VideoPending.readSidecar(for: otherCollection)?.portal, "https://old")
+        XCTAssertEqual(VideoPending.readSidecar(for: otherPerson)?.portal, "https://old")
+        XCTAssertEqual(VideoPending.readSidecar(for: otherAddress)?.portal, "https://elsewhere")
+        // Safe to repeat.
+        VideoPending.moveRecordings(userId: "u", from: "https://old", to: "https://new", collectionId: "c", in: dir)
+        XCTAssertEqual(VideoPending.readSidecar(for: mine)?.portal, "https://new")
+    }
+
     func testAQuickTimeClipHasAMovNameAndTheMp4NameIsUnchanged() {
         XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12", ext: "mov").hasSuffix("-ab12.mov"))
         XCTAssertTrue(VideoLimits.fileName(at: Date(timeIntervalSince1970: 0), suffix: "ab12").hasSuffix("-ab12.mp4"))

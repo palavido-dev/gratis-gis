@@ -116,6 +116,16 @@ final class NetworkHost {
         return copies.sorted { $0.bytes > $1.bytes }
     }
 
+    /// Delete every saved copy this account has (the organization's clear of a removed account).
+    func removeAll(userId: String, portal: String) async {
+        let key = Self.key(userId: userId, portal: portal)
+        // A network being opened for this account finishes (or fails) first, under the loader's own lock, so it is not written back.
+        if let h = holder, h.key == key { await h.loader.forgetAll() }
+        if holder?.key == key { holder = nil }
+        if cached?.key == key { cached = nil }
+        try? FileManager.default.removeItem(at: directory(key))
+    }
+
     /// Delete one saved copy by hand (the person asked). Nothing else is touched.
     func removeCopy(_ id: String) async {
         if let loader = try? await loader() { await loader.forget(id) }
