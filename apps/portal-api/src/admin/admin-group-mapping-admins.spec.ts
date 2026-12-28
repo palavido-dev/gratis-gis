@@ -4,7 +4,7 @@ import { ConflictException } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminSecurityController } from './admin-security.controller.js';
 
-type Acct = { groups: string[]; role: string };
+type Acct = { groups: string[]; role: string; overage?: string };
 
 describe('group mapping: who gains and who loses admin', () => {
   // Portal rows (what the portal stores now) and Keycloak accounts (the role the account carries, and the groups on record).
@@ -16,7 +16,11 @@ describe('group mapping: who gains and who loses admin', () => {
     ensureGroupClaim: jest.fn(async () => undefined),
     getUser: jest.fn(async (id: string) => ({
       id,
-      attributes: { idp_groups: accts[id]!.groups, org_role: [accts[id]!.role] },
+      attributes: {
+        idp_groups: accts[id]!.groups,
+        org_role: [accts[id]!.role],
+        ...(accts[id]!.overage ? { idp_groups_overage: [accts[id]!.overage!] } : {}),
+      },
     })),
     findUsersByAttribute: jest.fn(async (_n: string, v: string) => ({
       capped: false,
@@ -67,6 +71,14 @@ describe('group mapping: who gains and who loses admin', () => {
     ]);
     expect(out.adminImpact).toEqual([{ username: 'me', fullName: 'ME' }]);
     expect(out.includesYou).toBe(true);
+  });
+
+  it('an admin with too many groups to list is "groups unknown, role kept", not "no groups"', async () => {
+    accts['kc-me'] = { groups: [], role: 'admin', overage: 'src1' };
+    const out = await ctrl.previewGroupMapping(me, 'entra', adminMap as never);
+    expect(out.admins.find((a) => a.username === 'me')).toEqual({ username: 'me', fullName: 'ME', status: 'keeps', groups: [], tooManyGroups: true });
+    expect(out.adminImpact).toEqual([]);
+    await expect(ctrl.putGroupMapping(me, 'entra', adminMap as never)).resolves.toMatchObject({ adminImpact: [] });
   });
 
   it('asks for confirmation when anyone would lose admin, and writes nothing until given', async () => {

@@ -130,9 +130,16 @@ Where to set up the groups entry:
   assigned to the application. Entra sends no groups at all for a person in
   more than about 200 (and points to them instead). GratisGIS notices that:
   the person keeps the role they already have, someone new gets the default
-  role, and administrators see a note in the audit log. Save the
-  group mapping of that method once more to turn the notice on for an
-  existing setup.
+  role, and administrators see a note in the audit log (once a day per
+  person). The upgrade adds this notice to every method that has a group
+  mapping; nobody has to save the mapping again. One trade-off: an
+  administrator with too many groups to list, who is then removed from
+  the admin group at the provider, keeps admin until someone lowers them
+  by hand in **Admin -> Users**, because the portal cannot see the
+  groups. The real fix is Entra's "Groups assigned to the application"
+  setting, which keeps the list short enough to be sent. The group
+  mapping preview shows such a person as "groups unknown (too many),
+  role kept".
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim

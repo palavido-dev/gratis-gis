@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -413,6 +414,69 @@ def main() -> int:
     c = claims_of(sign_in_via_corp()["access_token"])
     check("7 too many groups: idp_groups is empty", not c.get("idp_groups"), str(c.get("idp_groups")))
     check("7 too many groups: the marker reaches the token", c.get("idp_groups_overage") == "src1", str(c.get("idp_groups_overage")))
+
+    # 8. The marker clears when the provider stops sending the pointer (the
+    # person is back under the limit). If the old value stayed, the person
+    # would read as "too many groups" for good and never be lowered.
+    mappers = api("GET", f"/upstream/clients/{up_client}/protocol-mappers/models")[1]
+    pointer = next(m for m in mappers if m["name"] == "claim-names")
+    api("DELETE", f"/upstream/clients/{up_client}/protocol-mappers/models/{pointer['id']}")
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("8 the pointer stops: the marker is gone", not c.get("idp_groups_overage"), str(c.get("idp_groups_overage")))
+    stored = api("GET", f"/gratis-gis/users/{gg_alice}")[1].get("attributes", {}).get("idp_groups_overage") or []
+    check("8 the pointer stops: nothing is left on the user", not [v for v in stored if v], str(stored))
+
+    # 9. The deploy step adds the marker mapper to a method that has only the
+    # groups mapper, and leaves one that has both alone.
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances",
+        {
+            "alias": "old-corp",
+            "displayName": "Old corp",
+            "providerId": "oidc",
+            "enabled": True,
+            "config": {
+                "clientId": "gg-broker",
+                "clientSecret": "broker-secret",
+                "authorizationUrl": f"{BASE}/realms/upstream/protocol/openid-connect/auth",
+                "tokenUrl": f"{BASE}/realms/upstream/protocol/openid-connect/token",
+                "defaultScope": "openid email profile",
+            },
+        },
+    )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances/old-corp/mappers",
+        {
+            "name": "idp_groups",
+            "identityProviderAlias": "old-corp",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "groups", "user.attribute": "idp_groups", "syncMode": "FORCE"},
+        },
+    )
+    reconcile = os.path.join(ROOT, "infra", "keycloak", "reconcile-sign-in.py")
+    env = {**os.environ, "KC_ADMIN_PASSWORD": ADMIN_PASS}
+
+    def run_reconcile(*extra: str) -> str:
+        done = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
+            [sys.executable, "-I", reconcile, "--url", BASE, "--realm", "gratis-gis", *extra],
+            env=env, capture_output=True, text=True, timeout=120, check=False,
+        )
+        return done.stdout + done.stderr
+
+    check(
+        "9 check finds the method without the marker mapper",
+        "MISSING: the groups-overage mapper on the sign-in method old-corp" in run_reconcile("--check"),
+    )
+    check("9 the deploy step says it added the mapper", "added the groups-overage mapper to the sign-in method old-corp" in run_reconcile())
+    names = [m["name"] for m in api("GET", "/gratis-gis/identity-provider/instances/old-corp/mappers")[1]]
+    check("9 the marker mapper was added", "idp_groups_overage" in names, str(names))
+    before = api("GET", "/gratis-gis/identity-provider/instances/corp/mappers")[1]
+    again = run_reconcile()
+    check("9 a second run has nothing to add", "groups-overage mapper" not in again, again[-200:])
+    after = api("GET", "/gratis-gis/identity-provider/instances/corp/mappers")[1]
+    check("9 a method that already has both is left alone", sorted(m["id"] for m in before) == sorted(m["id"] for m in after))
 
     # 6. A person cannot edit their own idp_groups.
     ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]

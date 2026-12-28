@@ -1930,6 +1930,39 @@ def reconcile_sign_in(internal: str, auth: dict[str, str]) -> int:
                 status, _ = call(f"/clients/{cid}/protocol-mappers/models", "POST", body, jhdr)
             if status not in (200, 201, 204):
                 fail(f"could not add the {body['name']} claim to {client_id} (HTTP {status}).")
+    # The "too many groups" marker mapper on each sign-in method that has the
+    # groups mapper (same step as overage_mappers_on in reconcile-sign-in.py).
+    status, methods = call("/identity-provider/instances")
+    if status != 200:
+        fail(f"could not list the sign-in methods (HTTP {status}).")
+    for method in methods or []:
+        alias = method.get("alias")
+        if not alias:
+            continue
+        mbase = f"/identity-provider/instances/{urllib.parse.quote(alias, safe='')}/mappers"
+        status, have = call(mbase)
+        if status != 200:
+            fail(f"could not read the mappers of the sign-in method {alias} (HTTP {status}).")
+            continue
+        names = {m.get("name"): m for m in have or []}
+        groups = names.get("idp_groups")
+        if not groups or groups.get("identityProviderMapper") != "oidc-user-attribute-idp-mapper":
+            continue
+        mine = names.get("idp_groups_overage")
+        if mine and (mine.get("config") or {}).get("claim") == "_claim_names.groups":
+            continue
+        body = {
+            "name": "idp_groups_overage",
+            "identityProviderAlias": alias,
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "_claim_names.groups", "user.attribute": "idp_groups_overage", "syncMode": "FORCE"},
+        }
+        if mine:
+            status, _ = call(f"{mbase}/{mine['id']}", "PUT", {**body, "id": mine["id"]}, jhdr)
+        else:
+            status, _ = call(mbase, "POST", body, jhdr)
+        if status not in (200, 201, 204):
+            fail(f"could not add the groups-overage mapper to the sign-in method {alias} (HTTP {status}).")
     status, found = call("/clients?clientId=account")
     if status != 200:
         fail(f"could not look up the account client (HTTP {status}).")
