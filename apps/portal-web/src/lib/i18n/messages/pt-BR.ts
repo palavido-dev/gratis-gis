@@ -40,6 +40,7 @@ export const ptBR: Partial<CatalogShape> = {
     tooFar: 'No máximo {max}. A distância foi definida para esse valor.',
     badDistance: 'Informe uma distância maior que 0.',
     accuracy: 'Localização precisa a cerca de {accuracy}.',
+    lockedChanged: 'A distância agora é {distance}, que é a definida por esta pergunta.',
   },
   shapeInput: {
     mapPath: 'Mapa para desenhar um trajeto',

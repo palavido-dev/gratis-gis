@@ -48,6 +48,7 @@ export const en = {
     tooFar: 'At most {max}. The distance was set to that.',
     badDistance: 'Enter a distance above 0.',
     accuracy: 'Location accurate to about {accuracy}.',
+    lockedChanged: 'The distance is now {distance}, which this question fixes.',
   },
   shapeInput: {
     mapPath: 'Map for drawing a path',

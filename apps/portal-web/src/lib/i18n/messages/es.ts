@@ -44,6 +44,7 @@ export const es: Partial<CatalogShape> = {
     tooFar: 'Como máximo {max}. La distancia se fijó en ese valor.',
     badDistance: 'Escriba una distancia mayor que 0.',
     accuracy: 'Ubicación precisa a unos {accuracy}.',
+    lockedChanged: 'La distancia ahora es {distance}, que es la que fija esta pregunta.',
   },
   shapeInput: {
     mapPath: 'Mapa para dibujar un trayecto',

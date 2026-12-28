@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { parseDistance, answerToBuffer, bufferMax, bufferProblem, bufferStart, bufferToAnswer, metersToSlider, previewRing, sliderToMeters } from './buffer-draw';
+import { distanceForPlacement, parseDistance, answerToBuffer, bufferMax, bufferProblem, bufferStart, bufferToAnswer, metersToSlider, previewRing, sliderToMeters } from './buffer-draw';
 
 describe('buffer-draw', () => {
   it('limits the distance by the question and the server cap', () => {
@@ -35,6 +35,12 @@ describe('buffer-draw', () => {
     // In feet the steps are tidy feet: whole feet, then fives, so 100 ft is 30.5 m, never 344.5 ft.
     const ft = sliderToMeters(0.75, 10000, true) / 0.3048;
     expect(Math.abs(ft - Math.round(ft / 50) * 50)).toBeLessThan(0.4);
+  });
+  it('places a point with the fixed distance, or the lowered maximum, and says which', () => {
+    expect(distanceForPlacement(900, 250, 1000)).toEqual({ meters: 250, note: 'locked' });
+    expect(distanceForPlacement(250, 250, 1000)).toEqual({ meters: 250, note: null });
+    expect(distanceForPlacement(900, null, 500)).toEqual({ meters: 500, note: 'max' });
+    expect(distanceForPlacement(300, null, 500)).toEqual({ meters: 300, note: null });
   });
   it('reads a typed distance in metres or feet, and says when it was pulled in', () => {
     expect(parseDistance('100', true, 5000)).toEqual({ meters: 30.5, clamped: null });

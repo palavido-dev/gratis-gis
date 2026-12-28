@@ -17,6 +17,7 @@ import {
   answerToBuffer,
   bufferProblem,
   bufferToAnswer,
+  distanceForPlacement,
   metersToSlider,
   parseDistance,
   previewRing,
@@ -44,6 +45,8 @@ export interface BufferLabels {
   /** The typed distance was more than the question allows: "At most {max}". */
   tooFar: (max: string) => string;
   badDistance: string;
+  /** "The distance is now {distance}, which this question fixes." */
+  lockedChanged: (distance: string) => string;
   /** "Location accurate to about {accuracy}" */
   accuracy: (accuracy: string) => string;
 }
@@ -59,6 +62,8 @@ interface Props {
   startMeters: number;
   maxMeters: number;
   lockDistance: boolean;
+  /** The one distance a locked question allows (0.1 m), or null. */
+  lockedMeters: number | null;
   locate: () => Promise<{ point: LngLat; accuracyM?: number }>;
 }
 
@@ -100,7 +105,7 @@ function pointElement(draggable: boolean): HTMLElement {
   return box;
 }
 
-export function BufferMapPicker({ value, readOnly, onChange, labels, system, locale, startMeters, maxMeters, lockDistance, locate }: Props) {
+export function BufferMapPicker({ value, readOnly, onChange, labels, system, locale, startMeters, maxMeters, lockDistance, lockedMeters, locate }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const libRef = useRef<typeof maplibregl | null>(null);
@@ -157,9 +162,22 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
     onChangeRef.current(answer);
   }
 
+  // Placing the point (a tap, a drag, the centre, a location, or placing it again after Clear) keeps the distance, unless
+  // the question fixes it or lowered its maximum since: then the distance becomes what the question allows, and says so.
   function placeAt(p: LngLat) {
-    commit({ point: p, meters: metersRef.current });
+    const { meters: m, note } = distanceForPlacement(metersRef.current, lockedMeters, maxMeters);
+    setDistanceNote(
+      note === 'locked'
+        ? labels.lockedChanged(formatMapLength(m, system, locale))
+        : note === 'max'
+          ? labels.tooFar(formatMapLength(m, system, locale))
+          : null,
+    );
+    commit({ point: p, meters: m });
   }
+  // The map's handlers are made once, so they call the latest version.
+  const placeAtRef = useRef(placeAt);
+  placeAtRef.current = placeAt;
 
   // The form changed the answer (cleared, or a record loaded): follow it.
   useEffect(() => {
@@ -205,7 +223,7 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
           const target = e.originalEvent.target as HTMLElement | null;
           if (target?.closest('.maplibregl-marker')) return;
           const ll = e.lngLat.wrap();
-          placeAt([ll.lng, ll.lat]);
+          placeAtRef.current([ll.lng, ll.lat]);
         });
       } catch {
         if (!cancelled) setFailed(true);
@@ -233,7 +251,7 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
     const mk = new lib.Marker({ element: pointElement(!readOnly), draggable: !readOnly }).setLngLat(state.point).addTo(m);
     mk.on('dragend', () => {
       const ll = mk.getLngLat().wrap();
-      placeAt([ll.lng, ll.lat]);
+      placeAtRef.current([ll.lng, ll.lat]);
     });
     markerRef.current = mk;
     // placeAt reads refs only.

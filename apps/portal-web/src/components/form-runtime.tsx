@@ -52,6 +52,7 @@ import {
   type Question,
   type Response,
   type ValidationError,
+  bufferLockedMeters,
 } from '@gratis-gis/form-schema';
 import {
   attachmentSizeProblem,
@@ -2852,6 +2853,7 @@ function BufferInput({
     unreadable: t('bufferInput.unreadable'),
     tooFar: (maxText: string) => t('bufferInput.tooFar', { max: maxText }),
     badDistance: t('bufferInput.badDistance'),
+    lockedChanged: (d: string) => t('bufferInput.lockedChanged', { distance: d }),
     accuracy: (a: string) => t('bufferInput.accuracy', { accuracy: a }),
   };
   const locate = (): Promise<{ point: [number, number]; accuracyM?: number }> =>
@@ -2882,6 +2884,7 @@ function BufferInput({
       startMeters={bufferStart(q.defaultDistanceMeters, max)}
       maxMeters={max}
       lockDistance={q.lockDistance === true}
+      lockedMeters={bufferLockedMeters(q)}
       locate={locate}
     />
   );

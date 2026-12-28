@@ -98,3 +98,13 @@ export function parseDistance(text: string, imperial: boolean, max: number): { m
   if (meters < 1) return { meters: 1, clamped: 'min' };
   return { meters, clamped: null };
 }
+
+/**
+ * The distance a point is placed with: the one the person had, unless the question fixes it (then that one, and the
+ * person is told it changed when it differs) or lowered its maximum below it (then the maximum, and they are told).
+ */
+export function distanceForPlacement(current: number, locked: number | null, max: number): { meters: number; note: 'locked' | 'max' | null } {
+  if (locked !== null) return { meters: locked, note: Math.round(current * 10) / 10 !== locked ? 'locked' : null };
+  if (current > max) return { meters: max, note: 'max' };
+  return { meters: current, note: null };
+}
