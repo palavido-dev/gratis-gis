@@ -116,6 +116,9 @@ final class AppModel: ObservableObject {
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
+
+    /// A download of any kind finished: an open map reads its collection again, so the Live chip turns to Offline copy.
+    func mapsShouldReload() async { await MainActor.run { bumpSyncGeneration() } }
     private let web: WebAuthenticating
     let defaults: UserDefaults
     private let session: URLSession
@@ -389,7 +392,9 @@ final class AppModel: ObservableObject {
             scope: { [weak self] in await self?.accountScope() },
             run: { [weak self] id, onProgress in
                 guard let self else { throw CancellationError() }
-                return try await self.runDownload(collectionId: id, onProgress: onProgress)
+                let done = try await self.runDownload(collectionId: id, onProgress: onProgress)
+                await self.mapsShouldReload()
+                return done
             })
         downloadModels[collectionId] = model
         return model
@@ -407,7 +412,7 @@ final class AppModel: ObservableObject {
                 guard let self else { throw CancellationError() }
                 let saved = try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
                 // An open map reads the collection again, so its Live chip turns to Offline copy at once.
-                await MainActor.run { self.bumpSyncGeneration() }
+                await self.mapsShouldReload()
                 return saved
             },
             recordCount: { [weak self] in
@@ -1354,7 +1359,9 @@ final class AppModel: ObservableObject {
             },
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
-                return try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+                let done = try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+                await self.mapsShouldReload()
+                return done
             },
             renameArea: { [weak self] areaId, name in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }

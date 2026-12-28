@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.AddFab
 import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.fieldSwitchColors
 import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.LocalHandedness
 import org.gratisgis.field.core.design.ThumbStackBottom
@@ -646,6 +647,7 @@ private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?,
     Switch(
       checked = ui.averageEnabled,
       onCheckedChange = vm::setAverageEnabled,
+      colors = fieldSwitchColors(),
       modifier = Modifier.testTag("capture.average"),
     )
   }

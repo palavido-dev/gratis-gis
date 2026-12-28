@@ -931,6 +931,10 @@ private fun MapTab(
   // The form sheet's own height, kept apart so one closing never wipes the other's report.
   var sheetCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   val shownDownloadJob = app.offlineJobs.jobs.collectAsStateWithLifecycle().value.let { m -> shownCollection?.let { m[it] } }
+  // Moves only when a download of the shown collection ends well. A start, a failure or a dismissed card must not
+  // re-read the portal's list: a failed fetch would drop the collection and move the map under a drawing.
+  var downloadFinished by remember(shownCollection) { mutableStateOf(0L) }
+  LaunchedEffect(shownDownloadJob) { shownDownloadJob?.finishedSerial()?.let { downloadFinished = it + 1 } }
   CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
     MapScreen(
@@ -966,7 +970,7 @@ private fun MapTab(
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap) onLeave else null,
       offlineInActions = true,
-      downloadSignal = shownDownloadJob?.let { it.serial * 2 + if (it.running) 0 else 1 } ?: 0L,
+      downloadSignal = downloadFinished,
       collectionSwitchLocked = pending != null || captureState.phase != CapturePhase.Idle || featureRef?.mode == FeatureMode.Move,
       headerActions = { compact ->
         MapHeaderChips(app, online, compact, open = { open(OutboxDestination) })

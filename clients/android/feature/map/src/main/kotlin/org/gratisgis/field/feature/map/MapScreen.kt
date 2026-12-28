@@ -72,6 +72,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import org.gratisgis.field.core.design.fieldSwitchColors
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1057,7 +1058,7 @@ private fun LayersSheet(
                   .testTag("map.layer.${spec.layerKey}"),
                 contentAlignment = Alignment.Center,
               ) {
-                Switch(checked = shown, onCheckedChange = null)
+                Switch(checked = shown, onCheckedChange = null, colors = fieldSwitchColors())
               }
             }
             // The classes of a layer drawn by unique values, breaks or time bins, under its name.
