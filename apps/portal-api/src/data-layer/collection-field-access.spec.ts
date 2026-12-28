@@ -274,3 +274,34 @@ describe('a collection that follows the map\'s marks', () => {
     expect(find(off, 'sites')).toMatchObject({ canAdd: false, viewOnly: true });
   });
 });
+
+describe('areas that differ', () => {
+  const county = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+  const elsewhere = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+  const withReach = (reach: unknown, setterArea: unknown) => {
+    const d = deps({ layerEdit: false, data: { collectorAccessSetBy: 'setter' } });
+    d.sharing.collectionReach = (async () => ({ geoLimit: reach, rowScope: 'all', userId: 'u' })) as never;
+    d.sharing.featureScopeFor = (async (who: AuthUser) => ({
+      geoLimit: who.id === 'setter' ? setterArea : null,
+      rowScope: 'all',
+      userId: who.id,
+    })) as never;
+    d.items.assertCanEditData = jest.fn(async (who: AuthUser) => {
+      if (who.id === 'u') throw new ForbiddenException();
+    });
+    d.principalFor = (async (id: string) => (id === 'setter' ? ({ id: 'setter', orgId: ORG } as AuthUser) : owner)) as never;
+    return d;
+  };
+  const sites = (r: Awaited<ReturnType<typeof collectionFieldAccess>>) => r.layers.find((l) => l.layerKey === 'sites')!;
+
+  it('reports a layer as unavailable, with the reason, when the crew\'s area and the setter\'s differ', async () => {
+    const r = await collectionFieldAccess(withReach(county, elsewhere) as never, user, DC);
+    expect(sites(r)).toMatchObject({ canAdd: false, canEdit: false, canDelete: false, areasDiffer: true });
+  });
+
+  it('keeps it available when they are the same area', async () => {
+    const r = await collectionFieldAccess(withReach(county, { ...county }) as never, user, DC);
+    expect(sites(r)).toMatchObject({ canAdd: true, via: 'collection' });
+    expect(sites(r).areasDiffer).toBeUndefined();
+  });
+});

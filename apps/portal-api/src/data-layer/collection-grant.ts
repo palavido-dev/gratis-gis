@@ -4,7 +4,7 @@ import { resolveCollectorAccess } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
+import { CLOSED_GEO_LIMIT, isClosedGeoLimit } from '../common/closed-geo-limit.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
@@ -63,9 +63,34 @@ type Sublayer = {
   editingEnabled?: boolean;
 };
 
-/** Combine two area limits: one wins when alone, two different ones close the grant. */
+/** JSON text with object keys in sorted order, so two copies of one shape compare equal. */
+function canonicalArea(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalArea).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalArea(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/** Whether two area limits are the same shape (one boundary reached two ways, or the same drawn polygon). */
+export function sameArea(a: unknown, b: unknown): boolean {
+  return canonicalArea(a) === canonicalArea(b);
+}
+
+/**
+ * Combine two area limits: one wins when alone, the same area passes through, and two different areas
+ * close the grant. A limit that is already closed stays closed.
+ */
 export function combineAreas(a: unknown | null, b: unknown | null): unknown | null {
-  if (a && b) return CLOSED_GEO_LIMIT;
+  if (a && b) {
+    if (isClosedGeoLimit(a) || isClosedGeoLimit(b)) return CLOSED_GEO_LIMIT;
+    return sameArea(a, b) ? a : CLOSED_GEO_LIMIT;
+  }
   return a ?? b ?? null;
 }
 
@@ -200,7 +225,7 @@ export async function collectionWriteGrant(
   if (typeof mapId === 'string' && mapId.length > 0 && collectionUsesLayerMarks(dc.item.data)) {
     // The map marks which layers crews may edit. A layer counts while it is marked, the person who
     // marked it can edit the layer now (as the owner can), and the collection lends something.
-    if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+    if (!access.canAdd) return null;
     const layers = (map?.data as { layers?: unknown } | null)?.layers;
     const marked: unknown[] = [];
     // Who ticked the layers that count, for the narrowing below (the owner's own right is checked above).
@@ -246,7 +271,7 @@ export async function collectionWriteGrant(
     const recorded = collectorMapLayers(dc.item.data);
     if (!recorded) {
       // A collection that grants nothing has nothing to switch off.
-      if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+      if (!access.canAdd) return null;
       throw new ForbiddenException(
         'Collecting through this collection is switched off until its owner saves the collection settings again.',
       );
@@ -300,15 +325,15 @@ export async function collectionWriteGrant(
     action: 'edit',
     layerPolicy: policy,
   });
-  // A collection that follows the map's marks also lends no more than the person who set it and the people
-  // who ticked the layer hold: their own edit scope narrows the grant like the owner's.
+  // A collection lends no more than the person who set it holds, and, when it follows the map's marks, the
+  // people who ticked the layer: their own edit scope narrows the grant like the owner's.
   const lenders: AuthUser[] = [];
+  const setBy = collectorAccessSetBy(dc.item.data);
+  if (setBy && setBy !== dc.ownerId) {
+    const setter = await deps.principalFor(setBy);
+    if (setter) lenders.push(setter);
+  }
   if (followsMarks) {
-    const setBy = collectorAccessSetBy(dc.item.data);
-    if (setBy && setBy !== dc.ownerId) {
-      const setter = await deps.principalFor(setBy);
-      if (setter) lenders.push(setter);
-    }
     for (const t of markedTickers) if (t.id !== dc.ownerId && !lenders.some((x) => x.id === t.id)) lenders.push(t);
   }
   const lenderScopes = await Promise.all(

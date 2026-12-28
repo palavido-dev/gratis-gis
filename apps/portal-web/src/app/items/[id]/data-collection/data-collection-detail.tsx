@@ -45,6 +45,7 @@ export function DataCollectionDetail({
   waitingLayers = [],
   hiddenLayers = 0,
   viewerIsOwner = false,
+  lendNarrowed = null,
 }: {
   itemId: string;
   initial: DataCollectionData;
@@ -58,6 +59,8 @@ export function DataCollectionDetail({
   waitingLayers?: { ref: string; title: string }[];
   hiddenLayers?: number;
   viewerIsOwner?: boolean;
+  /** The person who set the collection holds a limited edit right, so crews can edit only that much. */
+  lendNarrowed?: { setterName: string; ownRecords: boolean; area: boolean; closed: boolean; closedSome: boolean } | null;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -96,6 +99,33 @@ export function DataCollectionDetail({
           <a href="#collector-access" className="font-medium underline">
             {t('collectorAccess.pageBannerLink')}
           </a>
+        </p>
+      )}
+      {lendNarrowed && (
+        <p role="status" className="rounded-md border border-warn/40 bg-warn/10 p-3 text-sm">
+          {lendNarrowed.closed || lendNarrowed.closedSome
+            ? t(lendNarrowed.closed ? 'collectorAccess.narrowedClosedBanner' : 'collectorAccess.narrowedClosedSomeBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+              })
+            : t('collectorAccess.narrowedBanner', {
+                name: lendNarrowed.setterName || t('collectorAccess.narrowedUnknownName'),
+                what: t(
+                  lendNarrowed.ownRecords && lendNarrowed.area
+                    ? 'collectorAccess.narrowedBoth'
+                    : lendNarrowed.area
+                      ? 'collectorAccess.narrowedArea'
+                      : 'collectorAccess.narrowedOwn',
+                ),
+              })}
+          {viewerIsOwner && canEdit && (
+            <>
+              {' '}
+              {t('collectorAccess.narrowedOwnerHint')}{' '}
+              <a href="#collector-access" className="font-medium underline">
+                {t('collectorAccess.pageBannerLink')}
+              </a>
+            </>
+          )}
         </p>
       )}
       <header className="flex items-start gap-3 rounded-md border border-border bg-surface-1 p-4">
