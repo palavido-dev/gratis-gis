@@ -897,6 +897,26 @@ describe('AuthSyncService group mapping and admins', () => {
     return prisma;
   };
 
+  it('keeps the role and tells the admins when the provider left the groups out (too many)', async () => {
+    const audit = { record: jest.fn(async () => undefined) };
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'contributor' }));
+    const user = await new AuthSyncService(prisma as never, audit as never).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: [], idp_groups_overage: 'src1' }),
+    );
+    expect(user.orgRole).toBe('contributor');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin.security', detail: expect.objectContaining({ op: 'groups_overage' }) }),
+    );
+  });
+
+  it('still lowers a person who is in no group (no marker)', async () => {
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'contributor' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('viewer');
+  });
+
   it('restores an admin made by hand when no group maps to admin', async () => {
     // The row was lowered by an earlier sign-in; the Keycloak account still says admin.
     const prisma = setup(false, 0);

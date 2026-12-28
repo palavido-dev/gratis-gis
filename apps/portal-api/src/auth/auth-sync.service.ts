@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { Organization, OrgRole } from '@prisma/client';
 import {
   BUILTIN_BASEMAP_SEEDS,
@@ -11,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
+  groupsStateFromClaims,
   readIdpGroupMappings,
   resolveSignInRole,
 } from './idp-group-roles.js';
@@ -239,7 +241,37 @@ export function orgUnavailableError(): UnauthorizedException {
 
 @Injectable()
 export class AuthSyncService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AdminAuditService,
+  ) {}
+
+  private readonly overageNotedAt = new Map<string, number>();
+
+  /**
+   * An administrator-visible note that someone's provider groups were too
+   * many to read, so their role was left as it was. Once a day per person.
+   */
+  private noteGroupsOverage(orgId: string, claims: KeycloakClaims, userId: string | undefined): void {
+    const key = `${orgId}:${claims.sub}`;
+    const last = this.overageNotedAt.get(key) ?? 0;
+    if (Date.now() - last < 24 * 60 * 60 * 1000) return;
+    this.overageNotedAt.set(key, Date.now());
+    this.log.warn(
+      `Provider groups for ${JSON.stringify(claims.preferred_username)} are too many to list; their role was not changed.`,
+    );
+    void this.audit
+      ?.record({
+        orgId,
+        actorUserId: userId ?? null,
+        action: 'admin.security',
+        targetType: 'group_mapping',
+        targetId: userId ?? claims.sub,
+        outcome: 'succeeded',
+        detail: { op: 'groups_overage', provider: String(claims.idp_alias ?? '') },
+      })
+      .catch((err) => this.log.warn(`Groups overage audit write failed: ${String(err)}`));
+  }
 
   private readonly log = new Logger(AuthSyncService.name);
 
@@ -550,7 +582,11 @@ export class AuthSyncService {
       void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
     }
     if (mapping !== undefined) {
-      const decided = resolveSignInRole(mapping, groupsFromClaim(claims.idp_groups), tokenRole);
+      const decided = resolveSignInRole(
+        mapping,
+        groupsStateFromClaims(claims.idp_groups, claims.idp_groups_overage).groups,
+        tokenRole,
+      );
       normalisedRole = decided.role;
     }
     // A role the portal does not know is refused with a plain sentence, before anything is
@@ -637,6 +673,15 @@ export class AuthSyncService {
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
       normalisedRole = existing.orgRole;
+    } else if (
+      mapping !== undefined &&
+      groupsStateFromClaims(claims.idp_groups, claims.idp_groups_overage).state === 'overage'
+    ) {
+      // The provider left the groups out because there are too many to
+      // list, so they are unknown. Keep the role the person already has;
+      // someone new gets the method's default role. Say so to the admins.
+      normalisedRole = existing?.orgRole ?? mapping.defaultRole;
+      this.noteGroupsOverage(org.id, claims, existing?.id);
     } else if (
       existing !== null &&
       existing.orgRole === 'admin' &&
@@ -1440,6 +1485,7 @@ function claimsFingerprint(claims: KeycloakClaims, byAddress = false): string {
     // Provider groups decide the role for a mapped method.
     byAddress ? null : (claims.idp_alias ?? null),
     byAddress ? null : groupsFromClaim(claims.idp_groups).sort(),
+    byAddress ? null : groupsFromClaim(claims.idp_groups_overage).length > 0,
   ]);
 }
 

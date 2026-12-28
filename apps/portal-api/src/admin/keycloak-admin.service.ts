@@ -1668,24 +1668,36 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       identityProviderMapper: 'oidc-user-attribute-idp-mapper',
       config: { claim, 'user.attribute': 'idp_groups', syncMode: 'FORCE' },
     };
-    const groupsRow = existing.find((m) => m.name === 'idp_groups');
-    const res = groupsRow?.id
-      ? await keycloakFetch(this.adminUrl(`${base}/${groupsRow.id}`), {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ ...groupsBody, id: groupsRow.id }),
-        })
-      : await keycloakFetch(this.adminUrl(base), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(groupsBody),
-        });
-    if (!res.ok) {
-      throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
+    // Microsoft Entra leaves the groups out of the token when a person is in
+    // too many of them, and says so in `_claim_names.groups`. Carry that
+    // marker, so "no groups" and "too many to list" can be told apart.
+    const overageBody = {
+      name: 'idp_groups_overage',
+      identityProviderAlias: alias,
+      identityProviderMapper: 'oidc-user-attribute-idp-mapper',
+      config: { claim: '_claim_names.groups', 'user.attribute': 'idp_groups_overage', syncMode: 'FORCE' },
+    };
+    for (const body of [groupsBody, overageBody]) {
+      const row = existing.find((m) => m.name === body.name);
+      const res = row?.id
+        ? await keycloakFetch(this.adminUrl(`${base}/${row.id}`), {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ ...body, id: row.id }),
+          })
+        : await keycloakFetch(this.adminUrl(base), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          });
+      if (!res.ok) {
+        throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
+      }
     }
     for (const clientId of GROUP_CLAIM_CLIENTS) {
       await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
       await this.ensureClientClaim(clientId, 'idp_groups', true, headers);
+      await this.ensureClientClaim(clientId, 'idp_groups_overage', false, headers);
     }
   }
 

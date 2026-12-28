@@ -42,9 +42,61 @@ class NasInitTests(unittest.TestCase):
         for body in rec.CLAIMS.values():
             self.assertIn(body["protocolMapper"], ts)
             for key, value in body["config"].items():
-                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] == "idp_groups":
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] in ("idp_groups", "idp_groups_overage"):
                     continue  # the TS fills these in from the attribute name
                 self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
+
+
+    def _fake_keycloak(self, methods):
+        """Patch the HTTP helper with a tiny realm that holds sign-in methods and their mappers."""
+        calls = []
+
+        def fake(url, method, data, headers):
+            path = url.split("/admin/realms/gratis-gis", 1)[1]
+            body = json.loads(data) if data else None
+            calls.append((method, path, body))
+            if path == "/identity-provider/instances" and method == "GET":
+                return 200, json.dumps([{"alias": a} for a in methods]).encode()
+            for alias, mappers in methods.items():
+                base = f"/identity-provider/instances/{alias}/mappers"
+                if path == base and method == "GET":
+                    return 200, json.dumps(mappers).encode()
+                if path == base and method == "POST":
+                    mappers.append({**body, "id": f"new-{len(mappers)}"})
+                    return 201, b""
+                if path.startswith(base + "/") and method == "PUT":
+                    return 204, b""
+            if path.startswith("/clients?"):
+                return 200, b"[]"
+            return 404, b""
+
+        return fake, calls
+
+    def test_overage_mapper_is_added_only_where_the_groups_mapper_is(self):
+        groups = {"name": "idp_groups", "id": "g", "identityProviderMapper": "oidc-user-attribute-idp-mapper"}
+        both = {
+            "corp": [groups, {"name": "idp_groups_overage", "id": "o", "config": {"claim": "_claim_names.groups"}}],
+            "old": [groups],
+            "plain": [{"name": "other", "id": "x", "identityProviderMapper": "oidc-user-attribute-idp-mapper"}],
+        }
+        fake, calls = self._fake_keycloak(both)
+        real = self.mod._request
+        self.mod._request = fake
+        try:
+            self.mod.reconcile_sign_in("http://kc", {"Authorization": "Bearer t"})
+            posts = [c for c in calls if c[0] == "POST" and "/identity-provider/" in c[1]]
+            self.assertEqual([p[1] for p in posts], ["/identity-provider/instances/old/mappers"])
+            body = posts[0][2]
+            self.assertEqual(body["name"], "idp_groups_overage")
+            self.assertEqual(body["identityProviderAlias"], "old")
+            self.assertEqual(body["config"]["claim"], "_claim_names.groups")
+            self.assertEqual(body["config"]["user.attribute"], "idp_groups_overage")
+            self.assertEqual(body["config"]["syncMode"], "FORCE")
+            calls.clear()
+            self.mod.reconcile_sign_in("http://kc", {"Authorization": "Bearer t"})
+            self.assertEqual([c for c in calls if c[0] in ("POST", "PUT") and "/identity-provider/" in c[1]], [])
+        finally:
+            self.mod._request = real
 
 
     def test_password_is_printed_only_on_first_boot(self):
@@ -492,7 +544,7 @@ class UserProfileFilterTests(unittest.TestCase):
         result = self.run_filter({"attributes": [{"name": "username"}]})
         self.assertEqual(result.returncode, 0, result.stderr)
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
-        self.assertEqual(names, ["username", "org", "org_role", "idp_groups"])
+        self.assertEqual(names, ["username", "org", "org_role", "idp_groups", "idp_groups_overage"])
 
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})
@@ -509,6 +561,7 @@ class UserProfileFilterTests(unittest.TestCase):
                     {"name": "org", "permissions": admin_only},
                     {"name": "org_role", "permissions": admin_only},
                     {"name": "idp_groups", "permissions": admin_only},
+                    {"name": "idp_groups_overage", "permissions": admin_only},
                 ]
             }
         )

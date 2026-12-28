@@ -102,6 +102,26 @@ export function groupsFromClaim(raw: unknown): string[] {
 }
 
 /**
+ * What the provider said about a person's groups at one sign-in.
+ * - `list`: it sent their groups (the list can be empty only when `none`).
+ * - `none`: it sent no groups, so the person is in none.
+ * - `overage`: it left the groups out because there are too many to list
+ *   (Microsoft Entra does this above 200 and sends a pointer instead). The
+ *   groups are unknown, which is not the same as none.
+ */
+export type GroupsState =
+  | { state: 'list'; groups: string[] }
+  | { state: 'none'; groups: [] }
+  | { state: 'overage'; groups: [] };
+
+export function groupsStateFromClaims(groups: unknown, overage: unknown): GroupsState {
+  const list = groupsFromClaim(groups);
+  if (list.length > 0) return { state: 'list', groups: list };
+  if (groupsFromClaim(overage).length > 0) return { state: 'overage', groups: [] };
+  return { state: 'none', groups: [] };
+}
+
+/**
  * The role for one sign-in. Highest mapped role wins; no match gives the
  * default role. A mapped admin only counts when `adminConfirmed` is set.
  */

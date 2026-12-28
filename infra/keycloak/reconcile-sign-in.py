@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Make a Keycloak realm ready for Admin > Sign-in. Safe to repeat.
 
-Four things the portal's own Keycloak account cannot do for itself, because
+Five things the portal's own Keycloak account cannot do for itself, because
 it has no manage-clients role on purpose:
 
 1. The `idp_alias` and `idp_groups` claims on the sign-in clients. Group
    roles and "Require your identity provider" depend on them. A realm
    imported by an older release has none, and the import only runs once.
+   Also the "too many groups" marker mapper on each sign-in method that has
+   the groups mapper, so people in too many groups keep their role.
 2. Taking Keycloak's account page away from everyone: `manage-account-links`
    comes off `manage-account`, and `manage-account` comes off the realm's
    default role. Both are ways for a password session to link a provider
@@ -26,7 +28,7 @@ it has no manage-clients role on purpose:
    it is there. Keycloak stores no provider token for a method until an admin
    switches the check on for it, so the role gives nobody anything before then.
 
-4. The `auth_time` claim on the same clients. The portal tells a real sign-in
+5. The `auth_time` claim on the same clients. The portal tells a real sign-in
    from a refreshed old session by it (the token's issue time moves on every
    refresh, `auth_time` does not). Keycloak 25 and later put it in the
    `basic` client scope; a client without that scope gets a client mapper
@@ -86,6 +88,28 @@ CLAIMS = {
             "userinfo.token.claim": "true",
         },
     },
+    "idp_groups_overage": {
+        "name": "idp_groups_overage",
+        "protocol": "openid-connect",
+        "consentRequired": False,
+        "protocolMapper": "oidc-usermodel-attribute-mapper",
+        "config": {
+            "user.attribute": "idp_groups_overage",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+        },
+    },
+}
+
+
+OVERAGE_MAPPER = {
+    "name": "idp_groups_overage",
+    "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+    "config": {"claim": "_claim_names.groups", "user.attribute": "idp_groups_overage", "syncMode": "FORCE"},
 }
 
 
@@ -204,6 +228,52 @@ def claims_on(api, say, fix: bool, rep: Report) -> None:
                 say(f"added the {name} claim on {client_id}.")
             else:
                 rep.fail(f"could not add the {name} claim on {client_id} (status {st}).")
+
+
+def overage_mappers_on(api, say, fix: bool, rep: Report) -> None:
+    """Add the "too many groups" marker mapper to every method that has the groups mapper.
+
+    Microsoft Entra leaves the groups out of the token when a person is in too
+    many of them, and says so in `_claim_names.groups`. The portal reads that
+    marker (the `idp_groups_overage` claim) so such a person keeps their role.
+    A method set up before this release has only the groups mapper, and nobody
+    re-saves a mapping that works, so it is added here. A method with no groups
+    mapper is left alone. Keep the body in step with `ensureGroupClaim` in
+    apps/portal-api/src/admin/keycloak-admin.service.ts.
+    """
+    st, methods = api("GET", "/identity-provider/instances")
+    if st != 200:
+        rep.fail(f"could not list the sign-in methods (status {st}).")
+        return
+    for method in methods or []:
+        alias = method.get("alias")
+        if not alias:
+            continue
+        base = f"/identity-provider/instances/{urllib.parse.quote(alias, safe='')}/mappers"
+        st, have = api("GET", base)
+        if st != 200:
+            rep.fail(f"could not read the mappers of the sign-in method {alias} (status {st}).")
+            continue
+        names = {m.get("name"): m for m in have or []}
+        groups = names.get("idp_groups")
+        if not groups or groups.get("identityProviderMapper") != "oidc-user-attribute-idp-mapper":
+            continue
+        mine = names.get("idp_groups_overage")
+        if mine and (mine.get("config") or {}).get("claim") == OVERAGE_MAPPER["config"]["claim"]:
+            continue
+        rep.wrong += 1
+        if not fix:
+            say(f"MISSING: the groups-overage mapper on the sign-in method {alias}.")
+            continue
+        body = {**OVERAGE_MAPPER, "identityProviderAlias": alias}
+        if mine:
+            st, _ = api("PUT", f"{base}/{mine['id']}", {**body, "id": mine["id"]})
+        else:
+            st, _ = api("POST", base, body)
+        if st < 300:
+            say(f"added the groups-overage mapper to the sign-in method {alias}.")
+        else:
+            rep.fail(f"could not add the groups-overage mapper to the sign-in method {alias} (status {st}).")
 
 
 AUTH_TIME_MAPPER = {
@@ -420,6 +490,7 @@ def main() -> int:
     fix = not args.check
     rep = Report()
     claims_on(api, say, fix, rep)
+    overage_mappers_on(api, say, fix, rep)
     auth_time_on(api, say, fix, rep)
     account_page_off(api, say, fix, rep)
     languages_on(api, say, fix, rep)

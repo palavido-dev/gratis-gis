@@ -17,6 +17,12 @@ export interface AdminStatus {
    *   they have not signed in through the method), so this is a best guess.
    */
   status: 'keeps' | 'loses' | 'unknown';
+  /**
+   * The provider sent a pointer instead of the group list (the person is in
+   * too many groups to list). Their groups are unknown and their role stays
+   * as it is, so they are shown as keeping it, not as having no groups.
+   */
+  tooManyGroups?: boolean;
   /** The groups the provider last reported for them. */
   groups: string[];
   /**
@@ -138,19 +144,22 @@ export async function mappingImpact(
   for (const { row, kc } of looked) {
     const base = { id: row.id, username: row.username, fullName: row.fullName };
     const groups = kc?.attributes?.idp_groups ?? [];
+    // "Too many groups" is not "no groups": sign-in keeps this person's role.
+    const tooMany = groups.length === 0 && Boolean(kc?.attributes?.idp_groups_overage?.[0]);
     // Groups never touch the emergency admin or a protected account.
     const untouched = row.isProtected || isEmergency(row);
-    const keeps = untouched || (kc !== null && roleAfter(groups, accountRole(kc.attributes)) === 'admin');
+    const marker = tooMany && !untouched ? { tooManyGroups: true as const } : {};
+    const keeps = untouched || tooMany || (kc !== null && roleAfter(groups, accountRole(kc.attributes)) === 'admin');
     if (keeps) {
       if (isEmergency(row)) {
         hasEmergency = true;
         admins.push({ ...base, status: 'keeps', groups });
       } else if (proven(row)) {
         working += 1;
-        admins.push({ ...base, status: 'keeps', groups, ...(required !== null ? { provider: 'signed-in' as const } : {}) });
+        admins.push({ ...base, status: 'keeps', groups, ...(required !== null ? { provider: 'signed-in' as const } : {}), ...marker });
       } else {
         unproven += 1;
-        admins.push({ ...base, status: 'keeps', groups, provider: await providerOf(row) });
+        admins.push({ ...base, status: 'keeps', groups, provider: await providerOf(row), ...marker });
       }
     } else {
       const status = kc !== null && groups.length > 0 ? 'loses' : 'unknown';

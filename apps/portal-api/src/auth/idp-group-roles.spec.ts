@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  groupsStateFromClaims,
   groupsFromClaim,
   parseIdpGroupMapping,
   readIdpGroupMappings,
@@ -116,5 +117,19 @@ describe('role for a sign-in through a mapped method', () => {
       idp: { claim: 'groups', defaultRole: 'viewer', adminConfirmed: false, mappings: [{ group: 'a', role: 'admin' }] },
     }).idp!;
     expect(resolveSignInRole(unconfirmed, [], 'admin').role).toBe('admin');
+  });
+});
+
+describe('groupsStateFromClaims', () => {
+  it('tells a list, none and too many apart', () => {
+    expect(groupsStateFromClaims(['a', 'b'], undefined)).toEqual({ state: 'list', groups: ['a', 'b'] });
+    expect(groupsStateFromClaims('a', undefined)).toEqual({ state: 'list', groups: ['a'] });
+    expect(groupsStateFromClaims(undefined, undefined)).toEqual({ state: 'none', groups: [] });
+    expect(groupsStateFromClaims([], [])).toEqual({ state: 'none', groups: [] });
+    expect(groupsStateFromClaims(undefined, 'src1')).toEqual({ state: 'overage', groups: [] });
+    expect(groupsStateFromClaims([], ['src1'])).toEqual({ state: 'overage', groups: [] });
+  });
+  it('trusts a list over a marker', () => {
+    expect(groupsStateFromClaims(['a'], 'src1').state).toBe('list');
   });
 });
