@@ -3,14 +3,13 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { Notice } from './sign-in-ui';
 
 interface AdminImpact {
   username: string;
   fullName: string;
-}
-
-function namesOf(list: AdminImpact[] | undefined): string[] {
-  return (list ?? []).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
+  /** The admin looking at this page. */
+  isYou?: boolean;
 }
 
 type ProviderState = 'signed-in' | 'linked' | 'never';
@@ -22,6 +21,11 @@ interface AdminRow extends AdminImpact {
 /** Admins who stay admin but have no accepted sign-in through the provider, by what is known about them. */
 function unprovenOf(list: AdminRow[] | undefined, state: ProviderState): string[] {
   return namesOf((list ?? []).filter((a) => a.status === 'keeps' && a.provider === state));
+}
+
+function namesOf(list: AdminImpact[] | undefined): string[] {
+  return (list ?? [])
+    .filter((a) => a.isYou !== true).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
 }
 
 export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
@@ -43,13 +47,19 @@ export function GroupMappingEditor({
   alias,
   initial,
   onSaved,
+  seen = [],
+  embedded = false,
 }: {
   alias: string;
   initial: GroupMapping | null;
   onSaved: (mapping: GroupMapping | null) => void;
+  /** Groups the provider has reported at sign-in, offered as suggestions. */
+  seen?: Array<{ id: string; label: string | null }>;
+  /** Shown open inside a step card, with no "edit" link of its own. */
+  embedded?: boolean;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
   const [claim, setClaim] = useState(initial?.claim ?? 'groups');
   const [defaultRole, setDefaultRole] = useState<GroupMapping['defaultRole']>(
     initial?.defaultRole ?? 'viewer',
@@ -62,24 +72,38 @@ export function GroupMappingEditor({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [outside, setOutside] = useState<string[]>([]);
-  const [loseSelf, setLoseSelf] = useState(false);
+  const [confirm, setConfirm] = useState<'save' | 'off' | null>(null);
   const [includesYou, setIncludesYou] = useState(false);
   const [gaining, setGaining] = useState<string[]>([]);
   const [gainsUnknown, setGainsUnknown] = useState(false);
   const [linkedOnly, setLinkedOnly] = useState<string[]>([]);
   const [neverSignedIn, setNeverSignedIn] = useState<string[]>([]);
   const [onlyEmergency, setOnlyEmergency] = useState(false);
-  const [offConfirm, setOffConfirm] = useState(false);
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
   const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
 
+  function showImpact(body: {
+    adminImpact?: AdminImpact[];
+    gains?: AdminImpact[];
+    gainsUnknown?: boolean;
+    admins?: AdminRow[];
+    onlyEmergency?: boolean;
+  }) {
+    setOutside(namesOf(body.adminImpact));
+    setGaining(namesOf(body.gains));
+    setGainsUnknown(body.gainsUnknown === true);
+    setLinkedOnly(unprovenOf(body.admins, 'linked'));
+    setNeverSignedIn(unprovenOf(body.admins, 'never'));
+    setOnlyEmergency(body.onlyEmergency === true);
+  }
+
   async function save(confirmChanges = false) {
     setBusy(true);
     setError(null);
     setSaved(false);
-    setLoseSelf(false);
+    setConfirm(null);
     try {
       const res = await fetch(base, {
         method: 'PUT',
@@ -104,13 +128,8 @@ export function GroupMappingEditor({
         onlyEmergency?: boolean;
       };
       if (res.status === 409 && body.code === 'admin_change_needs_confirm') {
-        setGainsUnknown(body.gainsUnknown === true);
-        setLinkedOnly(unprovenOf(body.admins, 'linked'));
-        setNeverSignedIn(unprovenOf(body.admins, 'never'));
-        setOnlyEmergency(body.onlyEmergency === true);
-        setOutside(namesOf(body.adminImpact));
-        setGaining(namesOf(body.gains));
-        setLoseSelf(true);
+        showImpact(body);
+        setConfirm('save');
         setIncludesYou(body.includesYou === true);
         return;
       }
@@ -123,6 +142,7 @@ export function GroupMappingEditor({
       setLinkedOnly([]);
       setNeverSignedIn([]);
       setOnlyEmergency(false);
+      setIncludesYou(false);
       onSaved(body.groupMapping);
       setSaved(true);
     } catch {
@@ -135,7 +155,7 @@ export function GroupMappingEditor({
   async function turnOff(confirmChanges = false) {
     setBusy(true);
     setError(null);
-    setOffConfirm(false);
+    setConfirm(null);
     const res = await fetch(`${base}?confirmAdminChanges=${confirmChanges ? 'true' : 'false'}`, { method: 'DELETE' }).catch(
       () => null,
     );
@@ -144,6 +164,7 @@ export function GroupMappingEditor({
       const body = (await res.json().catch(() => ({}))) as {
         message?: string;
         code?: string;
+        includesYou?: boolean;
         adminImpact?: AdminImpact[];
         gains?: AdminImpact[];
         gainsUnknown?: boolean;
@@ -151,13 +172,9 @@ export function GroupMappingEditor({
         onlyEmergency?: boolean;
       };
       if (body.code === 'admin_change_needs_confirm') {
-        setGainsUnknown(body.gainsUnknown === true);
-        setLinkedOnly(unprovenOf(body.admins, 'linked'));
-        setNeverSignedIn(unprovenOf(body.admins, 'never'));
-        setOnlyEmergency(body.onlyEmergency === true);
-        setOutside(namesOf(body.adminImpact));
-        setGaining(namesOf(body.gains));
-        setOffConfirm(true);
+        showImpact(body);
+        setIncludesYou(body.includesYou === true);
+        setConfirm('off');
         return;
       }
       setError(body.message || t('adminSecurity.gmErrSave'));
@@ -172,23 +189,55 @@ export function GroupMappingEditor({
     onSaved(null);
   }
 
+  const impactLines = (
+    <>
+      {includesYou && outside.length === 0 ? <p className="mt-2">{t('adminSignIn.rolesLoseYou')}</p> : null}
+      {includesYou && outside.length > 0 ? (
+        <p className="mt-2">{t('adminSignIn.rolesLoseYouOthers', { names: outside.join(', ') })}</p>
+      ) : null}
+      {!includesYou && outside.length > 0 ? (
+        <p className="mt-2">{t('adminSignIn.rolesLoseOthers', { names: outside.join(', ') })}</p>
+      ) : null}
+      {gaining.length > 0 ? <p className="mt-2">{t('adminSignIn.rolesGain', { names: gaining.join(', ') })}</p> : null}
+      {gainsUnknown ? <p className="mt-2">{t('adminSecurity.gmGainsUnknown')}</p> : null}
+      {linkedOnly.length > 0 ? <p className="mt-2">{t('adminSecurity.gmLinkedNotSignedIn', { names: linkedOnly.join(', ') })}</p> : null}
+      {neverSignedIn.length > 0 ? <p className="mt-2">{t('adminSecurity.gmNeverSignedIn', { names: neverSignedIn.join(', ') })}</p> : null}
+      {onlyEmergency ? <p className="mt-2">{t('adminSecurity.gmOnlyEmergency')}</p> : null}
+      {confirm !== null && !includesYou && !onlyEmergency && outside.length === 0 && gaining.length === 0 && linkedOnly.length === 0 && neverSignedIn.length === 0 ? (
+        <p className="mt-2">{t('adminSecurity.gmLoseOthers')}</p>
+      ) : null}
+    </>
+  );
+
   return (
     <div className="mt-2 text-sm">
-      <button type="button" className="text-accent underline" onClick={() => setOpen((v) => !v)}>
-        {initial ? t('adminSecurity.gmEdit') : t('adminSecurity.gmSetUp')}
-      </button>
+      {embedded ? null : (
+        <button type="button" className="text-accent underline" onClick={() => setOpen((v) => !v)}>
+          {initial ? t('adminSecurity.gmEdit') : t('adminSecurity.gmSetUp')}
+        </button>
+      )}
       {open ? (
         <div className="mt-2 space-y-3 rounded-md border border-border bg-surface-0 p-3">
-          <p className="text-ink-1">{t('adminSecurity.gmIntro')}</p>
-          <label className="block text-ink-0">
-            {t('adminSecurity.gmClaim')}
-            <input
-              className={`${field} mt-1 block w-full`}
-              value={claim}
-              onChange={(e) => setClaim(e.target.value)}
-            />
-          </label>
-          <p className="text-xs text-ink-1">{t('adminSecurity.gmClaimHelp')}</p>
+          <p className="text-ink-1">{embedded ? t('adminSignIn.rolesGroupsHelp') : t('adminSecurity.gmIntro')}</p>
+          <datalist id={`seen-${alias}`}>
+            {seen.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label ?? ''}
+              </option>
+            ))}
+          </datalist>
+          <details>
+            <summary className="cursor-pointer text-accent">{t('adminSignIn.advanced')}</summary>
+            <label className="mt-2 block text-ink-0">
+              {t('adminSecurity.gmClaim')}
+              <input
+                className={`${field} mt-1 block w-full`}
+                value={claim}
+                onChange={(e) => setClaim(e.target.value)}
+              />
+            </label>
+            <p className="mt-1 text-xs text-ink-1">{t('adminSecurity.gmClaimHelp')}</p>
+          </details>
           <ul className="space-y-2">
             {rows.map((row, i) => (
               <li key={i} className="flex gap-2">
@@ -196,6 +245,7 @@ export function GroupMappingEditor({
                   className={`${field} min-w-0 flex-1`}
                   aria-label={t('adminSecurity.gmGroup')}
                   placeholder={t('adminSecurity.gmGroup')}
+                  list={`seen-${alias}`}
                   value={row.group}
                   onChange={(e) =>
                     setRows((prev) => prev.map((r, j) => (j === i ? { ...r, group: e.target.value } : r)))
@@ -277,46 +327,22 @@ export function GroupMappingEditor({
               </span>
             ) : null}
           </div>
-          {outside.length > 0 ? (
-            <p className="text-ink-0">{t('adminSecurity.gmAdminsOutside', { names: outside.join(', ') })}</p>
-          ) : null}
-          {gaining.length > 0 ? (
-            <p className="text-ink-0">{t('adminSecurity.gmAdminsGain', { names: gaining.join(', ') })}</p>
-          ) : null}
-          {gainsUnknown ? <p className="text-ink-0">{t('adminSecurity.gmGainsUnknown')}</p> : null}
-          {linkedOnly.length > 0 ? (
-            <p className="text-ink-0">{t('adminSecurity.gmLinkedNotSignedIn', { names: linkedOnly.join(', ') })}</p>
-          ) : null}
-          {neverSignedIn.length > 0 ? (
-            <p className="text-ink-0">{t('adminSecurity.gmNeverSignedIn', { names: neverSignedIn.join(', ') })}</p>
-          ) : null}
-          {onlyEmergency ? <p className="text-ink-0">{t('adminSecurity.gmOnlyEmergency')}</p> : null}
-          {offConfirm ? (
-            <div className="space-y-2">
-              <p className="text-ink-0">{t('adminSecurity.gmLoseOthers')}</p>
+          {confirm !== null ? (
+            <Notice tone="warn">
+              <p className="font-semibold">{t('adminSignIn.rolesCheckTitle')}</p>
+              {impactLines}
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void turnOff(true)}
-                className="rounded-md border border-border px-3 py-1.5 text-ink-0"
+                onClick={() => void (confirm === 'off' ? turnOff(true) : save(true))}
+                className="mt-3 rounded-md border border-border bg-surface-0 px-3 py-1.5 text-ink-0 disabled:opacity-50"
               >
                 {t('adminSecurity.gmSaveAnyway')}
               </button>
-            </div>
-          ) : null}
-          {loseSelf ? (
-            <div className="space-y-2">
-              <p className="text-ink-0">{includesYou ? t('adminSecurity.gmLoseSelf') : t('adminSecurity.gmLoseOthers')}</p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void save(true)}
-                className="rounded-md border border-border px-3 py-1.5 text-ink-0"
-              >
-                {t('adminSecurity.gmSaveAnyway')}
-              </button>
-            </div>
-          ) : null}
+            </Notice>
+          ) : (
+            <div>{impactLines}</div>
+          )}
           {error ? <p className="text-ink-0">{error}</p> : null}
         </div>
       ) : null}

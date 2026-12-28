@@ -15,6 +15,7 @@ import {
   mapLayerRef,
 } from './collection-provenance.js';
 import { mapLayerTicks } from './map-editable-stamp.js';
+import { collectionMapGone } from './collection-grant.js';
 
 /**
  * What a data collection does on one layer, for the owner to read:
@@ -35,7 +36,7 @@ export type LayerAccessState = 'crews' | 'view-only' | 'retick' | 'waiting' | 'o
  * - `editing-off`: editing is turned off on the layer (its managers turn it on).
  * - `unavailable`: the layer is not one collections can write to, or the map no longer covers it.
  */
-export type LayerPause = 'owner' | 'settings' | 'marker' | 'area' | 'editing-off' | 'unavailable';
+export type LayerPause = 'owner' | 'settings' | 'marker' | 'area' | 'editing-off' | 'unavailable' | 'map';
 
 export interface LayerAccessRow {
   ref: string;
@@ -56,6 +57,8 @@ export interface LayerAccessSummary {
   hidden: number;
   /** Some layer of the collection draws shapes. True when a layer the viewer cannot open might. */
   hasShape: boolean;
+  /** The collection follows its map's marks and the map is deleted or its owner cannot open it: crews can only view. */
+  mapGone?: boolean;
 }
 
 /**
@@ -75,15 +78,20 @@ export async function collectionLayerSummary(
   const recorded = collectorMapLayers(data);
   const marked = collectionUsesLayerMarks(data);
   let refs: string[] = [];
+  let mapGone = false;
   const ticks = new Map<string, { ticked: boolean; setBy: string | null }>();
   const fromTargets = !(typeof data?.mapId === 'string' && data.mapId.length > 0);
   if (!fromTargets) {
     const map = await prisma.item.findFirst({
       where: { id: data!.mapId as string, orgId: item.orgId },
-      select: { data: true },
+      select: { data: true, deletedAt: true },
     });
-    if (map) for (const [ref, v] of mapLayerTicks(map.data)) ticks.set(ref, v);
-    refs = [...ticks.keys()];
+    if (marked && lends) {
+      const owner = await deps.principalFor(item.ownerId);
+      mapGone = !!owner && (await collectionMapGone(deps, owner, data!.mapId as string, map));
+    }
+    if (map && !mapGone) for (const [ref, v] of mapLayerTicks(map.data)) ticks.set(ref, v);
+    refs = mapGone ? (recorded ?? []) : [...ticks.keys()];
   } else if (Array.isArray(data?.targets)) {
     refs = data.targets.flatMap((t) => {
       const o = t as { dataLayerId?: unknown; layerKey?: unknown } | null;
@@ -92,7 +100,7 @@ export async function collectionLayerSummary(
         : [];
     });
   }
-  if (refs.length === 0) return { rows: [], hidden: 0, hasShape: false };
+  if (refs.length === 0) return { rows: [], hidden: 0, hasShape: false, ...(mapGone ? { mapGone } : {}) };
 
   const baseState = (ref: string): LayerAccessState => {
     if (!lends) return 'own';
@@ -176,6 +184,7 @@ export async function collectionLayerSummary(
         return basis.why === 'setter'
           ? { state: 'paused', pause: 'settings' }
           : { state: 'waiting' };
+      if (basis.reason === 'map-gone') return { state: 'paused', pause: 'map' };
       if (basis.reason === 'unavailable') return { state: 'paused', pause: 'unavailable' };
       return { state: 'own' };
     }
@@ -227,5 +236,10 @@ export async function collectionLayerSummary(
     if (r) rows.push(r);
     else hidden += 1;
   }
-  return { rows, hidden, hasShape: hidden > 0 || rows.some((r) => r.shape) };
+  return {
+    rows,
+    hidden,
+    hasShape: hidden > 0 || rows.some((r) => r.shape),
+    ...(mapGone ? { mapGone } : {}),
+  };
 }

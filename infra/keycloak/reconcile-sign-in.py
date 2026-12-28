@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Make a Keycloak realm ready for Admin > Sign-in. Safe to repeat.
 
-Four things the portal's own Keycloak account cannot do for itself, because
+Five things the portal's own Keycloak account cannot do for itself, because
 it has no manage-clients role on purpose:
 
 1. The `idp_alias` and `idp_groups` claims on the sign-in clients. Group
@@ -27,6 +27,12 @@ it has no manage-clients role on purpose:
    "Keep checking with the provider" needs it, and refuses to switch on until
    it is there. Keycloak stores no provider token for a method until an admin
    switches the check on for it, so the role gives nobody anything before then.
+
+5. The `auth_time` claim on the same clients. The portal tells a real sign-in
+   from a refreshed old session by it (the token's issue time moves on every
+   refresh, `auth_time` does not). Keycloak 25 and later put it in the
+   `basic` client scope; a client without that scope gets a client mapper
+   that does the same.
 
 Runs as the master admin, from deploy.sh (through kcadm in the Keycloak
 container), from the NAS start (nas-init.py carries the same steps) and from
@@ -270,6 +276,63 @@ def overage_mappers_on(api, say, fix: bool, rep: Report) -> None:
             rep.fail(f"could not add the groups-overage mapper to the sign-in method {alias} (status {st}).")
 
 
+AUTH_TIME_MAPPER = {
+    "name": "auth_time",
+    "protocol": "openid-connect",
+    "consentRequired": False,
+    "protocolMapper": "oidc-usersessionmodel-note-mapper",
+    "config": {
+        "user.session.note": "AUTH_TIME",
+        "claim.name": "auth_time",
+        "jsonType.label": "long",
+        "id.token.claim": "true",
+        "access.token.claim": "true",
+    },
+}
+
+
+def auth_time_on(api, say, fix: bool, rep: Report) -> None:
+    """Make sure the sign-in clients put `auth_time` in their tokens."""
+    st, scopes = api("GET", "/client-scopes")
+    if st != 200:
+        rep.fail(f"could not read the client scopes (status {st}).")
+        return
+    basic = next((sc for sc in scopes or [] if sc.get("name") == "basic"), None)
+    for client_id in CLIENTS:
+        st, found = api("GET", f"/clients?clientId={urllib.parse.quote(client_id)}")
+        if st != 200:
+            rep.fail(f"could not look up the client {client_id} (status {st}).")
+            continue
+        if not found:
+            continue
+        cid = found[0]["id"]
+        st, have = api("GET", f"/clients/{cid}/default-client-scopes")
+        if st != 200:
+            rep.fail(f"could not read the scopes of {client_id} (status {st}).")
+            continue
+        if basic and any(sc.get("name") == "basic" for sc in have or []):
+            continue
+        st, maps = api("GET", f"/clients/{cid}/protocol-mappers/models")
+        if st != 200:
+            rep.fail(f"could not read the mappers of {client_id} (status {st}).")
+            continue
+        mine = next((m for m in maps or [] if m.get("name") == "auth_time"), None)
+        if mine and same_claim(mine, AUTH_TIME_MAPPER):
+            continue
+        rep.wrong += 1
+        if not fix:
+            say(f"MISSING: the auth_time claim on {client_id}.")
+            continue
+        if mine:
+            st, _ = api("PUT", f"/clients/{cid}/protocol-mappers/models/{mine['id']}", {**AUTH_TIME_MAPPER, "id": mine["id"]})
+        else:
+            st, _ = api("POST", f"/clients/{cid}/protocol-mappers/models", AUTH_TIME_MAPPER)
+        if st < 300:
+            say(f"added the auth_time claim on {client_id}.")
+        else:
+            rep.fail(f"could not add the auth_time claim on {client_id} (status {st}).")
+
+
 def account_page_off(api, say, fix: bool, rep: Report) -> None:
     """Take manage-account-links off manage-account, and manage-account off the default role."""
     st, found = api("GET", "/clients?clientId=account")
@@ -428,6 +491,7 @@ def main() -> int:
     rep = Report()
     claims_on(api, say, fix, rep)
     overage_mappers_on(api, say, fix, rep)
+    auth_time_on(api, say, fix, rep)
     account_page_off(api, say, fix, rep)
     languages_on(api, say, fix, rep)
     read_token_role(api, say, fix, rep)

@@ -28,9 +28,10 @@ enum AnswerCodec {
     }
 
     /// A grid answer as it is stored: row id to that row's value (a column's value as text, or a rating as a whole number).
-    /// Rows the person never touched are absent. Nil when no row has an answer.
-    static func fromRows(_ rows: [String: JSONValue]) -> JSONValue? {
-        rows.isEmpty ? nil : .object(rows)
+    /// Rows the person never touched are absent. Clearing the last row leaves `{}`, as the web does, so a grid that was
+    /// answered and cleared reads the same on every surface.
+    static func fromRows(_ rows: [String: JSONValue]) -> JSONValue {
+        .object(rows)
     }
 
     /// A stored grid answer as row id to value, every key kept (also a row the form no longer has).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { resolveCollectorAccess } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
@@ -157,10 +157,42 @@ export function sublayersUsedByCollection(
   return used;
 }
 
+/**
+ * Lets a refusal through as "no" and rethrows anything else, so a database hiccup while checking someone's right
+ * reaches the client as a server error it retries, not as a refusal it keeps.
+ */
+function onlyRefusal(e: unknown): void {
+  if (!(e instanceof ForbiddenException || e instanceof NotFoundException)) throw e;
+}
+
 /** The refusal when collecting through a collection is off until its owner saves the settings again. */
 export function switchedOffError(): ForbiddenException {
   return new ForbiddenException(
     'Collecting through this collection is switched off until its owner saves the collection settings again.',
+  );
+}
+
+/** Whether a collection's map is deleted or gone, or its owner cannot open it now. */
+export async function collectionMapGone(
+  deps: Pick<CollectionGrantDeps, 'items'>,
+  owner: AuthUser,
+  mapId: string,
+  map: { deletedAt?: unknown } | null,
+): Promise<boolean> {
+  if (!map || map.deletedAt) return true;
+  try {
+    await deps.items.get(owner, mapId);
+    return false;
+  } catch (e) {
+    onlyRefusal(e);
+    return true;
+  }
+}
+
+/** The refusal when collecting through a collection is paused because its map is gone or its owner cannot open it. */
+export function mapGoneError(): ForbiddenException {
+  return new ForbiddenException(
+    'Collecting through this collection is paused because its map was deleted or its owner can no longer open it.',
   );
 }
 
@@ -172,13 +204,15 @@ export function switchedOffError(): ForbiddenException {
  * - `owner-cannot-edit`: the collection's owner cannot edit the layer now.
  * - `switched-off`: the person who set the collection can no longer edit the layer (`why: 'setter'`), or the
  *   collection has no record of its map's layers yet (`why: 'no-record'`).
+ * - `map-gone`: the collection follows its map's marks and the map is deleted or its owner cannot open it now,
+ *   so every layer is view only until that is fixed.
  * - `unavailable`: the item is not a layer of this organization that collections can write to.
  * On success, `used` holds the sublayers the collection covers, `lenders` the people other than the owner
  * whose own edit scope narrows the lend (the person who set it, and the people who marked layers), and
  * `skippedTicks` the layer refs whose marker can no longer edit them, so their tick does not count.
  */
 export type LendBasis =
-  | { ok: false; reason: 'none' | 'owner-cannot-edit' | 'unavailable' }
+  | { ok: false; reason: 'none' | 'owner-cannot-edit' | 'unavailable' | 'map-gone' }
   | { ok: false; reason: 'switched-off'; why: 'setter' | 'no-record' }
   | {
       ok: true;
@@ -205,7 +239,8 @@ export async function collectionLendBasis(
   try {
     layerItem = await deps.items.get(owner, dataLayerId);
     await deps.items.assertCanEditData(owner, dataLayerId);
-  } catch {
+  } catch (e) {
+    onlyRefusal(e);
     return { ok: false, reason: 'owner-cannot-edit' };
   }
   // Whoever last set the targets and the collector access must have been
@@ -221,7 +256,8 @@ export async function collectionLendBasis(
       return { ok: false, reason: 'switched-off', why: 'setter' };
     try {
       await deps.items.assertCanEditData(found, dataLayerId);
-    } catch {
+    } catch (e) {
+      onlyRefusal(e);
       return { ok: false, reason: 'switched-off', why: 'setter' };
     }
     setter = found;
@@ -236,13 +272,13 @@ export async function collectionLendBasis(
     typeof mapId === 'string'
       ? await deps.prisma.item.findFirst({
           where: { id: mapId, orgId: dc.item.orgId },
-          select: { data: true },
+          select: { data: true, deletedAt: true },
         })
       : null;
   // A map collection uses only the sublayers its map drew when the
   // settings were last saved: a layer someone added to the map since is not
   // covered. A collection with no record is switched off until it is saved.
-  let usedMap = map;
+  let usedMap: { data: unknown } | null = map;
   let markedTickers: AuthUser[] = [];
   // Refs of ticked layers whose named marker can no longer edit them: the tick does not count.
   const skippedTicks: string[] = [];
@@ -253,6 +289,8 @@ export async function collectionLendBasis(
     // The map marks which layers crews may edit. A layer counts while it is marked, the person who
     // marked it can edit the layer now (as the owner can), and the collection lends something.
     if (!access.canAdd) return { ok: false, reason: 'none' };
+    // A deleted map, or one its owner cannot open, marks nothing: every layer is view only until that is fixed.
+    if (await collectionMapGone(deps, owner, mapId as string, map)) return { ok: false, reason: 'map-gone' };
     const layers = (map?.data as { layers?: unknown } | null)?.layers;
     const marked: unknown[] = [];
     // Who ticked the layers that count, for the narrowing below (the owner's own right is checked above).
@@ -287,7 +325,8 @@ export async function collectionLendBasis(
             try {
               await deps.items.assertCanEditData(marker, dataLayerId);
               return marker;
-            } catch {
+            } catch (e) {
+              onlyRefusal(e);
               return null;
             }
           })(),
@@ -391,6 +430,7 @@ export async function collectionWriteGrant(
   const basis = await collectionLendBasis(deps, dc, dataLayerId);
   if (!basis.ok) {
     if (basis.reason === 'switched-off') throw switchedOffError();
+    if (basis.reason === 'map-gone') throw mapGoneError();
     return null;
   }
   const { owner, layerItem, sublayers, used, access, lenders } = basis;

@@ -20,6 +20,13 @@ import {
   qgisRedirectUris,
   qgisRedirectsChanged,
 } from './qgis-redirects.js';
+import {
+  assertMicrosoftSecretAccepted,
+  assertSpecificMicrosoftTenant,
+  microsoftTenantOf,
+  anyTenantNamed,
+  readMicrosoftEndpoints,
+} from './microsoft-tenant.js';
 
 /**
  * Thin wrapper around Keycloak's Admin REST API.
@@ -117,6 +124,7 @@ function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Res
 
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
+
 
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
@@ -1244,7 +1252,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1271,7 +1279,28 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
+        anyTenant: anyTenantNamed(row.config?.authorizationUrl, row.config?.tokenUrl),
       }));
+  }
+
+  /** Which organization one sign-in method belongs to, as far as Keycloak can tell. */
+  async providerOwner(alias: string): Promise<ProviderOwner> {
+    try {
+      const token = await this.getAccessToken();
+      const m = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}/mappers`), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      });
+      if (!m.ok) return { state: 'unknown' };
+      const mappers: unknown = await m.json();
+      if (!Array.isArray(mappers)) return { state: 'unknown' };
+      const org = (mappers as Array<{ config?: Record<string, string> } | null>).find((x) => x?.config?.attribute === 'org');
+      if (!org) return { state: 'none' };
+      const slug = org.config?.['attribute.value'];
+      return typeof slug === 'string' && slug.trim() !== '' ? { state: 'bound', slug: slug.trim() } : { state: 'unknown' };
+    } catch {
+      return { state: 'unknown' };
+    }
   }
 
   /**
@@ -1366,6 +1395,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     /** Role a first-time sign-in gets; viewer when omitted. */
     defaultRole?: 'viewer' | 'contributor';
   }): Promise<void> {
+    assertSpecificMicrosoftTenant(input.authorizationUrl, input.tokenUrl);
     const token = await this.getAccessToken();
     const headers = {
       authorization: `Bearer ${token}`,
@@ -1396,17 +1426,31 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     });
     if (!created.ok) {
       const text = await created.text();
+      this.logger.warn(`Adding sign-in method ${input.alias} failed: ${created.status} ${text.slice(0, 300)}`);
       throw new BadGatewayException(
-        `Could not add the sign-in method (${created.status}). ${text.slice(0, 180)}`,
+        created.status === 409
+          ? 'A sign-in method with that short name already exists.'
+          : `Could not add the sign-in method (${created.status}).`,
       );
     }
-    await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
-    await this.addHardcodedMapper(
-      input.alias,
-      headers,
-      'org_role',
-      input.defaultRole ?? 'viewer',
-    );
+    try {
+      await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
+      await this.addHardcodedMapper(input.alias, headers, 'org_role', input.defaultRole ?? 'viewer');
+    } catch (e) {
+      // A method without its organization mapper would sign people in with no
+      // organization, and a retry would find the short name taken. Remove it.
+      const gone = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), {
+        method: 'DELETE',
+        headers,
+      }).catch(() => null);
+      if (!gone || !gone.ok) {
+        this.logger.error(`Could not remove the half-created sign-in method ${input.alias}.`);
+        throw new BadGatewayException(
+          'The method was added but could not be finished. Remove it from the list and add it again.',
+        );
+      }
+      throw e;
+    }
   }
 
   /**
@@ -1424,6 +1468,8 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     tokenUrl: string;
     defaultRole: 'viewer' | 'contributor';
     secretSet: boolean;
+    /** The any-account tenant its addresses name, when they name one. */
+    anyTenant: string | null;
   }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
@@ -1455,8 +1501,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       tokenUrl: config.tokenUrl ?? '',
       defaultRole,
       secretSet: (config.clientSecret ?? '') !== '',
+      anyTenant: anyTenantNamed(config.authorizationUrl, config.tokenUrl),
     };
   }
+
+  /** The two calls to Microsoft a tenant move makes. A field so tests can stand in for the network. */
+  microsoft = { readEndpoints: readMicrosoftEndpoints, assertSecret: assertMicrosoftSecretAccepted };
 
   /**
    * Change a sign-in method. Only the fields given change. A new client
@@ -1475,7 +1525,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       domain?: string | null;
       defaultRole?: 'viewer' | 'contributor';
     },
-  ): Promise<void> {
+  ): Promise<{ identityChanged: boolean }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
@@ -1483,23 +1533,69 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (got.status === 404) throw new NotFoundException('That sign-in method does not exist.');
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const row = (await got.json()) as { displayName?: string; config?: Record<string, string> } & Record<string, unknown>;
+    const original = structuredClone(row);
     const config = { ...(row.config ?? {}) };
-    // Keycloak refuses to keep the stored secret when the client ID or the token
-    // address changes (checked against 26.8.2): the secret is for that
-    // client at that address. Say so before it answers with a raw 400.
+    const before = {
+      clientId: config.clientId,
+      authorizationUrl: config.authorizationUrl,
+      tokenUrl: config.tokenUrl,
+    };
     const newSecret = patch.clientSecret !== undefined && patch.clientSecret !== '';
-    const movesSecret =
-      (patch.clientId !== undefined && patch.clientId !== config.clientId) ||
-      (patch.tokenUrl !== undefined && patch.tokenUrl !== config.tokenUrl);
+    if (patch.clientId !== undefined) config.clientId = patch.clientId;
+    if (newSecret) config.clientSecret = patch.clientSecret!;
+    if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;
+    if (patch.tokenUrl !== undefined) config.tokenUrl = patch.tokenUrl;
+
+    // Everything below is worked out and checked before anything is saved.
+    // A Microsoft method has more than the two addresses that carry the tenant:
+    // the issuer, the signing keys and the sign-out address. Moving it to
+    // another tenant takes all of them from that tenant's own discovery
+    // document (which also turns a domain name into the real tenant ID), so
+    // no address is left pointing at the old tenant.
+    const addressesGiven = patch.authorizationUrl !== undefined || patch.tokenUrl !== undefined;
+    if (addressesGiven) {
+      const askedTenant = microsoftTenantOf(config.authorizationUrl) ?? microsoftTenantOf(config.tokenUrl);
+      const oldTenant = microsoftTenantOf(before.authorizationUrl);
+      const changedAddress =
+        config.authorizationUrl !== before.authorizationUrl || config.tokenUrl !== before.tokenUrl;
+      if (changedAddress) assertSpecificMicrosoftTenant(config.authorizationUrl ?? '', config.tokenUrl ?? '');
+      if (askedTenant !== null && oldTenant !== null && askedTenant !== oldTenant) {
+        const found = await this.microsoft.readEndpoints(askedTenant);
+        config.authorizationUrl = found.authorizationUrl;
+        config.tokenUrl = found.tokenUrl;
+        config.issuer = found.issuer;
+        config.jwksUrl = found.jwksUrl;
+        if (found.logoutUrl) config.logoutUrl = found.logoutUrl;
+        else delete config.logoutUrl;
+        // The tenant is the part of a Microsoft setup that decides who can sign
+        // in, so the new secret is tried against the new token address first.
+        const moved = found.tenantId !== oldTenant;
+        if (moved) {
+          if (!newSecret) {
+            throw new BadRequestException(
+              'Enter the client secret again to move the method to another tenant. The stored secret only works for the old one.',
+            );
+          }
+          await this.microsoft.assertSecret(config.tokenUrl, config.clientId ?? '', config.clientSecret ?? '');
+        }
+      }
+    }
+    // Keycloak refuses to keep the stored secret when the client ID or the token
+    // address changes (checked against 26.8.2): the secret is for that client at
+    // that address. Worked out on the final values, after any tenant move.
+    const movesSecret = config.clientId !== before.clientId || config.tokenUrl !== before.tokenUrl;
     if (movesSecret && !newSecret) {
       throw new BadRequestException(
         'Enter the client secret again to change the client ID or the token address. The stored secret only works for the old ones.',
       );
     }
-    if (patch.clientId !== undefined) config.clientId = patch.clientId;
-    if (patch.clientSecret !== undefined && patch.clientSecret !== '') config.clientSecret = patch.clientSecret;
-    if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;
-    if (patch.tokenUrl !== undefined) config.tokenUrl = patch.tokenUrl;
+    // Any change to who the method signs in as, or to the credential it uses, needs a
+    // new test sign-in. The caller records it in the portal's own database.
+    const identityChanged =
+      newSecret ||
+      config.clientId !== before.clientId ||
+      config.authorizationUrl !== before.authorizationUrl ||
+      config.tokenUrl !== before.tokenUrl;
     if (patch.domain !== undefined) {
       if (patch.domain) config.gratisDomain = patch.domain;
       else delete config.gratisDomain;
@@ -1510,26 +1606,39 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       body: JSON.stringify({ ...row, displayName: patch.displayName ?? row.displayName, config }),
     });
     if (!put.ok) {
-      const text = await put.text();
-      throw new BadGatewayException(`Could not save the sign-in method (${put.status}). ${text.slice(0, 180)}`);
+      this.logger.warn(`Saving sign-in method ${alias} failed: ${put.status} ${(await put.text()).slice(0, 300)}`);
+      throw new BadGatewayException(`Could not save the sign-in method (${put.status}). Nothing was changed.`);
     }
     if (patch.defaultRole !== undefined) {
-      const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
-      if (!mappers.ok) throw new BadGatewayException(`Could not read the sign-in method (${mappers.status}).`);
-      const list = (await mappers.json()) as Array<{ id?: string; name?: string } & Record<string, unknown>>;
-      const existing = list.find((m) => m.name === 'org_role');
-      if (existing?.id) {
-        const cfg = { ...((existing.config as Record<string, string> | undefined) ?? {}), 'attribute.value': patch.defaultRole };
-        const r = await keycloakFetch(this.adminUrl(`${base}/mappers/${existing.id}`), {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ ...existing, config: cfg }),
-        });
-        if (!r.ok) throw new BadGatewayException(`The role for new people could not be saved (${r.status}).`);
-      } else {
-        await this.addHardcodedMapper(alias, headers, 'org_role', patch.defaultRole);
+      try {
+        const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
+        if (!mappers.ok) throw new BadGatewayException(`Could not read the sign-in method (${mappers.status}).`);
+        const list = (await mappers.json()) as Array<{ id?: string; name?: string } & Record<string, unknown>>;
+        const existing = list.find((m) => m.name === 'org_role');
+        if (existing?.id) {
+          const cfg = { ...((existing.config as Record<string, string> | undefined) ?? {}), 'attribute.value': patch.defaultRole };
+          const r = await keycloakFetch(this.adminUrl(`${base}/mappers/${existing.id}`), {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ ...existing, config: cfg }),
+          });
+          if (!r.ok) throw new BadGatewayException(`The role for new people could not be saved (${r.status}).`);
+        } else {
+          await this.addHardcodedMapper(alias, headers, 'org_role', patch.defaultRole);
+        }
+      } catch (e) {
+        // Put the method back the way it was, so a save is all or nothing.
+        const back = await keycloakFetch(this.adminUrl(base), { method: 'PUT', headers, body: JSON.stringify(original) }).catch(() => null);
+        if (!back || !back.ok) {
+          this.logger.error(`Could not undo a partly saved change to sign-in method ${alias}.`);
+          throw new BadGatewayException(
+            'Partly saved: the method was changed but the role for new people was not. Reload the page to see what is saved.',
+          );
+        }
+        throw e;
       }
     }
+    return { identityChanged };
   }
 
   /**

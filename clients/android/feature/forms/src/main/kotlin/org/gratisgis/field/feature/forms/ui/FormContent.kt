@@ -481,8 +481,10 @@ private fun QuestionBody(
     QuestionKind.NAME, QuestionKind.ADDRESS -> PartsQuestion(q, path, label, AnswerCodec.toParts(value), enabled) {
       cb.onAnswer(path, AnswerCodec.fromParts(it), null)
     }
-    QuestionKind.MATRIX_SINGLE -> MatrixSingleQuestion(q, path, label, AnswerCodec.toRows(value), enabled) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
-    QuestionKind.MATRIX_RATING -> MatrixRatingQuestion(q, path, label, AnswerCodec.toRows(value), enabled) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
+    QuestionKind.MATRIX_SINGLE -> MatrixSingleQuestion(q, path, label, AnswerCodec.toRows(value), enabled, snap.errors[path] != null) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
+    QuestionKind.MATRIX_RATING -> MatrixRatingQuestion(q, path, label, AnswerCodec.toRows(value), enabled, snap.errors[path] != null) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
+    QuestionKind.MATRIX_MULTI -> MatrixMultiQuestion(q, path, label, AnswerCodec.toRows(value), enabled) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
+    QuestionKind.MATRIX_DROPDOWN -> MatrixDropdownQuestion(q, path, label, AnswerCodec.toRows(value), enabled) { cb.onAnswer(path, AnswerCodec.fromRows(it), null) }
     QuestionKind.SLIDER -> SliderQuestion(q, path, label, AnswerCodec.toNumber(value), enabled) { cb.onAnswer(path, AnswerCodec.fromNumber(it), null) }
     QuestionKind.RATING -> RatingQuestion(q, path, label, AnswerCodec.toNumber(value), enabled) { cb.onAnswer(path, AnswerCodec.fromNumber(it), null) }
     QuestionKind.LIKERT, QuestionKind.NPS ->

@@ -71,6 +71,7 @@ import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { pickDefaultBasemap } from './default-basemap.js';
+import { collectionsUsingMap } from './collection-use.js';
 import { mapDataForCopy, mapDataWithoutReferences } from './map-copy.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { effectiveCapabilities, hasCapability } from '../auth/capabilities.js';
@@ -6619,6 +6620,15 @@ export class ItemsService {
    * swap for an `item_dependency` table maintained by the same
    * extractor on item write.
    */
+  /** The data collections that use this map (see collection-use.ts). */
+  async collectionsUsingMap(user: AuthUser, mapId: string) {
+    // Only someone who can edit the map asks: the count is for the editor's warning.
+    await this.assertCanEdit(user, mapId);
+    const map = await this.get(user, mapId);
+    if (map.type !== 'map') return { count: 0, collections: [] };
+    return collectionsUsingMap(this.prisma, this.sharing.visibleWhere(user), user.orgId, mapId);
+  }
+
   async listDependents(
     user: AuthUser,
     id: string,

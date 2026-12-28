@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Changed: in the map editor, turning off "Editable in field deployments" for a layer, or removing the layer, asks first when data collections use the map and their crews can edit that layer now. The question names the collections. A layer drawn twice on a map shows what its other entry says, and a switch with no stored value shows as off.
+- Changed: a data collection that follows its map's layer marks lends nothing while its map is deleted or its owner can no longer open it, and the collection page says so.
 - Fixed: on the web form page, a response the server refused is no longer sent again (with its photos) every time the page opens or the connection comes back; it waits for you to correct it or press Try again. The background sync no longer treats a 409 answer as accepted. A response an older page stored as failed because a photo upload got a temporary server error (for example "Upload failed: HTTP 502") is sent again instead of being shown as refused.
 
 - Fixed: a form response sent by the browser's background sync now follows the same rules as the form page. Only a real refusal marks it as not sent; a dropped connection, a busy or failing server or an expired sign-in keeps it waiting and it is sent again with the same id. The sent time is recorded, only a whole-number offset within 14 hours is sent, and a photo that storage refuses for good (too large, a type it will not take) puts the response in the outbox with the reason instead of retrying for ever.

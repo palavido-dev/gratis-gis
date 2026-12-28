@@ -98,10 +98,11 @@ object AnswerCodec {
 
   /**
    * A grid answer as it is stored: an object of row id to that row's value (a column's value as text, or a rating as a
-   * whole number). Rows the person never touched are absent, and a row with nothing is taken out.
+   * whole number, a list or an object of cells). Rows the person never touched are absent, and a row with nothing is taken
+   * out. Clearing the last row leaves `{}`, as the web does, so a grid that was answered and cleared reads the same on every
+   * surface.
    */
-  fun fromRows(rows: Map<String, JsonElement>): JsonElement? =
-    if (rows.isEmpty()) null else kotlinx.serialization.json.JsonObject(rows)
+  fun fromRows(rows: Map<String, JsonElement>): JsonElement = kotlinx.serialization.json.JsonObject(rows)
 
   /** A stored grid answer as row id to value, every key kept (also a row the form no longer has). */
   fun toRows(el: JsonElement?): Map<String, JsonElement> =

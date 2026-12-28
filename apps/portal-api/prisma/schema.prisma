@@ -249,6 +249,9 @@ model Organization {
   /// Provider groups mapped to portal roles, keyed by sign-in method alias
   /// (see auth/idp-group-roles.ts). Null means no mapping.
   idpGroupMappings Json? @map("idp_group_mappings")
+  /// Per sign-in method alias: when its client ID, addresses or secret last changed, and when the portal last
+  /// accepted a sign-in through it (the sign-in's own time). Null means nothing recorded.
+  providerSignIns Json? @map("provider_sign_ins")
   /// Provider account check settings per sign-in method alias: { enabled, limitHours (null = no limit) }.
   providerChecks Json? @map("provider_checks")
   /// When set, people sign in only through this sign-in method (its alias).
