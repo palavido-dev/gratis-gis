@@ -24,13 +24,14 @@ export function mapPhraseLabels(locale: SupportedLocale = DEFAULT_LOCALE): MapPh
 }
 
 /**
- * A map answer as a short phrase in the reader's language, units (their saved choice, else the locale's, like the
- * Android app) and digits, or null when the value is not a map answer.
+ * A map answer as a short phrase in the reader's language and digits, with units from their saved choice, else the
+ * browser's region (not the portal language: English does not mean US). Rows are fetched in the browser, so no
+ * server-rendered text reaches this; if one ever does it reads metric until the browser takes over, or null when the value is not a map answer.
  */
 export function mapAnswerText(value: unknown, type?: string, locale: SupportedLocale = DEFAULT_LOCALE): string | null {
   return describeMapAnswer(value, type, {
     labels: mapPhraseLabels(locale),
-    system: profileUnitSystem(locale),
+    system: profileUnitSystem(),
     locale,
   });
 }
