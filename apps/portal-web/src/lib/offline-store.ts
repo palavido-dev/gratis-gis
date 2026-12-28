@@ -176,6 +176,11 @@ export interface CachedLayerSchema {
    * value differs the layer is read whole and the rows that read did not return are removed. Absent: read whole once.
    */
   syncAccess?: string;
+  /**
+   * A check of this layer that has not finished: the server's access fingerprint before the read began, when it began, and
+   * the page it got to, so a cut-off connection resumes there. Rows are removed only once the read is complete.
+   */
+  accessCheck?: { access?: string; startedAt: string; cursor?: string; at?: string };
   /** Approximate bytes of this layer's cached features, carried from
    *  run to run so an incremental refresh does not report only the
    *  size of the changes it fetched. */
@@ -748,11 +753,13 @@ async function forgetFeatureCursors(): Promise<void> {
           syncVersion: _cursor,
           syncBbox: _area,
           syncAccess: _access,
+          accessCheck: _check,
           bytes: _bytes,
           ...rest
         } = schema;
         void _cursor;
         void _access;
+        void _check;
         void _area;
         void _bytes;
         layerSchemas[key] = rest;

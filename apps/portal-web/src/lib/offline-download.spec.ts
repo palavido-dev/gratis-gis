@@ -405,45 +405,133 @@ describe('downloadDeployment delta refresh', () => {
       geometry: { type: 'Point', coordinates: [0, 0] },
       properties: { _global_id: id },
     });
-    function serve(access: string, ids: string[], status = 200) {
-      const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+    const change = (id: string, version: number) => ({
+      observationId: `o-${id}`,
+      entity: id,
+      kind: 'create',
+      syncVersion: version,
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      properties: { _global_id: id },
+    });
+    interface Opts {
+      /** Pages of the whole read, by the cursor that asks for them ('' is the first). */
+      pages?: Record<string, { ids: string[]; next?: string }>;
+      changes?: Array<ReturnType<typeof change>>;
+      /** Every read of a layer answers with this status (and body). */
+      refuse?: { status: number; body: string };
+      /** The read of a page with this cursor fails like a dropped connection. */
+      failAt?: string;
+    }
+    function serve(access: string, ids: string[], opts: Opts = {}) {
+      const asked: string[] = [];
+      const fetchMock = jest.fn(async (req: RequestInfo | URL) => {
+        const url = String(req);
+        if (opts.refuse) return new Response(opts.refuse.body, { status: opts.refuse.status });
         if (url.includes('/delta')) {
-          if (status !== 200) return new Response('{}', { status });
-          return jsonResponse({ syncVersion: 5, since: 0, changes: [], truncated: false, accessFingerprint: access });
+          return jsonResponse({
+            syncVersion: 5,
+            since: 0,
+            changes: opts.changes ?? [],
+            truncated: false,
+            accessFingerprint: access,
+          });
         }
         if (url.includes('/geojson')) {
-          if (status !== 200) return new Response('{}', { status });
-          return jsonResponse({ type: 'FeatureCollection', features: ids.map(feature), nextCursor: null, asOf: '2026-11-08T00:00:00.000Z' });
+          const cursor = new URL(url, 'http://x').searchParams.get('cursor') ?? '';
+          asked.push(cursor);
+          if (opts.failAt === cursor) throw new TypeError('network down');
+          const page = opts.pages?.[cursor] ?? { ids };
+          return jsonResponse({
+            type: 'FeatureCollection',
+            features: page.ids.map(feature),
+            nextCursor: page.next ?? null,
+            asOf: '2026-11-08T00:00:00.000Z',
+          });
         }
         throw new Error(`unexpected fetch ${url}`);
       });
       globalThis.fetch = fetchMock as unknown as typeof fetch;
+      return asked;
     }
+    const idsOf = async () => (await listFeaturesForLayer(DC, 'dl-1', 'main')).map((f) => String(f.id)).sort();
 
     it('reads the layer whole again and drops rows that left the reach', async () => {
       serve('aaa', ['f1', 'f2']);
       const first = await downloadDeployment(input, () => {});
       expect(first.layerSchemas['dl-1:main']?.syncAccess).toBe('aaa');
-      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(2);
-      // Same access: a delta, rows stay.
-      serve('aaa', ['f1']);
+      expect(await idsOf()).toEqual(['f1', 'f2']);
+      // Same access: a delta, nothing read whole, rows stay.
+      const same = serve('aaa', ['f1']);
       await downloadDeployment(input, () => {});
-      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(2);
-      // Narrower access: the whole layer is read and f2 goes.
-      serve('bbb', ['f1']);
+      expect(same).toEqual([]);
+      expect(await idsOf()).toEqual(['f1', 'f2']);
+      // Narrower access: the colleagues' change arrives, then the whole layer is read and f2 goes.
+      serve('bbb', ['f1', 'f9'], { changes: [change('f9', 6)] });
       const third = await downloadDeployment(input, () => {});
       expect(third.layerSchemas['dl-1:main']?.syncAccess).toBe('bbb');
-      expect((await listFeaturesForLayer(DC, 'dl-1', 'main')).map((f) => f.id)).toEqual(['f1']);
+      expect(await idsOf()).toEqual(['f1', 'f9']);
     });
 
-    it('removes the rows of a layer the person may no longer read', async () => {
+    it('resumes a cut-off check where it stopped and deletes nothing until it is complete', async () => {
+      serve('aaa', ['f1', 'f2', 'f3']);
+      await downloadDeployment(input, () => {});
+      // The signal goes after the first page of the check; a colleague's new record still arrives.
+      serve('bbb', [], {
+        pages: { '': { ids: ['f1'], next: 'p2' }, p2: { ids: ['f2'] } },
+        failAt: 'p2',
+        changes: [change('f8', 6)],
+      });
+      const cut = await downloadDeployment(input, () => {});
+      expect(await idsOf()).toEqual(['f1', 'f2', 'f3', 'f8']);
+      expect(cut.layerSchemas['dl-1:main']?.syncAccess).toBe('aaa');
+      expect(cut.layerSchemas['dl-1:main']?.accessCheck?.cursor).toBe('p2');
+      // Back online: the read goes on from the saved page, and f3 (not returned) goes at the end.
+      const asked = serve('bbb', [], { pages: { p2: { ids: ['f2'] } } });
+      const done = await downloadDeployment(input, () => {});
+      expect(asked).toEqual(['p2']);
+      expect(done.layerSchemas['dl-1:main']?.syncAccess).toBe('bbb');
+      expect(done.layerSchemas['dl-1:main']?.accessCheck).toBeUndefined();
+      expect(await idsOf()).toEqual(['f1', 'f2', 'f8']);
+    });
+
+    it('keeps the rows when a proxy or an unsettled organization answers 403 or 404, and when the portal sends no code', async () => {
       serve('aaa', ['f1', 'f2']);
       await downloadDeployment(input, () => {});
-      serve('aaa', [], 403);
-      const again = await downloadDeployment(input, () => {});
-      expect(await listFeaturesForLayer(DC, 'dl-1', 'main')).toHaveLength(0);
-      expect(again.layerSchemas['dl-1:main']?.syncVersion).toBeUndefined();
+      for (const refuse of [
+        { status: 403, body: '<html>Blocked by the firewall</html>' },
+        { status: 404, body: '<html>Not Found</html>' },
+        { status: 403, body: JSON.stringify({ code: 'org_suspended' }) },
+        { status: 403, body: JSON.stringify({ message: 'Forbidden' }) },
+      ]) {
+        serve('aaa', [], { refuse });
+        await downloadDeployment(input, () => {});
+        expect(await idsOf()).toEqual(['f1', 'f2']);
+      }
+    });
+
+    it('removes the rows of a layer only when the portal says it is no longer readable or is gone', async () => {
+      for (const code of ['layer_not_readable', 'layer_not_found']) {
+        serve('aaa', ['f1', 'f2']);
+        await downloadDeployment(input, () => {});
+        expect(await idsOf()).toEqual(['f1', 'f2']);
+        serve('aaa', [], { refuse: { status: code === 'layer_not_found' ? 404 : 403, body: JSON.stringify({ code }) } });
+        const again = await downloadDeployment(input, () => {});
+        expect(await idsOf()).toEqual([]);
+        expect(again.layerSchemas['dl-1:main']?.syncVersion).toBeUndefined();
+      }
+    });
+
+    it('does not read every layer on every sync when the portal sends no fingerprint', async () => {
+      const fetchMock = jest.fn(async (req: RequestInfo | URL) => {
+        const url = String(req);
+        if (url.includes('/delta')) return jsonResponse({ syncVersion: 5, since: 0, changes: [], truncated: false });
+        return jsonResponse({ type: 'FeatureCollection', features: [feature('f1')], nextCursor: null, asOf: 'T' });
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      await downloadDeployment(input, () => {});
+      fetchMock.mockClear();
+      await downloadDeployment(input, () => {});
+      expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/geojson'))).toEqual([]);
     });
   });
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import {
   parseDeltaAfterParam,
@@ -7,6 +7,7 @@ import {
   parseDeltaLimit,
   parseSinceParam,
   syncVersionSource,
+  tagLayerRefusal,
 } from './layer-delta.js';
 
 describe('parseSinceParam', () => {
@@ -81,4 +82,18 @@ describe('parseDeltaBboxParam', () => {
       expect(() => parseDeltaBboxParam(raw)).toThrow(BadRequestException);
     },
   );
+});
+
+describe('tagLayerRefusal', () => {
+  it('names a 403 and a 404 of a layer read, and leaves anything else as it was', () => {
+    const forbidden = tagLayerRefusal(new ForbiddenException('No access.')) as ForbiddenException;
+    expect(forbidden.getStatus()).toBe(403);
+    expect((forbidden.getResponse() as { code: string }).code).toBe('layer_not_readable');
+    const gone = tagLayerRefusal(new NotFoundException('Missing.')) as NotFoundException;
+    expect((gone.getResponse() as { code: string }).code).toBe('layer_not_found');
+    const coded = new ForbiddenException({ message: 'Read only.', code: 'org_read_only' });
+    expect(tagLayerRefusal(coded)).toBe(coded);
+    const other = new BadRequestException('x');
+    expect(tagLayerRefusal(other)).toBe(other);
+  });
 });

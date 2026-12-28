@@ -14,13 +14,18 @@ import org.junit.Test
 class PickSourceAccessTest {
   @Test
   fun unsharedOrDeletedMeansTheRowsGo() {
-    assertTrue(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "forbidden")))
-    assertTrue(OfflineDownloadRules.noLongerReadable(PortalError.NotFound("gone")))
+    assertTrue(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "forbidden", code = "layer_not_readable")))
+    assertTrue(OfflineDownloadRules.noLongerReadable(PortalError.NotFound("gone", code = "layer_not_found")))
   }
 
   @Test
   fun anExpiredSignInOrAFailureToReachTheServerKeepsTheCopy() {
     assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.Auth(401, "expired")))
+    // A proxy's own 403 or 404 page, an older portal and a suspended organization carry no layer code: the rows stay.
+    assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "forbidden")))
+    assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.NotFound("gone")))
+    assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "suspended", code = "org_suspended")))
+    assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "unavailable", code = "org_unavailable")))
     assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.Auth(403, "read only", code = "org_read_only")))
     assertFalse(OfflineDownloadRules.noLongerReadable(IOException("no signal")))
     assertFalse(OfflineDownloadRules.noLongerReadable(PortalError.RateLimit(503, "busy", 30)))

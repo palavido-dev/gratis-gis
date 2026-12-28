@@ -140,11 +140,13 @@ internal object OfflineDownloadRules {
     serverFingerprint == null || serverFingerprint != storedFingerprint
 
   /**
-   * True for an answer that says this person may not read the layer (now), or that it is gone: its kept rows must go.
-   * A 401 is only an expired sign-in, and a network or server failure says nothing about access: those keep the copy.
+   * True only for the portal's own refusal of a layer read: `layer_not_readable` (this person may no longer read it) or
+   * `layer_not_found` (it is gone). The status alone is not enough: a proxy or firewall in front of the portal can
+   * answer 403 or 404 with its own page, and a suspended or read-only organization answers 403 with its own code. All
+   * of those, an older portal that sends no code, a 401 and any network or server failure keep the copy.
    */
   fun noLongerReadable(t: Throwable): Boolean =
-    t is PortalError.NotFound || (t is PortalError.Auth && t.status == 403 && t.code != "org_read_only")
+    (t is PortalError.Auth && t.code == "layer_not_readable") || (t is PortalError.NotFound && t.code == "layer_not_found")
 
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }

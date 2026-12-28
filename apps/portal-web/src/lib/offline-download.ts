@@ -230,8 +230,23 @@ export interface LayerDeltaResponse {
   accessFingerprint?: string;
 }
 
-/** An answer that says this person may not read the layer (403) or that it is gone (404). */
+/** The portal's own refusal of a layer read: this person may not read the layer (403) or it is gone (404). */
 class LayerNotReadable extends Error {}
+
+/**
+ * True only for the portal's own refusal (`layer_not_readable` or `layer_not_found` in the body). A 403 or 404 alone
+ * proves nothing: a proxy or firewall in front of the portal answers with its own page, and a suspended or read-only
+ * organization answers 403 with its own code. Those, and an older portal that sends no code, keep the copy.
+ */
+async function isLayerRefusal(res: Response): Promise<boolean> {
+  if (res.status !== 403 && res.status !== 404) return false;
+  try {
+    const body = (await res.clone().json()) as { code?: unknown };
+    return body.code === 'layer_not_readable' || body.code === 'layer_not_found';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Whether a thrown error is the browser refusing a write for space.
@@ -386,6 +401,7 @@ export async function downloadDeployment(
           : (prior?.bbox ?? null);
     }
     if (typeof priorSchema?.syncAccess === 'string') schema.syncAccess = priorSchema.syncAccess;
+    if (priorSchema?.accessCheck) schema.accessCheck = { ...priorSchema.accessCheck };
     if (typeof priorSchema?.bytes === 'number') schema.bytes = priorSchema.bytes;
     layerSchemas[key] = schema;
   }
@@ -429,6 +445,32 @@ export async function downloadDeployment(
         progress.featuresFetched += deltaResult.applied;
         schema.syncVersion = deltaResult.syncVersion;
         if (!deltaResult.stalled) {
+          if (deltaResult.accessChanged) {
+            // After the updates, the layer is read whole once more and what that read does not return goes (resumable,
+            // and only when complete).
+            const check = await checkAccess({
+              dataCollectionId: input.dataCollectionId,
+              layer,
+              schema,
+              area: covered ?? null,
+              signal,
+            });
+            totalFeatureBytes += check.bytes;
+            if (check.kind === 'gone') {
+              await dropLayerRows(input.dataCollectionId, layer, schema);
+              noteShortfall({ code: 'download.layerGone', params: { layer: layer.layerLabel } });
+              continue;
+            }
+            if (check.kind === 'failed') {
+              noteShortfall(check.failure);
+              progress.message = check.failure;
+              onProgress({ ...progress });
+              continue;
+            }
+          } else {
+            // Nothing to check: an old unfinished check is stale.
+            delete schema.accessCheck;
+          }
           progress.message = {
             code: 'download.layerCached',
             params: { layer: layer.layerLabel, count: deltaResult.applied },
@@ -451,11 +493,7 @@ export async function downloadDeployment(
       if (full.kind === 'gone') {
         // Not allowed, or gone: the rows were read under access the person no longer has, so they go. Edits not yet sent
         // stay in the queue and are refused when they are sent.
-        await deleteLayerFeaturesBefore(input.dataCollectionId, layer.dataLayerId, layer.layerKey);
-        delete schema.syncVersion;
-        delete schema.syncBbox;
-        delete schema.syncAccess;
-        schema.bytes = 0;
+        await dropLayerRows(input.dataCollectionId, layer, schema);
         noteShortfall({ code: 'download.layerGone', params: { layer: layer.layerLabel } });
         continue;
       }
@@ -485,6 +523,7 @@ export async function downloadDeployment(
             ? full.bytes
             : (schema.bytes ?? 0) + full.bytes;
         schema.syncVersion = full.cursor;
+        delete schema.accessCheck;
         schema.syncBbox = area;
         if (full.access !== undefined) schema.syncAccess = full.access;
         else delete schema.syncAccess;
@@ -501,11 +540,7 @@ export async function downloadDeployment(
     } catch (err) {
       if (signal?.aborted) throw err;
       if (err instanceof LayerNotReadable) {
-        await deleteLayerFeaturesBefore(input.dataCollectionId, layer.dataLayerId, layer.layerKey);
-        delete schema.syncVersion;
-        delete schema.syncBbox;
-        delete schema.syncAccess;
-        schema.bytes = 0;
+        await dropLayerRows(input.dataCollectionId, layer, schema);
         noteShortfall({ code: 'download.layerGone', params: { layer: layer.layerLabel } });
         continue;
       }
@@ -1020,12 +1055,15 @@ async function pullLayerDelta(args: {
   syncVersion: number;
   bytes: number;
   stalled: boolean;
+  /** The server's access fingerprint is not the one the cached rows were read under: a whole check is due. */
+  accessChanged: boolean;
 }> {
   let since = args.since;
   let after: string | undefined;
   let applied = 0;
   let bytes = 0;
   let safe = args.since;
+  let accessChanged = false;
   // Cap the number of pages so a stuck truncated response cannot
   // spin forever. Stopping early stores `safe`, never a cursor past
   // rows not yet applied, so the next refresh picks up from there.
@@ -1041,7 +1079,7 @@ async function pullLayerDelta(args: {
       true,
     );
     const res = await fetch(url, { signal: args.signal ?? null });
-    if (res.status === 403 || res.status === 404) throw new LayerNotReadable();
+    if (await isLayerRefusal(res)) throw new LayerNotReadable();
     if (!res.ok) {
       throw new Error(
         `delta HTTP ${res.status} for layer ${args.layer.layerLabel}`,
@@ -1058,15 +1096,11 @@ async function pullLayerDelta(args: {
     if (!Array.isArray(body.changes)) {
       throw new Error(`delta missing changes for layer ${args.layer.layerLabel}`);
     }
-    // Rows that left the person's reach are never reported by a delta: when the fingerprint is not the one this copy was
-    // read under, stop before applying anything and read the layer whole. A server that sends none (older) and a copy
-    // that has none go on as before.
-    if (
-      (typeof body.accessFingerprint === 'string' && body.accessFingerprint !== args.storedAccess) ||
-      (typeof body.accessFingerprint !== 'string' && args.storedAccess !== undefined)
-    ) {
-      return { applied, syncVersion: since, bytes, stalled: true };
-    }
+    // Rows that left the person's reach are never reported by a delta, so a fingerprint that is not the one this copy was
+    // read under means a whole check is due. The changes themselves are valid under the access the person has now, so
+    // they are applied as usual (a crew on a weak signal keeps getting its colleagues' edits). A server that sends none
+    // (older) never asks for a check.
+    if (typeof body.accessFingerprint === 'string' && body.accessFingerprint !== args.storedAccess) accessChanged = true;
     const cachedAt = new Date().toISOString();
     const page = applyDeltaChanges(body.changes, {
       dataCollectionId: args.dataCollectionId,
@@ -1086,10 +1120,10 @@ async function pullLayerDelta(args: {
 
     const step = nextDeltaStep(body, since);
     if (step.kind === 'done') {
-      return { applied, syncVersion: step.cursor, bytes, stalled: false };
+      return { applied, syncVersion: step.cursor, bytes, stalled: false, accessChanged };
     }
     if (step.kind === 'stalled') {
-      return { applied, syncVersion: step.safeCursor, bytes, stalled: true };
+      return { applied, syncVersion: step.safeCursor, bytes, stalled: true, accessChanged };
     }
     safe = step.safeCursor;
     since = step.since;
@@ -1098,11 +1132,69 @@ async function pullLayerDelta(args: {
   // Out of pages with the head still ahead. Reported as stalled so the
   // caller re-seeds with a full pull for its area; reporting it as done
   // would leave the layer short of the head and call it cached.
-  return { applied, syncVersion: safe, bytes, stalled: true };
+  return { applied, syncVersion: safe, bytes, stalled: true, accessChanged };
 }
 
 /** Pages one refresh will walk before giving up on the delta path. */
 const DELTA_MAX_PAGES = 100;
+
+/** A layer the person may no longer read, or that is gone: its rows and cursors go. Edits not yet sent stay in the queue. */
+async function dropLayerRows(
+  dataCollectionId: string,
+  layer: DownloadLayer,
+  schema: CachedLayerSchema,
+): Promise<void> {
+  await deleteLayerFeaturesBefore(dataCollectionId, layer.dataLayerId, layer.layerKey);
+  delete schema.syncVersion;
+  delete schema.syncBbox;
+  delete schema.syncAccess;
+  delete schema.accessCheck;
+  schema.bytes = 0;
+}
+
+/**
+ * The check of a layer whose rows were read under another access than the server's now. A delta only reports rows that
+ * changed, so a row that left the person's reach is never reported; reading the layer whole is the only way to know.
+ * The server's fingerprint is taken BEFORE the read (never after: a change during the read must show next time), and the
+ * read keeps where it got to in the layer's manifest entry, so a cut-off connection resumes at the next page. Rows are
+ * removed only once every page has arrived. Records not yet sent live in the queue and are not touched.
+ */
+async function checkAccess(args: {
+  dataCollectionId: string;
+  layer: DownloadLayer;
+  schema: CachedLayerSchema;
+  area: [number, number, number, number] | null;
+  signal?: AbortSignal | undefined;
+}): Promise<
+  | { kind: 'ok'; bytes: number }
+  | { kind: 'gone'; bytes: number }
+  | { kind: 'failed'; failure: OfflineMessage; bytes: number }
+> {
+  const { schema, layer } = args;
+  if (!schema.accessCheck) {
+    const head = await readSyncVersionHead(layer.dataLayerId, layer.layerKey, args.signal);
+    if (head === null || head.access === undefined) return { kind: 'ok', bytes: 0 };
+    schema.accessCheck = { access: head.access, startedAt: new Date().toISOString() };
+  }
+  const check = schema.accessCheck;
+  const full = await pullLayerFull({
+    dataCollectionId: args.dataCollectionId,
+    layer,
+    bbox: args.area ?? undefined,
+    storedAccess: schema.syncAccess,
+    resume: { ...check },
+    onPage: (state) => {
+      check.cursor = state.cursor;
+      if (state.at !== undefined) check.at = state.at;
+    },
+    signal: args.signal,
+  });
+  if (full.kind !== 'ok') return full;
+  if (check.access !== undefined) schema.syncAccess = check.access;
+  delete schema.accessCheck;
+  schema.bytes = full.bytes;
+  return { kind: 'ok', bytes: full.bytes };
+}
 
 /**
  * Turn upserts outside the cached area into deletes. The delta request
@@ -1212,6 +1304,9 @@ async function pullLayerFull(args: {
   bbox: [number, number, number, number] | undefined;
   /** The fingerprint the cached rows were read under. When the server's differs, the rows this read did not return are removed. */
   storedAccess: string | undefined;
+  /** A check that carries on where it stopped (see `checkAccess`): its fingerprint was taken before it began. */
+  resume?: { access?: string | undefined; startedAt: string; cursor?: string; at?: string };
+  onPage?: (state: { cursor: string; at: string | undefined }) => void;
   signal?: AbortSignal | undefined;
 }): Promise<
   | { kind: 'ok'; count: number; bytes: number; cursor: number | null; access: string | undefined; reset: boolean }
@@ -1219,17 +1314,15 @@ async function pullLayerFull(args: {
   | { kind: 'failed'; failure: OfflineMessage; bytes: number }
 > {
   const { layer } = args;
-  const startedAt = new Date().toISOString();
+  const startedAt = args.resume?.startedAt ?? new Date().toISOString();
   // Taken before the read, never after: a change of access during the read then shows up as a different value next time.
-  const head = await readSyncVersionHead(
-    layer.dataLayerId,
-    layer.layerKey,
-    args.signal,
-  );
+  const head = args.resume
+    ? { syncVersion: 0, access: args.resume.access }
+    : await readSyncVersionHead(layer.dataLayerId, layer.layerKey, args.signal);
   let count = 0;
   let bytes = 0;
-  let cursor: string | undefined;
-  let at: string | undefined;
+  let cursor: string | undefined = args.resume?.cursor;
+  let at: string | undefined = args.resume?.at;
   const seen = new Set<string>();
   for (;;) {
     throwIfAborted(args.signal);
@@ -1239,7 +1332,7 @@ async function pullLayerFull(args: {
       ...(at ? { at } : {}),
     });
     const res = await fetch(url, { signal: args.signal ?? null });
-    if (res.status === 403 || res.status === 404) return { kind: 'gone', bytes };
+    if (await isLayerRefusal(res)) return { kind: 'gone', bytes };
     if (!res.ok) {
       return {
         kind: 'failed',
@@ -1294,9 +1387,10 @@ async function pullLayerFull(args: {
     if (!next || seen.has(next)) break;
     seen.add(next);
     cursor = next;
+    args.onPage?.({ cursor, at });
   }
   // Read under a different access than the cached rows were: what this read did not return is removed.
-  const reset = (head?.access ?? undefined) !== args.storedAccess;
+  const reset = args.resume !== undefined || (head?.access ?? undefined) !== args.storedAccess;
   if (reset) {
     await deleteLayerFeaturesBefore(args.dataCollectionId, layer.dataLayerId, layer.layerKey, startedAt);
   }

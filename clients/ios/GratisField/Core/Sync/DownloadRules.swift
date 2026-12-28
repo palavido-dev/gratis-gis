@@ -78,14 +78,14 @@ enum DownloadRules {
         return serverFingerprint != storedFingerprint
     }
 
-    /// True for an answer that says this person may not read the layer (now), or that it is gone: its kept rows must go. A 401 is
-    /// only an expired sign-in, and a network or server failure says nothing about access: those keep the copy.
+    /// True only for the portal's own refusal of a layer read: `layer_not_readable` (this person may no longer read it) or
+    /// `layer_not_found` (it is gone; it comes as an `.auth` with status 404 so the other `.notFound` uses are untouched).
+    /// The status alone is not enough: a proxy or firewall in front of the portal can answer 403 or 404 with its own page,
+    /// and a suspended or read-only organization answers 403 with its own code. Those, an older portal that sends no code,
+    /// a 401 and any network or server failure keep the copy.
     static func noLongerReadable(_ error: Error) -> Bool {
-        switch error as? PortalError {
-        case .notFound?: return true
-        case .auth(let status, _, let code)?: return status == 403 && code != "org_read_only"
-        default: return false
-        }
+        guard case .auth(_, _, let code)? = error as? PortalError else { return false }
+        return code == "layer_not_readable" || code == "layer_not_found"
     }
 
     static func decodeBox(_ text: String?) -> Box? {

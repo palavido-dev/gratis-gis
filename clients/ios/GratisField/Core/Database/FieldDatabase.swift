@@ -354,6 +354,7 @@ final class FieldDatabase {
             // The layers its pick questions choose from were kept with it (their rows went just above).
             _ = try FormRecord.deleteOne(db, key: PickSources.key(id))
             _ = try FormRecord.deleteOne(db, key: PickSources.choicesKey(id))
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [AccessCheck.prefix(id).count, AccessCheck.prefix(id)])
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }
@@ -478,6 +479,13 @@ final class FieldDatabase {
                 if let only, !only.contains(id) { continue }
                 _ = try FormRecord.deleteOne(db, key: row.id)
             }
+        }
+    }
+
+    /// Every form record whose id starts with `prefix` (a collection's unfinished access checks).
+    func deleteForms(withPrefix prefix: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
         }
     }
 

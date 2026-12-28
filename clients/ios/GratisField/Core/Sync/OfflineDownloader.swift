@@ -104,6 +104,9 @@ final class OfflineDownloader {
     /// path changes when the app is updated.
     private let supportDir: URL
     private let clock: () -> Date
+    /// Set by a delta of one of the collection's own layers that found the server's access fingerprint different from the
+    /// stored one; the caller reads and clears it (see `accessCheck`). Downloads run one at a time.
+    private var deltaNeedsCheck = false
     /// Keeps the pictures the collection's forms show; nil where the host has none. Never fails a download.
     private let pictures: PictureKeeper?
 
@@ -156,6 +159,7 @@ final class OfflineDownloader {
             try await db.deleteLayers(collectionId: collection.id)
             try await db.deleteForm(id: PickSources.key(collection.id))
             try await db.deleteForm(id: PickSources.choicesKey(collection.id))
+            try await db.deleteForms(withPrefix: AccessCheck.prefix(collection.id))
         }
         let own = stored.map(scope.ownsCollection) ?? false
         var priorLayers: [LayerRecord] = []
@@ -209,9 +213,17 @@ final class OfflineDownloader {
                 // the areas would show none of its records).
                 let want = DownloadRules.wantBox(hasGeometry: layer.geometryType != nil, featureCount: count, have: have, envelope: envelope, clip: clipBox)
                 var pulled: (LayerRecord, Int)
+                var checkPending = false
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
+                        deltaNeedsCheck = false
                         pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have, access: true, ownLayer: true)
+                        if deltaNeedsCheck {
+                            // Read under another access than the server's now: after the updates, the layer is read whole once
+                            // more and what that read does not return goes (resumable, and only when complete).
+                            checkPending = true
+                            pulled.0 = try await accessCheck(collectionId: collection.id, layer: pulled.0, bbox: have, runStamp: runStamp)
+                        }
                     } catch {
                         // A corrupt or unknown cursor, or an older server: fall back to a full pull once and
                         // re-seed. A transient failure is not one of those and stays a shortfall.
@@ -222,6 +234,8 @@ final class OfflineDownloader {
                 } else {
                     pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want, access: true)
                 }
+                // No check pending (a full read just seeded it, or the access is unchanged): an old unfinished one is stale.
+                if !checkPending { try? await AccessCheck.clear(db: db, collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
                 let (updated, written) = pulled
                 layersAfter[index] = updated
                 if updated.syncBboxJson != nil {
@@ -238,6 +252,7 @@ final class OfflineDownloader {
                     // Not allowed, or gone: the rows were read under access the person no longer has, so they go.
                     // Records not yet sent stay in the Outbox and say why they cannot be sent.
                     try await db.deleteFeatures(collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                    try? await AccessCheck.clear(db: db, collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
                     var cleared = layer
                     cleared.syncVersion = nil
                     cleared.syncBboxJson = nil
@@ -617,7 +632,9 @@ final class OfflineDownloader {
                 let stalled = ownLayer && body.accessFingerprint == nil
                     ? DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint)
                     : DownloadRules.accessChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.accessFingerprint)
-                if stalled { throw DeltaStalled() }
+                // The changes themselves are valid under the access the person has now, so they are applied as usual: a crew on
+                // a weak signal keeps getting its colleagues' edits while the layer's check (a whole read) is still to do.
+                if stalled { if ownLayer { deltaNeedsCheck = true } else { throw DeltaStalled() } }
             } else if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
@@ -650,6 +667,60 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = safeCursor
         return (updated, applied)
+    }
+
+    /// The check of a layer whose rows were read under another access than the server's now. A delta only reports rows that
+    /// changed, so a row that left the person's reach is never reported; reading the layer whole is the only way to know.
+    /// The server's fingerprint is taken BEFORE the read (never after: a change during the read must show next time). The read
+    /// keeps where it got to (see `AccessCheck`), so a cut-off connection resumes at the next page, and rows are removed only
+    /// once every page has arrived. Nothing here touches records not yet sent: those live in the queue. Returns the layer with
+    /// the fingerprint stored once the read is complete; unchanged when the server gives none.
+    private func accessCheck(collectionId: String, layer: LayerRecord, bbox: Box?, runStamp: String) async throws -> LayerRecord {
+        var state = await AccessCheck.load(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        if state == nil {
+            guard let fingerprint = try await seedCursor(layer, access: true)?.accessFingerprint else { return layer }
+            let fresh = AccessCheck(fingerprint: fingerprint, stamp: DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp), cursor: nil, at: nil)
+            try await AccessCheck.save(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, check: fresh, now: runStamp)
+            state = fresh
+        }
+        guard var check = state else { return layer }
+        var cursor = check.cursor
+        var at = check.at
+        var seen = Set<String>()
+        do {
+            while true {
+                let data = try await api.getLayerGeoJson(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, bbox: bbox,
+                                                         limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: collectionId)
+                guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+                    throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "layer features"))
+                }
+                let rows: [FeatureRecord] = (body["features"]?.arrayValue ?? []).map { f in
+                    let id = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue ?? DownloadRules.stableId(f)
+                    return FeatureRecord(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey,
+                                         globalId: id, featureJson: f.jsonString, cachedAt: check.stamp)
+                }
+                if !rows.isEmpty { try await db.insertFeatures(rows) }
+                if at == nil { at = body["asOf"]?.stringValue }
+                // A repeated cursor would loop forever; treat it as the end.
+                guard let next = body["nextCursor"]?.stringValue, seen.insert(next).inserted else { break }
+                cursor = next
+                check.cursor = cursor
+                check.at = at
+                try await AccessCheck.save(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, check: check, now: runStamp)
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            // A read the server will no longer continue (its snapshot is gone) starts again next time; anything else resumes.
+            if case .validation? = error as? PortalError {
+                try? await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+            }
+            throw error
+        }
+        try await db.deleteStaleFeatures(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, stamp: check.stamp)
+        try await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        var updated = layer
+        updated.syncClipFingerprint = check.fingerprint
+        return updated
     }
 
     /// Full replace plus seed. The head cursor is read FIRST: a write that commits during the

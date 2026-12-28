@@ -54,7 +54,10 @@ enum PortalError: Error, Equatable, LocalizedError {
         let code = body?["code"] as? String
         switch status {
         case 401, 403: return .auth(status: status, message: message, code: code)
-        case 404: return .notFound(message: message)
+        case 404:
+            // The portal's own "this layer is gone" carries a code the field apps act on; any other 404 is a plain not found.
+            if code == "layer_not_found" { return .auth(status: 404, message: message, code: code) }
+            return .notFound(message: message)
         case 400, 422: return .validation(status: status, message: message)
         case 409: return .conflict(message: message, code: code)
         case 429: return .rateLimit(status: status, message: message, retryAfterSeconds: retryAfter.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) })
