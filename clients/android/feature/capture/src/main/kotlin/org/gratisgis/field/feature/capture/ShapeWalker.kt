@@ -44,6 +44,8 @@ class ShapeWalker(
   private val requiredAccuracyM: suspend () -> Double?,
   /** The person's saved spacing, null for the default. */
   private val policy: () -> StreamPolicy = { StreamPolicy() },
+  /** The signed-in person the walk belongs to (null when unknown). Someone else signing in ends it. */
+  val owner: String? = null,
   /** Told when a walk starts, so the form can write its draft before anything else happens. */
   private val onStarted: (key: String) -> Unit = {},
   private val onPoints: (key: String, points: List<LatLon>) -> Unit,
@@ -131,6 +133,18 @@ class ShapeWalker(
   companion object {
     private const val WATCH_EVERY_MS = 1_000L
     private val all = mutableListOf<java.lang.ref.WeakReference<ShapeWalker>>()
+
+    /**
+     * Ends the walks that do not belong to [subject], the person who just signed in. A session that ends by itself
+     * does not end a walk (the person may be mid-walk); someone else signing in does.
+     */
+    fun stopIfNotFor(subject: String?) {
+      val walkers = synchronized(all) {
+        all.removeAll { it.get() == null }
+        all.mapNotNull { it.get() }
+      }
+      walkers.filter { it.owner != null && it.owner != subject }.forEach { it.stop() }
+    }
 
     /** Ends every walk now. Signing out calls it: nothing more is recorded for the person who left, even with the phone locked. */
     fun stopAll() {

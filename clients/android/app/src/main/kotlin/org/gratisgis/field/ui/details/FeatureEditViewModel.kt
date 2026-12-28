@@ -118,6 +118,7 @@ class FeatureEditViewModel(
       }.getOrNull()
     },
     policy = { org.gratisgis.field.ui.formcapture.walkPolicy(app) },
+    owner = app.accountScope()?.userId,
     onPoints = { key, points -> shapeDrafts.hold(key, points) },
   )
   override val mapRepository get() = app.mapRepository

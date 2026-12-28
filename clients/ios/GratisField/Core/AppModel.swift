@@ -1779,6 +1779,8 @@ final class AppModel: ObservableObject {
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)
+            // A walk belongs to the person who started it: someone else signing in ends it (the same person coming back does not).
+            ShapeWalker.stopIfNotFor(tokens.subject)
             signedInAs = tokens.username ?? tokens.subject
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true

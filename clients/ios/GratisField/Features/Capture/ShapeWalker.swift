@@ -39,6 +39,8 @@ final class ShapeWalker: ObservableObject {
     private var release: (() -> Void)?
     /// Told when a walk starts, so the form can write its draft before anything else happens.
     private let onStarted: (String) -> Void
+    /// The signed-in person the walk belongs to (nil when unknown). Someone else signing in ends it.
+    let owner: String?
     private var watch: Task<Void, Never>?
     private let requiredAccuracyM: () async -> Double?
     private let policy: () -> StreamPolicy
@@ -53,6 +55,15 @@ final class ShapeWalker: ObservableObject {
 
     private struct WeakWalker { weak var walker: ShapeWalker? }
 
+    /// Ends the walks that do not belong to `subject`, the person who just signed in. A session that ends by itself does
+    /// not end a walk (the person may be mid-walk); someone else signing in does.
+    static func stopIfNotFor(_ subject: String?) {
+        all.removeAll { $0.walker == nil }
+        for entry in all {
+            if let walker = entry.walker, let owner = walker.owner, owner != subject { walker.stop() }
+        }
+    }
+
     /// Ends every walk now. Signing out calls it: nothing more is recorded for the person who left, even with the phone locked.
     static func stopAll() {
         all.removeAll { $0.walker == nil }
@@ -60,7 +71,7 @@ final class ShapeWalker: ObservableObject {
     }
 
     init(source: FixSource, startKeepAlive: @escaping () -> Bool, stopKeepAlive: @escaping () -> Void,
-         acquire: @escaping () -> () -> Void = { {} }, onStarted: @escaping (String) -> Void = { _ in },
+         acquire: @escaping () -> () -> Void = { {} }, onStarted: @escaping (String) -> Void = { _ in }, owner: String? = nil,
          requiredAccuracyM: @escaping () async -> Double?, policy: @escaping () -> StreamPolicy = { StreamPolicy() },
          onPoints: @escaping (String, [LatLon]) -> Void) {
         self.source = source
@@ -68,6 +79,7 @@ final class ShapeWalker: ObservableObject {
         self.stopKeepAlive = stopKeepAlive
         self.acquire = acquire
         self.onStarted = onStarted
+        self.owner = owner
         self.requiredAccuracyM = requiredAccuracyM
         self.policy = policy
         self.onPoints = onPoints

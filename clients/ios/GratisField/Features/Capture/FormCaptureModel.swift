@@ -593,6 +593,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 return { hold.release(); fast.release() }
             },
             onStarted: { [weak self] _ in Task { await self?.persist() } },
+            owner: setup.scope.userId,
             requiredAccuracyM: { [weak self] in
                 guard let self else { return nil }
                 let collectionM = GpsRequirement.requiredM(dataJson: self.setup.collection.dataJson)

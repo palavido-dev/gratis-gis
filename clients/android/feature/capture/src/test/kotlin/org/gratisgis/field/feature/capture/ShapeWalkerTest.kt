@@ -129,4 +129,16 @@ class ShapeWalkerTest {
     assertEquals(listOf("path"), told)
     w.stop()
   }
+
+  @Test
+  fun someoneElseSigningInEndsTheWalkButTheSamePersonDoesNot() = runTest(UnconfinedTestDispatcher()) {
+    val w = ShapeWalker(this, location, Keep(), { null }, owner = "user-a") { _, pts -> got += pts }
+    step(0.0)
+    w.start("path", emptyList())
+    // The same person signing in again (a session that ran out) leaves it going.
+    ShapeWalker.stopIfNotFor("user-a")
+    assertTrue(w.state.value.running)
+    ShapeWalker.stopIfNotFor("user-b")
+    assertFalse(w.state.value.running)
+  }
 }

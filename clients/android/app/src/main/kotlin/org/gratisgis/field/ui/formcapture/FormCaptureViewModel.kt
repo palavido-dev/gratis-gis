@@ -144,6 +144,7 @@ class FormCaptureViewModel(
     keepAlive = walkKeepAlive(getApplication()),
     requiredAccuracyM = { runCatching { gpsRequiredM(app.engine.await()) }.getOrNull() },
     policy = { walkPolicy(app) },
+    owner = app.accountScope()?.userId,
     onStarted = { viewModelScope.launch { persist() } },
     onPoints = { key, points -> shapeDrafts.hold(key, points) },
   )

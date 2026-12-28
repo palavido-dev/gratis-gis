@@ -125,4 +125,16 @@ final class ShapeWalkerTests: XCTestCase {
         XCTAssertEqual(told, ["path"])
         walker.stop()
     }
+
+    func testSomeoneElseSigningInEndsTheWalkButTheSamePersonDoesNot() async {
+        let source = WalkSource()
+        let walker = ShapeWalker(source: source, startKeepAlive: { true }, stopKeepAlive: {}, owner: "user-a",
+                                 requiredAccuracyM: { nil }, onPoints: { _, _ in })
+        source.send(fix(33))
+        walker.start(key: "path", current: [])
+        ShapeWalker.stopIfNotFor("user-a")
+        XCTAssertTrue(walker.state.running, "a session that ran out and came back keeps its walk")
+        ShapeWalker.stopIfNotFor("user-b")
+        XCTAssertFalse(walker.state.running)
+    }
 }

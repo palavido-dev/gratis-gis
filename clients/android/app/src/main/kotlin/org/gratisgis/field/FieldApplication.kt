@@ -561,20 +561,21 @@ class FieldApplication : Application() {
     // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
     // the person signed out or the session was found dead.
     appScope.launch {
-      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect {
-        clearSessionCaches()
-        // Whatever ended the session (a sign-out, an expiry, a managed change), a walk stops with it.
-        org.gratisgis.field.feature.capture.ShapeWalker.stopAll()
-      }
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
     }
     // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
     // walking a line); someone else signing in does, and the track is saved under the person who made it.
     // The stop also runs inside the sign-in itself, before the new tokens are stored, so no position of the new person
     // lands in the old track in between.
-    auth.beforeSignIn = { subject -> runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) } }
+    // A walk of a path or area follows the same rule: an expired session lets it go on, someone else signing in ends it.
+    auth.beforeSignIn = { subject ->
+      runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+      runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
+    }
     appScope.launch {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
         runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+        runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
       }
     }
     // Look for work filed under another address each time someone is signed in and the phone is online (so a look that
