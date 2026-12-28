@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**462 sites** in 93 files. The guard counts the same 462.
+**463 sites** in 93 files. The guard counts the same 463.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 378 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 380 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
