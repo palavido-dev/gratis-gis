@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { SourceRef } from '@gratis-gis/engine';
 
 /** Build the SourceRef that stamps a write batch's syncVersion onto
@@ -135,4 +135,21 @@ export function accessFingerprint(scope: {
     scope.parentIds === undefined ? '' : parentClipFingerprint(scope.parentIds),
   ];
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * The code a read refusal carries: `layer_not_readable` on a 403 (this person may no longer read the layer) and
+ * `layer_not_found` on a 404 (it is gone). Other errors, and refusals that already carry a code, pass as they were.
+ */
+export function tagLayerRefusal(e: unknown): unknown {
+  if (e instanceof ForbiddenException || e instanceof NotFoundException) {
+    const r = e.getResponse();
+    const body = typeof r === 'string' ? { message: r } : (r as Record<string, unknown>);
+    if (typeof body.code === 'string') return e;
+    const code = e instanceof ForbiddenException ? 'layer_not_readable' : 'layer_not_found';
+    return e instanceof ForbiddenException
+      ? new ForbiddenException({ ...body, code })
+      : new NotFoundException({ ...body, code });
+  }
+  return e;
 }

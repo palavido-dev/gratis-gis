@@ -110,6 +110,7 @@ Phones
 - Fixed: the web field app's collection list read only the first 500 collections the portal sent by default. It now reads them all.
 - Added, Android and iOS: a form with a required question the phone cannot answer now says so as soon as it opens, naming the question, instead of failing at Submit. When a question the phone cannot answer is optional, the confirmation after Submit names it as left blank. Submit is still refused for a required one.
 - Fixed, Android: the form for a collection without a map showed two Back controls, one above the other. It has one.
+- Fixed: a download or sync of a collection's own layers reads a layer again in full when what you may see of it has changed (an area narrowed, own records only), so records that left your reach no longer stay on the phone or in the browser. A layer you may no longer read is removed at the next sync, and records not yet sent stay in the Outbox.
 
 ## [2.6.1] - 2026-12-24
 
