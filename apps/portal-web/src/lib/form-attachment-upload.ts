@@ -63,6 +63,18 @@ export function isRetryableUploadError(err: unknown): boolean {
   return true;
 }
 
+/**
+ * What a failed upload means for a queued response: the reason to show
+ * when storage refused the file for good (too large, a type it will
+ * not take), or null when it may work later. A refused file puts the
+ * response in the outbox as needing attention, with this reason; it is
+ * never dropped and never retried for ever.
+ */
+export function permanentUploadRefusal(err: unknown): string | null {
+  if (isRetryableUploadError(err)) return null;
+  return `A file was refused: ${err instanceof Error ? err.message : 'not accepted'}`;
+}
+
 export interface UploadedAttachment {
   /** Original filename or a synthesized one for camera captures. */
   name: string;
