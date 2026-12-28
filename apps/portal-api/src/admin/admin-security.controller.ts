@@ -700,8 +700,12 @@ export class AdminSecurityController {
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
+    const newAlias = assertAlias(dto.alias);
+    // Before the method exists: a record left from a method that used this name must not
+    // let an older sign-in count for the new one. If this fails nothing is created.
+    await this.signIns?.markChanged(user.orgId, newAlias);
     await this.keycloak.createOidcProvider({
-      alias: assertAlias(dto.alias),
+      alias: newAlias,
       displayName: dto.displayName.trim(),
       clientId: dto.clientId.trim(),
       clientSecret: dto.clientSecret,
@@ -774,6 +778,15 @@ export class AdminSecurityController {
         throw new BadRequestException('Enter a domain such as example.org.');
       }
     }
+    // Before the save: it covers a save that fails part way, and a sign-in that still uses
+    // the old settings while the save runs. If this fails the edit is refused. After the
+    // save it is marked again, so a sign-in during the save cannot count either.
+    const mayChangeIdentity =
+      dto.clientId !== undefined ||
+      dto.clientSecret !== undefined ||
+      dto.authorizationUrl !== undefined ||
+      dto.tokenUrl !== undefined;
+    if (mayChangeIdentity) await this.signIns?.markChanged(user.orgId, target);
     const { identityChanged } = await this.keycloak.updateOidcProvider(target, {
       ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() } : {}),
       ...(dto.clientId !== undefined ? { clientId: dto.clientId.trim() } : {}),

@@ -162,6 +162,28 @@ d('provider_sign_ins on organization, as the system login', () => {
     expect((await stored()).entra).toEqual({ changedAt: T3.toISOString() });
   });
 
+  it('a method removed and created again under the same name starts untested, even for an old session', async () => {
+    await svc.markChanged(ORG, 'entra', T1);
+    await svc.noteAccepted(ORG, 'entra', secs(T2));
+    await fresh().forget(ORG, 'entra');
+    // The new method is marked changed before it is created.
+    await fresh().markChanged(ORG, 'entra', T3);
+    // The old session keeps being accepted with its old sign-in time.
+    await fresh().noteAccepted(ORG, 'entra', secs(T2));
+    const rec = (await stored()).entra!;
+    expect(acceptedSinceChange(rec.acceptedAt, rec.changedAt)).toBe(false);
+  });
+
+  it('a late note from an old session between the removal and the new method never counts', async () => {
+    await svc.markChanged(ORG, 'entra', T1);
+    await fresh().forget(ORG, 'entra');
+    await fresh().noteAccepted(ORG, 'entra', secs(T2));
+    await fresh().markChanged(ORG, 'entra', T3);
+    const rec = (await stored()).entra!;
+    expect(rec.changedAt).toBe(T3.toISOString());
+    expect(acceptedSinceChange(rec.acceptedAt, rec.changedAt)).toBe(false);
+  });
+
   it('forgetting a method that is not recorded changes nothing', async () => {
     await fresh().forget(ORG, 'nothing');
     expect(await stored()).toEqual({});
