@@ -3402,15 +3402,26 @@ function RankingInput({
   const rankedSet = new Set(ranked);
   const unranked = q.choices.filter((c) => !rankedSet.has(c.value));
 
+  // Said to screen readers after a change, since nothing else tells them where an item went.
+  const [said, setSaid] = useState('');
+
   function rank(value: string) {
     if (rankedSet.has(value)) return;
     const max = q.maxRanked ?? q.choices.length;
     if (ranked.length >= max) return;
     onChange([...ranked, value]);
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(value), position: ranked.length + 1, total: ranked.length + 1 }));
   }
 
   function unrank(value: string) {
     onChange(ranked.filter((v) => v !== value));
+  }
+
+  function move(from: number, to: number) {
+    const next = moveRankedItem(ranked, from, to);
+    onChange(next);
+    const v = ranked[from]!;
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(v), position: next.indexOf(v) + 1, total: next.length }));
   }
 
   function onDragStart(e: React.DragEvent<HTMLLIElement>, idx: number) {
@@ -3441,6 +3452,9 @@ function RankingInput({
 
   return (
     <div className="space-y-2">
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
       <div className="rounded-md border border-border bg-surface-1 p-2">
         <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-muted">
           {t('formRuntime.ranked')}
@@ -3482,18 +3496,18 @@ function RankingInput({
                     <button
                       type="button"
                       disabled={i === 0}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i - 1))}
+                      onClick={() => move(i, i - 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankUpAria')}
+                      aria-label={t('formRuntime.rankUpAria', { label: labelFor(v) })}
                     >
                       <ChevronUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       disabled={i === ranked.length - 1}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i + 1))}
+                      onClick={() => move(i, i + 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankDownAria')}
+                      aria-label={t('formRuntime.rankDownAria', { label: labelFor(v) })}
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
@@ -3504,7 +3518,7 @@ function RankingInput({
                     type="button"
                     onClick={() => unrank(v)}
                     className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
-                    aria-label={t('formRuntime.removeFromRankingAria')}
+                    aria-label={t('formRuntime.removeFromRankingAria', { label: labelFor(v) })}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -3526,6 +3540,7 @@ function RankingInput({
                 key={c.value}
                 disabled={readOnly}
                 onClick={() => rank(c.value)}
+                aria-label={t('formRuntime.rankAddAria', { label: c.label })}
                 className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs hover:bg-surface-2"
               >
                 <Plus className="h-3 w-3 text-muted" />
