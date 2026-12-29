@@ -1305,13 +1305,15 @@ jobs:
     needs: [changes, android-emulator-shard]
     # Skipped (as before) when nothing under Android changed; otherwise it runs even after a failed or cancelled
     # shard, so the required check can never pass by being skipped.
-    if: always() && needs.changes.outputs.android == 'true'
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android == 'true')
     steps:
       - name: Both shards must have passed
         env:
+          CHANGES: ${{ needs.changes.result }}
           SHARDS: ${{ needs.android-emulator-shard.result }}
         run: |
-          echo "Shard jobs: $SHARDS"
+          echo "Change detection: $CHANGES, shard jobs: $SHARDS"
+          [ "$CHANGES" = success ] || { echo "::error::Change detection did not succeed ($CHANGES), so it is unknown whether the emulator tests had to run."; exit 1; }
           [ "$SHARDS" = success ] || { echo "::error::A shard did not pass ($SHARDS), so the emulator tests did not pass."; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1334,9 +1336,11 @@ jobs:
                   try:
                       root = ET.parse(f).getroot()
                   except ET.ParseError:
+                      print(f"::warning::Could not read {f}")
                       continue
+                  module = f.split(f"android-emulator-test-reports-{shard}/", 1)[1].split("/androidTest-results/")[0]
                   for case in root.iter("testcase"):
-                      ran.setdefault((f.split("/androidTest-results/")[0], case.get("classname"), case.get("name")), set()).add(shard)
+                      ran.setdefault((module, case.get("classname"), case.get("name")), set()).add(shard)
           both = [k for k, v in ran.items() if len(v) > 1]
           per = [sum(1 for v in ran.values() if s in v) for s in (0, 1)]
           # What the runner would list without sharding: every @Test in the androidTest sources.
