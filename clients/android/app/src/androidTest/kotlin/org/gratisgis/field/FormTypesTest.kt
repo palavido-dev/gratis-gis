@@ -107,6 +107,8 @@ class FormTypesTest {
     }
   }
 
+  private var scenario: ActivityScenario<MainActivity>? = null
+  private var location: ManualLocationSource? = null
   private val flow by lazy { FieldFlow(compose) }
   private val app get() = flow.app
   private val json = Json { ignoreUnknownKeys = true }
