@@ -133,7 +133,8 @@ internal static class MoveCheckReader
                 Fields = fieldFacts,
                 Domains = domainFacts,
                 HasGeometry = def.GetShapeType() != GeometryType.Unknown,
-                IsPoints = def.GetShapeType() is GeometryType.Point or GeometryType.Multipoint,
+                // Single points only. A multipoint holds a Z and M for each vertex, which one field per feature cannot keep, so it takes the plain Z and M path.
+                IsPoints = def.GetShapeType() == GeometryType.Point,
                 HasZ = def.HasZ(),
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
