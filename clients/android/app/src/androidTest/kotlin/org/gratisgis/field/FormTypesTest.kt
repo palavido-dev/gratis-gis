@@ -56,35 +56,57 @@ class FormTypesTest {
   @get:Rule
   val compose = fieldEmptyComposeRule()
 
-  // Probe only: when a test fails, say whether Compose ever goes idle and what is on screen.
+  // Probe only: while a test runs, take a look at the screen after 4, 12 and 40 seconds (the form is gone by the time
+  // a failure is reported), and put what was seen in the failure message.
+  private val probeShots = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+  private fun probeSnap(label: String): String {
+    val sb = StringBuilder("--- screen at $label\n")
+    val t = Thread {
+      try {
+        val nodes = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes()
+        for (n in nodes) {
+          val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+          val b = n.boundsInRoot
+          sb.append("  $tag [${b.left.toInt()},${b.top.toInt()} ${b.right.toInt()},${b.bottom.toInt()}]\n")
+        }
+      } catch (x: Throwable) { sb.append("no tree: ${x.message?.take(80)}\n") }
+    }
+    t.isDaemon = true
+    t.start(); t.join(6_000)
+    if (t.isAlive) sb.append("TREE READ BLOCKED\n")
+    return sb.toString()
+  }
+
   @get:Rule(order = 1)
   val dumpOnFailure = object : org.junit.rules.TestWatcher() {
+    private var watch: Thread? = null
+
+    override fun starting(d: org.junit.runner.Description?) {
+      probeShots.clear()
+      val w = Thread {
+        try {
+          var last = 0L
+          for (at in longArrayOf(4_000, 12_000, 40_000)) {
+            Thread.sleep(at - last); last = at
+            probeShots.add(probeSnap("${at / 1000} s"))
+          }
+        } catch (_: InterruptedException) {}
+      }
+      w.isDaemon = true
+      w.start()
+      watch = w
+    }
+
+    override fun finished(d: org.junit.runner.Description?) { watch?.interrupt() }
+
     override fun failed(e: Throwable?, d: org.junit.runner.Description?) {
       val out = StringBuilder("PROBE ${d?.methodName}: ${e?.javaClass?.simpleName}: ${e?.message?.take(200)}\n")
-      val idle = java.util.concurrent.atomic.AtomicBoolean(false)
-      val t1 = Thread {
-        try { compose.waitForIdle(); idle.set(true) } catch (x: Throwable) { out.append("waitForIdle threw $x\n") }
-      }
-      t1.start(); t1.join(15_000)
-      out.append("COMPOSE IDLE REACHED: ${idle.get()}\n")
-      val t2 = Thread {
-        try {
-          val nodes = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes()
-          for (n in nodes) {
-            val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
-            val b = n.boundsInRoot
-            out.append("  $tag [${b.left.toInt()},${b.top.toInt()} ${b.right.toInt()},${b.bottom.toInt()}]\n")
-          }
-        } catch (x: Throwable) { out.append("tree failed $x\n") }
-      }
-      t2.start(); t2.join(20_000)
-      if (t2.isAlive) out.append("TREE READ STILL BLOCKED\n")
-      throw AssertionError(out.toString().take(9000))
+      synchronized(probeShots) { probeShots.forEach { out.append(it) } }
+      throw AssertionError(out.toString().take(16000))
     }
   }
 
-  private var scenario: ActivityScenario<MainActivity>? = null
-  private var location: ManualLocationSource? = null
   private val flow by lazy { FieldFlow(compose) }
   private val app get() = flow.app
   private val json = Json { ignoreUnknownKeys = true }
