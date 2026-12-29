@@ -186,3 +186,39 @@ describe('HttpProviderCheckGateway.releaseProvider', () => {
     expect(puts[0]).toMatchObject({ storeToken: false, addReadTokenRoleOnCreate: false, config: { defaultScope: 'openid offline_access' } });
   });
 });
+
+describe('HttpProviderCheckGateway.endSessionsBefore', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('ends only the sessions older than the cut, online and offline, and leaves the newer ones', async () => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'x';
+    const deleted: string[] = [];
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown, init?: { method?: string }) => {
+      const url = String(input);
+      if (url.endsWith('/protocol/openid-connect/token')) return json({ access_token: 't' });
+      if (init?.method === 'DELETE') {
+        deleted.push(url.replace(/^.*\/sessions\//, ''));
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/users/u1/sessions')) return json([{ id: 'on-old', start: 1000 }, { id: 'on-new', start: 9000 }]);
+      if (url.endsWith('/users/u1/consents')) return json([{ clientId: 'field-app' }]);
+      if (url.includes('/clients?clientId=field-app')) return json([{ id: 'uuid-1', clientId: 'field-app' }]);
+      if (url.endsWith('/users/u1/offline-sessions/uuid-1')) return json([{ id: 'off-old', start: 2000 }, { id: 'off-new', start: 9500 }]);
+      return json({}, 404);
+    }) as never);
+    await new HttpProviderCheckGateway().endSessionsBefore('u1', 5000);
+    expect(deleted.sort()).toEqual(['off-old?isOffline=true', 'on-old']);
+  });
+
+  it('reports a failure after trying everything', async () => {
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    jest.spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/protocol/openid-connect/token')) return json({ access_token: 't' });
+      return json({}, 403);
+    }) as never);
+    await expect(new HttpProviderCheckGateway().endSessionsBefore('u1', 5000)).rejects.toThrow(/Could not end every older session/);
+  });
+});

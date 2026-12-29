@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   classifyRefresh,
   describeAnswer,
+  HELD_STATE,
   groupsFromIdToken,
   type ProviderGroups,
   type ProviderVerdict,
@@ -36,11 +37,15 @@ export interface StoredToken {
   lastState: string;
   /** A short summary of the last answer that was not a plain yes (see `describeAnswer`), or null. */
   lastAnswer?: string | null;
+  /** The provider sign-in (its auth_time) the token was taken for; null when that was not known. */
+  capturedSignInAt?: Date | null;
+  /** Sessions that began before this time were ended (the provider revoked them); null when none were. */
+  sessionsCutBefore?: Date | null;
 }
 
 export interface ProviderCheckStore {
   getToken(userId: string): Promise<StoredToken | null>;
-  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void>;
+  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void>;
   /** Replace the stored token after the provider rotated it, only if it is still the one that was redeemed. */
   rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void>;
   /**
@@ -56,6 +61,8 @@ export interface ProviderCheckStore {
     expectedCiphertext: string | null,
     answer?: string | null,
   ): Promise<void>;
+  /** Note that sessions that began before this time were ended, so an access token from one is refused. */
+  markSessionsCut(userId: string, before: Date): Promise<void>;
   /** A row with no token, so the person's clock has a start. Does nothing when a row exists. */
   ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
   /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
@@ -97,6 +104,8 @@ export interface ProviderCheckGateway {
   fetchStoredToken(alias: string, bearer: string): Promise<{ refreshToken: string } | null>;
   /** End the person's sessions in Keycloak so they must sign in again. The account stays on. */
   endSessions(keycloakUserId: string): Promise<void>;
+  /** End only the sessions that began before this time (milliseconds), online and offline. The account stays on. */
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void>;
   /** Let Keycloak store the provider's tokens for a sign-in method and let people read their own. */
   prepareProvider(alias: string): Promise<void>;
   releaseProvider(alias: string): Promise<void>;
@@ -153,11 +162,11 @@ export class ProviderCheckService {
    * Returns false when Keycloak has none (the person needs the read-token role,
    * or signed in before stored tokens were turned on).
    */
-  async capture(input: { userId: string; orgId: string; alias: string; bearer: string }): Promise<boolean> {
+  async capture(input: { userId: string; orgId: string; alias: string; bearer: string; signInAt?: Date | null }): Promise<boolean> {
     const found = await this.gateway.fetchStoredToken(input.alias, input.bearer);
     if (found === null || found.refreshToken === '') return false;
     const enc = encryptCredential(found.refreshToken, tokenAad(input.userId, input.alias));
-    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc });
+    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc, capturedSignInAt: input.signInAt ?? null });
     return true;
   }
 
@@ -195,11 +204,19 @@ export class ProviderCheckService {
 
   /** Hold an answer that asked for a new sign-in (the sessions stay, the provider is asked again only every 15 minutes), with a note for the card. */
   markUnclear(userId: string, expectedCiphertext: string | null, note: string): Promise<void> {
-    return this.store.recordResult(userId, 'held', this.now(), false, expectedCiphertext, note);
+    return this.store.recordResult(userId, HELD_STATE, this.now(), false, expectedCiphertext, note);
   }
 
   endSessions(keycloakUserId: string): Promise<void> {
     return this.gateway.endSessions(keycloakUserId);
+  }
+
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void> {
+    return this.gateway.endSessionsBefore(keycloakUserId, beforeMs);
+  }
+
+  markSessionsCut(userId: string, before: Date): Promise<void> {
+    return this.store.markSessionsCut(userId, before);
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -373,10 +390,10 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     return this.prisma.providerToken.findFirst({ where: { userId } });
   }
 
-  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
+  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId: rec.userId },
-      create: { ...rec },
+      create: { ...rec, capturedSignInAt: rec.capturedSignInAt ?? null },
       update: {
         orgId: rec.orgId,
         alias: rec.alias,
@@ -385,6 +402,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         // A newly captured token has not been asked about yet, so the next request checks it first.
         lastOkAt: null,
         lastState: 'new',
+        capturedSignInAt: rec.capturedSignInAt ?? null,
       },
     });
   }
@@ -411,6 +429,10 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         ...(ok ? { lastOkAt: at, lastAnswer: null } : answer !== undefined ? { lastAnswer: answer } : {}),
       },
     });
+  }
+
+  async markSessionsCut(userId: string, before: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId }, data: { sessionsCutBefore: before } });
   }
 
   async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
@@ -447,6 +469,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         lastState: 'none',
         createdAt: at,
         checkingUntil: null,
+        sessionsCutBefore: null,
       },
     });
   }
