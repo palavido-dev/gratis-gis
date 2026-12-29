@@ -7,6 +7,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 
+## [2.7.2] - 2026-12-29
+
+Patch release. Fixes the web page of a data collection, which did not open in 2.7.0 and 2.7.1. Nothing else in 2.7.1 changes.
+
+- Fixed: the web page of a data collection opens again. In 2.7.0 and 2.7.1 it failed with an error. A check in CI now keeps a page from calling code that only runs in the browser.
+
 ## [2.7.1] - 2026-12-29
 
 Patch release. Fixes for forms, map books and prints, rebuilding an Azure install, and a few access checks. Nothing else in 2.7.0 changes.

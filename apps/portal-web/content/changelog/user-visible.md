@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.7.2] - 2026-12-29
+
+## 2026-12-29 - Data collection pages open again
+The web page of a data collection failed to open in 2.7.0 and 2.7.1. It opens again. Updating is recommended.
+
 ## [2.7.1] - 2026-12-29
 
 ## 2026-12-29 - Map books and prints say which layers they leave off
