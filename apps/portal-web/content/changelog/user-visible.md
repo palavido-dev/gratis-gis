@@ -24,7 +24,7 @@ new release banner when cutting a version tag.
 ## [2.7.1] - 2026-12-29
 
 ## 2026-12-29 - Map books and prints say which layers they leave off
-A map book or a print now tells you which layers it leaves off because the map only shows them at certain zoom levels. New forms start with their item's title, and the Organization settings page no longer shows an error. A few access checks were tightened. Upgrade recommended.
+A map book or a print now tells you which layers it leaves off because the map only shows them at certain zoom levels. New forms start with their item's title, and the Organization settings page no longer shows an error. Tightened a few access checks. Updating is recommended.
 
 ## [2.7.0] - 2026-12-28
 
