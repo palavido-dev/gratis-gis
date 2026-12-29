@@ -5031,6 +5031,7 @@ export const en = {
     groupTab: 'Group',
     userTab: 'User',
     editorItemAccess: 'Editor item access',
+    collectionItemAccess: 'Collection map access',
     checkingDependencyAccess: 'Checking dependency access...',
     permission: {
       view: 'View',
