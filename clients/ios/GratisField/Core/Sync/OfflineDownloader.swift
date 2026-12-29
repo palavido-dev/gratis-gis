@@ -11,6 +11,9 @@ protocol DownloadAPI: AnyObject, RuleListAPI {
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
     func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead
     func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
+    /// The head and the change pages that also carry the access fingerprint (for a layer read by the person's own access).
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
     func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
     func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
                                 onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
@@ -24,6 +27,13 @@ protocol DownloadAPI: AnyObject, RuleListAPI {
 }
 
 extension DownloadAPI {
+    /// A source with no fingerprint to give (test doubles do not need to answer): the layer then reads as having none.
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        try await layerHeadVersion(dataLayerId: dataLayerId, layerKey: layerKey)
+    }
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        try await layerDelta(dataLayerId: dataLayerId, layerKey: layerKey, since: since, limit: limit, after: after, bbox: bbox)
+    }
     /// A source with no rule lists to give (test doubles do not need to answer).
     func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer { RuleListsAnswer(lists: [:], timeZone: nil) }
 
@@ -93,6 +103,9 @@ final class OfflineDownloader {
     /// path changes when the app is updated.
     private let supportDir: URL
     private let clock: () -> Date
+    /// Set by a delta of one of the collection's own layers that found the server's access fingerprint different from the
+    /// stored one; the caller reads and clears it (see `accessCheck`). Downloads run one at a time.
+    private var deltaNeedsCheck = false
     /// Keeps the pictures the collection's forms show; nil where the host has none. Never fails a download.
     private let pictures: PictureKeeper?
 
@@ -143,6 +156,7 @@ final class OfflineDownloader {
             // Another account's copy: its rows were read with that account's access. Start from nothing.
             try await db.deleteFeatures(collectionId: collection.id)
             try await db.deleteLayers(collectionId: collection.id)
+            try await db.deleteForms(withPrefix: AccessCheck.prefix(collection.id))
         }
         let own = stored.map(scope.ownsCollection) ?? false
         var priorLayers: [LayerRecord] = []
@@ -196,19 +210,29 @@ final class OfflineDownloader {
                 // the areas would show none of its records).
                 let want = DownloadRules.wantBox(hasGeometry: layer.geometryType != nil, featureCount: count, have: have, envelope: envelope, clip: clipBox)
                 var pulled: (LayerRecord, Int)
+                var checkPending = false
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
-                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have)
+                        deltaNeedsCheck = false
+                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have, access: true, ownLayer: true)
+                        if deltaNeedsCheck {
+                            // Read under another access than the server's now: after the updates, the layer is read whole once
+                            // more and what that read does not return goes (resumable, and only when complete).
+                            checkPending = true
+                            pulled.0 = try await accessCheck(collectionId: collection.id, layer: pulled.0, bbox: have, runStamp: runStamp)
+                        }
                     } catch {
                         // A corrupt or unknown cursor, or an older server: fall back to a full pull once and
                         // re-seed. A transient failure is not one of those and stays a shortfall.
                         try Task.checkCancellation()
                         guard DownloadRules.shouldFallbackToFull(error) else { throw error }
-                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want, access: true)
                     }
                 } else {
-                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want, access: true)
                 }
+                // No check pending (a full read just seeded it, or the access is unchanged): an old unfinished one is stale.
+                if !checkPending { try? await AccessCheck.clear(db: db, collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
                 let (updated, written) = pulled
                 layersAfter[index] = updated
                 if updated.syncBboxJson != nil {
@@ -221,7 +245,21 @@ final class OfflineDownloader {
                 report { $0.features = featureCount }
             } catch {
                 try Task.checkCancellation()
-                shortfall("\(layer.label): \(AppModel.describe(error))")
+                if DownloadRules.noLongerReadable(error) {
+                    // Not allowed, or gone: the rows were read under access the person no longer has, so they go.
+                    // Records not yet sent stay in the Outbox and say why they cannot be sent.
+                    try await db.deleteFeatures(collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                    try? await AccessCheck.clear(db: db, collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                    var cleared = layer
+                    cleared.syncVersion = nil
+                    cleared.syncBboxJson = nil
+                    cleared.syncClipFingerprint = nil
+                    try await db.upsert(cleared)
+                    layersAfter[index] = cleared
+                    shortfall("\(layer.label): no longer available to you, so its records were removed from this phone")
+                } else {
+                    shortfall("\(layer.label): \(AppModel.describe(error))")
+                }
             }
         }
 
@@ -464,7 +502,8 @@ final class OfflineDownloader {
     /// transaction). Each truncated page names its last row in `nextSince` / `nextAfter`; the engine's
     /// `sync.deltaNext` decides the next request, so a write batch larger than a page arrives whole. Stopping
     /// early stores the last version applied completely, never a cursor past rows not yet applied.
-    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?, access: Bool = false,
+                                ownLayer: Bool = false) async throws -> (LayerRecord, Int) {
         var since = sinceStart
         var after: String?
         var applied = 0
@@ -474,12 +513,24 @@ final class OfflineDownloader {
             return n
         }
         for _ in 0..<100 {
-            let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
-                                                limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            let body = access
+                ? try await api.layerDeltaWithAccess(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                                     limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+                : try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                           limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
             // A table under an area-limited share: parents entering or leaving the area (or an edited share
             // area) change no row of it, so a delta cannot show them. The server says which parents are
             // visible; when that is not what this copy was pulled for, pull the table whole.
-            if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
+            if access {
+                // A layer read by the person's own access: a missing or different fingerprint means rows may have left their reach.
+                // One of the collection's own layers on a server that sends no access fingerprint: judged by the clip one, as before.
+                let stalled = ownLayer && body.accessFingerprint == nil
+                    ? DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint)
+                    : DownloadRules.accessChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.accessFingerprint)
+                // The changes themselves are valid under the access the person has now, so they are applied as usual: a crew on
+                // a weak signal keeps getting its colleagues' edits while the layer's check (a whole read) is still to do.
+                if stalled { if ownLayer { deltaNeedsCheck = true } else { throw DeltaStalled() } }
+            } else if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
             try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
@@ -513,14 +564,78 @@ final class OfflineDownloader {
         return (updated, applied)
     }
 
+    /// The check of a layer whose rows were read under another access than the server's now. A delta only reports rows that
+    /// changed, so a row that left the person's reach is never reported; reading the layer whole is the only way to know.
+    /// The server's fingerprint is taken BEFORE the read (never after: a change during the read must show next time). The read
+    /// keeps where it got to (see `AccessCheck`), so a cut-off connection resumes at the next page, and rows are removed only
+    /// once every page has arrived. Nothing here touches records not yet sent: those live in the queue. Returns the layer with
+    /// the fingerprint stored once the read is complete; unchanged when the server gives none.
+    private func accessCheck(collectionId: String, layer: LayerRecord, bbox: Box?, runStamp: String) async throws -> LayerRecord {
+        var state = await AccessCheck.load(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        if state == nil {
+            let head = try await seedCursor(layer, access: true)
+            guard let head, let fingerprint = head.accessFingerprint else { return layer }
+            let fresh = AccessCheck(fingerprint: fingerprint, stamp: DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp),
+                                    cursor: nil, at: nil, version: head.syncVersion)
+            try await AccessCheck.save(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, check: fresh, now: runStamp)
+            state = fresh
+        }
+        guard var check = state else { return layer }
+        var cursor = check.cursor
+        var at = check.at
+        var seen = Set<String>()
+        do {
+            while true {
+                let data = try await api.getLayerGeoJson(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, bbox: bbox,
+                                                         limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: collectionId)
+                guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+                    throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "layer features"))
+                }
+                let rows: [FeatureRecord] = (body["features"]?.arrayValue ?? []).map { f in
+                    let id = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue ?? DownloadRules.stableId(f)
+                    return FeatureRecord(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey,
+                                         globalId: id, featureJson: f.jsonString, cachedAt: check.stamp)
+                }
+                if !rows.isEmpty { try await db.insertFeatures(rows) }
+                if at == nil { at = body["asOf"]?.stringValue }
+                // A repeated cursor would loop forever; treat it as the end.
+                guard let next = body["nextCursor"]?.stringValue, seen.insert(next).inserted else { break }
+                cursor = next
+                check.cursor = cursor
+                check.at = at
+                try await AccessCheck.save(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, check: check, now: runStamp)
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            // A read the server will no longer continue (its snapshot is gone) starts again next time; anything else resumes.
+            let dead: Bool
+            switch error as? PortalError {
+            case .validation?: dead = true
+            case .notFound?: dead = !DownloadRules.noLongerReadable(error)
+            default: dead = false
+            }
+            if dead {
+                try? await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+            }
+            throw error
+        }
+        try await db.deleteStaleFeatures(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, stamp: check.stamp)
+        try await AccessCheck.clear(db: db, collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        var updated = layer
+        updated.syncClipFingerprint = check.fingerprint
+        // The cursor goes back to where the read started, so the next sync replays what changed since.
+        if let version = check.version { updated.syncVersion = min(layer.syncVersion ?? version, version) }
+        return updated
+    }
+
     /// Full replace plus seed. The head cursor is read FIRST: a write that commits during the
     /// download is then newer than the stored cursor and the next delta delivers it again.
     /// The GeoJSON is walked with keyset paging (`limit`, then `cursor` and `at` pinned to the
     /// first page's `asOf`). Each page is written as it arrives under a stamp of its own, and
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
-    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
-        let head = try await seedCursor(layer)
+    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?, access: Bool = false) async throws -> (LayerRecord, Int) {
+        let head = try await seedCursor(layer, access: access)
         let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
         var written = 0
@@ -549,15 +664,20 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = seeded
         updated.syncBboxJson = DownloadRules.encodeBox(bbox)
-        updated.syncClipFingerprint = head?.clipFingerprint
+        updated.syncClipFingerprint = access ? (head?.accessFingerprint ?? head?.clipFingerprint) : head?.clipFingerprint
         return (updated, written)
     }
 
     /// Nil when the endpoint is unavailable, so the next run pulls in full again.
-    private func seedCursor(_ layer: LayerRecord) async throws -> LayerHead? {
-        do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
+    private func seedCursor(_ layer: LayerRecord, access: Bool = false) async throws -> LayerHead? {
+        do {
+            return access ? try await api.layerHeadWithAccess(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                          : try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        }
         catch {
             if Task.isCancelled { throw CancellationError() }
+            // The portal's own answer that the layer is no longer readable or gone is not "endpoint unavailable".
+            if DownloadRules.noLongerReadable(error) { throw error }
             return nil
         }
     }
@@ -575,7 +695,7 @@ final class OfflineDownloader {
         // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
         let mapData: JSONValue? = map?.data
         if map != nil && mapData == nil { return [] }
-        let bindings = collection.data?["formBindings"]
+        let collectionData = collection.data
         struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool; var fromTarget = false }
         var refs: [Ref] = []
         var refKeys = Set<String>()
@@ -635,7 +755,8 @@ final class OfflineDownloader {
                 schemaHash: try await schemaHash(fields),
                 editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
                 addable: (sub["editingEnabled"]?.boolValue != false || ownFormTable) && editable,
-                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
+                // The form this layer collects with: its own entry in the collection's layerForms, else the older binding by key.
+                boundFormItemId: LayerFormBinding.boundFormItemId(data: collectionData, dataLayerId: item.id, layerKey: subId),
                 syncVersion: nil, syncBboxJson: nil,
                 // Only an explicit false refuses attachments; a missing flag means on.
                 attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false)
@@ -684,12 +805,8 @@ final class OfflineDownloader {
             }
         }
         // What this account may do on each layer through the collection. An answer replaces what was kept; no answer leaves it.
+        // The layer rows keep the layer's own Add setting; this person's right is laid over it when the rows are read.
         if let access = await api.fieldAccess(collectionId: collection.id) {
-            out = out.map { layer in
-                var layer = layer
-                if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
-                return layer
-            }
             alongside.append(FormRecord(id: CollectionFieldAccess.key(collection.id, scope: scope), schemaJson: access.encoded,
                                         requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }

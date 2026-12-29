@@ -36,8 +36,7 @@ final class NetworkHost {
     init(client: @escaping () -> PortalClient?, scope: @escaping () async -> AccountScope?, directory: URL? = nil) {
         self.client = client
         self.scope = scope
-        self.root = directory ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory).appendingPathComponent("networks", isDirectory: true)
+        self.root = directory ?? FieldDatabase.dataFolder(named: "networks")
     }
 
     static func key(userId: String, portal: String) -> String {

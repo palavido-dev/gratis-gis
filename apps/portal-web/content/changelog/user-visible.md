@@ -21,6 +21,24 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.7.0] - 2026-12-28
+
+## 2026-12-28 - More question types on the phone
+With the next Android and iPhone app releases, forms can be answered with sketches, image hotspots, ranking, pictures, video, grids, consent, name and address questions. Path, area and route questions still wait for a later release.
+
+## 2026-12-28 - Sign-in settings in four steps
+Admin sign-in is rebuilt as four steps, with view, edit and remove for a saved method. Your own web address and embed sites moved to a new Addresses page, and every admin has an Organization settings page.
+
+## 2026-12-28 - Require your identity provider
+An install for one organization can require everyone to sign in through its identity provider, with a named emergency admin who can still use a password. Portal sign-in pages now appear in the person's language.
+
+## 2026-12-28 - Run on your own Azure
+A reference template and guides for running a self-hosted portal on Azure, with a database that lives outside the portal server, backups to Azure storage, and logs for security tools.
+
+## 2026-12-28 - Clearer data collection page
+The data collection page follows the order people use it and shows what crews can do on each layer. A new collection lends editing only on the map layers marked editable.
+
+
 ## 2026-12-24 - One main landmark in What's new
 
 Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
@@ -32,6 +50,16 @@ When a form has a required question the phone cannot answer yet, the Android and
 ## 2026-12-23 - Sliders and ratings in the phone apps
 
 The Android and iPhone field apps can now answer slider, rating, likert and 0 to 10 scale questions, so a question like "How much ground does it cover, in percent" no longer waits for a computer. A wrong portal address on the sign-in screen now gets a plain message instead of a technical error, and the Android form for a collection without a map has a single Back button.
+
+## [2.6.3] - 2026-12-27
+
+## 2026-12-27 - Collection map layers wait for the owner
+When someone who manages a data collection saves its settings, the map layers the owner approved stay as they were. A layer added to the collection's map since then stays closed to collectors until the owner saves the collection. Upgrade recommended.
+
+## [2.6.2] - 2026-12-24
+
+## 2026-12-24 - Photos from every form are accepted
+A photo, signature, audio clip or file that a form asks for, such as the photos on the Invasive Species Sighting form, is no longer refused when it reaches the portal after its record. Photos already stuck on a phone go through when you tap Retry once the portal is updated.
 
 ## [2.6.1] - 2026-12-24
 

@@ -167,6 +167,7 @@ class CollectionRemoval(
     blobs.removeFiles(removedFiles)
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     db.features().deleteForCollection(collectionId)
+    db.forms().deleteWithPrefix(org.gratisgis.field.core.database.AccessCheck.prefix(collectionId))
     val held = db.layers().forCollection(collectionId)
     val pickLists = org.gratisgis.field.feature.sync.PickListRefs.namedBy(db, collectionId)
     db.layers().deleteForCollection(collectionId)

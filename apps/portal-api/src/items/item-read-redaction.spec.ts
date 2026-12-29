@@ -223,3 +223,24 @@ describe('PublicController.item', () => {
     expect(out.data.drawings[0]).not.toHaveProperty('anonymousAuthorToken');
   });
 });
+
+describe('redactItemData: a form without a name of its own', () => {
+  const read = (data: unknown, itemTitle?: string) =>
+    redactItemData('form', data, { canEdit: false, itemTitle }) as { title?: string; questions?: unknown[] };
+
+  it('reads with the item title when the form has none or only the placeholder', () => {
+    expect(read({ questions: [] }, 'Culvert inspection').title).toBe('Culvert inspection');
+    expect(read({ title: 'Untitled form', questions: [] }, 'Culvert inspection').title).toBe('Culvert inspection');
+    expect(read({ title: 'Formulario sin título', questions: [] }, 'Culvert inspection').title).toBe('Culvert inspection');
+  });
+
+  it('keeps a title somebody wrote, and keeps the questions', () => {
+    const out = read({ title: 'Culvert check (v2)', questions: [1] }, 'Culvert inspection');
+    expect(out.title).toBe('Culvert check (v2)');
+    expect(out.questions).toEqual([1]);
+  });
+
+  it('leaves the placeholder when the item has no title', () => {
+    expect(read({ title: 'Untitled form', questions: [] }, '').title).toBe('Untitled form');
+  });
+});

@@ -213,6 +213,8 @@ class FieldApplication : Application() {
       KeystoreTokenStore(this),
       revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
       onRevoked = ::onAccountRevoked,
+      onEndSessionProblem = { android.util.Log.w("FieldApplication", "could not end the sign-in server session: $it") },
+      onProviderSignInEnded = { providerSignInEnded.value = true },
     )
     db = FieldDatabase.open(this)
     // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
@@ -727,6 +729,9 @@ class FieldApplication : Application() {
   fun endTrackRecording() {
     if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
+
+  /** Set when the portal said the person's provider sign-in ended and the phone signed them out; the sign-in screen says so once. */
+  val providerSignInEnded = kotlinx.coroutines.flow.MutableStateFlow(false)
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {

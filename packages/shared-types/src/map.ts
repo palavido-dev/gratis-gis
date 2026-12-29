@@ -1521,6 +1521,25 @@ export function effectiveLayerScale(
 }
 
 /**
+ * Whether a layer's own zoom range, or the range of a group above it, hides it at `zoom`.
+ * The same test the canvas, a print and a map book apply, so a page that leaves a layer
+ * out for its range can say so.
+ */
+export function layerHiddenAtZoom(layer: MapLayer, layers: MapLayer[], zoom: number): boolean {
+  const scale = effectiveLayerScale(layer, layers);
+  if (scale.minZoom != null && zoom < scale.minZoom) return true;
+  if (scale.maxZoom != null && zoom >= scale.maxZoom) return true;
+  return false;
+}
+
+/** Titles of the visible layers a map book or print at `zoom` leaves out for their zoom range. */
+export function layersHiddenAtZoom(layers: MapLayer[], zoom: number): string[] {
+  return layers
+    .filter((l) => l.visible && l.source.kind !== 'group' && layerHiddenAtZoom(l, layers, zoom))
+    .map((l) => l.title);
+}
+
+/**
  * Compute the depth of a group in the layer list (#71). A top-level
  * group has depth 1; a group whose groupId points at a top-level
  * group has depth 2; and so on. Non-group layers return 0. Used by

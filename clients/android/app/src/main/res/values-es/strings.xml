@@ -4,6 +4,7 @@
     <string name="signin_confirm_title">¿Iniciar sesión en este portal?</string>
     <string name="signin_confirm_body">Vas a iniciar sesión en %1$s. El inicio de sesión lo gestiona %2$s. Continúa solo si conoces ambas direcciones.</string>
     <string name="signin_confirm_api">Tus registros se envían a %1$s.</string>
+    <string name="signin_confirm_new_portal">Esta dirección viene de un enlace o un código QR, y este teléfono no ha iniciado sesión en ella antes. Continúe solo si conoce y confía en %1$s.</string>
     <string name="signin_https_only">El inicio de sesión necesita una dirección segura (https).</string>
     <string name="signin_bad_address">Eso no parece una dirección de portal. Prueba con algo como portal.example.org.</string>
     <string name="signin_host_unknown">No pudimos encontrar ese portal. Revisa que la dirección no tenga errores de escritura.</string>
@@ -420,6 +421,7 @@
     <string name="tap_recent_flagged">revisar GPS</string>
     <string name="tap_signed_out">Inicia sesión para capturar.</string>
     <string name="tap_layer_gone">La capa de %1$s no está en este teléfono.</string>
+    <string name="tap_no_add">No puedes añadir a esta capa.</string>
     <string name="tap_need_fix">Esperando una posición GPS. Inténtalo de nuevo en un momento.</string>
     <string name="tap_saved_coarse">Se guardó %1$s. La posición GPS tenía %2$d m, peor que los %3$d m exigidos, y queda marcada para revisión.</string>
     <string name="tap_saved_no_accuracy">Se guardó %1$s. La posición GPS no tenía lectura de precisión y queda marcada para revisión.</string>
@@ -515,6 +517,8 @@
     <string name="managed_voice_description">Limita la captura por voz en este teléfono. Solo puede ser más estricta que el ajuste del portal, nunca más laxa.</string>
     <string name="managed_track_logs_title">Permitir registro de recorridos</string>
     <string name="managed_track_logs_description">Si está desactivado, se detiene el nuevo registro de recorridos. Los ya grabados se conservan hasta que se envíen. Solo puede ser más estricto que el ajuste del portal.</string>
+    <string name="managed_gallery_title">Permitir copias en la galería</string>
+    <string name="managed_gallery_description">Si está desactivado, las fotos no se copian a la galería del teléfono y se oculta el interruptor. Las copias que ya están en la galería se conservan.</string>
     <string name="collection_tile_to_send">Por enviar</string>
     <string name="collection_tile_on_phone">En este teléfono</string>
     <string name="collection_tile_not_on_phone">Sin descargar</string>
@@ -558,4 +562,7 @@
     <string name="address_move_body">%1$d elementos sin enviar se hicieron en %2$s. Esta dirección, %3$s, conoce las mismas colecciones y le permite hacer lo mismo. Envíelos aquí solo si es el mismo portal.</string>
     <string name="address_move_send">Enviar aquí</string>
     <string name="address_move_keep">Dejarlo allí</string>
+    <string name="signin_end_pending">Aún no se pudo cerrar el inicio de sesión de la persona anterior. Revise la conexión e inténtelo de nuevo.</string>
+    <string name="signin_signed_out_close">Se cerró el inicio de sesión anterior del navegador. Cierre esa página y toque Iniciar sesión de nuevo.</string>
+    <string name="signin_provider_ended">Terminó su inicio de sesión con su organización. Inicie sesión de nuevo; su trabajo sin enviar se conserva.</string>
 </resources>

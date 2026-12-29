@@ -13,6 +13,8 @@ private final class StubAPI: DownloadAPI {
     /// Pages per "dataLayerId:layerKey"; each call to getLayerGeoJson serves the next.
     var pages: [String: [String]] = [:]
     var pageErrors: [String: Error] = [:]
+    /// The signal goes after the first page of a read.
+    var failSecondPage = false
     var head: Int64? = 7
     /// What the portal says this account may do; nil answers as an older portal would.
     var access: CollectionFieldAccess?
@@ -32,6 +34,7 @@ private final class StubAPI: DownloadAPI {
         let key = "\(dataLayerId):\(layerKey)"
         geoJsonCalls.append((cursor, at, bbox, dataCollectionId))
         if let e = pageErrors[key] { throw e }
+        if failSecondPage && cursor != nil { throw PortalError.server(status: 502, message: "cut off") }
         let n = served[key, default: 0]
         served[key] = n + 1
         let list = pages[key] ?? []
@@ -39,6 +42,20 @@ private final class StubAPI: DownloadAPI {
     }
 
     var headFingerprint: String?
+    /// What the portal says the access fingerprint is now; nil answers as an older portal would.
+    var accessFp: String?
+    var accessFpAtHead: String?
+
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        guard let head else { throw PortalError.server(status: 500, message: "no head") }
+        return LayerHead(syncVersion: head, clipFingerprint: headFingerprint, accessFingerprint: accessFpAtHead ?? accessFp)
+    }
+
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        var r = try await layerDelta(dataLayerId: dataLayerId, layerKey: layerKey, since: since, limit: limit, after: after, bbox: bbox)
+        r.accessFingerprint = accessFp
+        return r
+    }
 
     func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead {
         guard let head else { throw PortalError.server(status: 500, message: "no head") }
@@ -188,13 +205,33 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(row?.portal, "https://p/api")
     }
 
+    func testALayersOwnFormBindingWinsOverTheOlderBindingByKey() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.items["f2"] = item("f2", "form", #"{"requiredEngineVersion":3,"questions":[]}"#)
+        let own = item("c1", "data_collection", #"{"mapId":"m1","formBindings":{"pts":{"formItemId":"f1"}},"layerForms":{"dl1|pts":{"formItemId":"f2"}}}"#)
+        _ = try await downloader(api, db).download(own, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers[0].boundFormItemId, "f2", "the form lands on the layer it was bound to")
+    }
+
+    func testANullEntryForALayerMeansNoCustomFormEvenWithABindingByKey() async throws {
+        let db = try FieldDatabase()
+        let none = item("c1", "data_collection", #"{"mapId":"m1","formBindings":{"pts":{"formItemId":"f1"}},"layerForms":{"dl1|pts":{"formItemId":null}}}"#)
+        _ = try await downloader(makeAPI(), db).download(none, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertNil(layers[0].boundFormItemId)
+    }
+
     func testFieldAccessHidesAddWhereTheAccountCannotAddAndIsKept() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()
         api.access = CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl1", layerKey: "pts", canAdd: false, canEdit: true, canDelete: false, editRows: "all")])
         _ = try await downloader(api, db).download(collection, scope: scope) { _ in }
         let layers = try await db.layers(collectionId: "c1")
-        XCTAssertFalse(layers[0].addable, "no Collect where the account may not add")
+        XCTAssertTrue(layers[0].addable, "the row keeps the layer's own setting; this person's answer is laid over it when read")
+        let seen = await CollectionFieldAccess.lowerAdd(db: db, collectionId: "c1", scope: scope, layers: layers)
+        XCTAssertFalse(seen[0].addable, "no Collect where the account may not add")
         let kept = CollectionFieldAccess.decode(try await db.form(id: CollectionFieldAccess.key("c1", scope: scope)))
         XCTAssertEqual(kept?.entry(dataLayerId: "dl1", layerKey: "pts")?.canEdit, true, "kept for the details sheet")
     }
@@ -342,6 +379,183 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(failed.shortfalls.count, 1)
         let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
         XCTAssertEqual(features.count, 3, "what was cached stays")
+    }
+
+    // MARK: access changes on the collection's own layers
+
+    private func ids(_ db: FieldDatabase) async throws -> Set<String> {
+        Set(try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts").map(\.globalId))
+    }
+
+    func testAChangedAccessKeepsTheUpdatesComingThenReadsWholeAndRemovesWhatLeftReach() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        let first = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(first.first?.syncClipFingerprint, "A")
+
+        // The person's reach narrows: only g1 is still theirs. A colleague also added g9.
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","asOf":"T1","features":[\#(feature("g1")),\#(feature("g9"))]}"#]
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g9", "create", version: 9)])]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.deltaCalls.first?.since, 7, "the change-only updates still run first")
+        let kept = try await ids(db)
+        XCTAssertEqual(kept, ["g1", "g9"], "the colleague's edit arrived and what left reach is gone")
+        let after = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(after.first?.syncClipFingerprint, "B")
+
+        // Same access again: nothing is read whole.
+        api.restartPaging()
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(api.geoJsonCalls.isEmpty)
+    }
+
+    func testACutOffCheckResumesAndDeletesNothing() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [
+            #"{"type":"FeatureCollection","asOf":"T1","nextCursor":"p2","features":[\#(feature("g1"))]}"#,
+            #"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#,
+        ]
+        // The signal goes after the first page: the second page fails.
+        api.failSecondPage = true
+        let cut = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertFalse(cut.shortfalls.isEmpty)
+        let during = try await ids(db)
+        XCTAssertTrue(before.isSubset(of: during), "nothing is deleted by a read that did not finish")
+        let stillA = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(stillA.first?.syncClipFingerprint, "A", "the new fingerprint is stored only when the read is complete")
+
+        // Back online: the read goes on from the page it stopped at.
+        api.failSecondPage = false
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.geoJsonCalls.first?.cursor, "p2", "resumed at the saved page")
+        XCTAssertEqual(api.geoJsonCalls.first?.at, "T1")
+        let done = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(done.first?.syncClipFingerprint, "B")
+        let finalIds = try await ids(db)
+        XCTAssertEqual(finalIds, ["g1", "g2"])
+    }
+
+    func testACheckWhoseReadIsRefusedWithNoPortalCodeStartsOverNextTime() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [
+            #"{"type":"FeatureCollection","asOf":"T1","nextCursor":"p2","features":[\#(feature("g1"))]}"#,
+            #"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#,
+        ]
+        api.failSecondPage = true
+        _ = try await d.download(collection, scope: scope) { _ in }
+
+        // The snapshot is gone: a 404 with no portal code. The saved place is dropped and nothing is removed.
+        api.failSecondPage = false
+        api.pageErrors["dl1:pts"] = PortalError.notFound(message: "gone")
+        let refused = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertFalse(refused.shortfalls.isEmpty)
+        let kept = try await ids(db)
+        XCTAssertTrue(kept.contains("g1"), "a 404 with no layer code removes nothing")
+
+        api.pageErrors["dl1:pts"] = nil
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","asOf":"T2","features":[\#(feature("g1"))]}"#]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertNil(api.geoJsonCalls.first?.cursor, "read from the start, not from the dead page")
+    }
+
+    func testAPortalThatSendsNoAccessAnswerReadsNothingWholeAndRemovesNothing() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = nil
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+        XCTAssertFalse(before.isEmpty)
+
+        api.restartPaging()
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g9", "create", version: 9)])]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "no whole read without an access answer")
+        let after = try await ids(db)
+        XCTAssertTrue(before.isSubset(of: after))
+        XCTAssertTrue(after.contains("g9"))
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.first?.syncVersion, 9, "the cursor moved on")
+    }
+
+    func testACompletedCheckTakesTheCursorBackSoTheNextSyncReplaysWhatChangedMeanwhile() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.accessFp = "A"
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+
+        // The check starts with the portal at version 7 and is cut off after its first page.
+        api.accessFp = "B"
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","asOf":"T1","nextCursor":"p2","features":[\#(feature("g1"))]}"#]
+        api.failSecondPage = true
+        _ = try await d.download(collection, scope: scope) { _ in }
+
+        // Meanwhile the portal moves on to version 9. The check finishes from its older snapshot.
+        api.failSecondPage = false
+        api.head = 9
+        api.restartPaging()
+        api.pages["dl1:pts"] = [#"{"type":"FeatureCollection","features":[\#(feature("g2"))]}"#]
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g2", "delete", version: 8)])]
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.first?.syncVersion, 7, "the cursor is back where the check began")
+
+        // The next sync replays version 8: the row the old snapshot still showed is gone.
+        api.restartPaging()
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [change("g2", "delete", version: 8)])]
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let finalIds = try await ids(db)
+        XCTAssertFalse(finalIds.contains("g2"))
+    }
+
+    func testOnlyThePortalsOwnRefusalRemovesALayersRows() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+
+        // A proxy's own 403 page, a suspended organization and an older portal's bare 403 keep the rows.
+        for refusal in [PortalError.auth(status: 403, message: "Forbidden", code: nil),
+                        PortalError.auth(status: 403, message: "suspended", code: "org_suspended"),
+                        PortalError.notFound(message: "<html>")] {
+            api.restartPaging()
+            api.deltaError = refusal
+            _ = try await d.download(collection, scope: scope) { _ in }
+            let kept = try await ids(db)
+            XCTAssertEqual(kept, before)
+        }
+
+        api.restartPaging()
+        api.deltaError = PortalError.auth(status: 403, message: "No access.", code: "layer_not_readable")
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let gone = try await ids(db)
+        XCTAssertTrue(gone.isEmpty, "the portal says this layer is no longer yours to read")
     }
 
     func testReadyPackagesAreDownloadedOnceAndRefreshedWhenTheBuildChanges() async throws {
@@ -553,6 +767,9 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(DownloadRules.clipChanged(storedFingerprint: "abc123", serverFingerprint: nil))
         XCTAssertFalse(DownloadRules.clipChanged(storedFingerprint: nil, serverFingerprint: nil))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "")))
+        // The portal's own answer that the layer is gone or not readable: a whole read would only meet it again.
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "", code: "layer_not_found")))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 403, message: "", code: "layer_not_readable")))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.validation(status: 400, message: "")))
         XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 401, message: "", code: nil)))
         XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.rateLimit(status: 429, message: "", retryAfterSeconds: nil)))

@@ -387,6 +387,8 @@ export interface MapBookWarnings {
   skipped?: Partial<Record<SkipReason, number>>;
   /** Titles of map layers that did not load on some page. */
   failedLayers?: string[];
+  /** Titles of visible map layers left off the pages because the book's scale is outside their zoom range. */
+  outOfRangeLayers?: string[];
   /** Page numbers printed while tiles were still loading, after one retry. */
   incompletePages?: number[];
   /** Back index entries whose feature is outside every page. */

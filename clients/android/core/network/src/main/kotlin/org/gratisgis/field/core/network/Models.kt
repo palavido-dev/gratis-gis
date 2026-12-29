@@ -252,6 +252,12 @@ data class LayerDeltaResponse(
    * a delta cannot show, so the table is pulled in full again.
    */
   val clipFingerprint: String? = null,
+  /**
+   * Only when the request asked for it (`access=fingerprint`): a hash of what this person may read of the layer now (an area
+   * limit, own rows only, the parents of an area-limited table). A delta only reports changed rows, so a row that left the
+   * person's reach never arrives as a delete; a different value from the stored one means read the layer whole.
+   */
+  val accessFingerprint: String? = null,
 )
 
 /** `POST /api/storage/presign-upload`. */

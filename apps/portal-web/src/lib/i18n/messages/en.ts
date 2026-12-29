@@ -1690,6 +1690,7 @@ export const en = {
     noteBasemapSwap:
       'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
+    noteOutOfRange: 'These layers are not on the pages, because the map hides them at this scale: {layers}. Pick a different scale or change their zoom range on the map.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
       '{count, plural, one {# feature was outside every page and left out of the index.} other {# features were outside every page and left out of the index.}}',
@@ -2508,6 +2509,8 @@ export const en = {
     downloadPdf: 'Download PDF',
     incompleteNotice: 'Incomplete map. {layers} failed to load, so this PDF is missing data.',
     incompleteMore: 'Incomplete map. {layers} and {count} more failed to load, so this PDF is missing data.',
+    outOfRangeNotice: 'Left off this PDF: {layers}. The map does not show them at the scale of this layout.',
+    outOfRangeMore: 'Left off this PDF: {layers} and {count} more. The map does not show them at the scale of this layout.',
     incompleteGeneric: 'This PDF may be incomplete. Some map content did not finish loading.',
     retry: 'Retry',
     downloadIncompletePdf: 'Download incomplete PDF',
@@ -3214,6 +3217,7 @@ export const en = {
       // "Not downloaded: ..." list a collector reads before leaving
       // signal. They are phrased to work in both.
       layerHttpError: '{layer} failed with HTTP {status}',
+      layerGone: '{layer} is no longer available to you, so its records were removed from this device',
       layerMalformed: '{layer} sent a malformed response',
       layerOutOfSpace: '{layer} ran out of storage space',
       layerFailed: '{layer} failed: {error}',
@@ -7151,6 +7155,13 @@ export const en = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Starting distance (metres)',
+      bufferDefaultHint: 'Used when the point is placed. 100 m when left empty.',
+      bufferMax: 'Longest distance (metres)',
+      bufferMaxHint: 'Up to 100,000 m. Left empty, the limit is 100,000 m.',
+      bufferLock: 'Fix the distance',
+      bufferLockHint: 'Everyone gets the starting distance and cannot change it.',
+      bufferStartAboveMax: 'The starting distance is above the longest distance, so it will be lowered to the longest.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",

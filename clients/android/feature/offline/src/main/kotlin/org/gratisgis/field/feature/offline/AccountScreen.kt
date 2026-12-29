@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
+import org.gratisgis.field.core.design.fieldSwitchColors
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -368,7 +369,7 @@ private fun PreferenceSwitch(title: String, hint: String, value: Boolean, onChan
       Text(title, style = MaterialTheme.typography.bodyLarge)
       Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Switch(checked = value, onCheckedChange = null)
+    Switch(checked = value, onCheckedChange = null, colors = fieldSwitchColors())
   }
 }
 

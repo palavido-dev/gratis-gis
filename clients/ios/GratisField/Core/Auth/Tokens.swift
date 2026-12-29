@@ -7,12 +7,22 @@ struct OidcConfig: Codable, Equatable {
     let authorizationEndpoint: String
     let tokenEndpoint: String
     let endSessionEndpoint: String?
+    let revocationEndpoint: String?
+
+    init(issuer: String, authorizationEndpoint: String, tokenEndpoint: String, endSessionEndpoint: String? = nil, revocationEndpoint: String? = nil) {
+        self.issuer = issuer
+        self.authorizationEndpoint = authorizationEndpoint
+        self.tokenEndpoint = tokenEndpoint
+        self.endSessionEndpoint = endSessionEndpoint
+        self.revocationEndpoint = revocationEndpoint
+    }
 
     enum CodingKeys: String, CodingKey {
         case issuer
         case authorizationEndpoint = "authorization_endpoint"
         case tokenEndpoint = "token_endpoint"
         case endSessionEndpoint = "end_session_endpoint"
+        case revocationEndpoint = "revocation_endpoint"
     }
 }
 

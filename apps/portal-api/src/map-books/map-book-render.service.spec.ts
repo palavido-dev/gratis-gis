@@ -15,7 +15,13 @@ const mapItem = {
   id: 'm1',
   title: 'Site map',
   type: 'map',
-  data: { basemap: '', layers: [{ source: { kind: 'data-layer', itemId: 'd1' } }] },
+  data: {
+    basemap: '',
+    layers: [
+      { id: 'a', source: { kind: 'data-layer', itemId: 'd1' } },
+      { id: 'b', source: { kind: 'data-layer', itemId: 'd2' } },
+    ],
+  },
 };
 
 function make(
@@ -24,6 +30,7 @@ function make(
     user?: unknown;
     job?: unknown;
     disabled?: boolean;
+    readable?: string[];
   } = {},
 ) {
   const prisma = {
@@ -50,7 +57,16 @@ function make(
       })),
     },
   };
-  const items = { get: jest.fn(async () => mapItem) };
+  // The map as the caller may read it: only layers whose id is in `readable` stay.
+  const items = {
+    get: jest.fn(async () => mapItem),
+    filterMapForViewer: jest.fn(async (_u: unknown, data: unknown) => {
+      const d = data as { layers: Array<{ id?: string }> };
+      return opts.readable
+        ? { ...d, layers: d.layers.filter((l) => l.id && opts.readable!.includes(l.id)) }
+        : data;
+    }),
+  };
   const authSync = {
     principalForUserId: jest.fn(async () => (opts.user === undefined ? authUser : opts.user)),
   };
@@ -86,6 +102,15 @@ describe('MapBookRenderService', () => {
     expect(items.get).toHaveBeenCalledWith(authUser, 'm1');
   });
 
+  it('hands the page only the layers the person may read', async () => {
+    const { svc, items } = make({ readable: ['a'] });
+    const bundle = await svc.loadByToken('t');
+    expect(items.filterMapForViewer).toHaveBeenCalledWith(authUser, mapItem.data);
+    expect((bundle?.map.data as { layers: Array<{ id: string }> }).layers.map((l) => l.id)).toEqual(
+      ['a'],
+    );
+  });
+
   it('lists the portal public addresses as normalized origins', async () => {
     const before = process.env.PUBLIC_URL;
     process.env.PUBLIC_URL = 'https://Portal.Example.org:443/some/path';
@@ -114,7 +139,7 @@ describe('MapBookRenderService', () => {
     const { svc } = make();
     const { svc: s2, printRead } = make();
     expect(await s2.readCredentialFor(job)).toBe('cred');
-    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1'], expect.any(Number), 180_000);
+    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1', 'd2'], expect.any(Number), 180_000);
     await expect(svc.readCredentialFor({ ...job, orgId: 'o2' })).rejects.toThrow(/no longer/);
     const off = make({ disabled: true });
     await expect(off.svc.readCredentialFor(job)).rejects.toThrow(/no longer/);
@@ -133,7 +158,7 @@ describe('MapBookRenderService', () => {
     };
     const { svc, printRead, items } = make({ job: withIndex });
     await svc.readCredentialFor(withIndex);
-    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1', 'd9'], expect.any(Number), 180_000);
+    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1', 'd2', 'd9'], expect.any(Number), 180_000);
     items.get.mockImplementation((async (_u: unknown, id: string) =>
       id === 'd9'
         ? { ...mapItem, id: 'd9', title: 'Sampling points', type: 'data_layer' }

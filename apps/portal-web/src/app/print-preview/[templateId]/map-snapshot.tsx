@@ -7,19 +7,29 @@
  * attribute, so a clean map finishing last wiped the failures of
  * another.
  */
-const snapshotReports = new Map<string, { layers: string[]; unfinished: boolean }>();
+const snapshotReports = new Map<
+  string,
+  { layers: string[]; outOfRange: string[]; unfinished: boolean }
+>();
 
 function publishSnapshotReports(): void {
   const layers = new Set<string>();
+  const outOfRange = new Set<string>();
   let unfinished = false;
   for (const r of snapshotReports.values()) {
     r.layers.forEach((l) => layers.add(l));
+    r.outOfRange.forEach((l) => outOfRange.add(l));
     if (r.unfinished) unfinished = true;
   }
   if (layers.size > 0) {
     document.body.dataset['incompleteLayers'] = JSON.stringify([...layers]);
   } else {
     delete document.body.dataset['incompleteLayers'];
+  }
+  if (outOfRange.size > 0) {
+    document.body.dataset['outOfRangeLayers'] = JSON.stringify([...outOfRange]);
+  } else {
+    delete document.body.dataset['outOfRangeLayers'];
   }
   if (unfinished) {
     document.body.dataset['mapUnfinished'] = '1';
@@ -56,7 +66,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapData, MapLayer } from '@gratis-gis/shared-types';
-import { effectiveLayerScale } from '@gratis-gis/shared-types';
+import { effectiveLayerScale, layerHiddenAtZoom } from '@gratis-gis/shared-types';
 // ensureRasterProtocols registers the pmtiles:// + cog:// MapLibre
 // protocols so pmtiles- or cog-backed basemaps render through the
 // same handler the canvas uses. Called explicitly before the map is
@@ -101,15 +111,18 @@ export function MapSnapshot({
   // app, so the sheet itself has to say when it is incomplete
   // instead of silently omitting data.
   const [failedLayers, setFailedLayers] = useState<string[]>([]);
+  // Visible layers left off because the print's scale is outside their zoom range.
+  // Reported next to the download button, not drawn on the sheet.
+  const [outOfRange, setOutOfRange] = useState<string[]>([]);
 
   // Mirror this map's report on the body so the print service can
   // pass it on next to the download button, not only inside the PDF.
   const [unfinished, setUnfinished] = useState(false);
   const snapshotId = useId();
   useEffect(() => {
-    snapshotReports.set(snapshotId, { layers: failedLayers, unfinished });
+    snapshotReports.set(snapshotId, { layers: failedLayers, outOfRange, unfinished });
     publishSnapshotReports();
-  }, [snapshotId, failedLayers, unfinished]);
+  }, [snapshotId, failedLayers, outOfRange, unfinished]);
   useEffect(
     () => () => {
       snapshotReports.delete(snapshotId);
@@ -124,6 +137,7 @@ export function MapSnapshot({
     // (unmount, or a prop change re-running this effect).
     let disposed = false;
     setFailedLayers([]);
+    setOutOfRange([]);
     setUnfinished(false);
 
     // Resolve the map style from the basemap blob. When unset we
@@ -218,6 +232,7 @@ export function MapSnapshot({
       // gap ships inside a PDF that looks complete.
       const allLayers = mapData.layers ?? [];
       const printZoom = map.getZoom();
+      const hidden: string[] = [];
       // Fetch every layer at once, but add them to the map only after
       // all have answered and in the map's own order (first = bottom),
       // so the stacking matches the canvas instead of whichever fetch
@@ -227,10 +242,12 @@ export function MapSnapshot({
       > = [];
       for (const layer of allLayers) {
         if (!layer.visible || layer.source.kind === 'group') continue;
-        // A layer the canvas hides at this zoom stays off the print.
-        const scale = effectiveLayerScale(layer, allLayers);
-        if (scale.minZoom != null && printZoom < scale.minZoom) continue;
-        if (scale.maxZoom != null && printZoom >= scale.maxZoom) continue;
+        // A layer the canvas hides at this zoom stays off the print, and the
+        // person is told which ones, next to the download button.
+        if (layerHiddenAtZoom(layer, allLayers, printZoom)) {
+          hidden.push(layer.title);
+          continue;
+        }
         const url = layerRequest(layer, bbox, mapData);
         if (!url) {
           // Tile, point-cloud and inline / URL GeoJSON layers are not
@@ -290,6 +307,7 @@ export function MapSnapshot({
       if (failures.length > 0) {
         setFailedLayers(Array.from(new Set(failures)));
       }
+      if (hidden.length > 0) setOutOfRange(Array.from(new Set(hidden)));
       // #159 Phase 3: paint markup overlays from map.data.drawings
       // (already on the print job bundle). Honors saved per-set
       // visibility; no extra drawings API fetch.

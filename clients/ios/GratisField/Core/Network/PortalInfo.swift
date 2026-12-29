@@ -25,7 +25,8 @@ struct PortalInfo: Codable, Equatable {
 enum PortalError: Error, Equatable, LocalizedError {
     /// 401 or 403. `code` is the server's error code when it sent one (`org_read_only`).
     case auth(status: Int, message: String, code: String?)
-    case notFound(message: String)
+    /// 404. `code` is the server's error code when it sent one (`layer_not_found`: the portal's own "this layer is gone").
+    case notFound(message: String, code: String? = nil)
     /// 400 or 422: the server refused the bytes deterministically.
     case validation(status: Int, message: String)
     case conflict(message: String, code: String?)
@@ -43,7 +44,7 @@ enum PortalError: Error, Equatable, LocalizedError {
 
     var message: String {
         switch self {
-        case .auth(_, let m, _), .notFound(let m), .validation(_, let m), .conflict(let m, _),
+        case .auth(_, let m, _), .notFound(let m, _), .validation(_, let m), .conflict(let m, _),
              .rateLimit(_, let m, _), .server(_, let m): return m
         }
     }
@@ -54,7 +55,7 @@ enum PortalError: Error, Equatable, LocalizedError {
         let code = body?["code"] as? String
         switch status {
         case 401, 403: return .auth(status: status, message: message, code: code)
-        case 404: return .notFound(message: message)
+        case 404: return .notFound(message: message, code: code)
         case 400, 422: return .validation(status: status, message: message)
         case 409: return .conflict(message: message, code: code)
         case 429: return .rateLimit(status: status, message: message, retryAfterSeconds: retryAfter.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) })

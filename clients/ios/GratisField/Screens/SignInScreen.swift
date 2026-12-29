@@ -81,8 +81,12 @@ struct SignInScreen: View {
             Button("dialog_cancel", role: .cancel) { model.cancelSignInConfirm() }
         } message: {
             if let c = model.confirmIssuer {
-                Text(String(format: String(localized: "signin_confirm_body"), c.portalHost, c.issuerHost)
-                     + (c.apiHost.map { "\n\n" + String(format: String(localized: "signin_confirm_api"), $0) } ?? ""))
+                if c.fromLink {
+                    Text(String(format: String(localized: "signin_confirm_new_portal"), c.portalHost))
+                } else {
+                    Text(String(format: String(localized: "signin_confirm_body"), c.portalHost, c.issuerHost)
+                         + (c.apiHost.map { "\n\n" + String(format: String(localized: "signin_confirm_api"), $0) } ?? ""))
+                }
             }
         }
         .fullScreenCover(isPresented: $scanning) {

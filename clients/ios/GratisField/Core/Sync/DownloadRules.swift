@@ -70,6 +70,27 @@ enum DownloadRules {
         storedFingerprint != serverFingerprint
     }
 
+    /// For a layer read by the person's own access (a pick source): true when a delta may not be trusted because what the person
+    /// may read could have narrowed. A delta only reports changed rows, so a row that left their reach never comes back as a
+    /// delete; the server's access fingerprint says so. A server that sends none cannot say, so the layer is read whole.
+    static func accessChanged(storedFingerprint: String?, serverFingerprint: String?) -> Bool {
+        guard let serverFingerprint else { return true }
+        return serverFingerprint != storedFingerprint
+    }
+
+    /// True only for the portal's own refusal of a layer read: `layer_not_readable` (this person may no longer read it) or
+    /// `layer_not_found` (it is gone; carried on `.notFound`, as on Android).
+    /// The status alone is not enough: a proxy or firewall in front of the portal can answer 403 or 404 with its own page,
+    /// and a suspended or read-only organization answers 403 with its own code. Those, an older portal that sends no code,
+    /// a 401 and any network or server failure keep the copy.
+    static func noLongerReadable(_ error: Error) -> Bool {
+        switch error as? PortalError {
+        case .auth(_, _, let code)?: return code == "layer_not_readable"
+        case .notFound(_, let code)?: return code == "layer_not_found"
+        default: return false
+        }
+    }
+
     static func decodeBox(_ text: String?) -> Box? {
         guard let text, let v = JSONValue.parse(text) else { return nil }
         return parseBox(v)
