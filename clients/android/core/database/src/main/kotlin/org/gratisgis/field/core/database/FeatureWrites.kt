@@ -12,6 +12,10 @@ import java.util.WeakHashMap
  *
  * The count lives in a side table that Room does not know (it is created here, on first use, with `IF NOT EXISTS`), so it
  * needs no schema change. A migration that rebuilds the feature table drops the triggers; the next use puts them back.
+ *
+ * The trigger adds a layer's first count row with a plain insert guarded by `WHERE NOT EXISTS`, never `INSERT OR IGNORE`: rows
+ * are saved with `INSERT OR REPLACE`, and SQLite applies the outer statement's REPLACE to inserts inside the trigger too,
+ * which would reset the count to 0 on every save.
  */
 object FeatureWrites {
   private val ready: MutableSet<FieldDatabase> = Collections.newSetFromMap(WeakHashMap())
@@ -23,7 +27,8 @@ object FeatureWrites {
     )
     for ((event, rows) in listOf("INSERT" to listOf("NEW"), "UPDATE" to listOf("NEW", "OLD"), "DELETE" to listOf("OLD"))) {
       val body = rows.joinToString(" ") { r ->
-        "INSERT OR IGNORE INTO feature_writes (collectionId, dataLayerId, layerKey, n) VALUES ($r.collectionId, $r.dataLayerId, $r.layerKey, 0); " +
+        "INSERT INTO feature_writes (collectionId, dataLayerId, layerKey, n) SELECT $r.collectionId, $r.dataLayerId, $r.layerKey, 0 " +
+          "WHERE NOT EXISTS (SELECT 1 FROM feature_writes WHERE collectionId = $r.collectionId AND dataLayerId = $r.dataLayerId AND layerKey = $r.layerKey); " +
           "UPDATE feature_writes SET n = n + 1 WHERE collectionId = $r.collectionId AND dataLayerId = $r.dataLayerId AND layerKey = $r.layerKey;"
       }
       sql.execSQL("CREATE TRIGGER IF NOT EXISTS feature_writes_${event.lowercase()} AFTER $event ON feature BEGIN $body END")
