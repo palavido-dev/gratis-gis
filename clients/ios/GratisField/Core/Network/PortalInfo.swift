@@ -17,6 +17,13 @@ struct PortalInfo: Codable, Equatable {
     let auth: Auth
     /// What the portal's operator allows for voice and track logs. Absent from an older portal, which keeps today's behaviour.
     var fieldPolicy: FieldPolicyWire? = nil
+
+    /// What the phone stored at sign-in, with only the version taken from a fresh read. The sign-in server and the rest stay
+    /// as they were confirmed at sign-in; the version says what the portal can do now, so an upgrade or downgrade is noticed.
+    func withVersion(of fresh: PortalInfo) -> PortalInfo {
+        guard fresh.version != version else { return self }
+        return PortalInfo(name: name, version: fresh.version, api: api, auth: auth, fieldPolicy: fieldPolicy)
+    }
 }
 
 /// Error taxonomy, the same as the Android `PortalError` and the Python client,

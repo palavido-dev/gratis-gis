@@ -890,7 +890,8 @@ class OfflineDownloader(
   private suspend fun layerHoldsUnsentWork(collectionId: String, layer: LayerEntity): Boolean =
     db.queue().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
       db.drafts().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
-      db.blobs().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey }
+      db.blobs().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
+      db.attachmentDeletes().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey }
 
   /**
    * Full replace + seed. The head cursor is read FIRST: a write that

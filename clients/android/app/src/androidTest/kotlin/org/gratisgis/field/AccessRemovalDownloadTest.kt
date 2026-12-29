@@ -199,6 +199,24 @@ class AccessRemovalDownloadTest {
   }
 
   @Test
+  fun aLayerKeepsItsRecordWhileAQueuedAttachmentDeleteNamesIt() {
+    runBlocking(Dispatchers.IO) {
+      queued().forEach { app.db.queue().delete(it.collectionId, it.id) }
+      app.db.attachmentDeletes().upsert(
+        org.gratisgis.field.core.database.AttachmentDeleteEntity(
+          id = "att-1", collectionId = ids.COLLECTION, dataLayerId = ids.DATA_LAYER, layerKey = "points", globalId = "g1",
+          fileName = "photo.jpg", mimeType = "image/jpeg", queuedAt = Instant.now().toString(),
+          ownerUserId = FixtureTokens.SUBJECT, portal = scope.portal, state = "pending", retryCount = 0, lastAttemptAt = null, failureJson = null,
+        ),
+      )
+    }
+    FixtureSession.portal.failNext("/delta", 404, times = 99, code = "layer_not_found")
+    refresh()
+    assertTrue("a delete still waiting to be sent keeps the layer's record", hasLayer("points"))
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.attachmentDeletes().forCollection(ids.COLLECTION).size })
+  }
+
+  @Test
   fun removingALayerRecordNeverTouchesUnsentWork() {
     val draft = org.gratisgis.field.core.database.DraftEntity(
       id = UUID.randomUUID().toString(), collectionId = ids.COLLECTION, formId = "f", layerKey = "points", dataLayerId = ids.DATA_LAYER,

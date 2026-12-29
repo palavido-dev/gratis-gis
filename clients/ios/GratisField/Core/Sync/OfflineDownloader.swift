@@ -703,7 +703,9 @@ final class OfflineDownloader {
         let drafts = try await db.drafts(collectionId: collectionId)
         if drafts.contains(where: { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }) { return true }
         let blobs = try await db.blobs(collectionId: collectionId)
-        return blobs.contains { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }
+        if blobs.contains(where: { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }) { return true }
+        let deletes = try await db.attachmentDeletes(collectionId: collectionId)
+        return deletes.contains { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }
     }
 
     /// The map's editable layers. A data-layer item that could not be fetched this time

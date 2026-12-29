@@ -673,6 +673,36 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(layers.isEmpty)
     }
 
+    func testALayerKeepsItsRecordWhileAQueuedAttachmentDeleteNamesIt() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db, portalSendsLayerCodes: true)
+        try await d.download(collection, scope: scope) { _ in }
+        let pending = AttachmentDeleteRecord(id: "a1", collectionId: "c1", dataLayerId: "dl1", layerKey: "pts", globalId: "g1",
+                                             fileName: "photo.jpg", mimeType: "image/jpeg", queuedAt: "2026-12-28T10:00:00Z",
+                                             ownerUserId: scope.userId, portal: scope.portal)
+        try await db.enqueueAttachmentDelete(pending)
+        api.restartPaging()
+        api.deltaError = PortalError.notFound(message: "gone", code: "layer_not_found")
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.count, 1, "a delete still waiting to be sent keeps the layer's record")
+        let deletes = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertEqual(deletes.map(\.id), ["a1"])
+    }
+
+    func testAFreshReadOfThePortalInfoChangesOnlyTheVersion() {
+        let stored = PortalInfo(name: "P", version: "2.6.0", api: .init(baseUrl: "https://p.example/api"),
+                                auth: .init(type: "oidc", issuer: "https://auth.example/realms/a", providerOnly: "corp"))
+        let fresh = PortalInfo(name: "P", version: "2.7.1", api: .init(baseUrl: "https://p.example/api"),
+                               auth: .init(type: "oidc", issuer: "https://other.example/realms/b"))
+        let merged = stored.withVersion(of: fresh)
+        XCTAssertEqual(merged.version, "2.7.1")
+        XCTAssertEqual(merged.auth.issuer, "https://auth.example/realms/a", "the sign-in server stays what was confirmed at sign-in")
+        XCTAssertEqual(merged.auth.providerOnly, "corp")
+        XCTAssertEqual(stored.withVersion(of: stored), stored)
+    }
+
     func testThePhoneKnowsFromTheVersionWhetherThePortalSendsTheLayerCodes() {
         for v in ["2.7.0", "2.7.1", "2.10.0", "3.0.0", "v2.8.0-rc1"] { XCTAssertTrue(DownloadRules.sendsLayerCodes(v), v) }
         for v in ["2.6.9", "2.1.2", "1.9.0", "dev", ""] { XCTAssertFalse(DownloadRules.sendsLayerCodes(v), v) }

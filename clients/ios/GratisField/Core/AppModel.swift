@@ -155,6 +155,14 @@ final class AppModel: ObservableObject {
     /// A portal that cannot be reached changes nothing: the last known policy stays. A portal that predates the setting sends none, and the phone goes back to on, as before.
     func refreshFieldPolicy() async {
         guard !portalUrl.isEmpty, let info = try? await PortalDiscovery.discover(portalUrl: portalUrl, session: session) else { return }
+        // The portal's version is read again with its policy: an upgraded or downgraded portal is noticed without a sign-in.
+        if let stored = portal {
+            let updated = stored.withVersion(of: info)
+            if updated != stored {
+                portal = updated
+                if let data = try? JSONEncoder().encode(updated) { defaults.set(data, forKey: Key.portalInfo) }
+            }
+        }
         rememberFieldPolicy(info)
     }
 
