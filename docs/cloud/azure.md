@@ -639,9 +639,12 @@ pulled, not built, expect 30 to 35 minutes plus the database restore.
 
 1. Redeploy the same template into the same resource group:
    `infra/azure/gg-azure.sh deploy -g <group> -l <region> -p <parameters>`.
-   When no GratisGIS VM is left in the group, `gg-azure.sh` first removes the
-   role assignments that point at the lost VM's identity (Azure refuses to
-   update them), and lists what it removed. If the backup policy fails once
+   When no GratisGIS VM is left in the group, `gg-azure.sh` lists the role
+   assignments that point at the lost VM's identity (Azure refuses to update
+   them) and asks before removing them (`--yes` answers for you). It touches
+   only this template's three assignments, and only after Entra says the
+   identity no longer exists; if it cannot check, or the VM lookup fails, it
+   removes nothing. If the backup policy fails once
    with a vague internal error, run the deploy again.
 2. Install Docker and clone the repository at the same release, as in
    [restore-runbook.md](restore-runbook.md), part C. The secrets service

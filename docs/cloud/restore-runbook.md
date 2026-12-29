@@ -202,6 +202,11 @@ Use when the server is lost. D12: expect hours, not minutes.
    that takes the database container's name for the length of the restore,
    so it can reach the backup storage with the VM's managed identity; the
    guard allows nothing else and drops the address again right after.
+   If the restore is interrupted (the session drops, or you stop it), the
+   one-off container may still be running under the database container's
+   name. Run `docker rm -f gratis-gis-prod-postgres`, then the script again;
+   it also does this itself at the start of a restore. Until it is removed,
+   the metadata guard keeps allowing that container's address.
    The script also creates the stack's pinned networks before the
    one-off run, so starting the stack afterwards does not fail with an
    address overlap.
