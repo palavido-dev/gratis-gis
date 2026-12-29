@@ -2,13 +2,34 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Shared styles for the add-in's panes and dialogs. Colours come from the Gg.* brushes that Theme.Palette() adds. -->
 
+  <!-- A disabled button gets its own flat fill, border and label colours instead of fading the whole button: fading made dark labels on a dark pane unreadable. -->
   <ControlTemplate x:Key="Gg.ButtonTemplate" TargetType="Button">
     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="2">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+      <ContentPresenter x:Name="c" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
     </Border>
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88" /></Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45" /></Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="b" Property="Background" Value="{DynamicResource Gg.DisabledBg}" />
+        <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Gg.DisabledBorder}" />
+        <Setter TargetName="b" Property="Opacity" Value="1" />
+        <Setter TargetName="c" Property="TextElement.Foreground" Value="{DynamicResource Gg.DisabledText}" />
+      </Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+
+  <ControlTemplate x:Key="Gg.PrimaryButtonTemplate" TargetType="Button">
+    <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="2">
+      <ContentPresenter x:Name="c" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88" /></Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="b" Property="Background" Value="{DynamicResource Gg.PrimaryDisabledBg}" />
+        <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Gg.PrimaryDisabledBorder}" />
+        <Setter TargetName="b" Property="Opacity" Value="1" />
+        <Setter TargetName="c" Property="TextElement.Foreground" Value="{DynamicResource Gg.PrimaryDisabledText}" />
+      </Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
 
@@ -24,6 +45,7 @@
     <Setter Property="Foreground" Value="{DynamicResource Gg.OnAccent}" />
     <Setter Property="Background" Value="{DynamicResource Gg.Accent}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Gg.Accent}" />
+    <Setter Property="Template" Value="{StaticResource Gg.PrimaryButtonTemplate}" />
   </Style>
   <Style x:Key="Gg.LinkButton" TargetType="Button">
     <Setter Property="Foreground" Value="{DynamicResource Gg.Accent}" />

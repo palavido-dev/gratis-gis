@@ -115,6 +115,7 @@ internal static class PublishDialog
         RadioButton Radio(string text, string group, bool on) => new() { Content = text, GroupName = group, IsChecked = on };
 
         var title = new TextBox { Text = defaultTitle };
+        System.Windows.Automation.AutomationProperties.SetName(title, "Title of the portal item");
         var accessRadios = new[] { Radio("Only me", "who", true), Radio("My organization", "who", false), Radio("Everyone", "who", false) };
         var wholeLayer = Radio(selectedCount > 0 ? "The whole layer" : "The whole layer", "what", true);
         var onlySelected = Radio($"Only the {selectedCount} selected feature(s)", "what", false);
@@ -123,6 +124,7 @@ internal static class PublishDialog
         foreach (var offer in offers ?? Array.Empty<ReuseOffer>())
         {
             var box = new ComboBox { Margin = new Thickness(0, 2, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Which copy to use");
             foreach (var m in offer.Options) box.Items.Add(m.Describe());
             box.Items.Add(NewCopy);
             // Reuse is picked for the person only when it is exactly their own single copy. Otherwise they choose.
@@ -422,6 +424,7 @@ internal static class PublishReportWindow
             Text = full, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        System.Windows.Automation.AutomationProperties.SetName(details, "Publish report");
         var save = new WpfButton { Content = "Save report", Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) =>
         {

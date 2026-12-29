@@ -37,7 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
-        ClearSearchCommand = new RelayCommand(async () => { Query = ""; OnlyMine = false; await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
+        ClearSearchCommand = new RelayCommand(async () => { Query = ""; _onlyMine = false; NotifyPropertyChanged(nameof(OnlyMine)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
     }
 
@@ -49,7 +49,7 @@ internal sealed class CatalogViewModel : DockPane
     private string _query = ""; public string Query { get => _query; set => SetProperty(ref _query, value); }
     private string _status = ""; public string Status { get => _status; private set => SetProperty(ref _status, value); }
     private bool _keyOpen; public bool KeyOptionOpen { get => _keyOpen; set => SetProperty(ref _keyOpen, value); }
-    private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); Refresh(); } }
+    private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); NotifyPropertyChanged(nameof(NotBusy)); Refresh(); } }
     private string _error = ""; public string ErrorText { get => _error; private set { SetProperty(ref _error, value); NotifyPropertyChanged(nameof(HasError)); } }
     public bool HasError => _error.Length > 0;
     private bool _searched; private bool _searching;
@@ -63,8 +63,17 @@ internal sealed class CatalogViewModel : DockPane
         NotifyPropertyChanged(nameof(EmptyTitle)); NotifyPropertyChanged(nameof(CountText));
     }
     private ItemRow? _selected; public ItemRow? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
-    private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set => SetProperty(ref _onlyMine, value); }
-    private bool _maps; public bool IncludeMaps { get => _maps; set => SetProperty(ref _maps, value); }
+    // A real click, the space bar and a screen reader all end here, so the list follows the two tick boxes without pressing Search.
+    private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set { if (SetProperty(ref _onlyMine, value)) SearchAgain(); } }
+    private bool _maps; public bool IncludeMaps { get => _maps; set { if (SetProperty(ref _maps, value)) SearchAgain(); } }
+    private void SearchAgain()
+    {
+        // The two boxes are switched off while anything runs (see NotBusy), so this is never called mid-run:
+        // nothing queues, nothing is cleared, and a cancelled or failed run is not followed by a search nobody asked for.
+        if (!IsSignedIn || !_searched || Busy) return;
+        _ = RunAsync(_ => SearchAsync(null));
+    }
+    public bool NotBusy => !_busy;
 
     public bool IsSignedIn => Session.IsSignedIn;
     public bool IsSignedOut => !Session.IsSignedIn;
@@ -85,7 +94,10 @@ internal sealed class CatalogViewModel : DockPane
     private string? _next;
     private string? _myId;
 
-    private void Refresh() => CommandManager.InvalidateRequerySuggested();
+    private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); }
+
+    /// <summary>Why "Add to map" is off, in a few words, or empty when it is on.</summary>
+    public string AddHint => CatalogHints.Add(IsSignedIn, Busy, Selected is not null, Selected is { Item.IsDataLayer: true });
 
     // ---- actions ----
     private async Task RunAsync(Func<CancellationToken, Task> work)
@@ -96,7 +108,7 @@ internal sealed class CatalogViewModel : DockPane
         try { await work(_cts.Token); }
         catch (OperationCanceledException) { Status = "Cancelled."; }
         catch (PortalException ex) { ErrorText = ex.Message; Status = ""; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
-        catch (Exception ex) { ErrorText = "Something went wrong: " + ex.Message; Status = ""; }
+        catch (Exception ex) { ErrorText = CatalogHints.ExplainAddFailure(ex.Message, Session.Username) ?? "Something went wrong: " + ex.Message; Status = ""; }
         finally { Busy = false; _searching = false; Recount(); }
     }
 
@@ -170,12 +182,16 @@ internal sealed class ItemRow
     public ItemRow(ItemSummary item) => Item = item;
     public ItemSummary Item { get; }
     public string Title => Item.Title;
+    private string TypeName => Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
+    /// <summary>What a screen reader and UI Automation call the row: the title and the type, never the class name.</summary>
+    public string AutomationName => CatalogHints.RowName(Item.Title, TypeName);
+    public override string ToString() => AutomationName;
     public string IconKey => Item.IsMap ? "map" : "feature";
     public string Subtitle
     {
         get
         {
-            var type = Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
+            var type = TypeName;
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(Item.OwnerName)) parts.Add(Item.OwnerName!);
             parts.Add(type);

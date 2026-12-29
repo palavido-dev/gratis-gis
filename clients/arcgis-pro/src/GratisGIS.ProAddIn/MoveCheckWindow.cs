@@ -80,6 +80,7 @@ internal sealed class MoveCheckWindow : ProWindow
         {
             Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        System.Windows.Automation.AutomationProperties.SetName(box, "Check results");
         var save = new Button { Content = "Save report", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
         save.Click += (_, _) =>
         {
