@@ -18,6 +18,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { pendingRouteKeys, routeFieldsOf } from '../data-layer/route-answer.js';
+import { loadMapRules } from '../data-layer/map-rules-load.js';
 import { featureWriteLocksSql } from './feature-locks.js';
 
 import {
@@ -44,6 +46,9 @@ import {
 const WRITE_BATCH_SIZE = 2000;
 
 import { PrismaService } from '../prisma/prisma.service.js';
+
+/** How many of an entity's newest observations are looked through for the route fills over an old base. */
+const ROUTE_FILL_LOOKBACK = 50;
 
 @Injectable()
 export class EngineService {
@@ -131,7 +136,9 @@ export class EngineService {
         LIMIT 1
       `;
       const headId = head[0]?.id ?? null;
-      if (headId === null || headId !== expectedHeadId) {
+      // A line the portal drew for a route answer is written on top of the head the phone saw, without being anyone's
+      // edit. An edit made against the head before that is still the same edit, so it is not a conflict.
+      if (headId === null || (headId !== expectedHeadId && !(await this.onlyRouteFillsSince(tx, obs.scope, obs.entity, expectedHeadId)))) {
         return { conflict: true as const, headId };
       }
       await this.insertOne(tx, obs);
@@ -141,6 +148,59 @@ export class EngineService {
     const result = await this.prisma.$transaction(run);
     if ('written' in result) this.notifyWritten([obs]);
     return result;
+  }
+
+  /**
+   * Queue the road line of every route answer these observations hold that still waits for it (`routeState: 'pending'`,
+   * which only the server sets). Every writer ends here, so none can forget it. A row per record and route (the stops
+   * and the way of travelling): the same route queued again changes nothing. Cheap for everything else: a shallow look
+   * through the attributes.
+   */
+  async queueRouteJobs(
+    db: PrismaService | Prisma.TransactionClient,
+    observations: ReadonlyArray<Pick<Observation, 'scope' | 'entity' | 'attrs' | 'kind'>>,
+  ): Promise<void> {
+    for (const o of observations) {
+      if (o.attrs === null || o.kind === 'delete') continue;
+      const m = /^data_layer:([0-9a-f-]{36}):(.+)$/.exec(o.scope);
+      if (m === null) continue;
+      // Cheap look first; only a record that holds a pending-looking answer loads the layer's form rules, and only the
+      // answers of real route questions are queued (anything else shaped like one is left alone).
+      if (pendingRouteKeys(o.attrs).length === 0) continue;
+      const rules = await loadMapRules(db, m[1]!, m[2]!);
+      for (const key of pendingRouteKeys(o.attrs, routeFieldsOf(rules))) {
+        await db.$executeRaw`
+          INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key)
+          SELECT org_id, id, ${m[2]!}, ${o.entity}::uuid, ${key} FROM item WHERE id = ${m[1]!}::uuid
+          ON CONFLICT DO NOTHING
+        `;
+      }
+    }
+  }
+
+  /**
+   * True when every observation of the entity written after `baseId` (newest first, by the same order every read uses) is
+   * one the portal wrote to fill in a route's road line (`source.details.routeFill`), and `baseId` is among them. A
+   * person's edit in between, or a base that is not found, is not.
+   */
+  async onlyRouteFillsSince(
+    db: PrismaService | Prisma.TransactionClient,
+    scope: string,
+    entity: string,
+    baseId: string,
+  ): Promise<boolean> {
+    const rows = await db.$queryRaw<Array<{ id: string; fill: string | null }>>`
+      SELECT id, source -> 'details' ->> 'routeFill' AS fill
+      FROM observation
+      WHERE scope = ${scope} AND entity = ${entity}::uuid
+      ORDER BY valid_from DESC, tx_time DESC, id DESC
+      LIMIT ${ROUTE_FILL_LOOKBACK}
+    `;
+    for (const r of rows) {
+      if (r.id === baseId) return true;
+      if (r.fill !== 'true') return false;
+    }
+    return false;
   }
 
   /** Fill the bookkeeping fields and validate; shared by every
@@ -188,6 +248,7 @@ export class EngineService {
         ${obs.parents}::uuid[]
       )
     `;
+    await this.queueRouteJobs(db, [obs]);
   }
 
   /**
@@ -258,6 +319,7 @@ export class EngineService {
         ...params,
       );
     }
+    await this.queueRouteJobs(db ?? this.prisma, filled);
 
     if (!db) this.notifyWritten(filled);
     return filled;
@@ -308,6 +370,9 @@ export class EngineService {
     // returns the joined COPY-line string; the writer pushes it to
     // the pg-copy-streams socket in one shot.
     await writer.writeBatch(filled);
+    // A route answer an archive carried that was still waiting for its line waits here too (its record may not be committed
+    // yet; a job whose record is not there when it runs is dropped).
+    await this.queueRouteJobs(this.prisma, filled);
     this.notifyWritten(filled);
     return filled;
   }
