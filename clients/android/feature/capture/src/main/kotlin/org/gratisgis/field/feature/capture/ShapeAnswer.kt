@@ -46,7 +46,7 @@ object ShapeAnswer {
   /** The answer for [vertices], or null under the minimum (no answer yet). Coordinates are rounded to seven decimals. */
   fun toAnswer(kind: GeometryKind, vertices: List<LatLon>): JsonObject? {
     if (vertices.size < minVertices(kind)) return null
-    val capped = vertices.take(MAX_VERTICES).map { LatLon(round7(it.lat), round7(wrapLon(it.lon))) }
+    val capped = vertices.take(MAX_VERTICES).map { LatLon(round7(it.lat), round7(it.lon)) }
     return Geometries.toGeoJson(kind, capped)
   }
 
@@ -129,9 +129,6 @@ object ShapeAnswer {
   }
 
   private fun round7(v: Double): Double = round(v * 1e7) / 1e7
-
-  /** A longitude brought into -180..180 (a map panned round the world reports one outside it), as the web does. */
-  fun wrapLon(lon: Double): Double = if (!lon.isFinite() || lon in -180.0..180.0) lon else ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
 
   /** Whether [vertices] can take one more point. */
   fun hasRoom(vertices: List<LatLon>): Boolean = vertices.size < MAX_VERTICES

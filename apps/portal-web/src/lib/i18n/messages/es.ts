@@ -61,7 +61,6 @@ export const es: Partial<CatalogShape> = {
     feet: 'pies',
     unreadable: 'El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios.',
     tooFar: 'Como máximo {max}. La distancia se fijó en ese valor.',
-    tooNear: 'Como mínimo {min}. La distancia se fijó en ese valor.',
     badDistance: 'Escriba una distancia mayor que 0.',
     accuracy: 'Ubicación precisa a unos {accuracy}.',
     lockedChanged: 'La distancia ahora es {distance}, que es la que fija esta pregunta.',
@@ -1567,6 +1566,7 @@ export const es: Partial<CatalogShape> = {
     noteBasemapSwap:
       'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
+    noteOutOfRange: 'Estas capas no están en las páginas, porque el mapa las oculta a esta escala: {layers}. Elige otra escala o cambia su rango de zoom en el mapa.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
     noteOutside:
@@ -2378,6 +2378,8 @@ export const es: Partial<CatalogShape> = {
     downloadPdf: 'Descargar PDF',
     incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
     incompleteMore: 'Mapa incompleto. No se pudo cargar {layers} ni {count} más, así que al PDF le faltan datos.',
+    outOfRangeNotice: 'Quedan fuera del PDF: {layers}. El mapa no muestra esas capas a la escala de este diseño.',
+    outOfRangeMore: 'Quedan fuera del PDF: {layers} y {count} más. El mapa no muestra esas capas a la escala de este diseño.',
     incompleteGeneric: 'Este PDF puede estar incompleto. Parte del contenido del mapa no terminó de cargarse.',
     retry: 'Reintentar',
     downloadIncompletePdf: 'Descargar PDF incompleto',
@@ -3036,6 +3038,7 @@ export const es: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# entidad guardada} other {# entidades guardadas}} en caché',
       layerHttpError: '{layer} falló con HTTP {status}',
+      layerGone: '{layer} ya no está disponible para usted, así que sus registros se quitaron de este dispositivo',
       layerMalformed: '{layer} envió una respuesta malformada',
       layerOutOfSpace: '{layer} se quedó sin espacio de almacenamiento',
       layerFailed: '{layer} falló: {error}',
@@ -6976,6 +6979,13 @@ export const es: Partial<CatalogShape> = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Distancia inicial (metros)',
+      bufferDefaultHint: 'Se usa al colocar el punto. Vacío: 100 m.',
+      bufferMax: 'Distancia máxima (metros)',
+      bufferMaxHint: 'Hasta 100.000 m. Vacío: 100.000 m.',
+      bufferLock: 'Fijar la distancia',
+      bufferLockHint: 'Todos reciben la distancia inicial y no pueden cambiarla.',
+      bufferStartAboveMax: 'La distancia inicial supera la distancia máxima, por lo que se reducirá a la máxima.',
       pickSource: 'Capa de origen',
       pickSourceHint: 'El selector lee esta capa con el acceso de cada persona. Solo se guarda una referencia al elemento elegido, nunca sus valores.',
       pickSourceNone: 'Elegir una capa',

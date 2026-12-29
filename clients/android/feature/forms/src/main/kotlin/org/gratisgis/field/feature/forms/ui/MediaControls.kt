@@ -649,7 +649,6 @@ internal fun ShapeQuestion(
   onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
 ) {
   val area = q.type == "geoshape"
-  val buffer = q.type == "area-buffer"
   val has = value != null && value !is kotlinx.serialization.json.JsonNull
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(label, style = MaterialTheme.typography.labelLarge)
@@ -657,7 +656,7 @@ internal fun ShapeQuestion(
       when {
         has && summary != null -> summary
         has -> stringResource(R.string.form_shape_unreadable)
-        else -> stringResource(if (buffer) R.string.form_buffer_none else if (area) R.string.form_area_none else R.string.form_path_none)
+        else -> stringResource(if (area) R.string.form_area_none else R.string.form_path_none)
       },
       style = MaterialTheme.typography.bodyMedium,
       modifier = Modifier.testTag("form.shape.summary.$path"),
@@ -669,10 +668,8 @@ internal fun ShapeQuestion(
             stringResource(
               when {
                 draftKept -> R.string.form_shape_continue
-                has && buffer -> R.string.form_buffer_change
                 has && area -> R.string.form_area_change
                 has -> R.string.form_path_change
-                buffer -> R.string.form_buffer_draw
                 area -> R.string.form_area_draw
                 else -> R.string.form_path_draw
               },

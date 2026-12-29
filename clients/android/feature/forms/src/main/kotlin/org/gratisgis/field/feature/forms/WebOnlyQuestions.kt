@@ -26,7 +26,7 @@ object WebOnlyQuestions {
    * Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
    * the form goes through without them, so they are never a reason the form cannot be sent.
    */
-  private val UNCAPTURABLE = setOf("pick-feature", "route")
+  private val UNCAPTURABLE = setOf("pick-feature", "route", "area-buffer")
 
   /** The listed questions, in form order, each name once. Questions that already hold an answer are left out. */
   fun of(model: FormModel, snapshot: FormSnapshot): List<Entry> {

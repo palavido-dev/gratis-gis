@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, Loader2, Save } from 'lucide-react';
 import type { BrandingConfig } from '../branding/page';
 import { useT } from '@/lib/i18n/locale-context';
+import { UseDeviceZone, browserTimeZone, knownTimeZones } from '@/components/device-zone';
 
 /**
  * Organization name, time zone and the default basemap for new maps.
@@ -27,21 +28,15 @@ export function OrganizationForm({ initial, basemaps = [] }: Props) {
   const [defaultBasemapId, setDefaultBasemapId] = useState(
     initial.defaultBasemapId ?? '',
   );
-  const zones = useMemo(() => {
-    try {
-      return (
-        (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.(
-          'timeZone',
-        ) ?? []
-      );
-    } catch {
-      return [];
-    }
+  // The browser's own time zone and the zones it knows are read after the page has mounted, never while it renders: the
+  // server runs in another zone and knows another list, so reading them in the render makes the server's page and the
+  // browser's differ (React error 418, "hydration failed").
+  const [zones, setZones] = useState<string[]>([]);
+  const [deviceZone, setDeviceZone] = useState<string | null>(null);
+  useEffect(() => {
+    setDeviceZone(browserTimeZone());
+    setZones(knownTimeZones());
   }, []);
-  const deviceZone = useMemo(
-    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-    [],
-  );
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,15 +135,12 @@ export function OrganizationForm({ initial, basemaps = [] }: Props) {
               maxLength={64}
               className={input}
             />
-            {deviceZone && deviceZone !== timeZone ? (
-              <button
-                type="button"
-                onClick={() => setTimeZone(deviceZone)}
-                className="h-10 shrink-0 rounded-md border border-border px-3 text-xs text-ink-1 hover:bg-surface-2"
-              >
-                {t('adminTimeZone.useDevice', { zone: deviceZone })}
-              </button>
-            ) : null}
+            <UseDeviceZone
+              deviceZone={deviceZone}
+              current={timeZone}
+              onUse={setTimeZone}
+              label={(zone) => t('adminTimeZone.useDevice', { zone })}
+            />
           </div>
           <datalist id="org-time-zone-options">
             {zones.map((z) => (

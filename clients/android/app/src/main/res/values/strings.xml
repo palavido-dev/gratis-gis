@@ -8,6 +8,7 @@
     <string name="signin_confirm_title">Sign in to this portal?</string>
     <string name="signin_confirm_body">You are about to sign in to %1$s. Sign-in is handled by %2$s. Only continue if you know both addresses.</string>
     <string name="signin_confirm_api">Your records are sent to %1$s.</string>
+    <string name="signin_confirm_new_portal">This address came from a link or QR code, and this phone has not signed in to it before. Only continue if you know and trust %1$s.</string>
     <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
     <string name="signin_bad_address">That doesn\'t look like a portal address. Try something like portal.example.org.</string>
     <string name="signin_host_unknown">We couldn\'t find that portal. Check the address for typing mistakes.</string>
@@ -421,6 +422,7 @@
     <string name="tap_recent_flagged">check GPS</string>
     <string name="tap_signed_out">Sign in to capture.</string>
     <string name="tap_layer_gone">The layer for %1$s is not on this phone.</string>
+    <string name="tap_no_add">You can\'t add to this layer.</string>
     <string name="tap_need_fix">Waiting for a GPS fix. Try again in a moment.</string>
     <string name="tap_saved_coarse">Saved %1$s. The GPS fix was %2$d m, worse than the %3$d m required, so it is flagged for review.</string>
     <string name="tap_saved_no_accuracy">Saved %1$s. The GPS fix had no accuracy reading, so it is flagged for review.</string>
@@ -512,6 +514,8 @@
     <string name="managed_voice_description">Limits voice capture on this phone. It can only be made stricter than the portal\'s own setting, never looser.</string>
     <string name="managed_track_logs_title">Allow track logs</string>
     <string name="managed_track_logs_description">When off, new track logging is stopped. Tracks already recorded are kept until they are sent. It can only be made stricter than the portal\'s own setting.</string>
+    <string name="managed_gallery_title">Allow copies in the gallery</string>
+    <string name="managed_gallery_description">When off, photos are not copied to the phone\'s gallery and the switch for it is hidden. Copies already in the gallery stay there.</string>
     <string name="collection_tile_to_send">To send</string>
     <string name="collection_tile_on_phone">On this phone</string>
     <string name="collection_tile_not_on_phone">Not downloaded</string>
@@ -555,22 +559,7 @@
     <string name="address_move_body">%1$d unsent items were made on %2$s. This address, %3$s, knows the same collections and lets you do the same things. Send them here only if it is the same portal.</string>
     <string name="address_move_send">Send here</string>
     <string name="address_move_keep">Keep it there</string>
-    <string name="buffer_hint">Move the map so the cross is on the point, then tap Set point. Then choose how far the area reaches.</string>
-    <string name="buffer_set_point">Set point</string>
-    <string name="buffer_use_location">Use my location</string>
-    <string name="buffer_no_point">No point yet</string>
-    <string name="buffer_about">About %1$s around the point</string>
-    <string name="buffer_distance">Distance (%1$s)</string>
-    <string name="buffer_cannot_draw">A buffer cannot cross the 180 degree line or reach a pole. Move the point or use a smaller distance.</string>
-    <string name="buffer_words">About %1$s around a point</string>
-    <string name="buffer_locked">The distance is fixed for this question.</string>
-    <string name="buffer_unit_m">metres</string>
-    <string name="buffer_unit_ft">feet</string>
-    <string name="buffer_changed_locked">The distance is now %1$s, which this question fixes.</string>
-    <string name="buffer_at_most">At most %1$s. The distance was set to that.</string>
-    <string name="buffer_at_least">At least %1$s. The distance was set to that.</string>
-    <string name="buffer_bad_distance">Enter a distance above 0.</string>
-    <string name="buffer_unreadable">The saved area can\'t be shown here. It is kept as it is if you save other changes.</string>
-    <string name="buffer_accuracy">Location accurate to about %1$s.</string>
-    <string name="buffer_accuracy_loose">Location accurate to about %1$s, looser than the %2$s asked for. Move the point if that matters.</string>
+    <string name="signin_end_pending">The last person\'s sign-in could not be closed yet. Check the connection and try again.</string>
+    <string name="signin_signed_out_close">The browser\'s earlier sign-in was ended. Close that page, then tap Sign in again.</string>
+    <string name="signin_provider_ended">Your sign-in with your organization ended. Sign in again as yourself; your unsent work is kept.</string>
 </resources>

@@ -116,7 +116,7 @@ class ShapeWalkerTest {
     val w = walker()
     w.start("path", emptyList())
     assertFalse(w.state.value.noFix)
-    advanceTimeBy(1_100)
+    testScheduler.advanceTimeBy(1_100)
     assertTrue("no fix has ever arrived", w.state.value.noFix)
     w.stop()
   }

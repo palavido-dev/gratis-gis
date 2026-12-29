@@ -1750,6 +1750,7 @@ export class ItemsService {
     return {
       ...r,
       data: redactItemData(r.type, r.data, {
+        itemTitle: (r as { title?: string }).title,
         canEdit,
         canConfigure: this.sharing.canConfigure(
           user,

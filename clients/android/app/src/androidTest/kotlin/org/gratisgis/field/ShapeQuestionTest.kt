@@ -26,13 +26,11 @@ class ShapeQuestionTest {
 
   private val area = FormQuestion(id = "area", type = "geoshape", kind = QuestionKind.GEOSHAPE, label = "Area", hint = null, placeholder = null)
 
-  private val zone = FormQuestion(id = "zone", type = "area-buffer", kind = QuestionKind.AREA_BUFFER, label = "Zone", hint = null, placeholder = null)
-
   private fun show(response: JsonObject, onDraw: (String) -> Unit, onAnswer: (String, kotlinx.serialization.json.JsonElement?) -> Unit = { _, _ -> }) {
     compose.setContent {
       GratisGISFieldTheme {
         FormContent(
-          questions = listOf(area, zone),
+          questions = listOf(area),
           snapshot = FormSnapshot(response = response),
           callbacks = FormCallbacks(
             onAnswer = { path, value, _ -> onAnswer(path, value) },
@@ -60,13 +58,5 @@ class ShapeQuestionTest {
     show(drawn, onDraw = {}, onAnswer = { path, value -> cleared = path == "area" && value == null })
     compose.onNodeWithTag("form.shape.clear.area").performClick()
     assertEquals(true, cleared)
-  }
-
-  @Test
-  fun anAreaBufferOffersToPlaceItAndOpensTheMap() {
-    var opened: String? = null
-    show(JsonObject(emptyMap()), onDraw = { opened = it })
-    compose.onNodeWithTag("form.shape.draw.zone").performClick()
-    assertEquals("zone", opened)
   }
 }

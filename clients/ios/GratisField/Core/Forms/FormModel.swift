@@ -15,8 +15,6 @@ enum QuestionKind: Hashable {
     case signature, geopoint, barcode, audio, video, file
     /// A path drawn on a map (the answer is a GeoJSON LineString) and an area (a Polygon with one ring).
     case geotrace, geoshape
-    /// An area around one point: the answer is the point and a distance (the portal draws the polygon).
-    case areaBuffer
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
@@ -121,10 +119,6 @@ struct FormQuestion: Equatable {
     var backgroundImageUrl: String?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
-    /// An area buffer's starting distance, its widest distance and whether the person may change it, in metres.
-    var defaultDistanceMeters: Double?
-    var maxDistanceMeters: Double?
-    var lockDistance = false
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
     var capture: String?
     /// True when the question has a `calculate` expression: the engine fills it, a person does not.
@@ -260,9 +254,6 @@ enum FormModelParser {
         question.addLabel = str(repeatObj?["addLabel"])
         question.accept = str(q["accept"])
         question.capture = str(q["capture"])
-        question.defaultDistanceMeters = num(q["defaultDistanceMeters"])
-        question.maxDistanceMeters = num(q["maxDistanceMeters"])
-        if case .bool(true)? = q["lockDistance"] { question.lockDistance = true }
         question.calculated = calculated
         question.maxDurationSec = int(q["maxDurationSec"])
         question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
@@ -325,7 +316,6 @@ enum FormModelParser {
         case "geopoint": return .geopoint
         case "geotrace": return .geotrace
         case "geoshape": return .geoshape
-        case "area-buffer": return .areaBuffer
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge
         case "name": return .name

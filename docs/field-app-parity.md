@@ -131,6 +131,8 @@ comment and not a failure.
 | GPS accuracy requirement, warning and review flag | yes | yes | |
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
+| Each layer uses the form its collection binds to that layer (layerForms first, null meaning no custom form, then the older binding by layer key); the same rule as `boundFormFor` in shared-types | yes | yes | |
+| The phone asks the portal what the account may do in each collection at the start of a sync, and only an answer changes anything (a refusal, no answer or a slow one changes nothing) | yes | yes | |
 | Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
 | Consent, name and address questions answered on the phone | yes | yes | |
 | Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |

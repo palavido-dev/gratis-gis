@@ -36,7 +36,14 @@ class AppOfflineEnvironment(private val app: FieldApplication) : OfflineEnvironm
 
   override suspend fun downloader(): OfflineDownloader? {
     val client = app.portal ?: return null
-    return OfflineDownloader(client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper)
+    // The version the portal reported when this phone last signed in: an older one never sends the layer refusal codes.
+    val version = app.settings.portalInfoJson
+      ?.let { runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(org.gratisgis.field.core.network.PortalInfo.serializer(), it) }.getOrNull() }
+      ?.version
+    return OfflineDownloader(
+      client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper,
+      portalSendsLayerCodes = OfflineDownloader.sendsLayerCodes(version),
+    )
   }
 
   override fun signedInName(): String? = app.auth.tokens.value?.let { it.username ?: it.subject }

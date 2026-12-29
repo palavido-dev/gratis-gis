@@ -299,8 +299,6 @@ struct MapScreen: View {
     private let picker: MapPicker?
     /// The points of the path or area being drawn over a form's map (see `MapPicker.shape`).
     @State private var shapePoints: [LatLon]
-    /// The point and distance of the area buffer being placed over a form's map (see `MapPicker.buffer`).
-    @State private var bufferPlaced: BufferAnswer.Buffer?
     private let collectionId: String
     /// What the title menu lists; read once when the map opens.
     @State private var switchable: [CollectionSummary] = []
@@ -315,7 +313,6 @@ struct MapScreen: View {
         self.openDownload = openDownload
         self.picker = picker
         _shapePoints = State(initialValue: picker?.shape?.start ?? [])
-        _bufferPlaced = State(initialValue: picker?.buffer?.start)
         self.collectionId = collectionId
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
@@ -363,11 +360,7 @@ struct MapScreen: View {
                     captureLayer
                     tracePanel
                     if let picker {
-                        if let buffer = picker.buffer {
-                            BufferDrawPanel(draw: buffer, placed: $bufferPlaced, center: model.center,
-                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
-                                            snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
-                        } else if let shape = picker.shape {
+                        if let shape = picker.shape {
                             ShapeDrawPanel(draw: shape, vertices: $shapePoints, center: model.center,
                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
                                            snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
@@ -1327,7 +1320,6 @@ struct MapScreen: View {
 
     private var sketchJSON: String {
         // A path or area being drawn over a form is the only thing on the map's sketch.
-        if picker?.buffer != nil { return BufferAnswer.sketchJSON(bufferPlaced) }
         if let shape = picker?.shape { return CaptureSketch.geoJSON(shape.kind, shapePoints) }
         if let shape = previewDraft?.geometry {
             let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
@@ -1620,8 +1612,6 @@ struct MapPicker {
     let onCancel: () -> Void
     /// Set for a path or area question: the map is then for drawing it (see `ShapeDraw`), not for picking one spot.
     var shape: ShapeDraw?
-    /// Set for an area buffer question: the map is then for placing a point and a distance (see `BufferDraw`).
-    var buffer: BufferDraw?
 }
 
 struct MapLibreView: UIViewRepresentable {

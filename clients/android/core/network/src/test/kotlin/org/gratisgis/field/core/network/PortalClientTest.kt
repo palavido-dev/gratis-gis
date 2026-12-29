@@ -234,6 +234,38 @@ class PortalClientTest {
     }
   }
 
+  private class NotedTokens(access: String?, refreshed: String? = null) : TokenProvider {
+    private val inner = FakeTokens(access, refreshed)
+    val noted = mutableListOf<Triple<Int, String?, String?>>()
+    override suspend fun accessToken(): String? = inner.accessToken()
+    override suspend fun refreshAccessToken(): String? = inner.refreshAccessToken()
+    override fun noteResponse(status: Int, code: String?, token: String?) {
+      noted += Triple(status, code, token)
+    }
+  }
+
+  private fun endedAnswer(request: io.ktor.client.request.HttpRequestData, goodToken: String? = null) =
+    if (goodToken != null && request.headers[HttpHeaders.Authorization] == "Bearer $goodToken") {
+      null
+    } else {
+      """{"statusCode":401,"code":"provider_signin_required","message":"Sign in again"}"""
+    }
+
+  @Test
+  fun theTokenTheRefusedRequestCarriedIsPassedOnWithTheAnswerCode() = runTest {
+    val engine = MockEngine { request ->
+      respond(endedAnswer(request)!!, HttpStatusCode.Unauthorized, headersOf(HttpHeaders.ContentType to listOf("application/json"), HttpHeaders.WWWAuthenticate to listOf("Bearer")))
+    }
+    val tokens = NotedTokens(access = "tok", refreshed = "fresh")
+    PortalClient("https://portal.example/api", tokens, engine).use { client ->
+      runCatching { client.getItem("x") }
+    }
+    val withCode = tokens.noted.filter { it.second == "provider_signin_required" }
+    assertTrue("the answer's code reached the session", withCode.isNotEmpty())
+    assertTrue("every such answer says which token it was for", withCode.all { it.third != null })
+    assertEquals("the retried request carried the refreshed token", "fresh", withCode.last().third)
+  }
+
   @Test
   fun aPresignedUrlThatAnswers401NeverGetsTheToken() = runTest {
     val seen = mutableListOf<String?>()

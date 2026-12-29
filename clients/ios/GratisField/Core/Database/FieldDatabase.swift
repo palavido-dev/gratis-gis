@@ -38,6 +38,49 @@ final class FieldDatabase {
         return dir
     }
 
+    /// A folder for the app's own files under `supportDirectory()`, so it stays out of iCloud and computer backups with
+    /// the rest. Earlier builds kept some of these folders directly in Application Support, which is backed up: whatever
+    /// is still there under the same name is moved in (nothing is deleted), so a phone that already has files keeps them.
+    static func dataFolder(named name: String) -> URL {
+        let fm = FileManager.default
+        guard let support = try? supportDirectory() else {
+            return (fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
+                .appendingPathComponent(name, isDirectory: true)
+        }
+        let target = support.appendingPathComponent(name, isDirectory: true)
+        if let old = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent(name, isDirectory: true),
+           fm.fileExists(atPath: old.path) {
+            moveContents(of: old, into: target)
+        }
+        return target
+    }
+
+    /// Move `old` to `target`, or into it when it already exists. A file already at the target wins and the old one is
+    /// dropped when it is the same; when it differs it moves in beside it under another name, so nothing is lost and
+    /// nothing is left in the folder that is backed up.
+    static func moveContents(of old: URL, into target: URL) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: target.path) {
+            if (try? fm.moveItem(at: old, to: target)) != nil { return }
+        }
+        try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+        for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] {
+            let from = old.appendingPathComponent(name), to = target.appendingPathComponent(name)
+            if !fm.fileExists(atPath: to.path) {
+                try? fm.moveItem(at: from, to: to)
+            } else if fm.contentsEqual(atPath: from.path, andPath: to.path) {
+                try? fm.removeItem(at: from)
+            } else {
+                var n = 1
+                var alt = target.appendingPathComponent("\(name).moved-\(n)")
+                while fm.fileExists(atPath: alt.path) { n += 1; alt = target.appendingPathComponent("\(name).moved-\(n)") }
+                try? fm.moveItem(at: from, to: alt)
+            }
+        }
+        // Only an empty folder is removed here; anything that could not be moved stays where it was.
+        if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty { try? fm.removeItem(at: old) }
+    }
+
     static var migrator: DatabaseMigrator {
         var m = DatabaseMigrator()
         m.registerMigration("v1-collections-layers-features-forms") { db in
@@ -340,6 +383,7 @@ final class FieldDatabase {
                 let prefix = RuleLists.layerPrefix(layer.dataLayerId, layer.layerKey)
                 try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
             }
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [AccessCheck.prefix(id).count, AccessCheck.prefix(id)])
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }
@@ -467,6 +511,13 @@ final class FieldDatabase {
         }
     }
 
+    /// Every form record whose id starts with `prefix` (a collection's unfinished access checks).
+    func deleteForms(withPrefix prefix: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }
+    }
+
     func deleteForm(id: String) async throws {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
     }
@@ -499,6 +550,13 @@ final class FieldDatabase {
 
     func deleteLayers(collectionId: String) async throws {
         try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func deleteLayer(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                       && Column("layerKey") == layerKey).deleteAll(db)
+        }
     }
 
     func insertFeatures(_ rows: [FeatureRecord]) async throws {
@@ -778,6 +836,17 @@ final class FieldDatabase {
                 UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
                 UNION SELECT collectionId FROM blob WHERE state IN ('pending', 'uploading', 'failed', 'insert-sent')
                 """)
+        }
+    }
+
+    /// The collections with something this person can still send, for the access check at the start of a sync.
+    func collectionsToCheck(scope: AccountScope) async throws -> [String] {
+        try await queue.read { db in
+            FieldAccessRefresh.collectionsWithWork(
+                scope: scope,
+                queue: try QueueRecord.fetchAll(db),
+                blobs: try BlobRecord.fetchAll(db),
+                deletes: try AttachmentDeleteRecord.fetchAll(db))
         }
     }
 

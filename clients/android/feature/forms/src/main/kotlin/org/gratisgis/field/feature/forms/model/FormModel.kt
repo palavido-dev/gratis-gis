@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -43,9 +42,6 @@ enum class QuestionKind {
 
   /** An area drawn on a map; the answer is a GeoJSON Polygon with one ring. */
   GEOSHAPE,
-
-  /** An area around one point: the answer is the point and a distance (the portal draws the polygon). */
-  AREA_BUFFER,
   BARCODE,
   AUDIO,
   VIDEO,
@@ -178,10 +174,6 @@ data class FormQuestion(
   val backgroundImageUrl: String? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
-  /** An area buffer's starting distance, its widest distance and whether the person may change it, in metres. */
-  val defaultDistanceMeters: Double? = null,
-  val maxDistanceMeters: Double? = null,
-  val lockDistance: Boolean = false,
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
   val capture: String? = null,
   /** The question has a `calculate` expression, so the engine fills it and a person does not. */
@@ -344,9 +336,6 @@ object FormModelParser {
       addLabel = repeatObj?.str("addLabel"),
       accept = q.str("accept"),
       capture = q.str("capture"),
-      defaultDistanceMeters = (q["defaultDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
-      maxDistanceMeters = (q["maxDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
-      lockDistance = (q["lockDistance"] as? JsonPrimitive)?.booleanOrNull == true,
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
@@ -416,7 +405,6 @@ object FormModelParser {
       "geopoint" -> QuestionKind.GEOPOINT
       "geotrace" -> QuestionKind.GEOTRACE
       "geoshape" -> QuestionKind.GEOSHAPE
-      "area-buffer" -> QuestionKind.AREA_BUFFER
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
       "name" -> QuestionKind.NAME

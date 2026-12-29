@@ -55,6 +55,23 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // The DuckDB page policy check also runs in Firefox and WebKit, since
+    // each engine applies a worker's own policy in its own way. Only that
+    // one spec, and only when the check is switched on (ci.yml).
+    ...(process.env.E2E_DUCKDB_CHECK === '1'
+      ? [
+          {
+            name: 'firefox',
+            testMatch: 'duckdb-spatial.spec.ts',
+            use: { ...devices['Desktop Firefox'] },
+          },
+          {
+            name: 'webkit',
+            testMatch: 'duckdb-spatial.spec.ts',
+            use: { ...devices['Desktop Safari'] },
+          },
+        ]
+      : []),
     ...(HOSTS
       ? [
           {

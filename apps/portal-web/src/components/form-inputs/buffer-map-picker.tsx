@@ -44,7 +44,6 @@ export interface BufferLabels {
   unreadable: string;
   /** The typed distance was more than the question allows: "At most {max}". */
   tooFar: (max: string) => string;
-  tooNear: (min: string) => string;
   badDistance: string;
   /** "The distance is now {distance}, which this question fixes." */
   lockedChanged: (distance: string) => string;
@@ -291,7 +290,6 @@ export function BufferMapPicker({ value, readOnly, onChange, labels, system, loc
     setDistance(parsed.meters);
     setText(shownOf(parsed.meters));
     if (parsed.clamped === 'max') setDistanceNote(labels.tooFar(formatMapLength(maxMeters, system, locale)));
-    else if (parsed.clamped === 'min') setDistanceNote(labels.tooNear(formatMapLength(1, system, locale)));
   }
 
   function setAtCenter() {

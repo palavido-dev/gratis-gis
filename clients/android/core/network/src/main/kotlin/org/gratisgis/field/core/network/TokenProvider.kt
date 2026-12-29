@@ -24,9 +24,10 @@ interface TokenProvider {
 
   /**
    * Told about every answer from the portal's API (status and the body's `code`, if any), so the session can notice
-   * the portal saying the account was removed. It must be cheap and must not throw. The default ignores it.
+   * the portal saying the account was removed. [token] is the access token the request carried, so an answer to an old
+   * request is not taken for the current session. It must be cheap and must not throw. The default ignores it.
    */
-  fun noteResponse(status: Int, code: String?) {}
+  fun noteResponse(status: Int, code: String?, token: String? = null) {}
 }
 
 object NoTokens : TokenProvider {

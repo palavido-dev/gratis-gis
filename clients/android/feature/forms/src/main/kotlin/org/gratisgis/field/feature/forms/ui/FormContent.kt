@@ -481,7 +481,7 @@ private fun QuestionBody(
       // A question the author set to GPS or typed coordinates only has no map pick.
       onPickOnMap = cb.onPickOnMap?.takeIf { q.capture != "gps" && q.capture != "manual" }?.let { pick -> { pick(path) } },
     ) { cb.onAnswer(path, it, null) }
-    QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE, QuestionKind.AREA_BUFFER -> ShapeQuestion(
+    QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE -> ShapeQuestion(
       q, path, label, value, enabled,
       summary = cb.describeShape(q.type, value),
       draftKept = cb.shapeDraftKept(path),

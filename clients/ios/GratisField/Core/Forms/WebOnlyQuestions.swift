@@ -18,7 +18,7 @@ enum WebOnlyQuestions {
 
     /// Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
     /// the form goes through without them, so they are never a reason the form cannot be sent.
-    private static let uncapturable: Set<String> = ["pick-feature", "route"]
+    private static let uncapturable: Set<String> = ["pick-feature", "route", "area-buffer"]
 
     /// The listed questions, in form order, each name once. Questions that already hold an answer are left out.
     static func of(_ model: FormModel, _ snapshot: FormSnapshot) -> [Entry] {

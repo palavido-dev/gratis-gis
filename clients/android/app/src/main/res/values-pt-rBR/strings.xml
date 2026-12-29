@@ -4,6 +4,7 @@
     <string name="signin_confirm_title">Entrar neste portal?</string>
     <string name="signin_confirm_body">Você vai entrar em %1$s. O login é feito por %2$s. Continue só se você conhece os dois endereços.</string>
     <string name="signin_confirm_api">Seus registros são enviados para %1$s.</string>
+    <string name="signin_confirm_new_portal">Este endereço veio de um link ou de um código QR, e este telefone nunca entrou nele antes. Continue só se você conhece e confia em %1$s.</string>
     <string name="signin_https_only">O login precisa de um endereço seguro (https).</string>
     <string name="signin_bad_address">Isso não parece um endereço de portal. Tente algo como portal.example.org.</string>
     <string name="signin_host_unknown">Não encontramos esse portal. Verifique se o endereço tem erros de digitação.</string>
@@ -420,6 +421,7 @@
     <string name="tap_recent_flagged">verificar GPS</string>
     <string name="tap_signed_out">Entre para capturar.</string>
     <string name="tap_layer_gone">A camada de %1$s não está neste telefone.</string>
+    <string name="tap_no_add">Você não pode adicionar a esta camada.</string>
     <string name="tap_need_fix">Aguardando uma posição GPS. Tente de novo em instantes.</string>
     <string name="tap_saved_coarse">%1$s salvo. A posição GPS tinha %2$d m, pior que os %3$d m exigidos, e foi marcada para revisão.</string>
     <string name="tap_saved_no_accuracy">%1$s salvo. A posição GPS não tinha leitura de precisão e foi marcada para revisão.</string>
@@ -515,6 +517,8 @@
     <string name="managed_voice_description">Limita a captura por voz neste telefone. Só pode ser mais restrita que a configuração do portal, nunca mais livre.</string>
     <string name="managed_track_logs_title">Permitir registro de trilhas</string>
     <string name="managed_track_logs_description">Quando desativado, novos registros de trilha são interrompidos. As trilhas já gravadas são mantidas até serem enviadas. Só pode ser mais restrito que a configuração do portal.</string>
+    <string name="managed_gallery_title">Permitir cópias na galeria</string>
+    <string name="managed_gallery_description">Quando desativado, as fotos não são copiadas para a galeria do telefone e a opção correspondente fica oculta. As cópias que já estão na galeria permanecem.</string>
     <string name="collection_tile_to_send">A enviar</string>
     <string name="collection_tile_on_phone">Neste telefone</string>
     <string name="collection_tile_not_on_phone">Não baixada</string>
@@ -558,22 +562,7 @@
     <string name="address_move_body">%1$d itens não enviados foram feitos em %2$s. Este endereço, %3$s, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal.</string>
     <string name="address_move_send">Enviar aqui</string>
     <string name="address_move_keep">Deixar lá</string>
-    <string name="buffer_hint">Mova o mapa até a cruz ficar sobre o ponto e toque em Definir ponto. Depois escolha até onde a área chega.</string>
-    <string name="buffer_set_point">Definir ponto</string>
-    <string name="buffer_use_location">Usar minha localização</string>
-    <string name="buffer_no_point">Ainda sem ponto</string>
-    <string name="buffer_about">Cerca de %1$s ao redor do ponto</string>
-    <string name="buffer_distance">Distância (%1$s)</string>
-    <string name="buffer_cannot_draw">Um buffer não pode cruzar a linha de 180 graus nem chegar a um polo. Mova o ponto ou use uma distância menor.</string>
-    <string name="buffer_words">Cerca de %1$s ao redor de um ponto</string>
-    <string name="buffer_locked">A distância está fixa para esta pergunta.</string>
-    <string name="buffer_unit_m">metros</string>
-    <string name="buffer_unit_ft">pés</string>
-    <string name="buffer_changed_locked">A distância agora é %1$s, que é a definida por esta pergunta.</string>
-    <string name="buffer_at_most">No máximo %1$s. A distância foi definida para esse valor.</string>
-    <string name="buffer_at_least">No mínimo %1$s. A distância foi definida para esse valor.</string>
-    <string name="buffer_bad_distance">Informe uma distância maior que 0.</string>
-    <string name="buffer_unreadable">A área salva não pode ser mostrada aqui. Ela é mantida como está se você salvar outras alterações.</string>
-    <string name="buffer_accuracy">Localização precisa a cerca de %1$s.</string>
-    <string name="buffer_accuracy_loose">Localização precisa a cerca de %1$s, menos precisa que os %2$s exigidos. Mova o ponto se isso for importante.</string>
+    <string name="signin_end_pending">Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente.</string>
+    <string name="signin_signed_out_close">O login anterior do navegador foi encerrado. Feche essa página e toque em Entrar novamente.</string>
+    <string name="signin_provider_ended">Seu login com sua organização terminou. Entre novamente; seu trabalho não enviado foi mantido.</string>
 </resources>

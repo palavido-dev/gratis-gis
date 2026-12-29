@@ -178,7 +178,4 @@
     <string name="voice_not_command">Você disse, não é um comando</string>
     <string name="voice_just_set">acabou de definir</string>
     <string name="voice_next_question">Próxima pergunta</string>
-    <string name="form_buffer_none">Nenhuma área colocada ainda</string>
-    <string name="form_buffer_draw">Colocar a área</string>
-    <string name="form_buffer_change">Alterar a área</string>
 </resources>

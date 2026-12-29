@@ -343,18 +343,6 @@ extension FormsTests {
         XCTAssertEqual(model.find("walk")?.kind, .geotrace)
     }
 
-    func testAnAreaBufferQuestionHasItsOwnKindAndReadsItsDistanceRules() {
-        let model = FormModelParser.parse(obj("""
-        {"schemaVersion":1,"id":"b","title":"T","questions":[
-          {"id":"z","type":"area-buffer","label":"Zone","defaultDistanceMeters":250,"maxDistanceMeters":2000,"lockDistance":true}]}
-        """))
-        let q = model.find("z")
-        XCTAssertEqual(q?.kind, .areaBuffer)
-        XCTAssertEqual(q?.defaultDistanceMeters, 250)
-        XCTAssertEqual(q?.maxDistanceMeters, 2000)
-        XCTAssertEqual(q?.lockDistance, true)
-    }
-
     func testAPickedFeatureLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {
         let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
         let schema = obj("""

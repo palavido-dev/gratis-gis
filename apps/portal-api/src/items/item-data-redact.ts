@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { shownFormTitle } from '@gratis-gis/form-schema';
 
 /**
  * Fields inside `item.data` that a reader must not receive verbatim.
@@ -30,10 +31,20 @@ export function redactItemData(
      *  editing policy. Absent means yes (callers that only pass
      *  canEdit: false never keep conflicts anyway). */
     readsAllFeatures?: (layerPolicy: 'all-rows' | 'own-rows-only') => boolean;
+    /** The item's own title. A form with none of its own (or only the placeholder) is read with it. */
+    itemTitle?: string | null | undefined;
   },
 ): unknown {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
   const obj = data as Record<string, unknown>;
+  if (type === 'form') {
+    // Forms saved before the designer used the item's name still read as untitled; crews, the
+    // public form page and the phones all read this, so they show the item's name without
+    // waiting for someone to open and save each form again.
+    const own = typeof obj.title === 'string' ? obj.title : null;
+    const title = shownFormTitle(own, opts.itemTitle);
+    return title === own ? data : { ...obj, title };
+  }
   if (type === 'map') {
     let out: Record<string, unknown> = obj;
     if (Array.isArray(obj.drawings)) {
