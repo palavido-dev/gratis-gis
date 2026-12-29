@@ -1,0 +1,566 @@
+iOS UI tests, 2026-12-29T07:14:46Z, commit 29118d4afd5564a5a4c72cef4ad6646b5c9a7cce
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+Test Case '-[GratisFieldUITests.CollectionPageShotsTests testEveryStateInLightAndDark]' passed (172.701 seconds).
+Test Case '-[GratisFieldUITests.EntryScreenUITests testAFreshInstallShowsOneBigButtonAndAnEmptyAddress]' passed (10.312 seconds).
+Test Case '-[GratisFieldUITests.EntryScreenUITests testAReturningPersonSeesContinueAfterSigningOut]' passed (34.059 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 44.371 (44.381) seconds
+Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (42.693 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testADraftOfACollectionThatIsNotOnThePhoneSaysItNeedsTheDownload]' passed (73.872 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (62.579 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (40.330 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (46.567 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALocationQuestionCanBePlacedOnAMap]' passed (50.739 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testASamplePointOffersToAddARelatedVisit]' passed (49.193 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testASliderAdjustedLikeVoiceOverIsKeptInTheDraft]' passed (77.087 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStopAndALocationAlertBehindOneSheetAreBothSaid]' passed (53.111 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStopWhileARelatedFormIsOpenIsSaidAfterTheDetailsSheetIsClosed]' passed (59.178 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave]' passed (61.978 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm]' passed (58.927 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testEditingASketchKeepsTheEarlierDrawing]' passed (62.132 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopBehindTheLocationAlertIsStillSaid]' passed (35.670 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileASheetIsUpIsSaidAfterIt]' passed (39.154 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (101.727 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeVoiceSaysWhyItCannotStart]' passed (129.218 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (21.647 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (14.860 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (58.234 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheHandsFreeSessionSurvivesAPointForm]' passed (61.305 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (31.108 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheLocationAlertAskedForUnderASheetIsShownAfterIt]' passed (34.071 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (47.214 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheSignInServerQuestionCancelsAndContinues]' passed (20.598 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testZoomInTheListOffersBackAndItDoesNotOutliveTheList]' passed (43.069 seconds).
+	 Executed 26 tests, with 0 failures (0 unexpected) in 1376.261 (1376.296) seconds
+Test Case '-[GratisFieldUITests.InstrumentsFlowTests testTheLocationScreenRecordsATrackAndOffersItAsGpx]' passed (47.141 seconds).
+	 Executed 31 tests, with 1 test skipped and 0 failures (0 unexpected) in 1641.463 (1641.524) seconds
+	 Executed 31 tests, with 1 test skipped and 0 failures (0 unexpected) in 1641.463 (1641.525) seconds
+
+Notes from the tests (a green run can still carry warnings):
+FieldFlowTests: Warm-up took 41 s (map opened).
+
+App log (the map opening, last 400 lines):
+2026-12-29T06:56:30Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T06:56:30Z provision: collection item read (23 ms)
+2026-12-29T06:56:30Z provision: schemas stored (123 ms)
+2026-12-29T06:56:30Z map: descriptor read (15 ms)
+2026-12-29T06:56:30Z map: live bounds read (17 ms)
+2026-12-29T06:56:30Z map: ready after 174 ms
+2026-12-29T06:56:31Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:56:31Z capture setup: related links read (1, 16 ms)
+2026-12-29T06:56:31Z capture setup: layers read (3, 37 ms)
+2026-12-29T06:56:31Z capture setup: layer styles read (3, 82 ms)
+2026-12-29T06:56:31Z capture: layers read, 3 can be added to (87 ms)
+2026-12-29T06:56:31Z capture: reading the accuracy rule (206 ms)
+2026-12-29T06:56:31Z capture: ready, Add button shown after 251 ms
+2026-12-29T06:56:58Z map: descriptor read (87 ms)
+2026-12-29T06:56:58Z map: live bounds read (29 ms)
+2026-12-29T06:57:02Z ==== test starts: -[FieldFlowTests testASliderAdjustedLikeVoiceOverIsKeptInTheDraft]
+2026-12-29T06:57:19Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:57:19Z map: collection is not on the phone (15 ms)
+2026-12-29T06:57:19Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T06:57:19Z provision: collection item read (72 ms)
+2026-12-29T06:57:19Z provision: schemas stored (165 ms)
+2026-12-29T06:57:19Z map: descriptor read (18 ms)
+2026-12-29T06:57:19Z map: live bounds read (21 ms)
+2026-12-29T06:57:19Z map: ready after 247 ms
+2026-12-29T06:57:19Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:57:19Z capture setup: related links read (1, 23 ms)
+2026-12-29T06:57:19Z capture setup: layers read (3, 88 ms)
+2026-12-29T06:57:19Z capture setup: layer styles read (3, 97 ms)
+2026-12-29T06:57:19Z capture: layers read, 3 can be added to (110 ms)
+2026-12-29T06:57:19Z capture: reading the accuracy rule (131 ms)
+2026-12-29T06:57:19Z capture: ready, Add button shown after 198 ms
+2026-12-29T06:57:59Z map: descriptor read (170 ms)
+2026-12-29T06:57:59Z map: live bounds read (43 ms)
+2026-12-29T06:58:18Z ==== test starts: -[FieldFlowTests testAStopAndALocationAlertBehindOneSheetAreBothSaid]
+2026-12-29T06:58:38Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:58:38Z map: collection is not on the phone (45 ms)
+2026-12-29T06:58:38Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T06:58:38Z provision: collection item read (33 ms)
+2026-12-29T06:58:38Z provision: schemas stored (161 ms)
+2026-12-29T06:58:38Z map: descriptor read (14 ms)
+2026-12-29T06:58:38Z map: live bounds read (33 ms)
+2026-12-29T06:58:38Z map: ready after 270 ms
+2026-12-29T06:58:38Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:58:38Z capture setup: related links read (1, 64 ms)
+2026-12-29T06:58:38Z capture setup: layers read (3, 85 ms)
+2026-12-29T06:58:38Z capture setup: layer styles read (3, 95 ms)
+2026-12-29T06:58:38Z capture: layers read, 3 can be added to (114 ms)
+2026-12-29T06:58:38Z capture: reading the accuracy rule (127 ms)
+2026-12-29T06:58:38Z capture: ready, Add button shown after 191 ms
+2026-12-29T06:59:01Z voice: stop message handed to the alert queue
+2026-12-29T06:59:01Z voice: stopped (unavailable), form open false, covered false, screen on true
+2026-12-29T06:59:11Z ==== test starts: -[FieldFlowTests testAStopWhileARelatedFormIsOpenIsSaidAfterTheDetailsSheetIsClosed]
+2026-12-29T06:59:26Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:59:26Z map: collection is not on the phone (28 ms)
+2026-12-29T06:59:26Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T06:59:26Z provision: collection item read (47 ms)
+2026-12-29T06:59:26Z provision: schemas stored (128 ms)
+2026-12-29T06:59:26Z map: descriptor read (27 ms)
+2026-12-29T06:59:26Z map: live bounds read (20 ms)
+2026-12-29T06:59:26Z map: ready after 221 ms
+2026-12-29T06:59:27Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T06:59:27Z capture setup: related links read (1, 36 ms)
+2026-12-29T06:59:27Z capture setup: layers read (3, 86 ms)
+2026-12-29T06:59:27Z capture setup: layer styles read (3, 90 ms)
+2026-12-29T06:59:27Z capture: layers read, 3 can be added to (97 ms)
+2026-12-29T06:59:27Z capture: reading the accuracy rule (134 ms)
+2026-12-29T06:59:27Z capture: ready, Add button shown after 222 ms
+2026-12-29T06:59:57Z voice: stop message handed to the alert queue
+2026-12-29T06:59:57Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-29T07:00:01Z map: descriptor read (200 ms)
+2026-12-29T07:00:01Z map: live bounds read (123 ms)
+2026-12-29T07:00:10Z ==== test starts: -[FieldFlowTests testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave]
+2026-12-29T07:00:26Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:00:26Z map: collection is not on the phone (28 ms)
+2026-12-29T07:00:26Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:00:26Z provision: collection item read (28 ms)
+2026-12-29T07:00:26Z provision: schemas stored (123 ms)
+2026-12-29T07:00:27Z map: descriptor read (32 ms)
+2026-12-29T07:00:27Z map: live bounds read (14 ms)
+2026-12-29T07:00:27Z map: ready after 212 ms
+2026-12-29T07:00:27Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:00:27Z capture setup: related links read (1, 76 ms)
+2026-12-29T07:00:27Z capture setup: layers read (3, 110 ms)
+2026-12-29T07:00:27Z capture setup: layer styles read (3, 127 ms)
+2026-12-29T07:00:27Z capture: layers read, 3 can be added to (146 ms)
+2026-12-29T07:00:27Z capture: reading the accuracy rule (162 ms)
+2026-12-29T07:00:27Z capture: ready, Add button shown after 206 ms
+2026-12-29T07:01:09Z map: descriptor read (35 ms)
+2026-12-29T07:01:09Z map: live bounds read (58 ms)
+2026-12-29T07:01:09Z map: descriptor read (65 ms)
+2026-12-29T07:01:09Z map: live bounds read (87 ms)
+2026-12-29T07:01:12Z ==== test starts: -[FieldFlowTests testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm]
+2026-12-29T07:01:31Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:01:31Z map: collection is not on the phone (15 ms)
+2026-12-29T07:01:31Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:01:31Z provision: collection item read (57 ms)
+2026-12-29T07:01:32Z provision: schemas stored (661 ms)
+2026-12-29T07:01:32Z map: descriptor read (32 ms)
+2026-12-29T07:01:32Z map: live bounds read (72 ms)
+2026-12-29T07:01:32Z map: ready after 817 ms
+2026-12-29T07:01:34Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:01:34Z capture setup: related links read (1, 24 ms)
+2026-12-29T07:01:34Z capture setup: layers read (3, 28 ms)
+2026-12-29T07:01:34Z capture setup: layer styles read (3, 31 ms)
+2026-12-29T07:01:34Z capture: layers read, 3 can be added to (36 ms)
+2026-12-29T07:01:34Z capture: reading the accuracy rule (48 ms)
+2026-12-29T07:01:34Z capture: ready, Add button shown after 93 ms
+2026-12-29T07:02:11Z ==== test starts: -[FieldFlowTests testEditingASketchKeepsTheEarlierDrawing]
+2026-12-29T07:02:25Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:02:25Z map: collection is not on the phone (40 ms)
+2026-12-29T07:02:25Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:02:25Z provision: collection item read (23 ms)
+2026-12-29T07:02:26Z provision: schemas stored (110 ms)
+2026-12-29T07:02:26Z map: descriptor read (17 ms)
+2026-12-29T07:02:26Z map: live bounds read (17 ms)
+2026-12-29T07:02:26Z map: ready after 200 ms
+2026-12-29T07:02:26Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:02:26Z capture setup: related links read (1, 35 ms)
+2026-12-29T07:02:26Z capture setup: layers read (3, 142 ms)
+2026-12-29T07:02:26Z capture setup: layer styles read (3, 190 ms)
+2026-12-29T07:02:26Z capture: layers read, 3 can be added to (194 ms)
+2026-12-29T07:02:26Z capture: reading the accuracy rule (204 ms)
+2026-12-29T07:02:26Z capture: ready, Add button shown after 237 ms
+2026-12-29T07:03:13Z ==== test starts: -[FieldFlowTests testHandsFreeStopBehindTheLocationAlertIsStillSaid]
+2026-12-29T07:03:28Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:03:28Z map: collection is not on the phone (8 ms)
+2026-12-29T07:03:28Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:03:28Z provision: collection item read (26 ms)
+2026-12-29T07:03:28Z provision: schemas stored (137 ms)
+2026-12-29T07:03:28Z map: descriptor read (12 ms)
+2026-12-29T07:03:28Z map: live bounds read (23 ms)
+2026-12-29T07:03:28Z map: ready after 202 ms
+2026-12-29T07:03:28Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:03:28Z capture setup: related links read (1, 28 ms)
+2026-12-29T07:03:28Z capture setup: layers read (3, 53 ms)
+2026-12-29T07:03:28Z capture setup: layer styles read (3, 141 ms)
+2026-12-29T07:03:28Z capture: layers read, 3 can be added to (152 ms)
+2026-12-29T07:03:28Z capture: reading the accuracy rule (160 ms)
+2026-12-29T07:03:28Z capture: ready, Add button shown after 199 ms
+2026-12-29T07:03:39Z voice: stop message handed to the alert queue
+2026-12-29T07:03:39Z voice: stopped (unavailable), form open false, covered false, screen on true
+2026-12-29T07:03:49Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileASheetIsUpIsSaidAfterIt]
+2026-12-29T07:04:03Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:04:03Z map: collection is not on the phone (10 ms)
+2026-12-29T07:04:03Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:04:03Z provision: collection item read (27 ms)
+2026-12-29T07:04:03Z provision: schemas stored (167 ms)
+2026-12-29T07:04:03Z map: descriptor read (12 ms)
+2026-12-29T07:04:03Z map: live bounds read (21 ms)
+2026-12-29T07:04:03Z map: ready after 237 ms
+2026-12-29T07:04:04Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:04:04Z capture setup: related links read (1, 14 ms)
+2026-12-29T07:04:04Z capture setup: layers read (3, 103 ms)
+2026-12-29T07:04:04Z capture setup: layer styles read (3, 140 ms)
+2026-12-29T07:04:04Z capture: layers read, 3 can be added to (193 ms)
+2026-12-29T07:04:04Z capture: reading the accuracy rule (210 ms)
+2026-12-29T07:04:04Z capture: ready, Add button shown after 228 ms
+2026-12-29T07:04:19Z voice: stop message handed to the alert queue
+2026-12-29T07:04:20Z voice: stopped (unavailable), form open false, covered false, screen on true
+2026-12-29T07:04:28Z ==== test starts: -[FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]
+2026-12-29T07:04:43Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:04:43Z map: collection is not on the phone (23 ms)
+2026-12-29T07:04:43Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:04:43Z provision: collection item read (46 ms)
+2026-12-29T07:04:43Z provision: schemas stored (188 ms)
+2026-12-29T07:04:43Z map: descriptor read (19 ms)
+2026-12-29T07:04:43Z map: live bounds read (19 ms)
+2026-12-29T07:04:43Z map: ready after 269 ms
+2026-12-29T07:04:43Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:04:43Z capture setup: related links read (1, 47 ms)
+2026-12-29T07:04:43Z capture setup: layers read (3, 86 ms)
+2026-12-29T07:04:43Z capture setup: layer styles read (3, 95 ms)
+2026-12-29T07:04:43Z capture: layers read, 3 can be added to (100 ms)
+2026-12-29T07:04:43Z capture: reading the accuracy rule (107 ms)
+2026-12-29T07:04:43Z capture: ready, Add button shown after 143 ms
+2026-12-29T07:05:08Z voice: stop message handed to the alert queue
+2026-12-29T07:05:08Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-29T07:05:15Z map: descriptor read (622 ms)
+2026-12-29T07:05:15Z map: live bounds read (19 ms)
+2026-12-29T07:05:36Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:05:36Z map: collection is not on the phone (30 ms)
+2026-12-29T07:05:36Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:05:36Z provision: collection item read (34 ms)
+2026-12-29T07:05:36Z provision: schemas stored (114 ms)
+2026-12-29T07:05:36Z map: descriptor read (13 ms)
+2026-12-29T07:05:36Z map: live bounds read (22 ms)
+2026-12-29T07:05:36Z map: ready after 192 ms
+2026-12-29T07:05:37Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:05:37Z capture setup: related links read (1, 93 ms)
+2026-12-29T07:05:37Z capture setup: layers read (3, 159 ms)
+2026-12-29T07:05:37Z capture setup: layer styles read (3, 164 ms)
+2026-12-29T07:05:37Z capture: layers read, 3 can be added to (170 ms)
+2026-12-29T07:05:37Z capture: reading the accuracy rule (186 ms)
+2026-12-29T07:05:37Z capture: ready, Add button shown after 238 ms
+2026-12-29T07:06:00Z voice: stop message handed to the alert queue
+2026-12-29T07:06:00Z voice: stopped (unavailable), form open true, covered true, screen on true
+2026-12-29T07:06:06Z map: descriptor read (225 ms)
+2026-12-29T07:06:06Z map: live bounds read (137 ms)
+2026-12-29T07:06:10Z ==== test starts: -[FieldFlowTests testHandsFreeVoiceSaysWhyItCannotStart]
+2026-12-29T07:06:25Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:06:25Z map: collection is not on the phone (16 ms)
+2026-12-29T07:06:25Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:06:25Z provision: collection item read (34 ms)
+2026-12-29T07:06:25Z provision: schemas stored (107 ms)
+2026-12-29T07:06:25Z map: descriptor read (33 ms)
+2026-12-29T07:06:25Z map: live bounds read (15 ms)
+2026-12-29T07:06:25Z map: ready after 201 ms
+2026-12-29T07:06:25Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:06:25Z capture setup: related links read (1, 13 ms)
+2026-12-29T07:06:25Z capture setup: layers read (3, 28 ms)
+2026-12-29T07:06:25Z capture setup: layer styles read (3, 73 ms)
+2026-12-29T07:06:25Z capture: layers read, 3 can be added to (123 ms)
+2026-12-29T07:06:25Z capture: reading the accuracy rule (145 ms)
+2026-12-29T07:06:25Z capture: ready, Add button shown after 223 ms
+2026-12-29T07:06:35Z voice: stop message handed to the alert queue
+2026-12-29T07:06:58Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:06:58Z map: collection is not on the phone (26 ms)
+2026-12-29T07:06:58Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:06:58Z provision: collection item read (16 ms)
+2026-12-29T07:06:58Z provision: schemas stored (119 ms)
+2026-12-29T07:06:58Z map: descriptor read (14 ms)
+2026-12-29T07:06:58Z map: live bounds read (37 ms)
+2026-12-29T07:06:58Z map: ready after 210 ms
+2026-12-29T07:06:58Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:06:58Z capture setup: related links read (1, 15 ms)
+2026-12-29T07:06:58Z capture setup: layers read (3, 50 ms)
+2026-12-29T07:06:58Z capture setup: layer styles read (3, 80 ms)
+2026-12-29T07:06:58Z capture: layers read, 3 can be added to (95 ms)
+2026-12-29T07:06:58Z capture: reading the accuracy rule (173 ms)
+2026-12-29T07:06:58Z capture: ready, Add button shown after 239 ms
+2026-12-29T07:07:07Z voice: stop message handed to the alert queue
+2026-12-29T07:07:28Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:07:28Z map: collection is not on the phone (24 ms)
+2026-12-29T07:07:28Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:07:28Z provision: collection item read (34 ms)
+2026-12-29T07:07:28Z provision: schemas stored (103 ms)
+2026-12-29T07:07:28Z map: descriptor read (14 ms)
+2026-12-29T07:07:28Z map: live bounds read (26 ms)
+2026-12-29T07:07:28Z map: ready after 180 ms
+2026-12-29T07:07:29Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:07:29Z capture setup: related links read (1, 59 ms)
+2026-12-29T07:07:29Z capture setup: layers read (3, 120 ms)
+2026-12-29T07:07:29Z capture setup: layer styles read (3, 138 ms)
+2026-12-29T07:07:29Z capture: layers read, 3 can be added to (147 ms)
+2026-12-29T07:07:29Z capture: reading the accuracy rule (155 ms)
+2026-12-29T07:07:29Z capture: ready, Add button shown after 214 ms
+2026-12-29T07:07:38Z voice: stop message handed to the alert queue
+2026-12-29T07:07:59Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:07:59Z map: collection is not on the phone (35 ms)
+2026-12-29T07:07:59Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:07:59Z provision: collection item read (173 ms)
+2026-12-29T07:08:00Z provision: schemas stored (678 ms)
+2026-12-29T07:08:00Z map: descriptor read (15 ms)
+2026-12-29T07:08:00Z map: live bounds read (192 ms)
+2026-12-29T07:08:00Z map: ready after 935 ms
+2026-12-29T07:08:00Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:08:01Z capture setup: related links read (1, 949 ms)
+2026-12-29T07:08:01Z capture setup: layers read (3, 964 ms)
+2026-12-29T07:08:01Z capture setup: layer styles read (3, 1014 ms)
+2026-12-29T07:08:01Z capture: layers read, 3 can be added to (1101 ms)
+2026-12-29T07:08:01Z capture: reading the accuracy rule (1127 ms)
+2026-12-29T07:08:02Z capture: ready, Add button shown after 1160 ms
+2026-12-29T07:08:11Z voice: stop message handed to the alert queue
+2026-12-29T07:08:19Z ==== test starts: -[FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]
+2026-12-29T07:08:31Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:08:31Z map: collection is not on the phone (10 ms)
+2026-12-29T07:08:31Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:08:32Z provision: collection item read (22 ms)
+2026-12-29T07:08:32Z provision: schemas stored (87 ms)
+2026-12-29T07:08:32Z map: descriptor read (9 ms)
+2026-12-29T07:08:32Z map: live bounds read (35 ms)
+2026-12-29T07:08:32Z map: ready after 153 ms
+2026-12-29T07:08:32Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:08:32Z capture setup: related links read (1, 14 ms)
+2026-12-29T07:08:32Z capture setup: layers read (3, 109 ms)
+2026-12-29T07:08:32Z capture setup: layer styles read (3, 123 ms)
+2026-12-29T07:08:32Z capture: layers read, 3 can be added to (127 ms)
+2026-12-29T07:08:32Z capture: reading the accuracy rule (143 ms)
+2026-12-29T07:08:32Z capture: ready, Add button shown after 181 ms
+2026-12-29T07:08:40Z ==== test starts: -[FieldFlowTests testSignInReachesTheCollectionsList]
+2026-12-29T07:08:55Z ==== test starts: -[FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]
+2026-12-29T07:09:11Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:09:11Z map: collection is not on the phone (15 ms)
+2026-12-29T07:09:11Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:09:11Z provision: collection item read (58 ms)
+2026-12-29T07:09:11Z provision: schemas stored (200 ms)
+2026-12-29T07:09:11Z map: descriptor read (16 ms)
+2026-12-29T07:09:11Z map: live bounds read (100 ms)
+2026-12-29T07:09:11Z map: ready after 363 ms
+2026-12-29T07:09:11Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:09:11Z capture setup: related links read (1, 14 ms)
+2026-12-29T07:09:11Z capture setup: layers read (3, 34 ms)
+2026-12-29T07:09:11Z capture setup: layer styles read (3, 37 ms)
+2026-12-29T07:09:11Z capture: layers read, 3 can be added to (41 ms)
+2026-12-29T07:09:11Z capture: reading the accuracy rule (128 ms)
+2026-12-29T07:09:11Z capture: ready, Add button shown after 175 ms
+2026-12-29T07:09:43Z map: descriptor read (9 ms)
+2026-12-29T07:09:43Z map: live bounds read (33 ms)
+2026-12-29T07:09:54Z ==== test starts: -[FieldFlowTests testTheHandsFreeSessionSurvivesAPointForm]
+2026-12-29T07:10:10Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:10:10Z map: collection is not on the phone (30 ms)
+2026-12-29T07:10:10Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:10:10Z provision: collection item read (52 ms)
+2026-12-29T07:10:10Z provision: schemas stored (158 ms)
+2026-12-29T07:10:10Z map: descriptor read (13 ms)
+2026-12-29T07:10:10Z map: live bounds read (18 ms)
+2026-12-29T07:10:10Z map: ready after 237 ms
+2026-12-29T07:10:10Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:10:10Z capture setup: related links read (1, 14 ms)
+2026-12-29T07:10:10Z capture setup: layers read (3, 46 ms)
+2026-12-29T07:10:10Z capture setup: layer styles read (3, 50 ms)
+2026-12-29T07:10:10Z capture: layers read, 3 can be added to (58 ms)
+2026-12-29T07:10:11Z capture: reading the accuracy rule (84 ms)
+2026-12-29T07:10:11Z capture: ready, Add button shown after 120 ms
+2026-12-29T07:10:41Z map: descriptor read (185 ms)
+2026-12-29T07:10:41Z map: live bounds read (39 ms)
+2026-12-29T07:10:51Z map: descriptor read (18 ms)
+2026-12-29T07:10:51Z map: live bounds read (28 ms)
+2026-12-29T07:10:55Z ==== test starts: -[FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]
+2026-12-29T07:11:09Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:11:09Z map: collection is not on the phone (20 ms)
+2026-12-29T07:11:09Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 12 ms
+2026-12-29T07:11:09Z provision: collection item read (40 ms)
+2026-12-29T07:11:09Z provision: schemas stored (119 ms)
+2026-12-29T07:11:09Z map: descriptor read (31 ms)
+2026-12-29T07:11:09Z map: live bounds read (15 ms)
+2026-12-29T07:11:09Z map: ready after 200 ms
+2026-12-29T07:11:09Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:11:09Z capture setup: related links read (1, 20 ms)
+2026-12-29T07:11:09Z capture setup: layers read (3, 44 ms)
+2026-12-29T07:11:09Z capture setup: layer styles read (3, 64 ms)
+2026-12-29T07:11:09Z capture: layers read, 3 can be added to (72 ms)
+2026-12-29T07:11:09Z capture: reading the accuracy rule (82 ms)
+2026-12-29T07:11:09Z capture: ready, Add button shown after 131 ms
+2026-12-29T07:11:26Z ==== test starts: -[FieldFlowTests testTheLocationAlertAskedForUnderASheetIsShownAfterIt]
+2026-12-29T07:11:44Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:11:44Z map: collection is not on the phone (13 ms)
+2026-12-29T07:11:44Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:11:44Z provision: collection item read (77 ms)
+2026-12-29T07:11:44Z provision: schemas stored (222 ms)
+2026-12-29T07:11:44Z map: descriptor read (28 ms)
+2026-12-29T07:11:45Z map: live bounds read (77 ms)
+2026-12-29T07:11:45Z map: ready after 355 ms
+2026-12-29T07:11:45Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:11:45Z capture setup: related links read (1, 26 ms)
+2026-12-29T07:11:45Z capture setup: layers read (3, 69 ms)
+2026-12-29T07:11:45Z capture setup: layer styles read (3, 76 ms)
+2026-12-29T07:11:45Z capture: layers read, 3 can be added to (114 ms)
+2026-12-29T07:11:45Z capture: reading the accuracy rule (124 ms)
+2026-12-29T07:11:45Z capture: ready, Add button shown after 168 ms
+2026-12-29T07:12:00Z ==== test starts: -[FieldFlowTests testThePhotoViewerSwipesBetweenPictures]
+2026-12-29T07:12:13Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:12:13Z map: collection is not on the phone (11 ms)
+2026-12-29T07:12:13Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:12:13Z provision: collection item read (16 ms)
+2026-12-29T07:12:13Z provision: schemas stored (99 ms)
+2026-12-29T07:12:13Z map: descriptor read (12 ms)
+2026-12-29T07:12:13Z map: live bounds read (13 ms)
+2026-12-29T07:12:13Z map: ready after 145 ms
+2026-12-29T07:12:13Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:12:13Z capture setup: related links read (1, 13 ms)
+2026-12-29T07:12:13Z capture setup: layers read (3, 26 ms)
+2026-12-29T07:12:13Z capture setup: layer styles read (3, 43 ms)
+2026-12-29T07:12:13Z capture: layers read, 3 can be added to (74 ms)
+2026-12-29T07:12:13Z capture: reading the accuracy rule (93 ms)
+2026-12-29T07:12:13Z capture: ready, Add button shown after 120 ms
+2026-12-29T07:12:47Z ==== test starts: -[FieldFlowTests testTheSignInServerQuestionCancelsAndContinues]
+2026-12-29T07:13:08Z ==== test starts: -[FieldFlowTests testZoomInTheListOffersBackAndItDoesNotOutliveTheList]
+2026-12-29T07:13:22Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:13:22Z map: collection is not on the phone (11 ms)
+2026-12-29T07:13:22Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:13:22Z provision: collection item read (21 ms)
+2026-12-29T07:13:22Z provision: schemas stored (122 ms)
+2026-12-29T07:13:22Z map: descriptor read (13 ms)
+2026-12-29T07:13:23Z map: live bounds read (24 ms)
+2026-12-29T07:13:23Z map: ready after 200 ms
+2026-12-29T07:13:23Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:13:23Z capture setup: related links read (1, 10 ms)
+2026-12-29T07:13:23Z capture setup: layers read (3, 14 ms)
+2026-12-29T07:13:23Z capture setup: layer styles read (3, 38 ms)
+2026-12-29T07:13:23Z capture: layers read, 3 can be added to (42 ms)
+2026-12-29T07:13:23Z capture: reading the accuracy rule (52 ms)
+2026-12-29T07:13:23Z capture: ready, Add button shown after 90 ms
+2026-12-29T07:13:51Z ==== test starts: -[InstrumentsFlowTests testTheLocationScreenRecordsATrackAndOffersItAsGpx]
+2026-12-29T07:14:05Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:14:05Z map: collection is not on the phone (21 ms)
+2026-12-29T07:14:05Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-29T07:14:05Z provision: collection item read (18 ms)
+2026-12-29T07:14:05Z provision: schemas stored (111 ms)
+2026-12-29T07:14:05Z map: descriptor read (11 ms)
+2026-12-29T07:14:05Z map: live bounds read (54 ms)
+2026-12-29T07:14:05Z map: ready after 214 ms
+2026-12-29T07:14:06Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-29T07:14:06Z capture setup: related links read (1, 23 ms)
+2026-12-29T07:14:06Z capture setup: layers read (3, 125 ms)
+2026-12-29T07:14:06Z capture setup: layer styles read (3, 175 ms)
+2026-12-29T07:14:06Z capture: layers read, 3 can be added to (184 ms)
+2026-12-29T07:14:06Z capture: reading the accuracy rule (192 ms)
+2026-12-29T07:14:06Z capture: ready, Add button shown after 230 ms
+2026-12-29T07:14:38Z ==== test starts: -[StoreScreenshotTests testStoreScreenshots]
+
+Portal requests seen:
+[]
+Fixture portal log (last 120 lines):
+07:13:38.547 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25195.mvt 200 2ms from ::1
+07:13:38.547 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25195.mvt 200 2ms from ::1
+07:13:38.547 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/12/1119/1574.mvt 200 2ms from ::1
+07:13:38.548 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25196.mvt 200 3ms from ::1
+07:13:38.548 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25196.mvt 200 1ms from ::1
+07:13:38.548 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25197.mvt 200 1ms from ::1
+07:13:38.568 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25197.mvt 200 2ms from ::1
+07:13:38.568 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25195.mvt 200 1ms from ::1
+07:13:38.568 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25197.mvt 200 1ms from ::1
+07:13:38.568 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25196.mvt 200 0ms from ::1
+07:13:38.569 connection from ::1
+07:13:38.571 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17907/25195.mvt 200 1ms from ::1
+07:13:38.625 connection from ::1
+07:13:38.646 connection from ::1
+07:13:38.656 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/12/1119/1574.mvt 200 23ms from ::1
+07:13:38.657 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25197.mvt 200 7ms from ::1
+07:13:38.659 connection from ::1
+07:13:38.665 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25196.mvt 200 5ms from ::1
+07:13:38.667 connection from ::1
+07:13:38.669 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25195.mvt 200 1ms from ::1
+07:13:38.723 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-81.63715649600 200 1ms from ::1
+07:13:38.727 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-81.637156496008 200 2ms from ::1
+07:13:38.728 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-81.637156496 200 1ms from ::1
+07:13:39.648 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/3/2/3.mvt 200 19ms from ::1
+07:13:39.648 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/7/34/49.mvt 200 10ms from ::1
+07:13:39.723 connection from ::1
+07:13:39.724 connection from ::1
+07:13:39.865 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 141ms from ::1
+07:13:39.865 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 141ms from ::1
+07:13:39.869 connection from ::1
+07:13:39.877 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 16ms from ::1
+07:13:39.976 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-95.84105866516 200 3ms from ::1
+07:13:39.977 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-95.841058665161 200 1ms from ::1
+07:13:39.980 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-95.841058665 200 1ms from ::1
+07:13:43.180 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/11/559/787.mvt 200 74ms from ::1
+07:13:43.192 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/11/559/787.mvt 200 22ms from ::1
+07:13:43.278 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/11/559/787.mvt 200 100ms from ::1
+07:13:43.403 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-81.63715649600 200 68ms from ::1
+07:13:43.413 connection from ::1
+07:13:43.419 connection from ::1
+07:13:43.438 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-81.637156496008 200 27ms from ::1
+07:13:43.439 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17907/25195.mvt 200 26ms from ::1
+07:13:43.439 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17906/25195.mvt 200 18ms from ::1
+07:13:43.448 connection from ::1
+07:13:43.462 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-81.637156496 200 21ms from ::1
+07:13:43.463 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25195.mvt 200 21ms from ::1
+07:13:43.601 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25197.mvt 200 153ms from ::1
+07:13:43.603 connection from ::1
+07:13:43.604 connection from ::1
+07:13:43.628 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25196.mvt 200 25ms from ::1
+07:13:43.629 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25196.mvt 200 25ms from ::1
+07:13:43.755 connection from ::1
+07:13:43.756 connection from ::1
+07:13:43.772 connection from ::1
+07:13:43.776 connection from ::1
+07:13:43.778 connection from ::1
+07:13:43.818 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17907/25196.mvt 200 62ms from ::1
+07:13:43.818 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25197.mvt 200 61ms from ::1
+07:13:43.818 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17906/25195.mvt 200 45ms from ::1
+07:13:43.818 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25197.mvt 200 41ms from ::1
+07:13:43.818 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17906/25196.mvt 200 28ms from ::1
+07:13:43.825 connection from ::1
+07:13:43.832 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/12/1119/1574.mvt 200 7ms from ::1
+07:13:43.835 connection from ::1
+07:13:43.835 connection from ::1
+07:13:43.881 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17907/25197.mvt 200 46ms from ::1
+07:13:43.881 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/12/1119/1574.mvt 200 39ms from ::1
+07:13:43.885 connection from ::1
+07:13:43.918 connection from ::1
+07:13:43.927 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25195.mvt 200 17ms from ::1
+07:13:43.928 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25196.mvt 200 8ms from ::1
+07:13:43.975 connection from ::1
+07:13:43.978 connection from ::1
+07:13:43.988 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/12/1119/1574.mvt 200 12ms from ::1
+07:13:43.988 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25195.mvt 200 10ms from ::1
+07:13:43.997 connection from ::1
+07:13:44.007 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25196.mvt 200 9ms from ::1
+07:13:44.007 connection from ::1
+07:13:44.012 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17906/25197.mvt 200 3ms from ::1
+07:13:44.014 connection from ::1
+07:13:44.017 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/16/17907/25197.mvt 200 2ms from ::1
+07:13:51.414 connection from ::1
+07:13:51.416 POST /__fixture/reset?callid=BC9CA3E9-69AD-40EA-8149-06AD9568F80A 200 0ms from ::1
+07:14:04.110 connection from ::1
+07:14:04.118 GET /api/portal-info 200 6ms from ::1
+07:14:04.168 connection from ::1
+07:14:04.173 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 5ms from ::1
+07:14:04.279 connection from ::1
+07:14:04.280 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 1ms from ::1
+07:14:04.687 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 14ms from ::1
+07:14:04.796 GET /api/items/collection-groups 404 92ms from ::1
+07:14:04.797 connection from ::1
+07:14:04.807 GET /api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg 404 11ms from ::1
+07:14:04.811 POST /api/field/queue-manifest 204 13ms from ::1
+07:14:05.713 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 1ms from ::1
+07:14:05.714 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 1ms from ::1
+07:14:05.760 GET /api/items/collection-groups 404 11ms from ::1
+07:14:05.760 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 8ms from ::1
+07:14:05.773 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 13ms from ::1
+07:14:05.777 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 0ms from ::1
+07:14:05.818 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 14ms from ::1
+07:14:05.821 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
+07:14:05.868 GET /api/items?type=basemap&full=1&limit=200 200 47ms from ::1
+07:14:05.872 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 4ms from ::1
+07:14:05.877 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 4ms from ::1
+07:14:05.885 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 8ms from ::1
+07:14:05.937 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 52ms from ::1
+07:14:05.941 GET /api/items?type=basemap&full=1&limit=200 200 3ms from ::1
+07:14:06.364 connection from ::1
+07:14:06.375 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 8ms from ::1
+07:14:06.483 connection from ::1
+07:14:06.487 connection from ::1
+07:14:06.490 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 6ms from ::1
+07:14:06.491 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 3ms from ::1
+07:14:08.482 connection from ::1
+07:14:08.482 GET /__fixture/requests?callid=42849FD6-F0B8-4DF9-A5EB-750391696538 200 0ms from ::1
+07:14:38.724 connection from ::1
+07:14:38.748 POST /__fixture/reset?callid=B954F330-F4AD-4461-851B-8A01A4BBD3E3 200 18ms from ::1
+07:14:47.008 connection from ::1
+07:14:47.055 GET /__fixture/requests 200 6ms from ::1
