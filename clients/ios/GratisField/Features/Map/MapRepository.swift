@@ -278,7 +278,8 @@ final class MapRepository {
         let file = cacheDir.appendingPathComponent(name)
         if let api = portal() {
             let fresh: MapDescriptor? = await Self.withTimeout(timeout) {
-                let mapItem = try await api.getItem(id: mapId)
+                let mapItem: ItemSummary
+                do { mapItem = try await api.getItem(id: mapId) } catch { LiveOpenNote.shared.note(error); throw error }
                 let parsed = MapDescriptors.parseMapItem(data: mapItem.data)
                 var basemap: OnlineBasemap?
                 var basemapUnread = false

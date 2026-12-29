@@ -22,6 +22,7 @@ import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.hasMap
 
 /** Everything the map needs to draw one downloaded collection. */
@@ -132,6 +133,7 @@ class MapRepository(
    * no map; the caller says so. Nothing is written to Room.
    */
   suspend fun loadOnline(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
+    liveOpenRefused = false
     val client = portal() ?: return@withContext null
     withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
       runCatching {
@@ -177,8 +179,21 @@ class MapRepository(
           layerBounds = layerBoxes,
           glyphsUrl = OnlineLayers.glyphsUrl(client.apiBaseUrl),
         )
-      }.getOrNull()
+      }.onFailure { noteRefusal(it) }.getOrNull()
     }
+  }
+
+  /**
+   * True when the last [loadOnline] failed because the portal refused a read (403 or 404: the collection or its map is
+   * not shared with this account), not because it did not answer. The screen then says to ask the owner for access,
+   * instead of blaming the connection.
+   */
+  @Volatile
+  var liveOpenRefused: Boolean = false
+    private set
+
+  private fun noteRefusal(e: Throwable) {
+    if (e is PortalError.NotFound || (e is PortalError.Auth && e.status == 403)) liveOpenRefused = true
   }
 
   /**
@@ -375,7 +390,7 @@ class MapRepository(
             if (pick != null) return@runCatching MapDescriptor(refs, pick.first, pick.second)
           }
           MapDescriptor(refs, basemapId, basemap)
-        }.getOrNull()
+        }.onFailure { noteRefusal(it) }.getOrNull()
       }
       if (fresh != null) {
         // The picker's list is read after the map is up (see refreshBasemapOptions); until then the last cached one stands.

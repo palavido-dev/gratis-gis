@@ -6,7 +6,7 @@ import SwiftUI
 /// What the map screen binds to: the loaded collection, which layers are on, and the basemap in force.
 @MainActor
 final class MapViewModel: ObservableObject {
-    enum State: Equatable { case loading, noCollection, openFailed, ready(MapContent) }
+    enum State: Equatable { case loading, noCollection, openFailed, openRefused, ready(MapContent) }
 
     @Published private(set) var state: State = .loading
     /// The map has been opening for a few seconds: the screen says it is still working.
@@ -75,6 +75,7 @@ final class MapViewModel: ObservableObject {
 
     func load() async {
         let started = Date()
+        LiveOpenNote.shared.refused = false
         MapOpenLog.note("map: opening \(collectionId)")
         // A map that takes a while says so (a download of the same collection holds the lock the first read waits on).
         let slow = Task { [weak self] in
@@ -89,7 +90,7 @@ final class MapViewModel: ObservableObject {
             MapOpenLog.note("map: no collection after \(MapOpenLog.ms(since: started)) ms")
             // Signed in, so the collection is the portal's to give: a refused or failed read says so, instead of telling
             // the person to download what they only wanted to look at.
-            state = repository.hasPortal ? .openFailed : .noCollection
+            state = repository.hasPortal ? (LiveOpenNote.shared.refused ? .openRefused : .openFailed) : .noCollection
             return
         }
         MapOpenLog.note("map: ready after \(MapOpenLog.ms(since: started)) ms")
@@ -348,6 +349,10 @@ struct MapScreen: View {
             case .openFailed:
                 VStack { Text("map_online_only_failed").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter)
                     .accessibilityIdentifier("map.online_only_failed") }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
+            case .openRefused:
+                VStack { Text("map_online_only_refused").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter)
+                    .accessibilityIdentifier("map.online_only_refused") }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
             case .ready(let content):
                 let choice = model.choice(online: connectivity.online, content: content)

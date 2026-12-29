@@ -172,6 +172,8 @@ fun MapScreen(
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
+  // The portal refused the read (not shared with this account), as opposed to not answering.
+  var onlineLoadRefused by remember { mutableStateOf(false) }
   var opening by remember { mutableStateOf(false) }
   var slowOpen by remember { mutableStateOf(false) }
   // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
@@ -211,6 +213,7 @@ fun MapScreen(
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
+    onlineLoadRefused = false
     opening = true
     try {
       content = when {
@@ -223,6 +226,7 @@ fun MapScreen(
             repository.load(id)
           } else {
             onlineLoadFailed = live == null
+            onlineLoadRefused = live == null && repository.liveOpenRefused
             live
           }
         }
@@ -271,7 +275,7 @@ fun MapScreen(
         }
       }
       loaded == null && onlineLoadFailed -> Text(
-        stringResource(R.string.map_online_only_failed),
+        stringResource(if (onlineLoadRefused) R.string.map_online_only_refused else R.string.map_online_only_failed),
         Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.online_only_failed"),
       )
       loaded == null -> Text(

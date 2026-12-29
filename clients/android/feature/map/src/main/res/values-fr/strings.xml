@@ -33,6 +33,7 @@
     <string name="map_pill_copy_lost">Connexion perdue. Copie de ce téléphone utilisée.</string>
     <string name="map_live_unreachable">Impossible de joindre le portail. La copie de ce téléphone reste utilisée.</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
+    <string name="map_online_only_refused">Vous n\'avez pas accès à la carte de cette collection. Demandez à son propriétaire de vous la partager.</string>
     <string name="map_more">Plus</string>
     <string name="map_legend_other">autres</string>
     <string name="map_legend_by">par %1$s</string>

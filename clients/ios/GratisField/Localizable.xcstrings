@@ -27763,6 +27763,41 @@
         }
       }
     },
+    "map_online_only_refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You don't have access to this collection's map. Ask its owner to share the map with you."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tienes acceso al mapa de esta colección. Pide a su propietario que te comparta el mapa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não tem acesso ao mapa desta coleção. Peça ao proprietário que compartilhe o mapa com você."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous n'avez pas accès à la carte de cette collection. Demandez à son propriétaire de vous la partager."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast keinen Zugriff auf die Karte dieser Sammlung. Bitte ihren Eigentümer, die Karte mit dir zu teilen."
+          }
+        }
+      }
+    },
     "map_online_only_tag": {
       "extractionState": "manual",
       "localizations": {
