@@ -6,7 +6,7 @@ import SwiftUI
 /// What the map screen binds to: the loaded collection, which layers are on, and the basemap in force.
 @MainActor
 final class MapViewModel: ObservableObject {
-    enum State: Equatable { case loading, noCollection, ready(MapContent) }
+    enum State: Equatable { case loading, noCollection, openFailed, ready(MapContent) }
 
     @Published private(set) var state: State = .loading
     /// The map has been opening for a few seconds: the screen says it is still working.
@@ -87,7 +87,9 @@ final class MapViewModel: ObservableObject {
         if !stored { await provision(collectionId) }
         guard let content = await repository.load(collectionId: collectionId) else {
             MapOpenLog.note("map: no collection after \(MapOpenLog.ms(since: started)) ms")
-            state = .noCollection
+            // Signed in, so the collection is the portal's to give: a refused or failed read says so, instead of telling
+            // the person to download what they only wanted to look at.
+            state = repository.hasPortal ? .openFailed : .noCollection
             return
         }
         MapOpenLog.note("map: ready after \(MapOpenLog.ms(since: started)) ms")
@@ -343,6 +345,10 @@ struct MapScreen: View {
             case .noCollection:
                 VStack { Text("map_no_collection").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
+            case .openFailed:
+                VStack { Text("map_online_only_failed").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter)
+                    .accessibilityIdentifier("map.online_only_failed") }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
             case .ready(let content):
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
@@ -391,7 +397,8 @@ struct MapScreen: View {
                             Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)
                         }
                         if choice == .noBasemapHere {
-                            Banner("map_no_basemap_here", tone: .info, icon: FieldIcons.map)
+                            // Online, "go online" is no advice: the map's basemap did not come, or is one this app cannot draw.
+                            Banner(connectivity.online ? "map_no_basemap_online" : "map_no_basemap_here", tone: .info, icon: FieldIcons.map)
                         }
                     }
                     .padding(Spacing.s12)

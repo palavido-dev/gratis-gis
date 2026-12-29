@@ -21,6 +21,7 @@
     <string name="map_loading_slow">O mapa ainda está sendo preparado. Pode haver um download desta coleção em andamento, e o mapa abrirá quando terminar.</string>
     <string name="map_no_collection">Baixe uma coleção para ver o mapa dela.</string>
     <string name="map_no_basemap_here">Sem mapa base aqui. As camadas continuam aparecendo; vá para uma área offline ou conecte-se.</string>
+    <string name="map_no_basemap_online">O mapa base deste mapa não está disponível no app agora. As camadas continuam aparecendo.</string>
     <string name="map_online_only_tag">somente online</string>
     <string name="map_pill_live">Ao vivo</string>
     <string name="map_pill_live_to_download">Ao vivo do portal. Toque para baixar.</string>

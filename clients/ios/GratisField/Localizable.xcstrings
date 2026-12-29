@@ -27588,6 +27588,41 @@
         }
       }
     },
+    "map_no_basemap_online": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This map's basemap isn't available in the app right now. The layers still draw."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El mapa base de este mapa no está disponible en la app ahora. Las capas se siguen dibujando."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O mapa base deste mapa não está disponível no app agora. As camadas continuam aparecendo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fond de carte de cette carte n'est pas disponible dans l'app pour le moment. Les couches s'affichent quand même."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Basiskarte dieser Karte ist in der App gerade nicht verfügbar. Die Layer werden trotzdem gezeichnet."
+          }
+        }
+      }
+    },
     "map_no_collection": {
       "extractionState": "manual",
       "localizations": {

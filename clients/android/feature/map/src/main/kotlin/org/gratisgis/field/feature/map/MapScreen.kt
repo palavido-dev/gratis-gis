@@ -809,7 +809,11 @@ private fun MapContentView(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
       ) {
-        Text(stringResource(R.string.map_no_basemap_here), Modifier.padding(Spacing.s12))
+        Text(
+          // Online, "go online" is no advice: the map's basemap did not come, or is one this app cannot draw.
+          stringResource(if (online) R.string.map_no_basemap_online else R.string.map_no_basemap_here),
+          Modifier.padding(Spacing.s12),
+        )
       }
     }
   }

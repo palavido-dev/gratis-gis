@@ -21,6 +21,7 @@
     <string name="map_loading_slow">La carte est encore en préparation. Un téléchargement de cette collection est peut-être en cours, et la carte s\'ouvrira à la fin.</string>
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
     <string name="map_no_basemap_here">Pas de fond de carte ici. Les couches s\'affichent quand même; allez dans une zone hors ligne ou connectez-vous.</string>
+    <string name="map_no_basemap_online">Le fond de carte de cette carte n\'est pas disponible dans l\'app pour le moment. Les couches s\'affichent quand même.</string>
     <string name="map_online_only_tag">en ligne seulement</string>
     <string name="map_pill_live">En direct</string>
     <string name="map_pill_live_to_download">En direct depuis le portail. Touchez pour la télécharger.</string>
