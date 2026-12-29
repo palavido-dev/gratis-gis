@@ -124,7 +124,9 @@ export function pointHeightAndMeasure(wkb: Uint8Array | null | undefined): {
     if (wkb.length < at + 8) return none;
     m = view.getFloat64(at, little);
   }
-  return { z: Number.isFinite(z ?? NaN) ? z : null, m: Number.isFinite(m ?? NaN) ? m : null };
+  // A shapefile writes "no value" as any number below -1e38.
+  const real = (v: number | null): number | null => (v !== null && Number.isFinite(v) && v >= -1e38 ? v : null);
+  return { z: real(z), m: real(m) };
 }
 
 /** True when a GDAL geometry type code (layer or geometry) names a type with Z. */

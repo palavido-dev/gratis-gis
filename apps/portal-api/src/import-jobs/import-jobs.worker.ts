@@ -511,7 +511,7 @@ export class ImportJobsWorker implements OnModuleInit {
             {
               isTable: layer.geometryType == null,
               // A point's height and measure are kept only where the layer has a field for them.
-              ...(fieldNames.size > 0 ? { targetFields: fieldNames } : {}),
+              targetFields: fieldNames,
             },
           );
         } catch (err) {

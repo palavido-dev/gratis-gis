@@ -85,6 +85,10 @@ describe('pointHeightAndMeasure', () => {
     expect(pointHeightAndMeasure(wkbPoint(1001, 1, 2))).toEqual({ z: null, m: null });
     expect(pointHeightAndMeasure(null)).toEqual({ z: null, m: null });
   });
+  it('treats a shapefile no-data measure as missing', () => {
+    expect(pointHeightAndMeasure(wkbPoint(2001, 1, 2, -1e39))).toEqual({ z: null, m: null });
+    expect(pointHeightAndMeasure(wkbPoint(2001, 1, 2, -5))).toEqual({ z: null, m: -5 });
+  });
   it('treats NaN as missing', () => {
     expect(pointHeightAndMeasure(wkbPoint(1001, 1, 2, Number.NaN))).toEqual({ z: null, m: null });
   });

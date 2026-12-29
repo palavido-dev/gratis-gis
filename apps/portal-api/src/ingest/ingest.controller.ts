@@ -813,7 +813,7 @@ export class IngestController {
           {
             isTable: layer.geometryType == null,
             layerLabel: provenanceFileName,
-            ...(fieldNames.size > 0 ? { targetFields: fieldNames } : {}),
+            targetFields: fieldNames,
           },
         );
         lastWarning = meta.warning ?? null;

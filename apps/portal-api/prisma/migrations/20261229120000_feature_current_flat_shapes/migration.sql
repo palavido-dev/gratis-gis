@@ -13,10 +13,17 @@
 -- Without USING the column type change does not rewrite the rows. The two GiST indexes on it are rebuilt, which
 -- holds the table for as long as that takes (seconds for a million shapes).
 
+-- Migrations run as the app login, whose 30 second statement limit the index rebuild can pass on a very large
+-- table. Written to be safe to run again.
+SET statement_timeout = 0;
+
+-- A trigger that names the column blocks the type change, so a second run drops it first.
+DROP TRIGGER IF EXISTS feature_current_flat_geom ON feature_current;
 ALTER TABLE feature_current ALTER COLUMN geom TYPE geometry;
 
 -- The typmod also held the SRID; keep that rule as a constraint. NOT VALID then VALIDATE keeps the long scan
 -- from holding the strongest lock.
+ALTER TABLE feature_current DROP CONSTRAINT IF EXISTS feature_current_geom_srid_4326_check;
 ALTER TABLE feature_current
   ADD CONSTRAINT feature_current_geom_srid_4326_check
     CHECK (geom IS NULL OR public.ST_SRID(geom) = 4326) NOT VALID;
@@ -35,8 +42,11 @@ $$;
 REVOKE ALL ON FUNCTION public.feature_current_flat_geom() FROM PUBLIC;
 
 -- Only a row that has a height or a measure runs the function.
+DROP TRIGGER IF EXISTS feature_current_flat_geom ON feature_current;
 CREATE TRIGGER feature_current_flat_geom
   BEFORE INSERT OR UPDATE OF geom ON feature_current
   FOR EACH ROW
   WHEN (NEW.geom IS NOT NULL AND public.ST_Zmflag(NEW.geom) <> 0)
   EXECUTE FUNCTION public.feature_current_flat_geom();
+
+RESET statement_timeout;
