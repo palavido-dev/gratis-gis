@@ -196,4 +196,27 @@ describe('ProviderCheckService under failure', () => {
     await svc.check({ userId: 'u1', orgId: 'org-1' });
     expect(order).toEqual(['endpoint', 'lease']);
   });
+
+  it('does not cache a failed lookup, reports unreachable (not misconfigured) and retries', async () => {
+    const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    const good = { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid offline_access' };
+    gw.endpoint.mockRejectedValueOnce(new Error('Keycloak answered 403 when the sign-in method was read'));
+    const first = await svc.check({ userId: USER, orgId: ORG });
+    expect(first).toMatchObject({ kind: 'verdict', verdict: { kind: 'unreachable' } });
+    expect(store.token!.lastState).toBe('unreachable');
+    expect(store.token!.lastAnswer).toContain('403');
+    expect(gw.refresh).not.toHaveBeenCalled();
+    // The next check (after the short backoff) asks Keycloak again, finds the method, and reaches the provider.
+    gw.endpoint.mockResolvedValue(good);
+    svc.now = () => new Date(T0.getTime() + 120_000);
+    const second = await svc.check({ userId: USER, orgId: ORG });
+    expect(second).toMatchObject({ kind: 'verdict', verdict: { kind: 'ok' } });
+    expect(store.token!.lastAnswer).toBeNull();
+    // A good lookup is kept; a null one (method without client id) is not.
+    gw.endpoint.mockClear();
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(gw.endpoint).not.toHaveBeenCalled();
+  });
 });

@@ -269,7 +269,9 @@ test passes, do not rely on it.
   loud. The card is red from the first try that gets no good answer, it shows
   the provider's last answer (status, error word and AADSTS number, never a
   token, a secret or the description text), admins are emailed, and the
-  server log has a warning naming the reason. Until it works, a disabled
+  server log has a warning naming the reason. If the portal cannot read the method from Keycloak at all
+  (the admin call fails), that counts as the provider being unreachable, is
+  not remembered, and is tried again after a minute. Until it works, a disabled
   person is not cut off quickly, so do not rely on it.
 - Someone with no stored token yet (they only use an API key, ArcGIS Pro or a
   password since the switch went on) is tied to the method of their last

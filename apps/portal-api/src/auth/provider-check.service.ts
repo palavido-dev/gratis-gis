@@ -227,8 +227,9 @@ export class ProviderCheckService {
     const hit = this.endpoints.get(alias);
     const t = this.now().getTime();
     if (hit && t - hit.at < ProviderCheckService.ENDPOINT_TTL_MS) return hit.value;
+    // Only an answer is kept. A lookup that throws is not cached, so the next request asks again (after the backoff).
     const value = await this.gateway.endpoint(alias);
-    this.endpoints.set(alias, { at: t, value });
+    if (value !== null) this.endpoints.set(alias, { at: t, value });
     return value;
   }
 
@@ -261,7 +262,13 @@ export class ProviderCheckService {
 
     // Everything that waits on another service happens before the lease and without a database connection held.
     const secretRow = await this.store.getSecret(first.orgId, first.alias);
-    const endpoint = await this.endpointFor(first.alias);
+    let endpoint: ProviderEndpoint | null = null;
+    let lookupFailed: string | null = null;
+    try {
+      endpoint = await this.endpointFor(first.alias);
+    } catch (e) {
+      lookupFailed = String(e instanceof Error ? e.message : e).slice(0, 200);
+    }
     let clientSecret = '';
     if (secretRow !== null) {
       try {
@@ -291,11 +298,19 @@ export class ProviderCheckService {
         return { kind: 'no_token' };
       }
 
+      if (lookupFailed !== null) {
+        // Keycloak could not be asked. That says nothing about the person or the settings: keep the last state, try again
+        // after the short backoff, and say so in the log and on the card.
+        const why = `the portal could not read the sign-in method from Keycloak (${lookupFailed})`;
+        this.warnOnce(first.alias, why);
+        await this.store.recordResult(rec.userId, 'unreachable', at, false, rec.ciphertext, why);
+        return { kind: 'verdict', verdict: { kind: 'unreachable' }, lastOkAt: rec.lastOkAt, groups: NO_GROUPS };
+      }
       if (endpoint === null || clientSecret === '' || rec.alias !== first.alias) {
         const verdict: ProviderVerdict = { kind: 'misconfigured', code: null };
         const why =
           endpoint === null
-            ? 'the portal could not read the sign-in method from Keycloak (address, client id)'
+            ? 'the sign-in method has no client id or token address in Keycloak (or does not exist)'
             : clientSecret === ''
               ? secretRow === null
                 ? 'no client secret is saved for this method'
