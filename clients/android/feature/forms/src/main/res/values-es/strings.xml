@@ -186,4 +186,7 @@
     <string name="form_pick_missing">%1$s necesita una capa que no está en este teléfono. Conéctese a internet o descargue la colección de nuevo antes de rellenarla.</string>
     <string name="form_buffer_draw">Colocar el área</string>
     <string name="form_buffer_change">Cambiar el área</string>
+    <string name="form_route_none">Aún no hay ruta planificada</string>
+    <string name="form_route_draw">Planificar la ruta</string>
+    <string name="form_route_change">Cambiar la ruta</string>
 </resources>

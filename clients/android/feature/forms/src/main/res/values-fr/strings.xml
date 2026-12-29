@@ -186,4 +186,7 @@
     <string name="form_pick_missing">%1$s a besoin d\'une couche qui n\'est pas sur ce téléphone. Connectez-vous à internet ou téléchargez de nouveau la collection avant de la remplir.</string>
     <string name="form_buffer_draw">Placer la zone</string>
     <string name="form_buffer_change">Modifier la zone</string>
+    <string name="form_route_none">Aucun itinéraire planifié pour l\'instant</string>
+    <string name="form_route_draw">Planifier l\'itinéraire</string>
+    <string name="form_route_change">Modifier l\'itinéraire</string>
 </resources>

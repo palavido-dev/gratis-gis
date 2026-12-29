@@ -186,4 +186,7 @@
     <string name="form_pick_missing">%1$s precisa de uma camada que não está neste telefone. Conecte-se à internet ou baixe a coleção de novo antes de preencher.</string>
     <string name="form_buffer_draw">Colocar a área</string>
     <string name="form_buffer_change">Alterar a área</string>
+    <string name="form_route_none">Nenhuma rota planejada ainda</string>
+    <string name="form_route_draw">Planejar a rota</string>
+    <string name="form_route_change">Alterar a rota</string>
 </resources>
