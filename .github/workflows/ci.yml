@@ -347,6 +347,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Missing-objects check finds per-organisation keys
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/pitr-missing-objects.pg.test.sh
+
       - name: Moving an existing install (dump, restore list, restore as the owner)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
