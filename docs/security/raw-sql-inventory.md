@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**474 sites** in 95 files. The guard counts the same 474.
+**476 sites** in 96 files. The guard counts the same 476.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 391 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 393 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 235 |
-| system | 140 |
+| item-scoped | 236 |
+| system | 141 |
 | external | 9 |
 | org-scoped | 30 |
 | user-scoped | 0 |
@@ -719,6 +719,8 @@ the statement they set up.
 | 371p | `engine/engine.service.ts:187` | prisma | `onlyRouteFillsSince` | observation | scope and record id on the guarded write, bound as values | **item-scoped** | Read only. Lets a phone edit made before a road-line fill go through without a conflict. |
 | 371q | `engine/data-layer.ts:2112` | prisma | `rewriteHeadQuietly` | none (advisory locks) | item id, layer id and record id of the claimed job, through the shared write-lock statement | **item-scoped** | Takes the record's write locks before the head is read. |
 | 371r | `engine/data-layer.ts:2113` | prisma | `rewriteHeadQuietly` | observation | item id, layer id and record id of the claimed job, bound as values | **item-scoped** | Reads the head, then the caller appends the road-line fill with the head's own author and times. |
+| 371s | `data-layer/route-fill.service.ts:124` | prisma | `renew` | route_fill_job | job ids this worker claimed, bound as values | **system** | Extends the claim on jobs the worker still holds, under the job-claim stamp. |
+| 371t | `data-layer/map-rules-load.ts:16` | prisma | `loadMapRules` | item (forms linked to the layer item) | item id of the observation's scope, bound as a value | **item-scoped** | Read only. The layer's form rules, so only answers to real route questions are queued. Same statement as the features service's. |
 
 ## Keeping this up to date
 

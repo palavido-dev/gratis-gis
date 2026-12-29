@@ -18,7 +18,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-import { pendingRouteKeys } from '../data-layer/route-answer.js';
+import { pendingRouteKeys, routeFieldsOf } from '../data-layer/route-answer.js';
+import { loadMapRules } from '../data-layer/map-rules-load.js';
 import { featureWriteLocksSql } from './feature-locks.js';
 
 import {
@@ -163,7 +164,11 @@ export class EngineService {
       if (o.attrs === null || o.kind === 'delete') continue;
       const m = /^data_layer:([0-9a-f-]{36}):(.+)$/.exec(o.scope);
       if (m === null) continue;
-      for (const key of pendingRouteKeys(o.attrs)) {
+      // Cheap look first; only a record that holds a pending-looking answer loads the layer's form rules, and only the
+      // answers of real route questions are queued (anything else shaped like one is left alone).
+      if (pendingRouteKeys(o.attrs).length === 0) continue;
+      const rules = await loadMapRules(db, m[1]!, m[2]!);
+      for (const key of pendingRouteKeys(o.attrs, routeFieldsOf(rules))) {
         await db.$executeRaw`
           INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key)
           SELECT org_id, id, ${m[2]!}, ${o.entity}::uuid, ${key} FROM item WHERE id = ${m[1]!}::uuid
