@@ -116,6 +116,25 @@ struct FormCaptureScreen: View {
                                                              onChange: { model.holdShapeDraft(key, $0 == model.storedShape(key) ? nil : $0) },
                                                              onDone: { model.shapeDrawn(key, answer: ShapeAnswer.answer(kind, $0)); drawingKey = nil },
                                                              onCancel: { drawingKey = nil })))
+            } else if let key = drawingKey, let q = model.bufferQuestion(key) {
+                // An area buffer: a point and a distance. It opens on the answer, else the receiver's fix.
+                let stored = model.storedAnswer(key)
+                let start = BufferAnswer.read(stored)
+                let unreadable = stored != nil && stored != .null && start == nil
+                let limit = BufferAnswer.maxFor(q.maxDistanceMeters)
+                let here: LatLon? = start?.point ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
+                MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
+                          picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
+                                            buffer: BufferDraw(start: start, unreadable: unreadable,
+                                                               startMeters: BufferAnswer.startFor(q.defaultDistanceMeters, limit: limit), limit: limit,
+                                                               locked: BufferAnswer.lockedMeters(lock: q.lockDistance, defaultMeters: q.defaultDistanceMeters, questionMax: q.maxDistanceMeters),
+                                                               fix: { [location] in
+                                                                   guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                                   return f
+                                                               },
+                                                               looseRequirement: { await model.looseRequirement(for: $0) },
+                                                               onDone: { model.shapeDrawn(key, answer: $0.map { BufferAnswer.answer($0) }); drawingKey = nil },
+                                                               onCancel: { drawingKey = nil })))
             }
         }
         // "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway.

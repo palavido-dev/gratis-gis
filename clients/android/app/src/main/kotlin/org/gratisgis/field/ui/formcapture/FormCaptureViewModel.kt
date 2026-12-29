@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -1181,12 +1183,15 @@ class FormCaptureViewModel(
             submitted = true
             closed = true
             sketchDrafts.clear()
+            // A walk still running would put its points back into the drawings that were just cleared.
+            shapeWalker.stop()
             shapeDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
-            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted.
-            persistLock.withLock { app.db.drafts().delete(featureId) }
+            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted. The delete
+            // is not cancelled with the screen: the record is already queued, so a draft left behind would show as unsent work.
+            withContext(NonCancellable) { persistLock.withLock { app.db.drafts().delete(featureId) } }
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
           }

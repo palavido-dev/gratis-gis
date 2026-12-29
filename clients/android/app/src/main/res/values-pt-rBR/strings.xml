@@ -565,4 +565,22 @@
     <string name="signin_end_pending">Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente.</string>
     <string name="signin_signed_out_close">O login anterior do navegador foi encerrado. Feche essa página e toque em Entrar novamente.</string>
     <string name="signin_provider_ended">Seu login com sua organização terminou. Entre novamente; seu trabalho não enviado foi mantido.</string>
+    <string name="buffer_hint">Mova o mapa até a cruz ficar sobre o ponto e toque em Definir ponto. Depois escolha até onde a área chega.</string>
+    <string name="buffer_set_point">Definir ponto</string>
+    <string name="buffer_use_location">Usar minha localização</string>
+    <string name="buffer_no_point">Ainda sem ponto</string>
+    <string name="buffer_about">Cerca de %1$s ao redor do ponto</string>
+    <string name="buffer_distance">Distância (%1$s)</string>
+    <string name="buffer_cannot_draw">Um buffer não pode cruzar a linha de 180 graus nem chegar a um polo. Mova o ponto ou use uma distância menor.</string>
+    <string name="buffer_words">Cerca de %1$s ao redor de um ponto</string>
+    <string name="buffer_locked">A distância está fixa para esta pergunta.</string>
+    <string name="buffer_unit_m">metros</string>
+    <string name="buffer_unit_ft">pés</string>
+    <string name="buffer_changed_locked">A distância agora é %1$s, que é a definida por esta pergunta.</string>
+    <string name="buffer_at_most">No máximo %1$s. A distância foi definida para esse valor.</string>
+    <string name="buffer_at_least">No mínimo %1$s. A distância foi definida para esse valor.</string>
+    <string name="buffer_bad_distance">Informe uma distância maior que 0.</string>
+    <string name="buffer_unreadable">A área salva não pode ser mostrada aqui. Ela é mantida como está se você salvar outras alterações.</string>
+    <string name="buffer_accuracy">Localização precisa a cerca de %1$s.</string>
+    <string name="buffer_accuracy_loose">Localização precisa a cerca de %1$s, menos precisa que os %2$s exigidos. Mova o ponto se isso for importante.</string>
 </resources>

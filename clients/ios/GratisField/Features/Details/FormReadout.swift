@@ -138,7 +138,7 @@ enum FormReadout {
         case .imageHotspot:
             let placed = HotspotPoints.read(answer)
             shown = placed.isEmpty ? "" : words.points(placed.count, HotspotPoints.limit(q))
-        case .geotrace, .geoshape:
+        case .geotrace, .geoshape, .areaBuffer:
             shown = words.shape(q.type, answer) ?? words.shapeUnreadable
         case .sketch:
             if case .string(let url) = answer, !url.isEmpty { shown = words.drawing } else { shown = "" }

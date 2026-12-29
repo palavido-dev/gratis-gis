@@ -9,6 +9,7 @@ import {
   QUESTION_TYPES,
   QUESTION_TYPE_ENGINE_VERSION,
   CURRENT_FORM_SCHEMA_VERSION,
+  REQUIRED_MAP_CAPTURE_BY_TYPE,
   REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   UNCAPTURABLE_QUESTION_TYPES,
   engineRequirement,
@@ -210,7 +211,7 @@ describe('a required map question', () => {
   it('stamps only the types that can be captured, at any depth', () => {
     for (const type of ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const) {
       const live = !UNCAPTURABLE_QUESTION_TYPES.has(type);
-      const want = live ? REQUIRED_MAP_CAPTURE_ENGINE_VERSION : 1;
+      const want = live ? REQUIRED_MAP_CAPTURE_BY_TYPE[type] : 1;
       expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(want);
       expect(
         requiredEngineVersion(
@@ -221,10 +222,12 @@ describe('a required map question', () => {
     }
   });
 
-  it('is on for path and area', () => {
+  it('is on for path, area and area buffer, each at the version it was switched on', () => {
     expect(UNCAPTURABLE_QUESTION_TYPES.has('geotrace')).toBe(false);
     expect(UNCAPTURABLE_QUESTION_TYPES.has('geoshape')).toBe(false);
-    expect(ENGINE_VERSION).toBe(10);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('area-buffer')).toBe(false);
+    expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11 });
+    expect(ENGINE_VERSION).toBe(11);
   });
 });
 
@@ -240,7 +243,8 @@ describe('switching on the required map question rule', () => {
     expect(ENGINE_VERSION).toBeGreaterThanOrEqual(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
     expect((BEHAVIOUR_ENGINE_VERSION as Record<string, number>)['required-map-capture']).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
     for (const type of capturable) {
-      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_BY_TYPE[type]);
+      expect(REQUIRED_MAP_CAPTURE_BY_TYPE[type]).toBeLessThanOrEqual(ENGINE_VERSION);
     }
   });
 });

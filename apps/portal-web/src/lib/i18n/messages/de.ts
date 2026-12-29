@@ -40,6 +40,7 @@ export const de: Partial<CatalogShape> = {
     feet: 'ft',
     unreadable: 'Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern.',
     tooFar: 'Höchstens {max}. Die Entfernung wurde darauf gesetzt.',
+    tooNear: 'Mindestens {min}. Die Entfernung wurde darauf gesetzt.',
     badDistance: 'Geben Sie eine Entfernung über 0 ein.',
     accuracy: 'Standort auf etwa {accuracy} genau.',
     lockedChanged: 'Die Entfernung ist jetzt {distance}, was diese Frage vorgibt.',
