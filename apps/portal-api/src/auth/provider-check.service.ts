@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   classifyRefresh,
   describeAnswer,
+  HELD_STATE,
   groupsFromIdToken,
   type ProviderGroups,
   type ProviderVerdict,
@@ -36,6 +37,8 @@ export interface StoredToken {
   lastState: string;
   /** A short summary of the last answer that was not a plain yes (see `describeAnswer`), or null. */
   lastAnswer?: string | null;
+  /** When the portal took the token from Keycloak (null for rows made before this was recorded). */
+  capturedAt?: Date | null;
 }
 
 export interface ProviderCheckStore {
@@ -195,7 +198,7 @@ export class ProviderCheckService {
 
   /** Hold an answer that asked for a new sign-in (the sessions stay, the provider is asked again only every 15 minutes), with a note for the card. */
   markUnclear(userId: string, expectedCiphertext: string | null, note: string): Promise<void> {
-    return this.store.recordResult(userId, 'held', this.now(), false, expectedCiphertext, note);
+    return this.store.recordResult(userId, HELD_STATE, this.now(), false, expectedCiphertext, note);
   }
 
   endSessions(keycloakUserId: string): Promise<void> {
@@ -376,7 +379,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
   async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId: rec.userId },
-      create: { ...rec },
+      create: { ...rec, capturedAt: new Date() },
       update: {
         orgId: rec.orgId,
         alias: rec.alias,
@@ -385,6 +388,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         // A newly captured token has not been asked about yet, so the next request checks it first.
         lastOkAt: null,
         lastState: 'new',
+        capturedAt: new Date(),
       },
     });
   }

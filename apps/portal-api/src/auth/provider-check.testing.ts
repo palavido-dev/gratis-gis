@@ -35,6 +35,7 @@ export class MemStore implements ProviderCheckStore {
       ...r,
       lastOkAt: null,
       lastState: 'new',
+      capturedAt: this.clock(),
     });
   }
   async rotateToken(u: string, expected: string, ciphertext: string, iv: string): Promise<void> {

@@ -85,6 +85,7 @@ export interface EnforceInput {
 export class ProviderEnforcementService {
   private readonly log = new Logger(ProviderEnforcementService.name);
   private readonly serveCache = new Map<string, { key: string; until: number }>();
+  private readonly recaptureTried = new Map<string, number>();
 
   constructor(
     private readonly check: ProviderCheckService,
@@ -202,6 +203,16 @@ export class ProviderEnforcementService {
       }
     }
 
+    // A person who signed in again after the portal took its copy of their provider token gets a fresh copy first.
+    // The old one may be a token the provider has since revoked (a password reset, "revoke sessions"), and an answer
+    // about it says nothing about the new sign-in.
+    if (!owner && this.signedInAfterCapture(rec, input, alias, authTime) && this.recaptureAllowed(input.userId, now)) {
+      const got = await this.check
+        .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer! })
+        .catch(() => false);
+      if (got) rec = (await this.check.state(input.userId)) ?? rec;
+    }
+
     const action = dueAction(rec.lastOkAt, now, this.windows);
     if (action === 'serve') return true;
     // After a failed try, serve from the last state and do not ask again for a minute.
@@ -221,6 +232,29 @@ export class ProviderEnforcementService {
     }
     await this.checkAndApply(ids, limit, authTime, false, owner);
     return false;
+  }
+
+  /** True when a real sign-in through the governing method is newer than the stored copy of the provider token. */
+  private signedInAfterCapture(
+    rec: StoredToken,
+    input: EnforceInput,
+    alias: string,
+    authTime: number | undefined,
+  ): boolean {
+    if (input.bearer === null || input.alias === null || input.alias !== alias || authTime === undefined) return false;
+    const copyFrom = (rec.capturedAt ?? rec.createdAt).getTime();
+    return authTime * 1000 > copyFrom;
+  }
+
+  /** At most one fresh copy per person every five minutes when Keycloak has none to give. */
+  private recaptureAllowed(userId: string, now: Date): boolean {
+    const last = this.recaptureTried.get(userId);
+    if (last !== undefined && now.getTime() - last < CAPTURE_RETRY_MS) return false;
+    if (this.recaptureTried.size > 5000) {
+      for (const [k, v] of this.recaptureTried) if (now.getTime() - v >= CAPTURE_RETRY_MS) this.recaptureTried.delete(k);
+    }
+    this.recaptureTried.set(userId, now.getTime());
+    return true;
   }
 
   private pastLimit(rec: StoredToken | null, limit: number | null, authTime: number | undefined, now: Date): boolean {
@@ -314,6 +348,7 @@ export class ProviderEnforcementService {
           this.record(ids, 'signin_again', v.code);
           return providerSigninRequired();
         }
+        this.log.log(`The provider answered "off" (AADSTS${v.code ?? '?'}); the account was turned off.`);
         await disableLocalAccount(this.prisma, ids.userId);
         try {
           await this.check.disableKeycloakUser(keycloakId);
@@ -333,16 +368,31 @@ export class ProviderEnforcementService {
         // limit, and the card says so. A later "sign in again" after a good answer (sign-in frequency, MFA asked again)
         // still ends the sessions.
         const noGoodAnswerSinceSignIn = res.lastOkAt === null || (authTime !== undefined && res.lastOkAt.getTime() < authTime * 1000);
-        if (v.kind === 'reauth' && noGoodAnswerSinceSignIn) {
-          const rec = await this.check.state(ids.userId);
+        // An answer about a copy of the token that is older than this request's sign-in (a fresh copy could not be
+        // taken) says nothing about the new sign-in: it must not end it. Held for either kind of answer.
+        const recNow = await this.check.state(ids.userId);
+        const staleCopy =
+          authTime !== undefined && recNow !== null && authTime * 1000 > (recNow.capturedAt ?? recNow.createdAt).getTime();
+        if (staleCopy) {
           await this.check
-            .markUnclear(ids.userId, rec?.ciphertext ?? null, `HTTP 400 AADSTS${v.code ?? ''} with no good answer since the sign-in: a rule at the provider (such as conditional access) probably refuses the server's address`)
+            .markUnclear(ids.userId, recNow.ciphertext, `${v.kind === 'revoked' ? 'sessions ended' : 'sign in again'} (AADSTS${v.code ?? ''}) about a provider token older than this sign-in: held until a fresh one can be taken`)
+            .catch(() => undefined);
+          this.log.warn(
+            `The provider answered "${v.kind}" (AADSTS${v.code ?? '?'}) for a token older than the person's newest sign-in; the sessions were kept and a fresh token will be taken.`,
+          );
+          return null;
+        }
+        if (v.kind === 'reauth' && noGoodAnswerSinceSignIn) {
+          const rec = recNow;
+          await this.check
+            .markUnclear(ids.userId, rec?.ciphertext ?? null, `AADSTS${v.code ?? ''} with no good answer since the sign-in: a rule at the provider (such as conditional access) probably refuses the server's address`)
             .catch(() => undefined);
           this.log.warn(
             `The provider asked for a new sign-in (AADSTS${v.code ?? '?'}) before any check worked since the person signed in; the sessions were kept. A conditional access rule probably covers the portal server's address.`,
           );
           return null;
         }
+        this.log.log(`The provider answered "${v.kind}" (AADSTS${v.code ?? '?'}); the person's sessions were ended.`);
         await this.endSessionsQuietly(keycloakId);
         this.record(ids, v.kind === 'revoked' ? 'sessions_ended' : 'signin_again', v.code);
         // Keys stay valid after a sign-in-again answer.
