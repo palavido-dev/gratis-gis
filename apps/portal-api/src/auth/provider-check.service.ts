@@ -251,7 +251,8 @@ export class ProviderCheckService {
     try {
       return await this.runOnce(input);
     } catch (e) {
-      this.log.warn(`A provider check failed unexpectedly: ${String(e)}`);
+      // The error name only: a database error can quote the values it was given.
+      this.log.warn(`A provider check failed unexpectedly: ${e instanceof Error ? e.name : 'unknown error'}`);
       return { kind: 'verdict', verdict: { kind: 'unreachable' }, lastOkAt: null, groups: NO_GROUPS };
     }
   }

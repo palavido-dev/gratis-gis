@@ -42,7 +42,9 @@ export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'ambe
   const last = ago(state.lastGoodAnswerAt, now);
   // Switched on and tried, but the provider never gave a good answer: that is broken, not neutral.
   if (last === null) return state.lastAttemptAt !== null ? 'red' : 'none';
-  return last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
+  const base = last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
+  // Someone recently got a good answer but others are getting problems: not healthy.
+  return base === 'ok' && (state.problemPeople ?? 0) > 0 ? 'amber' : base;
 }
 
 /**
