@@ -81,6 +81,12 @@ data class OfflineJob(
   val serial: Long = 0,
 ) {
   enum class Kind { Collection, Area }
+
+  /**
+   * The serial of this job when it ended well, else null. A screen that re-reads what is on the phone keys on
+   * this alone: a start, a failure, a cancel or a dismissed card must not trigger the re-read.
+   */
+  fun finishedSerial(): Long? = if (!running && error == null) serial else null
 }
 
 /**
