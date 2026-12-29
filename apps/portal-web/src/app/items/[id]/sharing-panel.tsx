@@ -427,7 +427,10 @@ export function SharingPanel({
     let cancelled = false;
     (async () => {
       try {
-        const { nodes } = await loadEditorDependencyChain(itemId, dependencyOpts);
+        const { nodes } = await loadEditorDependencyChain(
+          itemId,
+          dependencyOpts,
+        );
         if (cancelled) return;
         depChainRef.current.chain = nodes;
         const answers = await fetchPrincipalAccess(
@@ -813,7 +816,10 @@ export function SharingPanel({
     if (depChainRef.current.chain) return depChainRef.current.chain;
     if (depChainRef.current.promise) return depChainRef.current.promise;
     const p = (async () => {
-      const { nodes } = await loadEditorDependencyChain(itemId, dependencyOpts);
+      const { nodes } = await loadEditorDependencyChain(
+        itemId,
+        dependencyOpts,
+      );
       depChainRef.current.chain = nodes;
       depChainRef.current.promise = null;
       return nodes;
@@ -1080,9 +1086,9 @@ export function SharingPanel({
                 }
               >
                 {dependencyGapCount > 0
-                  ? 'Sharees missing access on a dependency item will hit a broken runtime when they open this ' + subject + '.'
+                  ? `Sharees missing access on a dependency item will hit a broken runtime when they open this ${subject}.`
                   : itemType === 'data_collection'
-                    ? 'The collection\'s map and basemap are visible to your sharees.'
+                    ? "The collection's map and basemap are visible to your sharees."
                     : 'The referenced map, basemap, layer items, and target data layers are all visible to your sharees.'}
               </div>
             </div>
