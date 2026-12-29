@@ -10,4 +10,11 @@ public static class CatalogHints
         if (!hasSelection) return "Select a layer to add it";
         return selectionIsDataLayer ? "" : "Only data layers can be added to a map";
     }
+
+    /// <summary>The name of a catalog row for UI Automation and screen readers: the title, then the type.</summary>
+    public static string RowName(string? title, string? typeName)
+    {
+        var t = string.IsNullOrWhiteSpace(title) ? "Untitled" : title.Trim();
+        return string.IsNullOrWhiteSpace(typeName) ? t : $"{t}, {typeName.Trim()}";
+    }
 }

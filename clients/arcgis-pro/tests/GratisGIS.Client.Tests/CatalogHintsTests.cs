@@ -15,4 +15,12 @@ public class CatalogHintsTests
         Assert.Equal("", CatalogHints.Add(true, true, false, false));   // busy: the screen already says so
         Assert.Equal("", CatalogHints.Add(false, false, false, false)); // signed out: the sign-in page is showing
     }
+
+    [Fact]
+    public void A_row_is_named_by_its_title_and_type()
+    {
+        Assert.Equal("Kitchener Water Valves, Data layer", CatalogHints.RowName("Kitchener Water Valves", "Data layer"));
+        Assert.Equal("Untitled, Map", CatalogHints.RowName("  ", "Map"));
+        Assert.Equal("Parks", CatalogHints.RowName("Parks", null));
+    }
 }

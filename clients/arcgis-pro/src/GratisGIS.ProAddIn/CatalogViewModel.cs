@@ -173,12 +173,16 @@ internal sealed class ItemRow
     public ItemRow(ItemSummary item) => Item = item;
     public ItemSummary Item { get; }
     public string Title => Item.Title;
+    private string TypeName => Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
+    /// <summary>What a screen reader and UI Automation call the row: the title and the type, never the class name.</summary>
+    public string AutomationName => CatalogHints.RowName(Item.Title, TypeName);
+    public override string ToString() => AutomationName;
     public string IconKey => Item.IsMap ? "map" : "feature";
     public string Subtitle
     {
         get
         {
-            var type = Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
+            var type = TypeName;
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(Item.OwnerName)) parts.Add(Item.OwnerName!);
             parts.Add(type);
