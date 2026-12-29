@@ -241,14 +241,19 @@ export class ProviderEnforcementService {
         const stamped = rec.capturedSignInAt != null;
         const old = await this.check.check({ userId: input.userId, orgId: input.orgId }).catch(() => null);
         // Replace the old copy only after a definite answer about it. If the provider could not be asked (down, busy,
-        // an error), keep it: the next try in five minutes asks again, and the stale hold serves the new sign-in
+        // an error) or the check itself is not working (a wrong secret), keep it: the next try in five minutes asks again, and the stale hold serves the new sign-in
         // meanwhile. Replacing it unasked would lose the one chance to learn that the older sessions are revoked.
-        oldAnswered = old !== null && old.kind === 'verdict' && old.verdict.kind !== 'unreachable';
+        oldAnswered =
+          old !== null && old.kind === 'verdict' && old.verdict.kind !== 'unreachable' && old.verdict.kind !== 'misconfigured';
         if (old !== null && old.kind === 'verdict') {
           if (old.verdict.kind === 'off') {
             const refusal = await this.apply(ids, old, limit, authTime, owner);
             if (refusal !== null) throw refusal;
-          } else if (old.verdict.kind === 'revoked' || (old.verdict.kind === 'reauth' && old.lastOkAt !== null)) {
+          } else if (
+            old.verdict.kind === 'revoked' ||
+            old.verdict.kind === 'expired' ||
+            (old.verdict.kind === 'reauth' && old.lastOkAt !== null)
+          ) {
             await this.endOlderSessions(ids, stamped ? authTime : undefined, old.verdict.kind, old.verdict.code);
           }
         }
@@ -301,7 +306,7 @@ export class ProviderEnforcementService {
   private async endOlderSessions(
     ids: { userId: string; orgId: string; keycloakId: string },
     authTime: number | undefined,
-    kind: 'revoked' | 'reauth',
+    kind: 'revoked' | 'reauth' | 'expired',
     code: string | null,
   ): Promise<void> {
     const keycloakId = ids.keycloakId !== '' ? ids.keycloakId : ((await this.keycloakIdOf(ids.userId)) ?? ids.userId);
@@ -309,15 +314,20 @@ export class ProviderEnforcementService {
     try {
       // Without a recorded sign-in for the old copy there is no safe cut (the copy may belong to any device), so all
       // sessions end. One second of slack: a session's start and auth_time are whole seconds that can straddle.
-      if (authTime === undefined) throw new Error('no sign-in recorded for the old copy');
+      if (authTime === undefined) {
+        // Everything ends, so every access token already issued is refused too.
+        await this.check.markSessionsCut(ids.userId, this.now()).catch(() => undefined);
+        throw new Error('no sign-in recorded for the old copy');
+      }
       await this.check.endSessionsBefore(keycloakId, authTime * 1000 - 1000);
       // An access token already issued to an ended session stays valid until it expires; refuse it from now on.
       await this.check.markSessionsCut(ids.userId, new Date(authTime * 1000 - 1000)).catch(() => undefined);
     } catch (e) {
       this.log.warn(`Could not end the older sessions one by one, ending them all: ${String(e)}`);
       await this.endSessionsQuietly(keycloakId);
+      await this.check.markSessionsCut(ids.userId, this.now()).catch(() => undefined);
     }
-    this.record(ids, kind === 'revoked' ? 'sessions_ended' : 'signin_again', code);
+    this.record(ids, kind === 'reauth' ? 'signin_again' : 'sessions_ended', code);
   }
 
   /** At most one fresh copy per person every five minutes when Keycloak has none to give. */

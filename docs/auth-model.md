@@ -271,7 +271,9 @@ secret) on the fixed release before relying on it.
   the person's sessions that began before the newest sign-in are ended, online
   and offline, so a lost phone is cut off and the new sign-in stays; if Keycloak
   cannot do that one by one, or if the old copy has no recorded sign-in (stored
-  by an earlier release), all sessions end. An access token a cut-off phone
+  by an earlier release), all sessions end and every access token already issued
+  is refused too. While the check itself is not working (a wrong secret), the
+  old copy is kept; an "expired" answer is treated like "sessions ended". An access token a cut-off phone
   already holds is refused from then on, not left to run out (at most five
   minutes by default). If the provider cannot be asked about the old copy, it
   is kept and asked again at the next try (every five minutes). If a fresh copy

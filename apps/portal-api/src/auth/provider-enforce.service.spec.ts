@@ -318,6 +318,24 @@ describe('ProviderEnforcementService', () => {
       expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
       expect(s.gw.endSessionsBefore).not.toHaveBeenCalled();
       expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+      // Tokens already issued to the ended sessions are refused too.
+      expect((await s.check.state(USER))?.sessionsCutBefore?.getTime()).toBe(s.clockMs());
+    });
+
+    it('keeps the old copy while the check is not working (a wrong secret) and cuts older sessions on an expired answer', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      s.gw.refresh.mockImplementation((async () => bad('7000222', 'invalid_client')) as never);
+      const before = s.gw.fetchStoredToken.mock.calls.length;
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before);
+      s.advance(6 * 60_000);
+      s.gw.refresh.mockImplementation((async () => bad('700082')) as never);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledWith(USER, secondSignIn * 1000 - 1000);
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before + 1);
     });
 
     it('ends everything when Keycloak cannot end sessions one by one', async () => {
