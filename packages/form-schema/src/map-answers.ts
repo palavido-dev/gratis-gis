@@ -40,7 +40,7 @@ export const SERVER_OWNED_ANSWER_KEYS: Readonly<Record<MapQuestionType, readonly
   geoshape: [],
   'area-buffer': ['geometry'],
   'pick-feature': ['unavailable'],
-  route: ['geometry', 'distanceMeters', 'durationSec'],
+  route: ['geometry', 'distanceMeters', 'durationSec', 'routeState', 'engineBuild'],
 };
 
 /** The keys a client may send for each map answer; any other key is dropped. */
@@ -330,6 +330,55 @@ export function bufferDistanceProblem(meters: unknown, questionMax?: number): st
 function positions(v: unknown): Array<[number, number]> {
   if (!Array.isArray(v)) return [];
   return v.filter((p): p is [number, number] => isPosition(p));
+}
+
+/** The travel modes a route question stores, as the portal's routing endpoint names them. */
+export const ROUTE_PROFILES = ['auto', 'pedestrian', 'bicycle'] as const;
+export type RouteProfile = (typeof ROUTE_PROFILES)[number];
+export const MIN_ROUTE_STOPS = 2;
+export const MAX_ROUTE_STOPS = 10;
+/** Two stops in a row closer than this are the same place. */
+export const MIN_ROUTE_STOP_GAP_M = 5;
+
+/** Older forms name the modes driving, walking, cycling; they mean auto, pedestrian, bicycle. A mode with no road route (truck) is not offered. */
+export function routeProfileOf(value: unknown): RouteProfile | null {
+  switch (value) {
+    case 'auto':
+    case 'driving':
+      return 'auto';
+    case 'pedestrian':
+    case 'walking':
+      return 'pedestrian';
+    case 'bicycle':
+    case 'cycling':
+      return 'bicycle';
+    default:
+      return null;
+  }
+}
+
+/**
+ * What is wrong with a route's stops, or null. Shared by the form check and the server, so a record the form accepts is
+ * never refused later: between `min` and `max` stops (2 to 10 unless the question says), each a place on earth, no two
+ * in a row on the same spot, and a mode the portal can route.
+ */
+export function routeProblem(value: unknown, limits: { min?: number | undefined; max?: number | undefined; profiles?: readonly RouteProfile[] | undefined } = {}): string | null {
+  const min = Math.max(MIN_ROUTE_STOPS, limits.min ?? MIN_ROUTE_STOPS);
+  const max = Math.min(MAX_ROUTE_STOPS, limits.max ?? MAX_ROUTE_STOPS);
+  if (!isObject(value) || !Array.isArray(value.waypoints)) return `Pick at least ${min} stops on the map.`;
+  const stops = value.waypoints;
+  if (stops.length < min) return `Pick at least ${min} stops on the map.`;
+  if (stops.length > max) return `At most ${max} stops allowed.`;
+  for (const p of stops) if (!isPosition(p)) return 'Each stop must be a [lon, lat] pair.';
+  for (let i = 1; i < stops.length; i += 1) {
+    if (lineLengthMeters([stops[i - 1], stops[i]]) < MIN_ROUTE_STOP_GAP_M) return 'Two stops in a row are the same place.';
+  }
+  if (value.profile !== undefined) {
+    const profile = routeProfileOf(value.profile);
+    if (profile === null) return 'Choose how to travel: by car, on foot or by bike.';
+    if (limits.profiles && limits.profiles.length > 0 && !limits.profiles.includes(profile)) return 'That way of travelling is not offered here.';
+  }
+  return null;
 }
 
 /** The length of a line in metres along the ground (great circle between points). */
