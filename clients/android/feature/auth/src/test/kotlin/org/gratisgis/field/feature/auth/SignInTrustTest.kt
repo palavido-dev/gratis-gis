@@ -36,6 +36,15 @@ class SignInTrustTest {
   }
 
   @Test
+  fun aPortalFromALinkThePhoneHasNeverSignedInToAsksOnceEvenOnItsOwnHost() {
+    val own = "https://demo.example.org/realms/x"
+    assertTrue(SignInTrust.needsConfirm(portal, own, api, null, fromLink = true))
+    // Typed by the person, or used before: no extra step.
+    assertFalse(SignInTrust.needsConfirm(portal, own, api, null, fromLink = false))
+    assertFalse(SignInTrust.needsConfirm(portal, own, api, SignInTrust.fingerprint(own, api), fromLink = true))
+  }
+
+  @Test
   fun anApiOnAnotherHostAsksEvenWhenTheIssuerIsOnThePortalHost() {
     assertTrue(SignInTrust.needsConfirm(portal, "https://demo.example.org/realms/x", "https://elsewhere.example.org/api", null))
   }
@@ -64,13 +73,12 @@ class SignInAddressTest {
   }
 
   @Test
-  fun plainHttpIsOnlyForThisMachineOrTheLocalNetwork() {
+  fun onlyHttpsIsAllowed() {
     assertTrue(SignInAddress.isAllowed("https://portal.example.org"))
-    assertTrue(SignInAddress.isAllowed("http://10.0.0.5:3000"))
-    assertTrue(SignInAddress.isAllowed("http://192.168.1.4"))
-    assertTrue(SignInAddress.isAllowed("http://localhost:8080"))
+    assertFalse(SignInAddress.isAllowed("http://10.0.0.5:3000"))
+    assertFalse(SignInAddress.isAllowed("http://192.168.1.4"))
+    assertFalse(SignInAddress.isAllowed("http://localhost:8080"))
     assertFalse(SignInAddress.isAllowed("http://portal.example.org"))
-    assertFalse(SignInAddress.isAllowed("http://10.example.org"))
     assertFalse(SignInAddress.isAllowed("ftp://portal.example.org"))
   }
 

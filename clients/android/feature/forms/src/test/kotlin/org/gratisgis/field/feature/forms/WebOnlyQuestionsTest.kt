@@ -16,7 +16,7 @@ class WebOnlyQuestionsTest {
         {"id":"a","type":"text","label":"A"},
         {"id":"v","type":"matrix-multi","label":"Clip"},
         {"id":"m","type":"matrix-dropdown","label":"Grid"},
-        {"id":"t","type":"geotrace","label":"Route walked"},
+        {"id":"t","type":"route","label":"Route walked"},
         {"id":"h","type":"matrix-multi","label":"Hidden clip"}
       ]}""",
     ).jsonObject,
@@ -30,6 +30,20 @@ class WebOnlyQuestionsTest {
     val snap = FormSnapshot(states = mapOf(state("v", true), state("m", false), state("t", true), state("h", true, visible = false)))
     val entries = WebOnlyQuestions.of(model, snap)
     assertEquals(listOf("Clip"), WebOnlyQuestions.blocking(entries))
+  }
+
+  @Test
+  fun aRequiredPathBlocksTheFormBecauseTheEngineAsksForItAndThePhoneCannotDrawOneYet() {
+    val withPath = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[
+          {"id":"w","type":"geotrace","label":"Path walked"},
+          {"id":"t","type":"route","label":"Route walked"}
+        ]}""",
+      ).jsonObject,
+    )
+    val snap = FormSnapshot(states = mapOf(state("w", true), state("t", true)))
+    assertEquals(listOf("Path walked"), WebOnlyQuestions.blocking(WebOnlyQuestions.of(withPath, snap)))
   }
 
   @Test

@@ -9,7 +9,7 @@ final class WebOnlyQuestionsTests: XCTestCase {
           {"id":"a","type":"text","label":"A"},
           {"id":"v","type":"matrix-multi","label":"Clip"},
           {"id":"m","type":"matrix-dropdown","label":"Grid"},
-          {"id":"t","type":"geotrace","label":"Route walked"},
+          {"id":"t","type":"route","label":"Route walked"},
           {"id":"h","type":"matrix-multi","label":"Hidden clip"}
         ]}
         """) else { fatalError("bad schema") }
@@ -24,6 +24,18 @@ final class WebOnlyQuestionsTests: XCTestCase {
         var snap = FormSnapshot()
         snap.states = states([("v", true, true), ("m", false, true), ("t", true, true), ("h", true, false)])
         XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)), ["Clip"])
+    }
+
+    func testARequiredPathBlocksTheFormBecauseTheEngineAsksForItAndThePhoneCannotDrawOneYet() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[
+          {"id":"w","type":"geotrace","label":"Path walked"},
+          {"id":"t","type":"route","label":"Route walked"}
+        ]}
+        """) else { fatalError("bad schema") }
+        var snap = FormSnapshot()
+        snap.states = states([("w", true, true), ("t", true, true)])
+        XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), ["Path walked"])
     }
 
     func testAnOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {

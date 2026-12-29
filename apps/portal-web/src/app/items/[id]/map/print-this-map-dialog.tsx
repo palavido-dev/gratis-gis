@@ -70,6 +70,23 @@ function readIncomplete(headers: Headers): IncompleteReport | null {
   return { names, count: Math.max(count, names.length), unfinished };
 }
 
+/** Names of the layers the print leaves off because of their zoom range, from the render's headers. */
+export function readOutOfRange(headers: Headers): { names: string[]; count: number } | null {
+  const rawCount = headers.get('x-print-out-of-range-count');
+  const rawNames = headers.get('x-print-out-of-range-layers');
+  if (rawCount === null && rawNames === null) return null;
+  let names: string[] = [];
+  try {
+    const parsed: unknown = rawNames ? JSON.parse(decodeURIComponent(rawNames)) : [];
+    if (Array.isArray(parsed)) names = parsed.filter((x): x is string => typeof x === 'string');
+  } catch {
+    names = [];
+  }
+  const n = Number(rawCount);
+  const count = Number.isFinite(n) && n >= 0 ? n : names.length;
+  return { names, count: Math.max(count, names.length) };
+}
+
 type Step =
   | { kind: 'pick' }
   | {
@@ -82,6 +99,8 @@ type Step =
        *  names it could fit, how many layers failed in all, and whether
        *  a map was captured before it finished. */
       incomplete: IncompleteReport | null;
+      /** Layers left off the sheet because the map hides them at its scale; null when none. */
+      outOfRange: { names: string[]; count: number } | null;
     };
 
 export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: Props) {
@@ -178,6 +197,7 @@ export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: 
         blobUrl: null,
         rendering: true,
         incomplete: null,
+        outOfRange: null,
       });
       try {
         const res = await fetch('/api/portal/print/render', {
@@ -201,6 +221,7 @@ export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: 
         const blob = await res.blob();
         if (ctl.signal.aborted) return;
         const incomplete = readIncomplete(res.headers);
+        const outOfRange = readOutOfRange(res.headers);
         const url = URL.createObjectURL(blob);
         setStep({
           kind: 'preview',
@@ -209,6 +230,7 @@ export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: 
           blobUrl: url,
           rendering: false,
           incomplete,
+          outOfRange,
         });
       } catch (e) {
         if (ctl.signal.aborted) return;
@@ -421,6 +443,16 @@ export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: 
                   {t('print.retry')}
                 </button>
               </div>
+            ) : null}
+            {step.outOfRange && !step.rendering ? (
+              <p className="border-t border-border bg-surface-2 px-4 py-2 text-xs text-ink-2">
+                {step.outOfRange.count > step.outOfRange.names.length
+                  ? t('print.outOfRangeMore', {
+                      layers: step.outOfRange.names.join(', '),
+                      count: step.outOfRange.count - step.outOfRange.names.length,
+                    })
+                  : t('print.outOfRangeNotice', { layers: step.outOfRange.names.join(', ') })}
+              </p>
             ) : null}
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
               <button

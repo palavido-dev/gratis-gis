@@ -28,6 +28,23 @@ export const es: Partial<CatalogShape> = {
     feature: 'Un elemento en el mapa',
     featureGone: 'Elemento (no disponible)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Mapa para dibujar un trayecto',
+    mapArea: 'Mapa para dibujar un área',
+    hint: 'Toque el mapa para añadir un punto o use Añadir punto en el centro. Arrastre un punto para moverlo. En una pantalla táctil, mueva el mapa con dos dedos.',
+    undo: 'Deshacer el último punto',
+    clear: 'Borrar',
+    addCenter: 'Añadir punto en el centro',
+    offline: 'El fondo del mapa no está disponible sin conexión. Aún puede dibujar: use Añadir mi ubicación o Añadir punto en el centro.',
+    useLocation: 'Añadir mi ubicación',
+    points: '{n, plural, one {# punto} other {# puntos}}',
+    noPoints: 'Aún no hay puntos',
+    needPath: 'Añada al menos 2 puntos',
+    needArea: 'Añada al menos 3 puntos',
+    full: 'Esta forma ya tiene el máximo de puntos.',
+    mapFailed: 'No se pudo cargar el mapa. Aún puede añadir puntos con su ubicación.',
+  },
   common: {
     itemChangedElsewhere:
       'Otra persona guardó este elemento después de que lo abriera, así que su cambio no se guardó. Sus cambios siguen en pantalla. Recargue para ver la versión más reciente y vuelva a hacer sus cambios.',
@@ -1513,6 +1530,7 @@ export const es: Partial<CatalogShape> = {
     noteBasemapSwap:
       'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
+    noteOutOfRange: 'Estas capas no están en las páginas, porque el mapa las oculta a esta escala: {layers}. Elige otra escala o cambia su rango de zoom en el mapa.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
     noteOutside:
@@ -2324,6 +2342,8 @@ export const es: Partial<CatalogShape> = {
     downloadPdf: 'Descargar PDF',
     incompleteNotice: 'Mapa incompleto. No se pudo cargar {layers}, así que al PDF le faltan datos.',
     incompleteMore: 'Mapa incompleto. No se pudo cargar {layers} ni {count} más, así que al PDF le faltan datos.',
+    outOfRangeNotice: 'Quedan fuera del PDF: {layers}. El mapa no muestra esas capas a la escala de este diseño.',
+    outOfRangeMore: 'Quedan fuera del PDF: {layers} y {count} más. El mapa no muestra esas capas a la escala de este diseño.',
     incompleteGeneric: 'Este PDF puede estar incompleto. Parte del contenido del mapa no terminó de cargarse.',
     retry: 'Reintentar',
     downloadIncompletePdf: 'Descargar PDF incompleto',

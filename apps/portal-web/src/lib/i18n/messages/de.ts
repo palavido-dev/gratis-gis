@@ -26,6 +26,23 @@ export const de: Partial<CatalogShape> = {
     feature: 'Ein Objekt auf der Karte',
     featureGone: 'Objekt (nicht verfügbar)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Karte zum Zeichnen eines Pfads',
+    mapArea: 'Karte zum Zeichnen einer Fläche',
+    hint: 'Tippen Sie auf die Karte, um einen Punkt hinzuzufügen, oder nutzen Sie Punkt in der Mitte hinzufügen. Ziehen Sie einen Punkt, um ihn zu verschieben. Auf einem Touchscreen bewegen Sie die Karte mit zwei Fingern.',
+    undo: 'Letzten Punkt entfernen',
+    clear: 'Leeren',
+    addCenter: 'Punkt in der Mitte hinzufügen',
+    offline: 'Der Kartenhintergrund ist offline nicht verfügbar. Sie können trotzdem zeichnen: Nutzen Sie Meinen Standort hinzufügen oder Punkt in der Mitte hinzufügen.',
+    useLocation: 'Meinen Standort hinzufügen',
+    points: '{n, plural, one {# Punkt} other {# Punkte}}',
+    noPoints: 'Noch keine Punkte',
+    needPath: 'Mindestens 2 Punkte hinzufügen',
+    needArea: 'Mindestens 3 Punkte hinzufügen',
+    full: 'Diese Form enthält bereits die maximale Anzahl an Punkten.',
+    mapFailed: 'Die Karte konnte nicht geladen werden. Sie können weiterhin Punkte über Ihren Standort hinzufügen.',
+  },
   common: {
     itemChangedElsewhere:
       'Jemand anderes hat dieses Element gespeichert, nachdem Sie es geöffnet haben. Ihre Änderungen wurden daher nicht gespeichert, sind aber noch sichtbar. Laden Sie die Seite neu, um die aktuelle Version zu sehen, und nehmen Sie Ihre Änderungen erneut vor.',
@@ -1516,6 +1533,7 @@ export const de: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
+    noteOutOfRange: 'Diese Ebenen fehlen auf den Seiten, weil die Karte sie in diesem Maßstab ausblendet: {layers}. Wähle einen anderen Maßstab oder ändere ihren Zoombereich in der Karte.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
     noteOutside:
@@ -2332,6 +2350,8 @@ export const de: Partial<CatalogShape> = {
     downloadPdf: 'PDF herunterladen',
     incompleteNotice: 'Unvollständige Karte. {layers} konnte nicht geladen werden, daher fehlen im PDF Daten.',
     incompleteMore: 'Unvollständige Karte. {layers} und {count} weitere konnten nicht geladen werden, daher fehlen im PDF Daten.',
+    outOfRangeNotice: 'Nicht im PDF: {layers}. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
+    outOfRangeMore: 'Nicht im PDF: {layers} und {count} weitere. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
     incompleteGeneric: 'Dieses PDF ist möglicherweise unvollständig. Einige Karteninhalte wurden nicht fertig geladen.',
     retry: 'Erneut versuchen',
     downloadIncompletePdf: 'Unvollständiges PDF herunterladen',

@@ -205,17 +205,26 @@ describe('requiredEngineVersion', () => {
 });
 
 describe('a required map question', () => {
-  // The rule is written but switched off: while a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a
-  // required one stamps nothing. It goes live in the PR that lets the web capture the first of these types.
-  it('stamps nothing yet, at any depth', () => {
+  // While a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a required one stamps nothing. Once
+  // it has left the set (path and area have) a required one needs engine 10, at any depth. An optional one never does.
+  it('stamps only the types that can be captured, at any depth', () => {
     for (const type of ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const) {
-      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(1);
+      const live = !UNCAPTURABLE_QUESTION_TYPES.has(type);
+      const want = live ? REQUIRED_MAP_CAPTURE_ENGINE_VERSION : 1;
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(want);
       expect(
         requiredEngineVersion(
           form([q({ id: 'g', type: 'group', repeat: {}, children: [q({ id: 'm', type, required: true })] })]),
         ),
-      ).toBe(1);
+      ).toBe(want);
+      expect(requiredEngineVersion(form([q({ id: 'm', type })]))).toBe(1);
     }
+  });
+
+  it('is on for path and area', () => {
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geotrace')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geoshape')).toBe(false);
+    expect(ENGINE_VERSION).toBe(10);
   });
 });
 

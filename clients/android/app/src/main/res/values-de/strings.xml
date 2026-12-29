@@ -4,6 +4,7 @@
     <string name="signin_confirm_title">Bei diesem Portal anmelden?</string>
     <string name="signin_confirm_body">Sie melden sich bei %1$s an. Die Anmeldung läuft über %2$s. Fahren Sie nur fort, wenn Sie beide Adressen kennen.</string>
     <string name="signin_confirm_api">Ihre Datensätze werden an %1$s gesendet.</string>
+    <string name="signin_confirm_new_portal">Diese Adresse stammt aus einem Link oder QR-Code, und dieses Telefon hat sich dort noch nie angemeldet. Fahren Sie nur fort, wenn Sie %1$s kennen und ihm vertrauen.</string>
     <string name="signin_https_only">Für die Anmeldung ist eine sichere Adresse (https) nötig.</string>
     <string name="signin_bad_address">Das sieht nicht wie eine Portaladresse aus. Versuchen Sie zum Beispiel portal.example.org.</string>
     <string name="signin_host_unknown">Dieses Portal wurde nicht gefunden. Prüfen Sie die Adresse auf Tippfehler.</string>
@@ -478,6 +479,8 @@
     <string name="managed_voice_description">Begrenzt die Spracheingabe auf diesem Telefon. Sie kann nur strenger als die Einstellung des Portals sein, nie lockerer.</string>
     <string name="managed_track_logs_title">Track-Aufzeichnung erlauben</string>
     <string name="managed_track_logs_description">Wenn aus, wird neues Aufzeichnen gestoppt. Bereits aufgezeichnete Tracks bleiben bis zum Senden erhalten. Nur strenger als die Portal-Einstellung möglich.</string>
+    <string name="managed_gallery_title">Kopien in der Galerie erlauben</string>
+    <string name="managed_gallery_description">Wenn aus, werden Fotos nicht in die Galerie des Telefons kopiert, und der zugehörige Schalter wird ausgeblendet. Bereits vorhandene Kopien bleiben in der Galerie.</string>
     <string name="collection_tile_to_send">Zu senden</string>
     <string name="collection_tile_on_phone">Auf diesem Telefon</string>
     <string name="collection_tile_not_on_phone">Nicht geladen</string>
@@ -521,4 +524,7 @@
     <string name="address_move_body">%1$d nicht gesendete Einträge wurden auf %2$s erstellt. Diese Adresse, %3$s, kennt dieselben Sammlungen und erlaubt Ihnen dasselbe. Senden Sie sie nur hierher, wenn es dasselbe Portal ist.</string>
     <string name="address_move_send">Hierher senden</string>
     <string name="address_move_keep">Dort lassen</string>
+    <string name="signin_end_pending">Die Anmeldung der letzten Person konnte noch nicht beendet werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
+    <string name="signin_signed_out_close">Die frühere Anmeldung im Browser wurde beendet. Schließen Sie diese Seite und tippen Sie erneut auf Anmelden.</string>
+    <string name="signin_provider_ended">Ihre Anmeldung bei Ihrer Organisation wurde beendet. Melden Sie sich erneut an; Ihre nicht gesendete Arbeit bleibt erhalten.</string>
 </resources>

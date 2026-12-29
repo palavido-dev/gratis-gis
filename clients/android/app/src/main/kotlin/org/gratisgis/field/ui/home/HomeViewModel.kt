@@ -28,8 +28,11 @@ import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
 import org.gratisgis.field.feature.auth.SignInTrust
 
-/** The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal. */
-data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?)
+/**
+ * The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal.
+ * [fromLink]: the address came from a link or QR code for a portal this phone has not used before, with nothing else to show.
+ */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?, val fromLink: Boolean = false)
 
 /**
  * Connect to a portal, sign in, list data_collection items.
@@ -135,6 +138,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     applyManagedConfig()
+    viewModelScope.launch {
+      app.providerSignInEnded.collect { ended ->
+        if (!ended) return@collect
+        app.providerSignInEnded.value = false
+        _state.update { it.copy(signedInAs = null, error = app.getString(org.gratisgis.field.R.string.signin_provider_ended)) }
+      }
+    }
     viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h.filter { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {
@@ -178,7 +188,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
       return
     }
-    if (!signedIn && !same) _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    if (!signedIn && !same) {
+      addressFromLink = SignInAddress.normalize(link.portal).lowercase()
+      _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    }
     _state.update { it.copy(pendingLink = link, error = null) }
     if (signedIn) loadCollections()
   }
@@ -398,6 +411,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setPortalUrl(url: String) {
     if (_state.value.portalLocked) return
+    // Typing or picking an address is the person's own choice, so it is no longer "from a link".
+    if (SignInAddress.normalize(url).lowercase() != addressFromLink) addressFromLink = null
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
@@ -410,6 +425,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   )
 
   private var held: HeldSignIn? = null
+
+  /** The portal address a link or QR code filled in, until the person changes it or signs in. */
+  private var addressFromLink: String? = null
 
   /**
    * Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first.
@@ -433,10 +451,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val info = app.discover(url)
         val config = app.auth.discover(info.auth.issuer)
-        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
+        // A managed phone is pointed at its portal by the organization, so a link adds no step there.
+        val fromLink = addressFromLink == url.lowercase() && app.managedConfig().portalUrl == null
+        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url), fromLink)) {
           held = HeldSignIn(url, info, config, local)
           val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
-          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
+          val issuerHost = SignInTrust.host(info.auth.issuer)
+          val onlyNew = apiHost == null && issuerHost == SignInTrust.host(url)
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), issuerHost, apiHost, fromLink = onlyNew)) }
         } else {
           open(url, info, config, local)
         }
@@ -457,6 +479,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   fun confirmSignIn() {
     val h = held ?: return
     held = null
+    addressFromLink = null
     _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
     viewModelScope.launch {
       try {
@@ -474,13 +497,64 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(confirmIssuer = null) }
   }
 
-  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
+  private suspend fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
     app.settings.portalUrl = url
     app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
     app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
-    AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly))
+    // The last person's sign-in server session may not have ended (no connection at sign-out). If it did not, the browser may
+    // still hold their sign-in, and the next person would meet an error page instead of a password form.
+    val signIn = { privateTab: Boolean ->
+      AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly), privateTab)
+    }
+    when {
+      app.auth.prepareSignIn() -> signIn(false)
+      AuthLauncher.privateTabSupported(app) -> signIn(true)
+      else -> {
+        // Any browser: end the browser's own sign-in on the server's sign-out page first, then open the sign-in page.
+        val coming = afterBrowserSignOut
+        afterBrowserSignOut = null
+        if (browserSignedOut) {
+          // The plain sign-out page was shown last time: the browser's earlier sign-in is gone.
+          browserSignedOut = false
+          signIn(false)
+        } else if (coming != null) {
+          // The last try never came back (the page was closed, or the server did not accept its return address). Ask for the
+          // plain page, which any server accepts, and say what to do next.
+          val plain = app.auth.browserSignOutUrl(config, withReturn = false)
+          if (plain == null) {
+            signIn(false)
+          } else {
+            browserSignedOut = true
+            _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_signed_out_close)) }
+            AuthLauncher.open(app, plain)
+          }
+        } else {
+          val signOutPage = app.auth.browserSignOutUrl(config)
+          if (signOutPage == null) {
+            signIn(false)
+          } else {
+            afterBrowserSignOut = { signIn(false) }
+            AuthLauncher.open(app, signOutPage)
+          }
+        }
+      }
+    }
+  }
+
+  /** Set once the plain sign-out page has been opened, so the next try goes straight to the sign-in page. */
+  private var browserSignedOut = false
+
+  /** Opens the sign-in page once the browser's earlier sign-in has been ended on the server's sign-out page. */
+  private var afterBrowserSignOut: (() -> Unit)? = null
+
+  /** The sign-out page came back to the app: go on to the sign-in page. False when nothing was waiting for it. */
+  fun continueAfterBrowserSignOut(): Boolean {
+    val next = afterBrowserSignOut ?: return false
+    afterBrowserSignOut = null
+    next()
+    return true
   }
 
   fun completeSignIn(redirect: String) {

@@ -98,7 +98,7 @@ final class RevocationTests: XCTestCase {
         let (auth, _) = await make(clock: clock, mem: mem, count: count) { _ in .init(status: 500) }
         await auth.noteResponse(status: 401, code: "account_disabled")
         XCTAssertEqual(mem.sighting?.account, "u1|\(issuer)")
-        await auth.signOut()
+        await auth.signOut(endAtServer: false)
         XCTAssertNil(mem.sighting)
         // Months later the same person is signed in again and a single signal arrives: a first sighting, not a confirmation.
         clock.now.addTimeInterval(90 * 86_400)

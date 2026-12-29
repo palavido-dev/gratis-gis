@@ -133,6 +133,7 @@ export function lineStringProblem(value: unknown): string | null {
   if (c.length < 2) return 'Capture a path with at least 2 points.';
   if (c.length > MAX_GEOMETRY_VERTICES) return `A path can have at most ${MAX_GEOMETRY_VERTICES} points.`;
   if (!c.every(isPosition)) return 'Each point must be a [lon, lat] pair.';
+  if (spansAntimeridian(c as number[][])) return 'A path cannot cross the 180 degree line. Draw it as two paths.';
   return null;
 }
 
@@ -148,7 +149,88 @@ export function polygonProblem(value: unknown): string | null {
   const first = ring[0] as number[];
   const last = ring[ring.length - 1] as number[];
   if (first[0] !== last[0] || first[1] !== last[1]) return 'The outline must close back on its first corner.';
+  const r = ring as number[][];
+  if (spansAntimeridian(r)) return 'An area cannot cross the 180 degree line. Draw it as two areas.';
+  if (ringCrossesItself(r)) return 'The outline crosses itself. Move a corner so the lines do not cross.';
+  if (ringArea2(r) === 0) return 'The corners must enclose some area.';
   return null;
+}
+
+/**
+ * Whether neighbouring points are more than half the world apart, which is a shape drawn across the 180 degree line
+ * the long way round (the layer cannot hold it). Planar, like the rest of these checks.
+ */
+function spansAntimeridian(c: number[][]): boolean {
+  for (let i = 1; i < c.length; i++) {
+    if (Math.abs((c[i] as number[])[0]! - (c[i - 1] as number[])[0]!) > 180) return true;
+  }
+  return false;
+}
+
+type P = number[];
+
+/** Twice the signed area of a closed ring (shoelace); zero when it encloses nothing. */
+function ringArea2(ring: P[]): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length - 1; i++) {
+    const a = ring[i] as P;
+    const b = ring[i + 1] as P;
+    sum += a[0]! * b[1]! - b[0]! * a[1]!;
+  }
+  return sum;
+}
+
+function cross(o: P, a: P, b: P): number {
+  return (a[0]! - o[0]!) * (b[1]! - o[1]!) - (a[1]! - o[1]!) * (b[0]! - o[0]!);
+}
+
+function onSegment(a: P, b: P, p: P): boolean {
+  return (
+    Math.min(a[0]!, b[0]!) <= p[0]! &&
+    p[0]! <= Math.max(a[0]!, b[0]!) &&
+    Math.min(a[1]!, b[1]!) <= p[1]! &&
+    p[1]! <= Math.max(a[1]!, b[1]!)
+  );
+}
+
+/** Whether the closed segments a-b and c-d share any point. */
+function segmentsTouch(a: P, b: P, c: P, d: P): boolean {
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  if (d1 === 0 && onSegment(a, b, c)) return true;
+  if (d2 === 0 && onSegment(a, b, d)) return true;
+  if (d3 === 0 && onSegment(c, d, a)) return true;
+  if (d4 === 0 && onSegment(c, d, b)) return true;
+  return false;
+}
+
+/** Neighbouring segments meet at one corner; they only collide if one doubles back over the other. */
+function adjacentOverlap(a: P, shared: P, b: P): boolean {
+  if (cross(a, shared, b) !== 0) return false;
+  const dot = (a[0]! - shared[0]!) * (b[0]! - shared[0]!) + (a[1]! - shared[1]!) * (b[1]! - shared[1]!);
+  return dot > 0;
+}
+
+/** The same test the layer applies to a placed area (shared-types validateGeometry), so the form and the layer agree. */
+function ringCrossesItself(ring: P[]): boolean {
+  const segs = ring.length - 1;
+  for (let i = 0; i < segs; i++) {
+    for (let j = i + 1; j < segs; j++) {
+      const adjacent = j === i + 1 || (i === 0 && j === segs - 1);
+      if (adjacent) {
+        const shared = (j === i + 1 ? ring[j] : ring[0]) as P;
+        const a = (j === i + 1 ? ring[i] : ring[1]) as P;
+        const b = (j === i + 1 ? ring[j + 1] : ring[segs - 1]) as P;
+        if (adjacentOverlap(a, shared, b)) return true;
+        continue;
+      }
+      if (segmentsTouch(ring[i] as P, ring[i + 1] as P, ring[j] as P, ring[j + 1] as P)) return true;
+    }
+  }
+  return false;
 }
 
 /** The problem with a point (the input of an area buffer), or null. */

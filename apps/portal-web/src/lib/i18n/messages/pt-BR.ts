@@ -24,6 +24,23 @@ export const ptBR: Partial<CatalogShape> = {
     feature: 'Um elemento no mapa',
     featureGone: 'Elemento (indisponível)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Mapa para desenhar um trajeto',
+    mapArea: 'Mapa para desenhar uma área',
+    hint: 'Toque no mapa para adicionar um ponto ou use Adicionar ponto no centro. Arraste um ponto para movê-lo. Em uma tela de toque, mova o mapa com dois dedos.',
+    undo: 'Desfazer o último ponto',
+    clear: 'Limpar',
+    addCenter: 'Adicionar ponto no centro',
+    offline: 'O fundo do mapa não está disponível offline. Você ainda pode desenhar: use Adicionar minha localização ou Adicionar ponto no centro.',
+    useLocation: 'Adicionar minha localização',
+    points: '{n, plural, one {# ponto} other {# pontos}}',
+    noPoints: 'Ainda sem pontos',
+    needPath: 'Adicione pelo menos 2 pontos',
+    needArea: 'Adicione pelo menos 3 pontos',
+    full: 'Esta forma já tem o máximo de pontos.',
+    mapFailed: 'Não foi possível carregar o mapa. Você ainda pode adicionar pontos com a sua localização.',
+  },
   common: {
     itemChangedElsewhere:
       'Outra pessoa salvou este item depois que você o abriu, então seu salvamento não foi aplicado. Suas alterações continuam na tela. Recarregue para ver a versão mais recente e refaça suas alterações.',
@@ -1511,6 +1528,7 @@ export const ptBR: Partial<CatalogShape> = {
     noteBasemapSwap:
       'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
+    noteOutOfRange: 'Estas camadas não estão nas páginas, porque o mapa as oculta nesta escala: {layers}. Escolha outra escala ou altere o intervalo de zoom delas no mapa.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
     noteOutside:
@@ -2324,6 +2342,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadPdf: 'Baixar PDF',
     incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
     incompleteMore: 'Mapa incompleto. {layers} e mais {count} não puderam ser carregados, então o PDF está sem dados.',
+    outOfRangeNotice: 'Fora do PDF: {layers}. O mapa não mostra essas camadas na escala deste layout.',
+    outOfRangeMore: 'Fora do PDF: {layers} e mais {count}. O mapa não mostra essas camadas na escala deste layout.',
     incompleteGeneric: 'Este PDF pode estar incompleto. Parte do conteúdo do mapa não terminou de carregar.',
     retry: 'Tentar novamente',
     downloadIncompletePdf: 'Baixar PDF incompleto',

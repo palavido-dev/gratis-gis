@@ -26,6 +26,23 @@ export const fr: Partial<CatalogShape> = {
     feature: 'Un élément sur la carte',
     featureGone: 'Élément (non disponible)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Carte pour tracer un parcours',
+    mapArea: 'Carte pour tracer une zone',
+    hint: 'Touchez la carte pour ajouter un point, ou utilisez Ajouter un point au centre. Faites glisser un point pour le déplacer. Sur un écran tactile, déplacez la carte avec deux doigts.',
+    undo: 'Annuler le dernier point',
+    clear: 'Effacer',
+    addCenter: 'Ajouter un point au centre',
+    offline: 'Le fond de carte n’est pas disponible hors connexion. Vous pouvez quand même dessiner : utilisez Ajouter ma position ou Ajouter un point au centre.',
+    useLocation: 'Ajouter ma position',
+    points: '{n, plural, one {# point} other {# points}}',
+    noPoints: 'Aucun point pour l’instant',
+    needPath: 'Ajoutez au moins 2 points',
+    needArea: 'Ajoutez au moins 3 points',
+    full: 'Cette forme contient déjà le maximum de points.',
+    mapFailed: 'La carte n’a pas pu être chargée. Vous pouvez quand même ajouter des points avec votre position.',
+  },
   common: {
     itemChangedElsewhere:
       'Quelqu\'un d\'autre a enregistré cet élément après son ouverture, votre enregistrement n\'a donc pas été appliqué. Vos modifications restent affichées. Rechargez pour voir la dernière version, puis refaites vos modifications.',
@@ -1515,6 +1532,7 @@ export const fr: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
+    noteOutOfRange: 'Ces couches ne figurent pas sur les pages, car la carte les masque à cette échelle : {layers}. Choisis une autre échelle ou modifie leur plage de zoom sur la carte.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
     noteOutside:
@@ -2329,6 +2347,8 @@ export const fr: Partial<CatalogShape> = {
     downloadPdf: 'Télécharger le PDF',
     incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
     incompleteMore: 'Carte incomplète. {layers} et {count} autres n\'ont pas pu être chargés, le PDF est donc incomplet.',
+    outOfRangeNotice: "Absent du PDF : {layers}. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
+    outOfRangeMore: "Absent du PDF : {layers} et {count} autres. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
     incompleteGeneric: 'Ce PDF est peut-être incomplet. Une partie du contenu de la carte n\'a pas fini de se charger.',
     retry: 'Réessayer',
     downloadIncompletePdf: 'Télécharger le PDF incomplet',

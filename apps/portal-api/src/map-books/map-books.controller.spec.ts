@@ -70,6 +70,8 @@ function make(
     basemap?: string;
     center?: [number, number];
     listed?: unknown[];
+    layers?: unknown[];
+    readableLayers?: string[];
   } = {},
 ) {
   const jobs = {
@@ -90,10 +92,25 @@ function make(
         ? { type: 'basemap', data: { tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' } }
         : {
             type: opts.itemType ?? 'map',
-            data: { basemap: opts.basemap ?? '', center: opts.center ?? [0, 0] },
+            data: {
+              basemap: opts.basemap ?? '',
+              center: opts.center ?? [0, 0],
+              layers: opts.layers ?? [],
+            },
           },
     ),
     list: jest.fn(async () => opts.listed ?? []),
+    // The map as the caller may read it; the default reads everything.
+    filterMapForViewer: jest.fn(async (_u: unknown, data: unknown) =>
+      opts.readableLayers
+        ? {
+            ...(data as object),
+            layers: ((data as { layers?: Array<{ id: string }> }).layers ?? []).filter((l) =>
+              opts.readableLayers!.includes(l.id),
+            ),
+          }
+        : data,
+    ),
   };
   const storage = {
     presignDownload: jest.fn(async () => 'https://files.example/book.pdf'),
@@ -287,5 +304,29 @@ describe('fileStem', () => {
   it('keeps letters and digits, drops accents, never empty', () => {
     expect(fileStem('Café du Nord / 2026')).toBe('Cafe-du-Nord-2026');
     expect(fileStem('???')).toBe('map-book');
+  });
+
+  it('never names a layer the caller cannot read in the zoom range warning', async () => {
+    const layer = (id: string, title: string) => ({
+      id,
+      title,
+      visible: true,
+      source: { kind: 'data-layer', itemId: id, layerKey: 'k' },
+      scale: {
+        minZoom: null,
+        maxZoom: 5,
+        scaleWithZoom: true,
+        labelsMinZoom: null,
+        labelsMaxZoom: null,
+      },
+    });
+    const layers = [layer('a', 'Public trees'), layer('b', 'Private wells')];
+    const open = make({ layers });
+    const all = await open.controller.plan(user, body);
+    expect(all.warnings.outOfRangeLayers).toEqual(['Public trees', 'Private wells']);
+    const limited = make({ layers, readableLayers: ['a'] });
+    const some = await limited.controller.plan(user, body);
+    expect(some.warnings.outOfRangeLayers).toEqual(['Public trees']);
+    expect(JSON.stringify(some)).not.toContain('Private wells');
   });
 });

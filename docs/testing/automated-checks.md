@@ -3,8 +3,8 @@
 These run in GitHub Actions on pull requests and on pushes to `main` (and to
 the `release/x.y.x` branches where noted). The definitions are in
 [`.github/workflows`](../../.github/workflows). The project's own rule
-is to merge only with green checks and a review. GitHub does not enforce
-required checks on `main`; what is enforced is that container images are
+is to merge only with green checks and a review. GitHub enforces the
+required checks listed below on `main`, and container images are
 published only for a commit whose CI and Security runs passed. These
 checks test the code and the scripts. They do not
 replace the real-environment runs in the other records here, and a green run
@@ -56,6 +56,38 @@ says nothing about anything the checks do not cover (see [not-tested.md](not-tes
 | OWASP ZAP baseline | Wednesdays | A passive scan of a running stack on the NAS Compose files. Report only |
 | Anonymous smoke test of the public demo | Daily | Loads public pages of the demo |
 | Publish images | Mondays, and on a green main | Rebuilds images; only the tip of `main` whose CI and Security runs passed is published |
+
+## Required on main
+
+Branch protection on `main` requires these 19 checks and one approving review.
+"Require branches to be up to date" is off. Administrators can bypass the
+rules, and the maintainer merges as an administrator, so for those merges
+waiting for green checks is the project's own rule, not something GitHub
+enforces.
+
+1. Lint, typecheck, test, build
+2. SPDX license headers
+3. Documented version matches package.json
+4. Append idempotency and analysis lease
+5. External database setup and migrations as a plain owner
+6. External database certificate checks (psql, Node, JDBC, Prisma)
+7. Backup and password recovery scripts
+8. Keycloak reset and maintenance gate
+9. Playwright UX journeys
+10. Playwright hosted-mode journeys
+11. DuckDB spatial under the page policy
+12. Android client
+13. Android emulator
+14. Security summary
+15. semgrep
+16. gitleaks (new commits)
+17. Protected paths
+18. Field app parity
+19. Question type parity
+
+GitHub matches a required check by its job name, so a job in this list cannot
+be renamed without changing the setting at the same time. A renamed job would
+otherwise never report and would block every pull request.
 
 ## Release gate
 
