@@ -273,6 +273,11 @@ pitr_metric() {
   fi
 }
 
+# Stored-file keys, in both layouts: <kind>/<uuid> and
+# <kind>/o/<orgId>/<uuid>. Same text as STORAGE_KEY_REF_PATTERN in
+# apps/portal-api/src/storage/object-keys.ts (see lib-pitr.test.sh).
+PITR_STORAGE_KEY_PATTERN='((?:feature-attachment|item-file|item-tile-layer|item-point-cloud)/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}|map-icon/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}(?:\.png)?)'
+
 # pitr_missing_keys REFERENCED_FILE BUCKET_FILE: print keys listed in
 # REFERENCED_FILE that are not in BUCKET_FILE. One key per line in
 # each; order and duplicates do not matter.

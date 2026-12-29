@@ -172,6 +172,10 @@ if [[ "$out" == $'item-file/b\nmap-icon/c.png' ]]; then ok "missing keys listed 
 out="$(pitr_missing_keys "$tmp/empty" "$tmp/bucket")"
 if [[ -z "$out" ]]; then ok "nothing referenced, nothing missing"; else bad "empty reference list: [$out]"; fi
 
+# The key pattern must not drift from the portal's.
+ts_pat="$(grep -A1 'export const STORAGE_KEY_REF_PATTERN' "$(dirname "$0")/../../apps/portal-api/src/storage/object-keys.ts" | sed -n '2p' | sed -E "s/^ *'//; s/';\$//; s/\\\\\\\\/\\\\/g")"
+if [[ "$ts_pat" == "$PITR_STORAGE_KEY_PATTERN" ]]; then ok "key pattern matches the portal's"; else bad "key pattern drifted: [$ts_pat] vs [$PITR_STORAGE_KEY_PATTERN]"; fi
+
 if [[ "$fails" -gt 0 ]]; then
   echo "$fails failure(s)"
   exit 1
