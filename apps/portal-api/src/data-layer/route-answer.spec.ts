@@ -72,4 +72,12 @@ describe('settling the pending routes of a record', () => {
     expect(pendingRouteKeys(props, fields)).toEqual([key]);
     expect(pendingRouteKeys({ notARoute: pending, stray: [{ r: pending }] }, fields)).toEqual([]);
   });
+
+  it('a record with a key named __proto__ is settled without touching the prototype', () => {
+    const props = JSON.parse(`{"__proto__": {"waypoints": [[-122.4, 37.77], [-122.41, 37.78]], "profile": "auto", "routeState": "pending"}, "route": ${JSON.stringify(pending)}}`) as Record<string, unknown>;
+    const { props: out } = settleRouteAnswers(props, key, line, null);
+    expect(({} as { routeState?: unknown }).routeState).toBeUndefined();
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect((out.route as { routeState: string }).routeState).toBe('engine');
+  });
 });

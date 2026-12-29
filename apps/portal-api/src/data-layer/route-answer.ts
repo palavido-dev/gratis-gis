@@ -89,6 +89,11 @@ export function routeFieldsOf(rules: { types: ReadonlyMap<string, string>; repea
   return { top, repeats };
 }
 
+/** Set a key on a copy without ever reaching the prototype, whatever the key (a stored answer is user data). */
+function put(o: Obj, key: string, value: unknown): void {
+  Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, only?: RouteFields): Obj {
   let out: Obj | undefined;
   for (const [k, v] of Object.entries(props)) {
@@ -96,7 +101,7 @@ function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, 
       if (only !== undefined && !only.top.has(k)) continue;
       fn(v, (next) => {
         out ??= { ...props };
-        out[k] = next;
+        put(out, k, next);
       });
     } else if (Array.isArray(v)) {
       let entries: unknown[] | undefined;
@@ -109,7 +114,7 @@ function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, 
             fn(ev, (next) => {
               entries ??= v.slice();
               const copy: Obj = isObj(entries![i]) ? { ...(entries![i] as Obj) } : { ...e };
-              copy[ek] = next;
+              put(copy, ek, next);
               entries![i] = copy;
             });
           }
@@ -117,7 +122,7 @@ function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, 
       });
       if (entries !== undefined) {
         out ??= { ...props };
-        out[k] = entries;
+        put(out, k, entries);
       }
     }
   }
