@@ -2,6 +2,7 @@
 package org.gratisgis.field
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     handleRedirect(intent)
     // A different person signed in over the first person's open screens: start again so none of their screens or view models carry on.
-    androidx.lifecycle.lifecycleScope.launch {
+    lifecycleScope.launch {
       repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
         viewModel.state.first { it.restartForNewPerson }
         finish()
