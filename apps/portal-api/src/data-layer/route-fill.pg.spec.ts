@@ -139,7 +139,7 @@ d('the road line of a saved route', () => {
         PHONE,
         JSON.stringify({
           version: 3,
-          layers: [{ id: LAYER, syncVersion: 0, fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }, { name: 'route', type: 'json', label: 'Route', nullable: true }, { name: 'stray', type: 'json', label: 'Stray', nullable: true }] }],
+          layers: [{ id: LAYER, syncVersion: 0, fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }] }],
         }),
       ],
     );

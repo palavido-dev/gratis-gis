@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { deliverableEmail } from '../auth/placeholder-email.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -272,12 +273,12 @@ function codeDefault(
  * from the user record; webhooks and in-app would read from
  * channel-specific configuration we don't have yet.
  */
-function resolveAddress(
+export function resolveAddress(
   channel: NotificationChannel,
   user: { email: string },
 ): string | null {
   if (channel === 'email') {
-    return user.email && user.email.includes('@') ? user.email : null;
+    return deliverableEmail(user.email);
   }
   return null;
 }

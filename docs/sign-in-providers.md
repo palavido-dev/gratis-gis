@@ -80,8 +80,16 @@ Someone who signs in this way for the first time gets a GratisGIS
 account in your organization with the role you pick in **Role for new
 people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
-addresses you control. A person whose provider reports no email address is
-asked to type one at their first sign-in; there is no setting for this.
+addresses you control. A person whose provider reports no email address
+(for example a Microsoft Entra account that has a sign-in name but no
+mailbox) goes straight in and has no address on their account. Nothing is
+made up for them: they get no emails from the portal until an administrator
+adds one in **Admin -> Users**. Invitations and local accounts made in
+**Admin -> Users** still need an email address. Upgrading makes the email
+optional in the sign-in realm for you, and the first and last name too (a
+one-word display name has no last name); nobody has to do anything. A rule
+you set in Keycloak to make email or the names required again is removed at
+each deploy.
 
 Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first

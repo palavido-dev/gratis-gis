@@ -71,7 +71,10 @@ export default async function ProfilePage() {
         initial={{
           firstName: me.firstName,
           lastName: me.lastName,
-          email: me.email,
+          // An account whose provider sent no email carries a placeholder
+          // address in the portal. Showing it would make a name change look
+          // like an email change, so the box starts empty.
+          email: /@local\.gratisgis\s*$/i.test(me.email) ? '' : me.email,
         }}
       />
 

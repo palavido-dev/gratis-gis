@@ -168,6 +168,12 @@ jobs:
       - name: Android Compose rule guard
         run: node scripts/check-android-compose-rule.mjs --self-test
 
+      # A function or constant exported from a 'use client' module cannot be
+      # used by server code: the page throws when it renders, while the
+      # type check and the build pass. Components and hooks are fine.
+      - name: Client boundary guard
+        run: node scripts/check-client-boundary.mjs --self-test
+
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
       # DDL (DROP TABLE observation CASCADE, scratch databases) can
