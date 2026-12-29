@@ -204,9 +204,9 @@ export class RestoreSearchService {
                editors, before_obs, last_obs, head_obs, head_author, old_geom, new_geom, loc, prev_loc)
             SELECT ${id}::uuid, ${user.orgId}::uuid, q.entity, q.kind, q.changed_fields, q.geometry_changed,
                    q.first_tx, q.last_tx, q.edit_count, q.editors, q.before_obs, q.last_obs, q.head_obs,
-                   q.head_author, q.old_geom, q.new_geom,
-                   ST_PointOnSurface(COALESCE(q.new_geom, q.old_geom)),
-                   CASE WHEN q.kind = 'moved' THEN ST_PointOnSurface(q.old_geom) END
+                   q.head_author, ST_Force2D(q.old_geom), ST_Force2D(q.new_geom),
+                   ST_PointOnSurface(ST_Force2D(COALESCE(q.new_geom, q.old_geom))),
+                   CASE WHEN q.kind = 'moved' THEN ST_PointOnSurface(ST_Force2D(q.old_geom)) END
             FROM (${diffSql(scope, f)}) q`);
           await tx.$executeRaw(
             Prisma.sql`UPDATE restore_search SET candidates = ${filled} WHERE id = ${id}::uuid`,
