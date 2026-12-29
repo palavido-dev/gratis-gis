@@ -89,44 +89,46 @@ export function routeFieldsOf(rules: { types: ReadonlyMap<string, string>; repea
   return { top, repeats };
 }
 
-/** Set a key on a copy without ever reaching the prototype, whatever the key (a stored answer is user data). */
-function put(o: Obj, key: string, value: unknown): void {
-  Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
-}
-
 function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, only?: RouteFields): Obj {
-  let out: Obj | undefined;
-  for (const [k, v] of Object.entries(props)) {
+  // Copies are built from entries (plain own properties, whatever a stored key is called), and the same object comes
+  // back when nothing changed. The order of the keys is kept.
+  const settle = (answer: Obj): Obj => {
+    let next = answer;
+    fn(answer, (n) => {
+      next = n;
+    });
+    return next;
+  };
+  let changed = false;
+  const entries = Object.entries(props).map(([k, v]): [string, unknown] => {
     if (isObj(v) && Array.isArray(v.waypoints)) {
-      if (only !== undefined && !only.top.has(k)) continue;
-      fn(v, (next) => {
-        out ??= { ...props };
-        put(out, k, next);
-      });
-    } else if (Array.isArray(v)) {
-      let entries: unknown[] | undefined;
-      const inGroup = only?.repeats.get(k);
-      v.forEach((e, i) => {
-        if (!isObj(e)) return;
-        for (const [ek, ev] of Object.entries(e)) {
-          if (isObj(ev) && Array.isArray(ev.waypoints)) {
-            if (only !== undefined && inGroup?.has(ek) !== true) continue;
-            fn(ev, (next) => {
-              entries ??= v.slice();
-              const copy: Obj = isObj(entries![i]) ? { ...(entries![i] as Obj) } : { ...e };
-              put(copy, ek, next);
-              entries![i] = copy;
-            });
-          }
-        }
-      });
-      if (entries !== undefined) {
-        out ??= { ...props };
-        put(out, k, entries);
-      }
+      if (only !== undefined && !only.top.has(k)) return [k, v];
+      const next = settle(v);
+      if (next !== v) changed = true;
+      return [k, next];
     }
-  }
-  return out ?? props;
+    if (!Array.isArray(v)) return [k, v];
+    const inGroup = only?.repeats.get(k);
+    let groupChanged = false;
+    const group = v.map((e: unknown) => {
+      if (!isObj(e)) return e;
+      let entryChanged = false;
+      const inner = Object.entries(e).map(([ek, ev]): [string, unknown] => {
+        if (!(isObj(ev) && Array.isArray(ev.waypoints))) return [ek, ev];
+        if (only !== undefined && inGroup?.has(ek) !== true) return [ek, ev];
+        const next = settle(ev);
+        if (next !== ev) entryChanged = true;
+        return [ek, next];
+      });
+      if (!entryChanged) return e;
+      groupChanged = true;
+      return Object.fromEntries(inner);
+    });
+    if (!groupChanged) return [k, v];
+    changed = true;
+    return [k, group];
+  });
+  return changed ? Object.fromEntries(entries) : props;
 }
 
 /** The keys of the answers in this record that are waiting for their road line. */

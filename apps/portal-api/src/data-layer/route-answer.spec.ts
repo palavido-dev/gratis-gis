@@ -80,4 +80,12 @@ describe('settling the pending routes of a record', () => {
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect((out.route as { routeState: string }).routeState).toBe('engine');
   });
+
+  it('keeps the order of the keys and hands back the same object when nothing changes', () => {
+    const props = { a: 1, route: pending, z: 'last' };
+    const { props: out } = settleRouteAnswers(props, key, line, null);
+    expect(Object.keys(out)).toEqual(['a', 'route', 'z']);
+    const unchanged = { a: 1, z: 2 };
+    expect(settleRouteAnswers(unchanged, key, line, null).props).toBe(unchanged);
+  });
 });
