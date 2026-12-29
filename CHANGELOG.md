@@ -9,9 +9,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [2.7.2] - 2026-12-29
 
-Patch release. Fixes the web page of a data collection, which did not open in 2.7.0 and 2.7.1. Nothing else in 2.7.1 changes.
+Patch release. Fixes the web page of a data collection, which did not open in 2.7.0 and 2.7.1, and the answers shown in response emails. Nothing else in 2.7.1 changes.
 
 - Fixed: the web page of a data collection opens again. In 2.7.0 and 2.7.1 it failed with an error. A check in CI now keeps a page from calling code that only runs in the browser.
+- Fixed: the "New submission" response email shows location and other object answers, and grid answers, as readable text instead of raw data.
 
 ## [2.7.1] - 2026-12-29
 
