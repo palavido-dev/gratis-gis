@@ -106,9 +106,13 @@ What to expect:
   string columns by default; to attach a real pick list,
   create a `pick_list` item and reference it from the field
   (Items list -> **+ New** -> **Pick list**).
-- **M / Z values on geometry:** dropped. GratisGIS stores 2D
-  geometry only. If your workflow depends on M-aware analysis,
-  open an issue.
+- **M / Z values on geometry:** GratisGIS stores flat (2D)
+  shapes for now. On import, a point's height (Z) and measure (M)
+  are kept as number fields (`z_height`, `measure_m`), and the
+  finished import says so. For lines and polygons the heights and
+  measures are cut, the import says how many features were
+  affected, and your original file still has them. If your
+  workflow depends on M-aware analysis, open an issue.
 - **Attachments:** AGO attachments don't export through the
   standard data export. v1 GratisGIS supports per-feature
   attachments via the upload-during-edit flow, but bulk

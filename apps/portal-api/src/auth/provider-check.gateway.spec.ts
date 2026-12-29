@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createServer } from 'node:http';
+
+import type { AddressInfo } from 'node:net';
+import { classifyRefresh } from './provider-check.js';
+import { _setSafeFetchTransportForTests, pinnedRequest } from '../common/net-guards.js';
 import { HttpProviderCheckGateway } from './provider-check.gateway.js';
+
+jest.mock('node:dns/promises', () => ({
+  lookup: jest.fn(async () => ({ address: '203.0.113.10', family: 4 })),
+}));
 
 describe('HttpProviderCheckGateway.refresh', () => {
   it('refuses a token address on a private network unless the operator named the host', async () => {
@@ -23,6 +32,97 @@ describe('HttpProviderCheckGateway.refresh', () => {
       'refresh-token',
     );
     expect(res.status).toBe(0);
+  });
+});
+
+describe('HttpProviderCheckGateway.refresh over a real connection', () => {
+  // The suite's default fake dial hands the body to a plain fetch, which hides how the real connection treats it.
+  // The suite's fake dial is replaced by the real one (node:http), pointed at the local server.
+  const dial = (port: number) => _setSafeFetchTransportForTests((url, init) => pinnedRequest(url, init, '127.0.0.1'));
+  afterEach(() => {
+    delete process.env.OIDC_ALLOWED_HOSTS;
+  });
+
+  it('sends the form fields in the body (an empty body made Entra answer "grant_type missing")', async () => {
+    const seen: { type: string | undefined; body: string }[] = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += String(c)));
+      req.on('end', () => {
+        seen.push({ type: req.headers['content-type'], body });
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ access_token: 'a' }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      dial(port);
+      const gw = new HttpProviderCheckGateway();
+      const res = await gw.refresh(
+        { clientId: 'app', tokenUrl: `http://login.example.test:${port}/token`, scope: 'openid offline_access' },
+        'the-secret',
+        'the-refresh-token',
+      );
+      expect(res.status).toBe(200);
+      expect(seen).toHaveLength(1);
+      const form = new URLSearchParams(seen[0]!.body);
+      expect(seen[0]!.type).toBe('application/x-www-form-urlencoded');
+      expect(Object.fromEntries(form)).toEqual({
+        grant_type: 'refresh_token',
+        client_id: 'app',
+        client_secret: 'the-secret',
+        refresh_token: 'the-refresh-token',
+        scope: 'openid offline_access',
+      });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
+describe('HttpProviderCheckGateway.refresh reads an Entra-style error answer', () => {
+  // The suite's default fake dial hands the body to a plain fetch, which hides how the real connection treats it.
+  // The suite's fake dial is replaced by the real one (node:http), pointed at the local server.
+  const dial = (port: number) => _setSafeFetchTransportForTests((url, init) => pinnedRequest(url, init, '127.0.0.1'));
+  afterEach(() => {
+    delete process.env.OIDC_ALLOWED_HOSTS;
+  });
+
+  it('keeps the status and the JSON body of a 400 answer, as Entra sends it', async () => {
+    const server = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.statusCode = 400;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            error: 'invalid_grant',
+            error_description: 'AADSTS50057: The user account is disabled.\r\nTrace ID: x\r\nCorrelation ID: y\r\nTimestamp: 2026-12-29 19:24:50Z',
+            error_codes: [50057],
+            timestamp: '2026-12-29 19:24:50Z',
+            trace_id: 'x',
+            correlation_id: 'y',
+            error_uri: 'https://login.microsoftonline.com/error?code=50057',
+          }),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      dial(port);
+      const gw = new HttpProviderCheckGateway();
+      const res = await gw.refresh(
+        { clientId: 'app', tokenUrl: `http://login.example.test:${port}/token`, scope: 'openid email profile offline_access' },
+        's',
+        'r',
+      );
+      expect(res.status).toBe(400);
+      expect(classifyRefresh(res.status, res.body)).toEqual({ kind: 'off', code: '50057' });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });
 

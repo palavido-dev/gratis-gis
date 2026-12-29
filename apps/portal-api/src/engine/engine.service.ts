@@ -240,7 +240,7 @@ export class EngineService {
         ${
           geomJson === null
             ? Prisma.sql`NULL`
-            : Prisma.sql`ST_GeomFromGeoJSON(${geomJson}::text)`
+            : Prisma.sql`ST_Force2D(ST_GeomFromGeoJSON(${geomJson}::text))`
         },
         ${obs.cell ?? null},
         ${obs.author.sub},
@@ -306,7 +306,7 @@ export class EngineService {
             `$${base + 4}, $${base + 5}::uuid, $${base + 6}, ` +
             `$${base + 7}::jsonb, ` +
             `CASE WHEN $${base + 8}::text IS NULL THEN NULL ` +
-            `ELSE ST_GeomFromGeoJSON($${base + 8}::text) END, ` +
+            `ELSE ST_Force2D(ST_GeomFromGeoJSON($${base + 8}::text)) END, ` +
             `$${base + 9}, $${base + 10}, ` +
             `$${base + 11}::jsonb, $${base + 12}::uuid[])`,
         );

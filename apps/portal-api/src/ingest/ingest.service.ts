@@ -70,6 +70,16 @@ import {
   assertSafeGdalOpenPath,
 } from './gdal-open-guard.js';
 import { loadGdalHardened } from '../common/gdal-load.js';
+import {
+  FlattenTally,
+  HEIGHT_FIELD,
+  MEASURE_FIELD,
+  flattenGeoJson,
+  gdalBaseType,
+  gdalTypeHasM,
+  gdalTypeHasZ,
+  pointHeightAndMeasure,
+} from '../common/flatten-2d.js';
 import { CollectBudget } from './collect-limits.js';
 import {
   approxPropsBytes,
@@ -550,6 +560,12 @@ export class IngestService {
               type: extra.type,
             });
           }
+          // A point layer with heights or measures keeps them as
+          // number fields (the layer tables hold flat shapes). Only
+          // when a point really carries one: a KML from Google Earth
+          // writes 0 after every position, and a column of zeros
+          // helps nobody.
+          for (const extra of pointExtraFields(layer, usedFieldNames)) fields.push(extra);
           // Geometry type detection. The declared geomType is
           // authoritative when it's a specific WKB type (Point,
           // LineString, Polygon, etc.). When it's wkbUnknown (0),
@@ -679,6 +695,13 @@ export class IngestService {
        * the bytes were stored under.
        */
       layerLabel?: string;
+      /**
+       * The field names of the layer the rows are going into, when the
+       * caller keeps only those. A point's height and measure are
+       * counted as kept only if their field is in this set; without
+       * it they are counted as kept (the caller keeps everything).
+       */
+      targetFields?: ReadonlySet<string>;
     } = {},
   ): Promise<{
     fields: Array<{ name: string; type: 'string' | 'number' | 'boolean' | 'date' }>;
@@ -686,6 +709,8 @@ export class IngestService {
     layerName: string;
     sourceSrs: string | null;
     total: number;
+    /** What the import did to heights and measures, in words; null when it did nothing worth saying. */
+    warning?: string | null;
   }> {
     const batchSize = opts.batchSize ?? DEFAULT_BATCH_ROWS;
     // GeoParquet branch: DuckDB streams vector-sized chunks, so peak
@@ -809,6 +834,11 @@ export class IngestService {
           type: extra.type,
         });
       }
+      // The names a point's height and measure are written under, the
+      // same ones the probe offered (it registers them after the same
+      // fields, in the same order).
+      const extraNames = pointExtraNames(layer, usedFieldNames);
+      const tally = new FlattenTally();
       const target4326 = gdal.SpatialReference.fromEPSG(4326);
       const xform = buildTransform(gdal, layer.srs, target4326);
       const total = layer.features.count();
@@ -855,6 +885,7 @@ export class IngestService {
             },
             fieldRename,
           );
+          if (sized) noteFlattened(sized, tally, props, extraNames, opts.targetFields);
           batch.push({
             geometry: isTable ? null : geomJson,
             properties: props,
@@ -892,6 +923,7 @@ export class IngestService {
         layerName: layer.name,
         sourceSrs: srsAuthCode(layer.srs),
         total,
+        warning: tally.warning(),
       };
     } finally {
       ds.close();
@@ -1876,7 +1908,7 @@ function featureGeomJson(
 function featureGeomJsonSized(
   feature: unknown,
   transform: unknown | null,
-): { geom: unknown; bytes: number } | null {
+): FlattenedGeom | null {
   // Local shape-based access to gdal-async's Feature. Typed-through
   // `unknown` at the boundary because the real `gdal.Feature` type
   // constrains `geom.transform` to `CoordinateTransformation`, and
@@ -1888,6 +1920,8 @@ function featureGeomJsonSized(
       toJSON: () => string;
       toObject?: () => unknown;
       transform?: (x: unknown) => void;
+      wkbType?: number;
+      toWKB?: (order?: string, variant?: string) => Uint8Array;
     } | null;
   };
   const geom = f.getGeometry();
@@ -1902,16 +1936,140 @@ function featureGeomJsonSized(
       return null;
     }
   }
+  // What the shape carried beyond x and y. GDAL's own GeoJSON text
+  // keeps a height but drops a measure, so a point's measure and
+  // height are read from the ISO binary form, where both live.
+  const type = typeof geom.wkbType === 'number' ? geom.wkbType : 0;
+  const typeZ = gdalTypeHasZ(type);
+  const typeM = gdalTypeHasM(type);
+  let z: number | null = null;
+  let m: number | null = null;
+  if ((typeZ || typeM) && gdalBaseType(type) === 1 && typeof geom.toWKB === 'function') {
+    try {
+      const r = pointHeightAndMeasure(geom.toWKB('LSB', 'ISO'));
+      z = r.z;
+      m = r.m;
+    } catch {
+      // Leave both unread: the shape is still imported, flat.
+    }
+  }
   let text: string | null = null;
   try {
     text = geom.toJSON();
     const parsed: unknown = JSON.parse(text);
-    return parsed == null ? null : { geom: parsed, bytes: text.length };
+    if (parsed == null) return null;
+    const flat = flattenGeoJson(parsed);
+    return {
+      geom: flat.geometry,
+      bytes: text.length,
+      hadHeight: flat.hadHeight,
+      hadMeasure: typeM,
+      z,
+      m,
+    };
   } catch {
     const obj = geom.toObject ? geom.toObject() : null;
     if (obj == null) return null;
     // Rare fallback: size it from the text we got, if any.
-    return { geom: obj, bytes: text?.length ?? 0 };
+    const flat = flattenGeoJson(obj);
+    return {
+      geom: flat.geometry,
+      bytes: text?.length ?? 0,
+      hadHeight: flat.hadHeight,
+      hadMeasure: typeM,
+      z,
+      m,
+    };
+  }
+}
+
+/** A shape read from a file, already cut to x and y, with what it carried beyond them. */
+interface FlattenedGeom {
+  geom: unknown;
+  bytes: number;
+  /** A real height (not 0) was on at least one position. */
+  hadHeight: boolean;
+  /** The shape's type carries a measure. */
+  hadMeasure: boolean;
+  /** A point's height and measure, when it is a point and has them. */
+  z: number | null;
+  m: number | null;
+}
+
+/** How many point features the probe reads to see whether a layer has real heights or measures. */
+const POINT_EXTRA_SCAN_LIMIT = 20_000;
+
+/** The field names heights and measures get on a point layer; null for one that cannot have them. */
+function pointExtraNames(
+  layer: unknown,
+  used: Set<string>,
+): { z: string | null; m: string | null } {
+  const l = layer as { geomType: number };
+  const t = l.geomType;
+  const point = gdalBaseType(t) === 1 || gdalBaseType(t) === 4;
+  return {
+    z: point && gdalTypeHasZ(t) ? toSqlSafeFieldName(HEIGHT_FIELD, used) : null,
+    m: point && gdalTypeHasM(t) ? toSqlSafeFieldName(MEASURE_FIELD, used) : null,
+  };
+}
+
+/**
+ * The number fields the probe offers for a point layer's heights and
+ * measures: a field only when the first 20,000 points hold a real
+ * value (a height other than 0, or any measure). The names come from
+ * pointExtraNames, so the import writes under the same ones.
+ */
+function pointExtraFields(
+  layer: unknown,
+  used: Set<string>,
+): Array<{ name: string; type: 'number' }> {
+  const names = pointExtraNames(layer, used);
+  if (names.z === null && names.m === null) return [];
+  const l = layer as {
+    features: { first: () => unknown; next: () => unknown };
+  };
+  let sawZ = false;
+  let sawM = false;
+  let seen = 0;
+  try {
+    for (let ft = l.features.first(); ft && seen < POINT_EXTRA_SCAN_LIMIT; ft = l.features.next()) {
+      seen += 1;
+      const g = (ft as { getGeometry: () => { wkbType?: number; toWKB?: (o?: string, v?: string) => Uint8Array } | null }).getGeometry();
+      if (!g || typeof g.toWKB !== 'function') continue;
+      const r = pointHeightAndMeasure(g.toWKB('LSB', 'ISO'));
+      if (r.z !== null && r.z !== 0) sawZ = true;
+      if (r.m !== null) sawM = true;
+      if ((sawZ || names.z === null) && (sawM || names.m === null)) break;
+    }
+    l.features.first();
+  } catch {
+    return [];
+  }
+  const out: Array<{ name: string; type: 'number' }> = [];
+  if (names.z !== null && sawZ) out.push({ name: names.z, type: 'number' });
+  if (names.m !== null && sawM) out.push({ name: names.m, type: 'number' });
+  return out;
+}
+
+/** Put a point's height and measure on its properties, and count what the flattening took. */
+function noteFlattened(
+  sized: FlattenedGeom,
+  tally: FlattenTally,
+  props: Record<string, unknown>,
+  names: { z: string | null; m: string | null },
+  targetFields: ReadonlySet<string> | undefined,
+): void {
+  const keeps = (name: string | null): boolean =>
+    name !== null && (targetFields === undefined || targetFields.has(name));
+  if (sized.z !== null && names.z !== null) props[names.z] = sized.z;
+  if (sized.m !== null && names.m !== null) props[names.m] = sized.m;
+  if (sized.hadHeight) {
+    tally.zFlattened += 1;
+    if (sized.z !== null && keeps(names.z)) tally.zKept += 1;
+  }
+  if (sized.hadMeasure) {
+    tally.mFlattened += 1;
+    if (sized.m !== null && keeps(names.m)) tally.mKept += 1;
   }
 }
 

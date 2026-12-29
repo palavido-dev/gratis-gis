@@ -1412,10 +1412,37 @@ export function withMapLayerDefaults<T>(raw: T): T {
   return l as T;
 }
 
-/** `data` of a map with every layer run through `withMapLayerDefaults`. */
+/**
+ * Zoom levels the early QGIS plugin added to the camera it saved in a `view`
+ * block: it converted a QGIS scale with 1:559,082,264 at zoom 0 (256 pixel
+ * tiles), where MapLibre zoom uses 1:295,829,355 (512 pixel tiles, 96 dpi).
+ * That is log2(559082264.0287178 / 295829355.45), about 0.918.
+ */
+const QGIS_PLUGIN_VIEW_ZOOM_OFFSET = Math.log2(559082264.0287178 / 295829355.45);
+
+/**
+ * `data` of a map with every layer run through `withMapLayerDefaults`.
+ *
+ * The camera is read from the top level (`center`, `zoom`). Maps published
+ * by an early QGIS plugin kept it in a `view` block instead, so the map
+ * opened at the world default. When the top level has no valid camera and
+ * `view` does, it is copied up (the zoom corrected for the plugin's old scale
+ * conversion, see `QGIS_PLUGIN_VIEW_ZOOM_OFFSET`); `view` itself is left in place.
+ */
 export function withMapDataDefaults<T>(data: T): T {
-  if (!isPlainObject(data) || !Array.isArray(data.layers)) return data;
-  return { ...data, layers: data.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
+  if (!isPlainObject(data)) return data;
+  let out: Record<string, unknown> = data;
+  const view = out.view;
+  const validCenter = (c: unknown): c is [number, number] =>
+    Array.isArray(c) && c.length === 2 && c.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (!validCenter(out.center) && isPlainObject(view) && validCenter(view.center)) {
+    out = { ...out, center: [view.center[0], view.center[1]] };
+    if (typeof view.zoom === 'number' && Number.isFinite(view.zoom)) {
+      out.zoom = Math.max(0, view.zoom - QGIS_PLUGIN_VIEW_ZOOM_OFFSET);
+    }
+  }
+  if (!Array.isArray(out.layers)) return out as T;
+  return { ...out, layers: out.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
 }
 
 /**

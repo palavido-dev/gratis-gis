@@ -326,6 +326,23 @@ export class ProviderEnforcementService {
       }
       case 'revoked':
       case 'reauth': {
+        // A "sign in again" answer when no good answer has followed the person's current sign-in is held, not acted on.
+        // They just signed in and the check has not worked once since, so the refusal most likely comes from a rule
+        // that judges the server's address or device (conditional access), not from them. Ending sessions would sign
+        // everyone under such a rule out in a loop. The state is held (asked again only every 15 minutes) until the
+        // limit, and the card says so. A later "sign in again" after a good answer (sign-in frequency, MFA asked again)
+        // still ends the sessions.
+        const noGoodAnswerSinceSignIn = res.lastOkAt === null || (authTime !== undefined && res.lastOkAt.getTime() < authTime * 1000);
+        if (v.kind === 'reauth' && noGoodAnswerSinceSignIn) {
+          const rec = await this.check.state(ids.userId);
+          await this.check
+            .markUnclear(ids.userId, rec?.ciphertext ?? null, `HTTP 400 AADSTS${v.code ?? ''} with no good answer since the sign-in: a rule at the provider (such as conditional access) probably refuses the server's address`)
+            .catch(() => undefined);
+          this.log.warn(
+            `The provider asked for a new sign-in (AADSTS${v.code ?? '?'}) before any check worked since the person signed in; the sessions were kept. A conditional access rule probably covers the portal server's address.`,
+          );
+          return null;
+        }
         await this.endSessionsQuietly(keycloakId);
         this.record(ids, v.kind === 'revoked' ? 'sessions_ended' : 'signin_again', v.code);
         // Keys stay valid after a sign-in-again answer.
