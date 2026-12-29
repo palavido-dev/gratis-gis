@@ -23,6 +23,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,6 +111,10 @@ class FormCallbacks(
   val loadPicture: PictureLoader = { _, _ -> null },
   /** Drawings in progress, kept by the form screen's view model so a rotation never loses them. */
   val sketchDrafts: SketchDrafts = SketchDrafts(),
+  /** The question a full-screen capture was opened from, once it has closed: it takes the focus back (so a screen reader returns to it). */
+  val focusBack: String? = null,
+  /** Called once [focusBack] has been given the focus. */
+  val onFocusBackDone: () -> Unit = {},
   /**
    * Repeating sections of the record being edited that hold a picture too big for this phone. A repeat is sent whole, so
    * editing one entry would overwrite the real pictures in the others: it is shown as it is, with a line saying to change it on the web.
@@ -275,8 +282,40 @@ private fun PlainQuestion(
   blobs: Map<String, BlobInfo>,
   error: String?,
 ) {
+  // After a scanner, recorder or map over the form closes, focus returns to the question that opened it; a screen
+  // reader would otherwise start again from the top of the form.
+  val back = cb.focusBack == path
+  val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+  // A focus stop only while it holds the focus it was just given (taking the modifier off earlier would drop that
+  // focus), so the question is not a stop for the keyboard's Tab key afterwards.
+  var kept by remember { androidx.compose.runtime.mutableStateOf(false) }
+  var held by remember { androidx.compose.runtime.mutableStateOf(false) }
+  LaunchedEffect(back) {
+    if (back) {
+      kept = true
+      runCatching { focus.requestFocus() }
+      cb.onFocusBackDone()
+    }
+  }
   Column(
-    modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
+    modifier = Modifier.fillMaxWidth().testTag("form.q.$path")
+      .then(
+        if (back || kept) {
+          Modifier
+            .onFocusChanged { st ->
+              if (st.isFocused) {
+                held = true
+              } else if (held) {
+                held = false
+                kept = false
+              }
+            }
+            .focusRequester(focus)
+            .focusable()
+        } else {
+          Modifier
+        },
+      ),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     QuestionBody(q, path, scope, snap, state, cb, blobs)
