@@ -272,6 +272,12 @@ export function SharingPanel({
   // so the rest of the list doesn't flicker on a single-row edit.
   const [rowState, setRowState] = useState<Record<string, RowSaveState>>({});
 
+  // Editors and data collections are checked against what they need to open (see editor-dependencies.ts).
+  const auditsDependencies =
+    itemType === 'editor' || itemType === 'data_collection';
+  const dependencyOpts = { mapOnly: itemType === 'data_collection' };
+  const subject = itemType === 'data_collection' ? 'collection' : 'editor';
+
   const [mode, setMode] = useState<'group' | 'user'>('group');
   const [permission, setPermission] = useState<SharePermission>('view');
 
@@ -417,11 +423,11 @@ export function SharingPanel({
     [shares],
   );
   useEffect(() => {
-    if (itemType !== 'editor') return;
+    if (!auditsDependencies) return;
     let cancelled = false;
     (async () => {
       try {
-        const { nodes } = await loadEditorDependencyChain(itemId);
+        const { nodes } = await loadEditorDependencyChain(itemId, dependencyOpts);
         if (cancelled) return;
         depChainRef.current.chain = nodes;
         const answers = await fetchPrincipalAccess(
@@ -807,7 +813,7 @@ export function SharingPanel({
     if (depChainRef.current.chain) return depChainRef.current.chain;
     if (depChainRef.current.promise) return depChainRef.current.promise;
     const p = (async () => {
-      const { nodes } = await loadEditorDependencyChain(itemId);
+      const { nodes } = await loadEditorDependencyChain(itemId, dependencyOpts);
       depChainRef.current.chain = nodes;
       depChainRef.current.promise = null;
       return nodes;
@@ -836,7 +842,7 @@ export function SharingPanel({
     principalName: string,
   ) {
     setError(null);
-    if (itemType !== 'editor') {
+    if (!auditsDependencies) {
       void addShare(principalType, principalId);
       return;
     }
@@ -1038,7 +1044,7 @@ export function SharingPanel({
       data-help="sharing-panel"
       className="rounded-lg border border-border bg-surface-1 shadow-card"
     >
-      {itemType === 'editor' &&
+      {auditsDependencies &&
       depChainSnapshot &&
       matrixPrincipals.length > 0 ? (
         <div
@@ -1074,8 +1080,10 @@ export function SharingPanel({
                 }
               >
                 {dependencyGapCount > 0
-                  ? 'Sharees missing access on a dependency item will hit a broken runtime when they open this editor.'
-                  : 'The referenced map, basemap, layer items, and target data layers are all visible to your sharees.'}
+                  ? 'Sharees missing access on a dependency item will hit a broken runtime when they open this ' + subject + '.'
+                  : itemType === 'data_collection'
+                    ? 'The collection\'s map and basemap are visible to your sharees.'
+                    : 'The referenced map, basemap, layer items, and target data layers are all visible to your sharees.'}
               </div>
             </div>
           </div>
@@ -1463,10 +1471,14 @@ export function SharingPanel({
         ) : null}
       </div>
 
-      {itemType === 'editor' && depChainSnapshot ? (
+      {auditsDependencies && depChainSnapshot ? (
         <ItemAccessMatrix
           open={matrixOpen}
-          title={t('sharing.editorItemAccess')}
+          title={
+            itemType === 'data_collection'
+              ? t('sharing.collectionItemAccess')
+              : t('sharing.editorItemAccess')
+          }
           items={depChainSnapshot.map((node) => ({
             id: node.id,
             title: node.title,
@@ -1508,9 +1520,9 @@ export function SharingPanel({
                       {pendingShare.principalName}
                     </span>{' '}
                     cannot see {pendingShare.missing.length} item
-                    {pendingShare.missing.length === 1 ? '' : 's'} this
-                    editor depends on. Without view access on each one,
-                    the editor will fail to load when they open it.
+                    {pendingShare.missing.length === 1 ? '' : 's'} this{' '}
+                    {subject} depends on. Without view access on each one,
+                    the {subject} will fail to load when they open it.
                   </DialogDescription>
                 </div>
               </div>

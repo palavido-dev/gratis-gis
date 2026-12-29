@@ -50,6 +50,12 @@ export interface EditorDependencyNode {
  */
 export async function loadEditorDependencyChain(
   editorId: string,
+  /**
+   * `mapOnly` is for a data collection: its map and the map's basemap are what a phone or the web app must read to
+   * open it at all. The data layers are left out on purpose: what a collector may see or change in them is set by the
+   * collection's own collector settings, and view access on a layer would widen it.
+   */
+  opts: { mapOnly?: boolean } = {},
 ): Promise<{ nodes: EditorDependencyNode[]; unresolvedCount: number }> {
   // 1. Pull the editor item itself so we know mapId + targets.
   const editorRes = await fetch(`/api/portal/items/${editorId}`);
@@ -72,7 +78,7 @@ export async function loadEditorDependencyChain(
   const mapId =
     typeof editorData.mapId === 'string' ? editorData.mapId : null;
   if (mapId) direct.push({ id: mapId, rationale: 'Referenced map' });
-  for (const t of editorData.targets ?? []) {
+  for (const t of opts.mapOnly ? [] : (editorData.targets ?? [])) {
     if (typeof t?.dataLayerId === 'string') {
       direct.push({ id: t.dataLayerId, rationale: 'Editing target' });
     }
@@ -102,7 +108,7 @@ export async function loadEditorDependencyChain(
         for (const d of layerDeps) {
           if (d.type === 'basemap') {
             direct.push({ id: d.id, rationale: `Basemap of ${mapTitle}` });
-          } else {
+          } else if (!opts.mapOnly) {
             direct.push({ id: d.id, rationale: `Layer in ${mapTitle}` });
           }
         }

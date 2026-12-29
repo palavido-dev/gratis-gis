@@ -4661,6 +4661,7 @@ export const es: Partial<CatalogShape> = {
     groupTab: 'Grupo',
     userTab: 'Usuario',
     editorItemAccess: 'Acceso al elemento del editor',
+    collectionItemAccess: 'Acceso al mapa de la colección',
     checkingDependencyAccess: 'Comprobando acceso a dependencias...',
     permission: {
       view: 'Ver',
