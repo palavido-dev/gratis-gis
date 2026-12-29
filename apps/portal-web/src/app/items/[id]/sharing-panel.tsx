@@ -874,11 +874,17 @@ export function SharingPanel({
       }
       setPendingShare({ principalType, principalId, principalName, missing });
     } catch (err) {
-      setError(
+      const why =
         err instanceof Error
           ? `Dependency audit failed: ${err.message}`
-          : 'Dependency audit failed.',
-      );
+          : 'Dependency audit failed.';
+      if (itemType === 'data_collection') {
+        // A collection used to share without this check, so a check that cannot run does not stop the share.
+        await addShare(principalType, principalId);
+        setError(`${why} Shared anyway; check that they can open the collection's map.`);
+      } else {
+        setError(why);
+      }
     } finally {
       setAuditingPrincipal(null);
     }
@@ -899,7 +905,9 @@ export function SharingPanel({
     setConfirmingShare(true);
     setError(null);
     try {
-      for (const dep of pendingShare.missing) {
+      for (const dep of pendingShare.missing.filter(
+        (n) => n.canAdmin !== false,
+      )) {
         const res = await fetch(`/api/portal/items/${dep.id}/share`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -925,6 +933,65 @@ export function SharingPanel({
       setError(
         err instanceof Error ? err.message : 'Grant or share failed.',
       );
+    } finally {
+      setConfirmingShare(false);
+    }
+  }
+
+  // A collection open to the whole organization (or everyone) is read by people with no share of their own, so its
+  // map, basemap and forms have to be open to that tier too, or the phones cannot open it.
+  const tierGaps =
+    itemType === 'data_collection' && depChainSnapshot && access !== 'private'
+      ? depChainSnapshot.filter((n) =>
+          access === 'public' ? n.access !== 'public' : n.access === 'private',
+        )
+      : [];
+  const [openingTier, setOpeningTier] = useState(false);
+
+  /** The owner's click: open each of those items (that they may share) to the organization. */
+  async function openGapsToOrganization() {
+    setOpeningTier(true);
+    setError(null);
+    const done = new Set<string>();
+    try {
+      for (const n of tierGaps.filter((g) => g.canAdmin !== false)) {
+        const res = await fetchOrNull(`/api/portal/items/${n.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ access: 'org' }),
+        });
+        if (!res || !res.ok) {
+          setError(
+            res
+              ? await parseApiError(res, `Could not open "${n.title}"`)
+              : t('sharing.networkError'),
+          );
+          break;
+        }
+        done.add(n.id);
+      }
+    } finally {
+      if (done.size > 0) {
+        setDepChainSnapshot((cur) =>
+          cur
+            ? cur.map((n) =>
+                done.has(n.id) ? { ...n, access: 'org' as const } : n,
+              )
+            : cur,
+        );
+        depChainRef.current = { promise: null, chain: null };
+      }
+      setOpeningTier(false);
+    }
+  }
+
+  /** Share the item itself and leave the missing dependencies alone (what the owner cannot or does not want to grant). */
+  async function shareWithoutGrants() {
+    if (!pendingShare) return;
+    setConfirmingShare(true);
+    try {
+      await addShare(pendingShare.principalType, pendingShare.principalId);
+      setPendingShare(null);
     } finally {
       setConfirmingShare(false);
     }
@@ -1151,6 +1218,39 @@ export function SharingPanel({
             );
           })}
         </div>
+        {tierGaps.length > 0 ? (
+          <div className="mt-3 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-ink-1">
+            <strong className="font-medium">
+              {access === 'public' ? 'Not open to everyone' : 'Not open to your organization'}
+            </strong>
+            : people who open this collection through {access === 'public' ? 'the public link' : 'your organization'} cannot read{' '}
+            {tierGaps.map((n) => `"${n.title}"`).join(', ')}, so the collection will not open for them.
+            {tierGaps.some((n) => n.canAdmin === false) ? (
+              <span>
+                {' '}
+                Only the owner or an org admin can open{' '}
+                {tierGaps
+                  .filter((n) => n.canAdmin === false)
+                  .map((n) => `"${n.title}"${n.ownerName ? ` (${n.ownerName})` : ''}`)
+                  .join(', ')}
+                .
+              </span>
+            ) : null}
+            {access === 'org' && tierGaps.some((n) => n.canAdmin !== false) ? (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  disabled={openingTier}
+                  onClick={() => void openGapsToOrganization()}
+                  className="inline-flex h-7 items-center gap-1 rounded border border-warn/40 bg-surface-1 px-2 text-xs font-medium text-warn hover:bg-warn/20 disabled:opacity-50"
+                >
+                  {openingTier ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                  Open these to your organization
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {access !== 'private' ? (
           <p className="mt-3 rounded-md border border-info/30 bg-info/10 px-3 py-2 text-xs text-ink-1">
             <strong className="font-medium">{currentOption.label}</strong>{' '}
@@ -1494,6 +1594,12 @@ export function SharingPanel({
           principals={matrixPrincipals}
           hasAccess={(itemId, p) => matrixHasAccess(itemId, p)}
           onGrantItemAccess={async (depItemId, principal) => {
+            const node = depChainSnapshot.find((n) => n.id === depItemId);
+            if (node?.canAdmin === false) {
+              throw new Error(
+                `Only the owner or an org admin can share "${node.title}". Ask ${node.ownerName ?? 'its owner'} to share it.`,
+              );
+            }
             await grantDependencyAccess(depItemId, principal);
           }}
           onClose={() => setMatrixOpen(false)}
@@ -1547,6 +1653,12 @@ export function SharingPanel({
                         {getItemTypeLabel(dep.type)}
                         {dep.rationale ? ` · ${dep.rationale}` : ''}
                       </div>
+                      {dep.canAdmin === false ? (
+                        <div className="mt-1 text-xs text-ink-1">
+                          Only its owner or an org admin can share this. Ask{' '}
+                          {dep.ownerName ?? 'its owner'} to share it.
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -1561,18 +1673,33 @@ export function SharingPanel({
                 >
                   Cancel share
                 </button>
-                <button
-                  type="button"
-                  disabled={confirmingShare}
-                  onClick={() => void confirmGrantAndShare()}
-                  className="inline-flex h-8 items-center gap-1 rounded bg-warn px-3 text-xs font-medium text-white hover:bg-warn/80 disabled:opacity-50"
-                >
-                  {confirmingShare ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : null}
-                  Share + grant view on {pendingShare.missing.length} item
-                  {pendingShare.missing.length === 1 ? '' : 's'}
-                </button>
+                {itemType === 'data_collection' ||
+                pendingShare.missing.every((n) => n.canAdmin === false) ? (
+                  <button
+                    type="button"
+                    disabled={confirmingShare}
+                    onClick={() => void shareWithoutGrants()}
+                    className="inline-flex h-8 items-center rounded border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+                  >
+                    Share anyway
+                  </button>
+                ) : null}
+                {pendingShare.missing.some((n) => n.canAdmin !== false) ? (
+                  <button
+                    type="button"
+                    disabled={confirmingShare}
+                    onClick={() => void confirmGrantAndShare()}
+                    className="inline-flex h-8 items-center gap-1 rounded bg-warn px-3 text-xs font-medium text-white hover:bg-warn/80 disabled:opacity-50"
+                  >
+                    {confirmingShare ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    Share + grant view on{' '}
+                    {pendingShare.missing.filter((n) => n.canAdmin !== false).length}{' '}
+                    item
+                    {pendingShare.missing.filter((n) => n.canAdmin !== false).length === 1 ? '' : 's'}
+                  </button>
+                ) : null}
               </DialogFooter>
             </>
           ) : null}

@@ -17,6 +17,15 @@ export interface EditorDependencyNode {
   access: 'private' | 'org' | 'public';
   orgId: string;
   rationale: string;
+  /**
+   * Whether the caller may change this item's sharing (owner or org admin); undefined when not known. A node the
+   * caller cannot share cannot be granted from here: the owner has to.
+   */
+  canAdmin?: boolean;
+  /** Who owns it, for "ask X to share it". Set only for a node the caller cannot share. */
+  ownerName?: string | null;
+  /** Read to find the owner's name; not shown. */
+  ownerId?: string;
 }
 
 /**
@@ -53,8 +62,10 @@ export async function loadEditorDependencyChain(
   /**
    * `mapOnly` is for a data collection: its map, the map's basemap and the forms it collects with are what a phone or
    * the web app must read to open it and to collect. Reading a form is a plain item read, so a private form is refused
-   * to a collector. The data layers are left out on purpose: what a collector may see or change in them is set by the
-   * collection's own collector settings, and view access on a layer would widen it.
+   * to a collector. The collection's own targets are left out on purpose: what a collector may see or change in them is
+   * set by the collection's own collector settings, and view access there would widen it. Reference layers, the map's
+   * layers that are not targets, are in: the collection lends no read on them, so one the person cannot read is
+   * missing on the phone.
    */
   opts: { mapOnly?: boolean } = {},
 ): Promise<{ nodes: EditorDependencyNode[]; unresolvedCount: number }> {
@@ -78,6 +89,11 @@ export async function loadEditorDependencyChain(
   //    preserve the highest-level reason.
   type Pending = { id: string; rationale: string };
   const direct: Pending[] = [];
+  const targetIds = new Set(
+    (editorData.targets ?? [])
+      .map((t: { dataLayerId?: string } | undefined) => t?.dataLayerId)
+      .filter((id: string | undefined): id is string => typeof id === 'string'),
+  );
   const mapId =
     typeof editorData.mapId === 'string' ? editorData.mapId : null;
   if (mapId) direct.push({ id: mapId, rationale: 'Referenced map' });
@@ -89,7 +105,7 @@ export async function loadEditorDependencyChain(
 
   if (opts.mapOnly) {
     for (const bound of [editorData.layerForms, editorData.formBindings]) {
-      for (const v of Object.values(bound ?? {})) {
+      for (const v of Object.values(bound ?? {}) as Array<{ formItemId?: string | null } | null>) {
         if (typeof v?.formItemId === 'string') {
           direct.push({ id: v.formItemId, rationale: 'Form used to collect' });
         }
@@ -121,7 +137,7 @@ export async function loadEditorDependencyChain(
         for (const d of layerDeps) {
           if (d.type === 'basemap') {
             direct.push({ id: d.id, rationale: `Basemap of ${mapTitle}` });
-          } else if (!opts.mapOnly) {
+          } else if (!opts.mapOnly || !targetIds.has(d.id)) {
             direct.push({ id: d.id, rationale: `Layer in ${mapTitle}` });
           }
         }
@@ -177,7 +193,47 @@ export async function loadEditorDependencyChain(
       access: item.access,
       orgId: item.orgId,
       rationale: seen.get(id) ?? '',
+      ...(item.ownerId ? { ownerId: item.ownerId } : {}),
     });
   }
+  await markWhoCanShare(nodes);
   return { nodes, unresolvedCount };
+}
+
+/**
+ * Sets `canAdmin` on each node from the portal's own answer, and the owner's name on the ones the caller cannot share.
+ * Best effort: a failed read leaves the nodes as they were (treated as shareable, as before).
+ */
+async function markWhoCanShare(
+  nodes: EditorDependencyNode[],
+): Promise<void> {
+  if (nodes.length === 0) return;
+  try {
+    const r = await fetch(
+      `/api/portal/items/permissions?ids=${nodes.map((n) => n.id).join(',')}`,
+    );
+    if (!r.ok) return;
+    const perms = (await r.json()) as Record<string, { canAdmin?: boolean }>;
+    for (const n of nodes) {
+      const p = perms[n.id];
+      if (p && typeof p.canAdmin === 'boolean') n.canAdmin = p.canAdmin;
+    }
+  } catch {
+    return;
+  }
+  const owners = Array.from(
+    new Set(nodes.filter((n) => n.canAdmin === false && n.ownerId).map((n) => n.ownerId!)),
+  );
+  if (owners.length === 0) return;
+  try {
+    const r = await fetch(`/api/portal/users?ids=${owners.join(',')}`);
+    if (!r.ok) return;
+    const rows = (await r.json()) as Array<{ id: string; username: string; fullName: string | null }>;
+    const names = new Map(rows.map((u) => [u.id, u.fullName || u.username]));
+    for (const n of nodes) {
+      if (n.canAdmin === false && n.ownerId) n.ownerName = names.get(n.ownerId) ?? null;
+    }
+  } catch {
+    /* the owner is then not named */
+  }
 }
