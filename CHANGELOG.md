@@ -6,6 +6,19 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: the form designer sets an area buffer question's starting distance, its longest distance and whether the distance is fixed, in metres. These questions cannot be answered in any app yet.
+
+## [2.7.1] - 2026-12-29
+
+Patch release. Fixes for forms, map books and prints, rebuilding an Azure install, and a few access checks. Nothing else in 2.7.0 changes.
+
+- Fixed: a few places that name an item's title or a map layer now check what the person may open first.
+- Fixed: a new form starts with its item's title instead of "Untitled form", and a form saved with only the placeholder (in any of the five languages) is read with its item's title by the web field app, the public form page and the phones, without anyone saving it again (a phone that already holds the form keeps the old title until it downloads the form again). Admin > Organization settings no longer shows a page error caused by the browser's time zone list being read while the page was drawn.
+- Fixed: a map book and a single print now say which layers they leave off because the map only shows them within a zoom range. The map book names them while you pick the scale and in the finished book's notes; the print names them under the preview, apart from layers that failed to load.
+- Fixed: rebuilding an Azure install after losing the VM now works as documented. The database restore reaches the backup storage with the metadata guard on, and the guard only lets it through while the restore runs. The restore creates the stack's pinned networks first, so starting the stack afterwards no longer fails with an address overlap, and takes `--confirm-phrase` for scripts. `gg-azure.sh deploy` removes role assignments left by a lost VM. The restore steps build only the database image and pull the rest.
+- Fixed: `pitr-missing-objects.sh` could report no referenced files for a database that had some, because its key pattern did not know the per-organisation key layout. It now uses the portal's pattern, reads the same tables as the housekeeping scan, and warns when it finds none while the bucket is not empty.
+- Fixed: `gg-azure.sh deploy` after losing the VM never found the old role assignments, because it asked `az` for them with a combination `az` refuses, and hid the error. It now lists them by scope, stops with `az`'s own message if the listing fails, and uses `az group exists`. `pitr-missing-objects.sh` also reads the portal's own list of stored objects (`storage_object`), which holds the per-organisation keys a current install stores, and a new test runs it against Postgres with those keys.
+- Changed: the check that DuckDB spatial loads under the page policy now also runs in Firefox, and in WebKit (reported only). The docs list the 19 checks GitHub requires on main.
 
 ## [2.7.0] - 2026-12-28
 
@@ -61,7 +74,6 @@ Data collections
 - Fixed, web field app: a download or sync of a collection's own layers reads a layer again in full when what you may see of it has changed (an area narrowed, own records only), and a layer you may no longer read is removed at the next sync. Records not yet sent stay in the Outbox.
 - Changed: in the map editor, turning off "Editable in field deployments" for a layer, or removing the layer, asks first when data collections use the map and their crews can edit that layer now. The question names the collections. A layer drawn twice on a map shows what its other entry says, and a switch with no stored value shows as off.
 - Changed: a data collection that follows its map's layer marks lends nothing while its map is deleted or its owner can no longer open it, and the collection page says so.
-- Fixed: a new form starts with its item's title instead of "Untitled form", and a form saved with only the placeholder (in any of the five languages) is read with its item's title by the web field app, the public form page and the phones, without anyone saving it again (a phone that already holds the form keeps the old title until it downloads the form again). Admin > Organization settings no longer shows a page error caused by the browser's time zone list being read while the page was drawn.
 - Added: the data collection page is laid out in the order people use it and shows what crews can do on each layer. An owner is told about settings a co-manager saved and about map layers that are waiting for the owner. The Share tab opens from the item header, the layer list shows live sublayer counts, and a withheld share list says why. A collection can be started from a form.
 - Added: an operator report of collections to check (`operator collections:grant-report`) and of which layers crews can edit against what the map marks editable (`operator collections:layer-switch-report`).
 - Fixed: a layer's form is bound to the layer, not to its layer key.
@@ -69,7 +81,6 @@ Data collections
 Forms
 
 - Fixed: on the web form page, a response the server refused is no longer sent again (with its photos) every time the page opens or the connection comes back; it waits for you to correct it or press Try again. The background sync no longer treats a 409 answer as accepted. A response an older page stored as failed because a photo upload got a temporary server error (for example "Upload failed: HTTP 502") is sent again instead of being shown as refused.
-- Fixed: a map book and a single print now say which layers they leave off because the map only shows them within a zoom range. The map book names them while you pick the scale and in the finished book's notes; the print names them under the preview, apart from layers that failed to load.
 - Fixed: a form response sent by the browser's background sync now follows the same rules as the form page. Only a real refusal marks it as not sent; a dropped connection, a busy or failing server or an expired sign-in keeps it waiting and it is sent again with the same id. The sent time is recorded, only a whole-number offset within 14 hours is sent, and a photo that storage refuses for good (too large, a type it will not take) puts the response in the outbox with the reason instead of retrying for ever.
 - Fixed: on the web form page, a response the server refused (for example a choice that was removed from the form) can be opened from the outbox with Edit and resend, corrected and sent, instead of staying stuck. The move and remove buttons of a ranking question now name the choice they act on, and a screen reader hears the new position after a move.
 - Fixed: the web form page no longer says "Submitted" when a response is only saved on the device or the server refused it; it says which, with the reason. A response the server has accepted gives up the photo copies kept on the device, and finished rows are dropped after a week. The outbox, its statuses and its Try again button are translated and announced to screen readers, and the Receipts panel shows a load error with a Try again button instead of also saying there are no submissions.
