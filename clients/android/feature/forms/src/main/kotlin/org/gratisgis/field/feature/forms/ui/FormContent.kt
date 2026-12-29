@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -285,8 +286,10 @@ private fun PlainQuestion(
   // reader would otherwise start again from the top of the form.
   val back = cb.focusBack == path
   val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-  // Stays a focus stop once it has been one, or taking the modifier off again would drop the focus it was just given.
+  // A focus stop only while it holds the focus it was just given (taking the modifier off earlier would drop that
+  // focus), so the question is not a stop for the keyboard's Tab key afterwards.
   var kept by remember { androidx.compose.runtime.mutableStateOf(false) }
+  var held by remember { androidx.compose.runtime.mutableStateOf(false) }
   LaunchedEffect(back) {
     if (back) {
       kept = true
@@ -296,7 +299,23 @@ private fun PlainQuestion(
   }
   Column(
     modifier = Modifier.fillMaxWidth().testTag("form.q.$path")
-      .then(if (back || kept) Modifier.focusRequester(focus).focusable() else Modifier),
+      .then(
+        if (back || kept) {
+          Modifier
+            .onFocusChanged { st ->
+              if (st.isFocused) {
+                held = true
+              } else if (held) {
+                held = false
+                kept = false
+              }
+            }
+            .focusRequester(focus)
+            .focusable()
+        } else {
+          Modifier
+        },
+      ),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     QuestionBody(q, path, scope, snap, state, cb, blobs)

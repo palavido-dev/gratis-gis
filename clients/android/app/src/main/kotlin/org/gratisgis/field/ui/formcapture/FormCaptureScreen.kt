@@ -144,6 +144,15 @@ fun FormCaptureScreen(
   // The question a capture screen was opened from, kept until that screen closes so the question can take the focus back.
   var openedFrom by remember { mutableStateOf<String?>(null) }
   var focusBack by remember { mutableStateOf<String?>(null) }
+  // The question takes the focus in the frame after this is set. If it is not on screen (another page, a hidden or
+  // removed question) nothing answers, and the request is dropped, not kept for when that question shows up again.
+  LaunchedEffect(focusBack) {
+    if (focusBack != null) {
+      androidx.compose.runtime.withFrameNanos { }
+      androidx.compose.runtime.withFrameNanos { }
+      focusBack = null
+    }
+  }
   LaunchedEffect(overlay) {
     val now = when (val o = overlay) {
       is FormOverlay.Scan -> o.questionKey
