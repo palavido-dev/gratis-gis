@@ -272,12 +272,16 @@ function codeDefault(
  * from the user record; webhooks and in-app would read from
  * channel-specific configuration we don't have yet.
  */
-function resolveAddress(
+export function resolveAddress(
   channel: NotificationChannel,
   user: { email: string },
 ): string | null {
   if (channel === 'email') {
-    return user.email && user.email.includes('@') ? user.email : null;
+    // An account whose provider sent no email carries a placeholder address
+    // (auth-sync.service.ts) that no server delivers to: no address.
+    return user.email && user.email.includes('@') && !user.email.toLowerCase().endsWith('@local.gratisgis')
+      ? user.email
+      : null;
   }
   return null;
 }

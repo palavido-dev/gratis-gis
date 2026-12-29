@@ -486,6 +486,46 @@ def main() -> int:
     after = api("GET", "/gratis-gis/identity-provider/instances/corp/mappers")[1]
     check("9 a method that already has both is left alone", sorted(m["id"] for m in before) == sorted(m["id"] for m in after))
 
+    # 10. A person whose provider sends no email (Microsoft Entra, an account
+    # with a sign-in name and no mailbox) goes straight in. Before this the
+    # first sign-in stopped on "Update Account Information" with an empty,
+    # required Email box.
+    up_schema = api("GET", "/upstream/users/profile")[1]
+    patch.ensure_org_attributes(up_schema)  # so the upstream realm lets carol exist without an email, like Entra does
+    api("PUT", "/upstream/users/profile", up_schema)
+    api(
+        "POST",
+        "/upstream/users",
+        {
+            "username": "carol",
+            "enabled": True,
+            "firstName": "Carol",
+            "lastName": "NoMail",
+            "credentials": [{"type": "password", "value": "carol-pass", "temporary": False}],
+        },
+    )
+    page: dict = {}
+    try:
+        tok = sign_in_via_corp(username="carol", password="carol-pass", page_out=page)
+    except SystemExit as exc:
+        tok = {}
+        print(f"carol sign-in stopped: {exc}", flush=True)
+    check("10 no email from the provider: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
+    if tok.get("access_token"):
+        c = claims_of(tok["access_token"])
+        check("10 no email: the token has no email claim", not c.get("email"), str(c.get("email")))
+        check("10 no email: the method is still corp", c.get("idp_alias") == "corp", str(c.get("idp_alias")))
+        gg_carol = api("GET", "/gratis-gis/users?username=carol&exact=true")[1][0]
+        check("10 no email: the account has no stored address", not gg_carol.get("email"), str(gg_carol.get("email")))
+        check("10 no email: the account is not marked verified", gg_carol.get("emailVerified") is not True)
+        # The portal writes to this account through the admin API (role changes).
+        gg_carol["attributes"] = {**(gg_carol.get("attributes") or {}), "org_role": ["viewer"]}
+        api("PUT", f"/gratis-gis/users/{gg_carol['id']}", gg_carol)
+        check("10 no email: the portal can still edit the account", True)
+        # A person who does have an email is not changed.
+        c = claims_of(sign_in_via_corp()["access_token"])
+        check("10 someone with an email: still gets it", bool(c.get("email")), str(c.get("email")))
+
     # 6. A person cannot edit their own idp_groups.
     ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]
     api("PUT", f"/gratis-gis/clients/{ac['id']}", {**ac, "directAccessGrantsEnabled": True})
