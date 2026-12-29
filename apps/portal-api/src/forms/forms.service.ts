@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { describeObjectAnswer, describeUnknownObject } from './answer-object-text.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -1902,6 +1903,8 @@ function walkQuestionForAnswer(
     repeat?: unknown;
     children?: unknown;
     choices?: unknown;
+    rows?: unknown;
+    columns?: unknown;
   };
   const type = typeof qq.type === 'string' ? qq.type : '';
   const id = typeof qq.id === 'string' ? qq.id : '';
@@ -1934,7 +1937,7 @@ function walkQuestionForAnswer(
   if (raw === null || raw === undefined || raw === '') return;
 
   const label = labelOf(qq, id);
-  const formatted = formatAnswerValue(raw, type, qq.choices);
+  const formatted = formatAnswerValue(raw, type, qq.choices, qq);
   if (formatted === null) return;
   out.push({ label, value: formatted });
 }
@@ -1955,7 +1958,14 @@ function formatAnswerValue(
   value: unknown,
   type: string,
   choicesRaw: unknown,
+  qq: { rows?: unknown; columns?: unknown } = {},
 ): string | null {
+  // Location, name, address, hotspot and grid answers read as words, never as raw JSON.
+  if (value && typeof value === 'object') {
+    const text = describeObjectAnswer(type, value, qq);
+    if (text) return text;
+  }
+
   // Map answers read as a short phrase, never as raw coordinates (an older path saved as a list of points is an array,
   // so this comes before the arrays below). The email is in English, so the phrase is English and metric.
   if (value && typeof value === 'object') {
@@ -2001,8 +2011,9 @@ function formatAnswerValue(
   // Object value (matrix, signature object, etc.) -- compact JSON.
   if (value && typeof value === 'object') {
     try {
-      const json = JSON.stringify(value);
-      return json.length > 200 ? `${json.slice(0, 197)}...` : json;
+      const text = describeUnknownObject(value);
+      if (!text) return null;
+      return text.length > 200 ? `${text.slice(0, 197)}...` : text;
     } catch {
       return null;
     }
