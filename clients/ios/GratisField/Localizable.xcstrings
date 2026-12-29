@@ -27597,28 +27597,28 @@
             "value": "This map's basemap isn't available in the app right now. The layers still draw."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El mapa base de este mapa no está disponible en la app ahora. Las capas se siguen dibujando."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O mapa base deste mapa não está disponível no app agora. As camadas continuam aparecendo."
-          }
-        },
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Le fond de carte de cette carte n'est pas disponible dans l'app pour le moment. Les couches s'affichent quand même."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El mapa base de este mapa no está disponible en la app ahora. Las capas se siguen dibujando."
+          }
+        },
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Die Basiskarte dieser Karte ist in der App gerade nicht verfügbar. Die Layer werden trotzdem gezeichnet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O mapa base deste mapa não está disponível no app agora. As camadas continuam aparecendo."
           }
         }
       }
@@ -27772,28 +27772,28 @@
             "value": "You don't have access to this collection's map. Ask its owner to share the map with you."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No tienes acceso al mapa de esta colección. Pide a su propietario que te comparta el mapa."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você não tem acesso ao mapa desta coleção. Peça ao proprietário que compartilhe o mapa com você."
-          }
-        },
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Vous n'avez pas accès à la carte de cette collection. Demandez à son propriétaire de vous la partager."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tienes acceso al mapa de esta colección. Pide a su propietario que te comparta el mapa."
+          }
+        },
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Du hast keinen Zugriff auf die Karte dieser Sammlung. Bitte ihren Eigentümer, die Karte mit dir zu teilen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não tem acesso ao mapa desta coleção. Peça ao proprietário que compartilhe o mapa com você."
           }
         }
       }
