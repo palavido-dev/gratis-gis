@@ -49,7 +49,7 @@ internal sealed class CatalogViewModel : DockPane
     private string _query = ""; public string Query { get => _query; set => SetProperty(ref _query, value); }
     private string _status = ""; public string Status { get => _status; private set => SetProperty(ref _status, value); }
     private bool _keyOpen; public bool KeyOptionOpen { get => _keyOpen; set => SetProperty(ref _keyOpen, value); }
-    private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); Refresh(); } }
+    private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); NotifyPropertyChanged(nameof(NotBusy)); Refresh(); } }
     private string _error = ""; public string ErrorText { get => _error; private set { SetProperty(ref _error, value); NotifyPropertyChanged(nameof(HasError)); } }
     public bool HasError => _error.Length > 0;
     private bool _searched; private bool _searching;
@@ -66,14 +66,14 @@ internal sealed class CatalogViewModel : DockPane
     // A real click, the space bar and a screen reader all end here, so the list follows the two tick boxes without pressing Search.
     private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set { if (SetProperty(ref _onlyMine, value)) SearchAgain(); } }
     private bool _maps; public bool IncludeMaps { get => _maps; set { if (SetProperty(ref _maps, value)) SearchAgain(); } }
-    private bool _searchAgain;
     private void SearchAgain()
     {
-        if (!IsSignedIn || !_searched) return;
-        // Busy: the running search would show the old choice, so ask for one more when it ends.
-        if (Busy) { _searchAgain = true; return; }
+        // The two boxes are switched off while anything runs (see NotBusy), so this is never called mid-run:
+        // nothing queues, nothing is cleared, and a cancelled or failed run is not followed by a search nobody asked for.
+        if (!IsSignedIn || !_searched || Busy) return;
         _ = RunAsync(_ => SearchAsync(null));
     }
+    public bool NotBusy => !_busy;
 
     public bool IsSignedIn => Session.IsSignedIn;
     public bool IsSignedOut => !Session.IsSignedIn;
@@ -109,7 +109,7 @@ internal sealed class CatalogViewModel : DockPane
         catch (OperationCanceledException) { Status = "Cancelled."; }
         catch (PortalException ex) { ErrorText = ex.Message; Status = ""; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
         catch (Exception ex) { ErrorText = CatalogHints.ExplainAddFailure(ex.Message, Session.Username) ?? "Something went wrong: " + ex.Message; Status = ""; }
-        finally { Busy = false; _searching = false; Recount(); if (_searchAgain) { _searchAgain = false; SearchAgain(); } }
+        finally { Busy = false; _searching = false; Recount(); }
     }
 
     private async Task ResumeAsync()

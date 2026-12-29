@@ -26,7 +26,7 @@ public static class CatalogHints
     {
         if (string.IsNullOrWhiteSpace(message)) return null;
         var m = message;
-        var denied = m.Contains("401", StringComparison.Ordinal) || m.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
+        var denied = System.Text.RegularExpressions.Regex.IsMatch(m, @"(?<![0-9.])401(?![0-9])") || m.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
             || m.Contains("Invalid token", StringComparison.OrdinalIgnoreCase) || m.Contains("token required", StringComparison.OrdinalIgnoreCase);
         if (!denied) return null;
         var who = string.IsNullOrWhiteSpace(username) ? "your user name" : $"your user name ({username.Trim()})";

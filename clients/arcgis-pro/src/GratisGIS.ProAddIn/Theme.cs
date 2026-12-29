@@ -42,8 +42,8 @@ internal static class Theme
         Set("Button", dark ? "#404040" : "#E8E8E8");
         Set("ButtonHover", dark ? "#4C4C4C" : "#DADADA");
         // A disabled button is flat and muted but its label stays readable (contrast above 4.5 to 1 against its own fill, in both themes).
-        Set("DisabledBg", dark ? "#3A3A3A" : "#E4E4E4");
-        Set("DisabledBorder", dark ? "#505050" : "#CFCFCF");
+        Set("DisabledBg", dark ? "#303030" : "#E4E4E4");
+        Set("DisabledBorder", dark ? "#474747" : "#CFCFCF");
         Set("DisabledText", dark ? "#B4B4B4" : "#5F5F5F");
         Set("PrimaryDisabledBg", dark ? "#2D4C6B" : "#BBD7EC");
         Set("PrimaryDisabledBorder", dark ? "#3D6288" : "#9CC3E0");

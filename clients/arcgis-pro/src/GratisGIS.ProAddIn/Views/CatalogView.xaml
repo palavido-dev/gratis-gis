@@ -66,8 +66,8 @@
             <TextBox AutomationProperties.Name="Search the catalog" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
           </DockPanel>
           <WrapPanel Margin="0,8,0,0">
-            <CheckBox Content="Only mine" IsChecked="{Binding OnlyMine}" Margin="0,0,14,0" />
-            <CheckBox Content="Include maps" IsChecked="{Binding IncludeMaps}" />
+            <CheckBox Content="Only mine" IsEnabled="{Binding NotBusy}" IsChecked="{Binding OnlyMine}" Margin="0,0,14,0" />
+            <CheckBox Content="Include maps" IsEnabled="{Binding NotBusy}" IsChecked="{Binding IncludeMaps}" />
           </WrapPanel>
         </StackPanel>
 
