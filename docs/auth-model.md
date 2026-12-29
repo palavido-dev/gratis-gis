@@ -228,11 +228,9 @@ at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
 cannot turn it on. It is built for Microsoft Entra, so only Entra is
-supported. The first real Entra test (Dec 29, 2026) failed: in 2.7.0 and 2.7.1 the
-check's request to the provider went out with an empty body, so the provider
-never saw the token and the cutoff never happened. That is fixed; run the real
-test again (disable a user, revoke sessions, expire the client secret) before
-relying on it.
+supported. The first real Entra test (Dec 29, 2026) failed and the cause was fixed;
+run the real test again (disable a user, revoke sessions, expire the client
+secret) on the fixed release before relying on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
@@ -263,6 +261,12 @@ relying on it.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
+- **"Sign in again" right after a sign-in** (within 10 minutes of the person's
+  real sign-in): the sessions are not ended again. The refresh comes from the
+  server's address with no device, so a conditional access rule (trusted
+  locations, compliant device) can refuse it while the person's own sign-in
+  passes; ending sessions would then sign everyone out in a loop. The state is
+  held until the limit, a warning is logged and the card shows the answer.
 - **A check that is switched on but never works** (the provider answers
   something the portal does not understand, or the client secret or address
   is wrong): the person keeps access only until the same limit, then signs in

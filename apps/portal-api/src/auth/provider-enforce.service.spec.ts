@@ -198,6 +198,24 @@ describe('ProviderEnforcementService', () => {
     expect(s.gw.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it('does not end sessions for a sign-in-again answer right after a real sign-in, and holds the state', async () => {
+    let answer: RefreshResult = ok();
+    const s = await setup(async () => answer);
+    await s.call();
+    s.advance(20 * 60_000);
+    answer = bad('53003');
+    const authTime = Math.floor((s.clockMs() - 2 * 60_000) / 1000);
+    expect(await code(s.call({ authTime }))).toBe('served');
+    expect(s.gw.endSessions).not.toHaveBeenCalled();
+    const rec = await s.check.state(USER);
+    expect(rec?.lastState).toBe('misconfigured');
+    expect(rec?.lastAnswer).toContain('conditional access');
+    // An old sign-in with the same answer still ends the sessions.
+    s.advance(20 * 60_000);
+    expect(await code(s.call({ authTime: Math.floor((s.clockMs() - 3600_000) / 1000) }))).toBe('provider_signin_required');
+    expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+  });
+
   it('turns a disabled account off, revokes its keys and refuses with account_disabled', async () => {
     let answer: RefreshResult = ok();
     const s = await setup(async () => answer);

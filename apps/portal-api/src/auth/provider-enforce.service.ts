@@ -81,6 +81,9 @@ export interface EnforceInput {
  * API keys, Esri tokens, assistant credentials and custom-address sessions never ask the provider with a bearer
  * token; `enforceOwner` applies the same rules to the person who owns them.
  */
+/** A "sign in again" answer this soon after a real sign-in is held, not acted on. */
+const RECENT_SIGNIN_MS = 10 * 60_000;
+
 @Injectable()
 export class ProviderEnforcementService {
   private readonly log = new Logger(ProviderEnforcementService.name);
@@ -326,6 +329,20 @@ export class ProviderEnforcementService {
       }
       case 'revoked':
       case 'reauth': {
+        // A "sign in again" answer within minutes of a real sign-in does not end the sessions again: the person just
+        // signed in, so the refusal most likely comes from a rule that judges the server's address or device (a
+        // conditional access policy), not from them. Ending sessions here would sign everyone out in a loop. The last
+        // state is held until the limit and the card says so.
+        if (v.kind === 'reauth' && authTime !== undefined && this.now().getTime() - authTime * 1000 < RECENT_SIGNIN_MS) {
+          const rec = await this.check.state(ids.userId);
+          await this.check
+            .markUnclear(ids.userId, rec?.ciphertext ?? null, `HTTP 400 AADSTS${v.code ?? ''} right after a sign-in: a rule at the provider (such as conditional access) probably refuses the server's address`)
+            .catch(() => undefined);
+          this.log.warn(
+            `The provider asked for a new sign-in (AADSTS${v.code ?? '?'}) right after the person signed in; the sessions were kept. A conditional access rule probably covers the portal server's address.`,
+          );
+          return null;
+        }
         await this.endSessionsQuietly(keycloakId);
         this.record(ids, v.kind === 'revoked' ? 'sessions_ended' : 'signin_again', v.code);
         // Keys stay valid after a sign-in-again answer.
