@@ -66,28 +66,29 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
     return ((await res.json()) as { access_token: string }).access_token;
   }
 
+  /**
+   * The method's client id, token address and scope. Null only when Keycloak answered and the method has no client id
+   * or token address (or does not exist). A lookup that FAILED (Keycloak down, the admin call refused) throws, so it is
+   * never mistaken for a wrong setting and never cached.
+   */
   async endpoint(alias: string): Promise<ProviderEndpoint | null> {
-    try {
-      const token = await this.adminToken();
-      const res = await fetch(
-        `${this.base}/admin/realms/${this.realm}/identity-provider/instances/${encodeURIComponent(alias)}`,
-        { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) },
-      );
-      if (!res.ok) return null;
-      const rep = (await res.json()) as {
-        config?: { clientId?: string; tokenUrl?: string; defaultScope?: string };
-      };
-      const clientId = rep.config?.clientId;
-      const tokenUrl = rep.config?.tokenUrl;
-      const scopes = (rep.config?.defaultScope ?? 'openid email profile')
-        .split(/\s+/)
-        .filter(Boolean);
-      if (!scopes.includes('offline_access')) scopes.push('offline_access');
-      return clientId && tokenUrl ? { clientId, tokenUrl, scope: scopes.join(' ') } : null;
-    } catch (err) {
-      this.log.warn(`Could not read the sign-in method: ${String(err)}`);
-      return null;
-    }
+    const token = await this.adminToken();
+    const res = await fetch(
+      `${this.base}/admin/realms/${this.realm}/identity-provider/instances/${encodeURIComponent(alias)}`,
+      { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) },
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Keycloak answered ${res.status} when the sign-in method was read`);
+    const rep = (await res.json()) as {
+      config?: { clientId?: string; tokenUrl?: string; defaultScope?: string };
+    };
+    const clientId = rep.config?.clientId;
+    const tokenUrl = rep.config?.tokenUrl;
+    const scopes = (rep.config?.defaultScope ?? 'openid email profile')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!scopes.includes('offline_access')) scopes.push('offline_access');
+    return clientId && tokenUrl ? { clientId, tokenUrl, scope: scopes.join(' ') } : null;
   }
 
   async refresh(

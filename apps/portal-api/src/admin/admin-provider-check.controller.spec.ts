@@ -24,6 +24,7 @@ function make(opts: { hasSecret: boolean; known?: string[] }) {
     apiKey: { findMany: async () => [{ userId: 'k1' }, { userId: 'k2' }] },
     providerToken: {
       count: async () => 3,
+      findFirst: async () => ({ lastAnswer: 'HTTP 400 invalid_grant AADSTS70008', lastTryAt: new Date('2026-12-29T19:08:09Z') }),
       findMany: async () => [{ userId: 'k1' }],
       groupBy: async () => [{ lastState: 'ok', _count: { _all: 3 } }],
       aggregate: async () => ({ _max: { lastOkAt: new Date('2026-12-27T12:00:00Z'), lastTryAt: null } }),
@@ -112,6 +113,14 @@ describe('AdminProviderCheckController', () => {
     const { ctl, saved } = make({ hasSecret: true });
     await ctl.put(user, 'entra', { enabled: true });
     expect(saved).toEqual([{ enabled: true, limitHours: 72, limitSaved: false }]);
+  });
+
+  it('tells the admin what the provider last answered when it was not a plain yes', async () => {
+    const { ctl } = make({ hasSecret: true });
+    const out = await ctl.get(user, 'entra');
+    expect(out.lastProblem).toBe('HTTP 400 invalid_grant AADSTS70008');
+    expect(out.lastProblemAt).toBe('2026-12-29T19:08:09.000Z');
+    expect(out.problemPeople).toBe(3);
   });
 
   it('refuses a method that does not exist', async () => {
