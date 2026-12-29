@@ -107,10 +107,13 @@
       <Border Grid.Row="2" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="0,1,0,0" Padding="10,8" Visibility="{Binding IsSignedIn, Converter={StaticResource B2V}}">
         <DockPanel>
           <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Foreground="{DynamicResource Gg.Text2}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <StackPanel>
           <StackPanel Orientation="Horizontal">
             <Button Content="Add to map" Command="{Binding AddCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
             <Button Content="Open in portal" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
             <Button Content="More" Command="{Binding MoreCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding AddHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,5,0,0" TextWrapping="Wrap" />
           </StackPanel>
         </DockPanel>
       </Border>

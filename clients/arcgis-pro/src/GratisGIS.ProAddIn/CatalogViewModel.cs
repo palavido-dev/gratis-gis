@@ -85,7 +85,10 @@ internal sealed class CatalogViewModel : DockPane
     private string? _next;
     private string? _myId;
 
-    private void Refresh() => CommandManager.InvalidateRequerySuggested();
+    private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); }
+
+    /// <summary>Why "Add to map" is off, in a few words, or empty when it is on.</summary>
+    public string AddHint => CatalogHints.Add(IsSignedIn, Busy, Selected is not null, Selected is { Item.IsDataLayer: true });
 
     // ---- actions ----
     private async Task RunAsync(Func<CancellationToken, Task> work)
