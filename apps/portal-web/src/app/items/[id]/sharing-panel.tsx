@@ -62,7 +62,7 @@ import { ItemAccessMatrix } from '@/components/item-access-matrix';
 import { PublicCascadeDialog } from '@/components/public-cascade-dialog';
 import { PublicCascadeRevertDialog } from '@/components/public-cascade-revert-dialog';
 import { useT } from '@/lib/i18n/locale-context';
-import type { CollectionNote } from './data-collection/layer-access-summary';
+import type { CollectionNote } from './data-collection/collection-note';
 
 const COLLECTION_WHAT: Record<Exclude<CollectionNote['what'], 'none'>, string> = {
   add: 'sharing.collectionWhatAdd',
