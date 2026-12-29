@@ -61,7 +61,7 @@ IDP_GROUPS_OVERAGE_ATTRIBUTE = {
 
 
 def ensure_org_attributes(schema: dict) -> bool:
-    """Add org, org_role, idp_groups and idp_groups_overage when missing. Returns True if schema changed."""
+    """Add org, org_role, idp_groups and idp_groups_overage when missing, and make email optional. Returns True if schema changed."""
     attributes = schema.setdefault("attributes", [])
     if not isinstance(attributes, list):
         raise SystemExit("Keycloak user-profile schema has no attributes list")
@@ -74,6 +74,15 @@ def ensure_org_attributes(schema: dict) -> bool:
         want = {"org": ORG_ATTRIBUTE, "org_role": ORG_ROLE_ATTRIBUTE, "idp_groups": IDP_GROUPS_ATTRIBUTE, "idp_groups_overage": IDP_GROUPS_OVERAGE_ATTRIBUTE}.get(item.get("name"))
         if want is not None and item.get("permissions") != want["permissions"]:
             item["permissions"] = dict(want["permissions"])
+            changed = True
+    # Email is not required. A person whose provider sends no email (Microsoft
+    # Entra, for an account with a sign-in name and no mailbox) would otherwise
+    # stop on "Update Account Information" at the first sign-in. Local accounts
+    # still get an address: invitations and Admin > Users need one before they
+    # create the account, and password reset needs the address on the account.
+    for item in attributes:
+        if isinstance(item, dict) and item.get("name") == "email" and item.get("required"):
+            del item["required"]
             changed = True
     if "org" not in names:
         attributes.append(dict(ORG_ATTRIBUTE))
