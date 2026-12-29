@@ -159,8 +159,11 @@ they are shown "Account already exists" the first time they use the new
 button and must confirm the link. Keycloak's own sign-in steps decide how:
 when email sending is set up and the existing account has an email address,
 they are sent a link at that address and must open it (this is what a live
-Azure test showed). When no mail server is set up, or the existing account has
-no email address, they confirm with their old portal password instead. Tell
+Azure test showed with Microsoft Entra). When no mail server is set up, or the
+existing account has no email address, they confirm with their old portal
+password instead (or a second step or another linked provider, if the account
+has one). Another provider that marks the address as verified may link
+without a mail. Tell
 people to expect it. If the first sign-in is a fresh install with no mail
 server, the password is the only way.
 
@@ -202,11 +205,13 @@ registration**.
 - Under **Certificates & secrets**, create a client secret and copy its
   **value** (not the Secret ID) straight away. It is shown once. Write down
   its expiry date: when it passes, nobody can sign in through the method.
-  Entra's longest choice is 24 months.
-- Under **API permissions**, the Microsoft Graph delegated permissions
-  `openid`, `email`, `profile` and `offline_access` are the ones needed
-  (the first three are there by default). Grant admin consent so people
-  are not asked.
+  Entra's longest choice is 24 months, and your organization may allow
+  less.
+- Under **API permissions**, a new registration has only Microsoft Graph
+  `User.Read`. Add the delegated permissions `openid`, `email`, `profile`
+  and `offline_access`, then select **Grant admin consent** so people are
+  not asked. If your organization does not let users consent to apps, admin
+  consent is required.
 - The client ID is the **Application (client) ID**.
 - Discovery address:
   `https://login.microsoftonline.com/<tenant-id>/v2.0`
