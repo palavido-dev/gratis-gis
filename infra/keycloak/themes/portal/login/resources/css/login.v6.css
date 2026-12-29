@@ -258,15 +258,6 @@ label {
   text-decoration: underline;
 }
 
-/* Error / alert banners: tint to soft red so they fit the palette. */
-.pf-v5-c-alert.pf-m-danger,
-.alert-error,
-.kc-feedback-text.error {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: var(--portal-danger);
-}
-
 /* Input-group control buttons, which on the login form means the
    show/hide-password toggle beside the password field.
  *
@@ -320,6 +311,25 @@ a.portal-next,
   text-align: center;
   text-decoration: none;
 }
+a.portal-next + a.portal-next {
+  margin-top: 0.75rem;
+}
+/* The quieter of two next steps: an outline instead of a fill. */
+a.portal-next.portal-quiet {
+  background: transparent;
+  color: var(--portal-accent);
+  border: 1px solid var(--portal-accent);
+}
+a.portal-next.portal-quiet:hover {
+  background: var(--portal-surface-0);
+  color: var(--portal-accent-hover);
+  border-color: var(--portal-accent-hover);
+}
+a.portal-next:focus-visible,
+#kc-info-message p > a:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
 a.portal-next:hover,
 #kc-info-message p > a:hover {
   background: var(--portal-accent-hover);
@@ -345,13 +355,6 @@ a.portal-next:hover,
 .pf-v5-theme-dark .pf-v5-c-login__main {
   box-shadow: none !important;
 }
-.pf-v5-theme-dark .alert-error,
-.pf-v5-theme-dark .pf-v5-c-alert.pf-m-danger,
-.pf-v5-theme-dark .kc-feedback-text.error {
-  background: #3a1d22;
-  border-color: #6b2e36;
-}
-
 /* Phones: the card uses the full width and every control is easy to hit. */
 @media (max-width: 480px) {
   .pf-v5-c-login__main-body,
@@ -364,31 +367,203 @@ a.portal-next:hover,
   }
 }
 
-/* "Sign in with <provider>" buttons. The parent theme can still colour these links
- * for the wrong page colours, which left near-white text on a white button. Pin readable colours on the button
- * and on every element inside it, in both its normal and hover states. */
-#kc-social-providers a.pf-v5-c-button,
-#kc-social-providers a.pf-v5-c-button:visited,
-#kc-social-providers .kc-social-item,
-#kc-social-providers .kc-social-provider-name,
-#kc-social-providers a.pf-v5-c-button *,
-.pf-v5-c-login__main-footer-links a.pf-v5-c-button,
-.pf-v5-c-login__main-footer-links a.pf-v5-c-button * {
-  color: var(--portal-ink-0) !important;
-  opacity: 1 !important;
+/* Alerts (sign-in errors, "an account already exists", notices): one calm
+ * look for every kind. A tinted panel, the message in normal weight and the
+ * page's own text colour, so it reads like the sentence it is rather than a
+ * warning label. PF5 gives the title the bold state colour; undo that. */
+.pf-v5-c-alert {
+  border-radius: 8px;
+  border: 1px solid var(--gg-alert-border, var(--portal-border));
+  background: var(--gg-alert-bg, var(--portal-surface-0)) !important;
+  box-shadow: none;
+  --pf-v5-c-alert--m-inline--BorderTopWidth: 0;
 }
-#kc-social-providers a.pf-v5-c-button,
-.pf-v5-c-login__main-footer-links a.pf-v5-c-button {
-  background: var(--portal-surface-1) !important;
-  border: 1px solid var(--portal-border) !important;
+.pf-v5-c-alert::before {
+  display: none;
+}
+.pf-v5-c-alert .pf-v5-c-alert__title,
+.pf-v5-c-alert .kc-feedback-text {
+  color: var(--portal-ink-1) !important;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.pf-v5-c-alert.pf-m-warning {
+  --gg-alert-bg: #fff8e6;
+  --gg-alert-border: #e9c46a;
+}
+.pf-v5-c-alert.pf-m-info {
+  --gg-alert-bg: #eef6f6;
+  --gg-alert-border: #a9d3d0;
+}
+.pf-v5-c-alert.pf-m-success {
+  --gg-alert-bg: #eef7ee;
+  --gg-alert-border: #a8d5a8;
+}
+.pf-v5-c-alert.pf-m-danger {
+  --gg-alert-bg: #fef2f2;
+  --gg-alert-border: #f0b4b4;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-warning {
+  --gg-alert-bg: #2e2716;
+  --gg-alert-border: #6d5a24;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-info {
+  --gg-alert-bg: #14292b;
+  --gg-alert-border: #2d5a5c;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-success {
+  --gg-alert-bg: #172a1b;
+  --gg-alert-border: #2f5d37;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-danger {
+  --gg-alert-bg: #321b20;
+  --gg-alert-border: #6b2e36;
+}
+
+/* The "or" between the password form and the provider buttons: a thin rule
+ * on each side of the word, the same space above and below. The rule and the
+ * word are the muted shade, never louder than the buttons around them. */
+.pf-v5-c-login__main-body .pf-v5-c-login__main-footer {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
+.gg-or {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin: 1.5rem 0;
+  color: var(--portal-muted);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+.gg-or::before,
+.gg-or::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--portal-border);
+}
+
+/* "Sign in with <provider>" buttons. One full-width button per provider,
+ * stacked with an even gap, never wider than the card (long names wrap).
+ *
+ * Microsoft and Google follow each company's published sign-in button
+ * (logo, wording, colours, light and dark); anything else is a plain button
+ * in the portal's own colours with the name written out. Which look a method
+ * gets comes from its type (see social-providers.ftl), not from its name.
+ *
+ * Microsoft: Microsoft Entra "Sign in with Microsoft" branding guidelines.
+ * Light button white with a #8c8c8c border and #5e5e5e text, dark button
+ * #2f2f2f with white text, 41 px high, 21 px logo, 12 px padding and gap,
+ * Segoe UI semibold 15 px.
+ * Google: Sign in with Google branding guidelines. Light button white with a
+ * #747775 border and #1f1f1f text, dark button #131314 with a #8e918f border
+ * and #e3e3e3 text, 40 px high, 18 px logo, 12 px padding, Roboto 14 px. */
+.gg-idp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gg-idp-list > li {
+  margin: 0;
+  padding: 0;
+}
+.gg-idp-button,
+.gg-idp-button:visited {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 41px;
+  padding: 0.4rem 12px;
+  border: 1px solid var(--gg-idp-border);
+  border-radius: 8px;
+  background: var(--gg-idp-bg);
+  color: var(--gg-idp-fg) !important;
+  font: 600 15px/1.25 "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  text-decoration: none !important;
+  cursor: pointer;
+}
+.gg-idp-button:hover {
+  background: var(--gg-idp-bg-hover);
+}
+.gg-idp-button:active {
+  background: var(--gg-idp-bg-active);
+}
+.gg-idp-button:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+.gg-idp-logo {
+  flex: none;
+}
+.gg-idp-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.gg-idp-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.gg-idp-microsoft {
+  --gg-idp-bg: #ffffff;
+  --gg-idp-bg-hover: #f3f3f3;
+  --gg-idp-bg-active: #e8e8e8;
+  --gg-idp-fg: #5e5e5e;
+  --gg-idp-border: #8c8c8c;
+}
+.gg-idp-google {
+  --gg-idp-bg: #ffffff;
+  --gg-idp-bg-hover: #f2f3f3;
+  --gg-idp-bg-active: #e8eaea;
+  --gg-idp-fg: #1f1f1f;
+  --gg-idp-border: #747775;
+  min-height: 40px;
+  gap: 10px;
+  font: 500 14px/1.25 Roboto, "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+.gg-idp-generic {
+  --gg-idp-bg: var(--portal-surface-1);
+  --gg-idp-bg-hover: var(--portal-surface-0);
+  --gg-idp-bg-active: var(--portal-border);
+  --gg-idp-fg: var(--portal-ink-0);
+  --gg-idp-border: var(--portal-border);
   font-weight: 500;
 }
-#kc-social-providers a.pf-v5-c-button:hover,
-#kc-social-providers a.pf-v5-c-button:focus-visible,
-.pf-v5-c-login__main-footer-links a.pf-v5-c-button:hover,
-.pf-v5-c-login__main-footer-links a.pf-v5-c-button:focus-visible {
-  background: var(--portal-surface-0) !important;
-  border-color: var(--portal-accent) !important;
+.gg-idp-generic:hover {
+  border-color: var(--portal-accent);
+}
+.pf-v5-theme-dark .gg-idp-microsoft {
+  --gg-idp-bg: #2f2f2f;
+  --gg-idp-bg-hover: #3a3a3a;
+  --gg-idp-bg-active: #444444;
+  --gg-idp-fg: #ffffff;
+  --gg-idp-border: #2f2f2f;
+}
+.pf-v5-theme-dark .gg-idp-google {
+  --gg-idp-bg: #131314;
+  --gg-idp-bg-hover: #1f2021;
+  --gg-idp-bg-active: #2a2b2c;
+  --gg-idp-fg: #e3e3e3;
+  --gg-idp-border: #8e918f;
+}
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .gg-idp-button {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .gg-idp-button {
+    border-color: ButtonText;
+  }
 }
 
 /* Language selector (shown once the realm has languages): sits under the
