@@ -522,8 +522,9 @@ install that was set up before the current release, run `./infra/deploy.sh`
 once: it adds the sign-in claims to the apps, and `infra/doctor.sh` reports if
 that step is missing.
 
-A person whose Entra account has no email address is asked to type one the first
-time they sign in. In a normal company tenant that is rare.
+A person whose Entra account has no email address signs in without one. They
+get no emails from the portal until an administrator adds an address in
+**Admin > Users**.
 
 ### When someone leaves
 
