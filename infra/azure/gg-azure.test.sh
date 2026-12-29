@@ -42,7 +42,6 @@ FAKE
 chmod +x "$T/bin/az"
 export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_ROWS="$T/rows"
 export FAKE_RES_KV="$S/providers/Microsoft.KeyVault/vaults/kv" FAKE_RES_ST="$S/providers/Microsoft.Storage/storageAccounts/st"
-tab=$'\t'
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >>"$FAKE_ROWS"; }
 : >"$FAKE_ROWS"
 KV="$S/providers/Microsoft.KeyVault/vaults/kv"
