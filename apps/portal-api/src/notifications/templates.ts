@@ -742,13 +742,18 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     return { subject, text, html };
   }) as Renderer<unknown>,
 
-  sign_in_address: ((payload: { kind?: string; alias?: string; host?: string; turnedOff?: boolean }) => {
+  sign_in_address: ((payload: { kind?: string; alias?: string; host?: string; turnedOff?: boolean; reason?: string; aboutSecret?: boolean }) => {
     const alias = typeof payload.alias === 'string' ? payload.alias : '';
     const host = typeof payload.host === 'string' ? payload.host : '';
     if (payload.kind === 'provider_check_misconfigured') {
+      const reason = typeof payload.reason === 'string' ? payload.reason.slice(0, 300) : '';
       const line =
         `People who sign in with ${alias} cannot be checked against your identity provider, so the check is not working. ` +
-        `The sign-in app's client secret may have expired or been replaced. Enter the current one in Admin, Sign-in. ` +
+        `A person who is disabled at the provider is NOT cut off quickly until it works. ` +
+        (reason !== '' ? `What happened: ${reason}. ` : `The reason was not recorded. `) +
+        (payload.aboutSecret === true
+          ? `This looks like a problem with the sign-in app's client secret: enter the current one in Admin, Sign-in. `
+          : `Open the method's page in Admin, Sign-in to see the latest answer. `) +
         `Nobody is locked out until their time limit passes, and signing in again always works.`;
       return { subject: `The provider check for ${alias} is not working`, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
     }
