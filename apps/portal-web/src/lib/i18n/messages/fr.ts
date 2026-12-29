@@ -27,6 +27,23 @@ export const fr: Partial<CatalogShape> = {
     featureGone: 'Élément (non disponible)',
   },
   // The path and area questions on the web form (the drawing controls and the live readout).
+  bufferInput: {
+    map: 'Carte pour placer une zone autour d’un point',
+    hint: 'Touchez la carte pour fixer le point, ou utilisez Fixer le point au centre. Faites glisser le point pour le déplacer. Choisissez ensuite jusqu’où la zone s’étend. Sur un écran tactile, déplacez la carte avec deux doigts.',
+    useLocation: 'Utiliser ma position',
+    setCenter: 'Fixer le point au centre',
+    offline: 'Le fond de carte n’est pas disponible hors ligne. Vous pouvez quand même fixer le point : utilisez Utiliser ma position ou Fixer le point au centre.',
+    noPoint: 'Pas encore de point',
+    about: 'Environ {distance} autour du point',
+    distance: 'Distance',
+    metres: 'm',
+    feet: 'pi',
+    unreadable: 'La zone enregistrée ne peut pas être affichée ici. Elle est conservée telle quelle si vous enregistrez d’autres modifications.',
+    tooFar: 'Au plus {max}. La distance a été fixée à cette valeur.',
+    badDistance: 'Saisissez une distance supérieure à 0.',
+    accuracy: 'Position précise à environ {accuracy}.',
+    lockedChanged: 'La distance est maintenant de {distance}, comme le fixe cette question.',
+  },
   shapeInput: {
     mapPath: 'Carte pour tracer un parcours',
     mapArea: 'Carte pour tracer une zone',
