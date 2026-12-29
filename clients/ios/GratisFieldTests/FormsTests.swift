@@ -354,6 +354,8 @@ extension FormsTests {
         session.stored = ["asset": pick(7)]
         XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(7)]), [])
         XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(8)]), issues)
+    }
+
     func testAnAreaBufferQuestionHasItsOwnKindAndReadsItsDistanceRules() {
         let model = FormModelParser.parse(obj("""
         {"schemaVersion":1,"id":"b","title":"T","questions":[
