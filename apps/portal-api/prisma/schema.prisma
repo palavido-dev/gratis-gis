@@ -3500,6 +3500,10 @@ model ProviderToken {
   checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
   /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
   lastAnswer String?   @map("last_answer")
+  /// The provider sign-in (its auth_time, Keycloak's clock) the stored token was taken for. A newer sign-in gets a fresh copy first.
+  capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
+  /// Sessions that began before this time were ended after the provider revoked them; their access tokens are refused until they expire.
+  sessionsCutBefore DateTime? @map("sessions_cut_before") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

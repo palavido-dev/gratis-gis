@@ -6,7 +6,7 @@ import { RunAsSystem } from '../common/tenant-context.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { providerCheckEnv } from '../auth/provider-check.js';
+import { HELD_STATE, providerCheckEnv } from '../auth/provider-check.js';
 
 /** True when the provider's answer (or the portal's own note) is about the app's client secret, not something else. */
 export function isAboutClientSecret(reason: string): boolean {
@@ -50,7 +50,7 @@ export class ProviderCheckHealthService {
     const since = new Date(now.getTime() - FAILING_WINDOW_MS);
     const failing = await this.prisma.providerToken.groupBy({
       by: ['orgId', 'alias'],
-      where: { lastState: { in: ['misconfigured', 'held'] }, lastTryAt: { gte: since } },
+      where: { lastState: { in: ['misconfigured', HELD_STATE] }, lastTryAt: { gte: since } },
       _count: { _all: true },
     });
     const keys = new Set(failing.map((f) => `${f.orgId}:${f.alias}`));
@@ -67,7 +67,7 @@ export class ProviderCheckHealthService {
         });
         // The newest answer the check could not use, in the same short words the card and the log show.
         const newest = await this.prisma.providerToken.findFirst({
-          where: { orgId: f.orgId, alias: f.alias, lastState: { in: ['misconfigured', 'held'] }, lastAnswer: { not: null } },
+          where: { orgId: f.orgId, alias: f.alias, lastState: { in: ['misconfigured', HELD_STATE] }, lastAnswer: { not: null } },
           orderBy: { lastTryAt: 'desc' },
           select: { lastAnswer: true },
         });

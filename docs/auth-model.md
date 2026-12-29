@@ -261,6 +261,28 @@ secret) on the fixed release before relying on it.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
+- **Signing in again after a revoke or a password reset**: the portal keeps its
+  own copy of the provider token, taken for the person's sign-in at the time
+  (Keycloak's `auth_time`). When someone signs in through the method again, a
+  fresh copy is taken before the check uses it, so an old, revoked token cannot
+  sign out the new sign-in. Before the old copy is replaced it is asked about
+  once. If the provider says the account is disabled, it is turned off. If it
+  says the sessions were ended (or asks for a sign-in after a good answer), only
+  the person's sessions that began before the newest sign-in are ended, online
+  and offline, so a lost phone is cut off and the new sign-in stays; if Keycloak
+  cannot do that one by one, or if the old copy has no recorded sign-in (stored
+  by an earlier release), all sessions end and every access token already issued
+  is refused too. While the check itself is not working (a wrong secret), the
+  old copy is kept; an "expired" answer is treated like "sessions ended". An access token a cut-off phone
+  already holds is refused from then on, not left to run out (at most five
+  minutes by default). If the provider cannot be asked about the old copy, it
+  is kept and asked again at the next try (every five minutes). If a fresh copy
+  cannot be taken,
+  an answer about the older copy does not end the newer sign-in; it is held. A
+  phone that signed in earlier is checked with the newest copy and stays signed
+  in as long as the provider says the account is on. Each "off", "sessions ended"
+  and "sign in again" answer is written to the server log (the AADSTS number, no
+  names).
 - **"Sign in again" when no good answer has followed the person's sign-in**:
   the sessions are not ended. The refresh comes from the server's address with
   no device, so a conditional access rule (trusted locations, compliant

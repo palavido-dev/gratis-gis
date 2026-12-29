@@ -198,22 +198,183 @@ describe('ProviderEnforcementService', () => {
     expect(s.gw.refresh).toHaveBeenCalledTimes(2);
   });
 
-  it('does not end sessions for a sign-in-again answer right after a real sign-in, and holds the state', async () => {
-    let answer: RefreshResult = ok();
+  it('does not end sessions for a sign-in-again answer when no good answer followed the sign-in, and holds the state', async () => {
+    let answer: RefreshResult = bad('53003');
     const s = await setup(async () => answer);
-    await s.call();
-    s.advance(20 * 60_000);
-    answer = bad('53003');
-    const authTime = Math.floor((s.clockMs() - 2 * 60_000) / 1000);
-    expect(await code(s.call({ authTime }))).toBe('served');
+    const signedIn = Math.floor(s.clockMs() / 1000);
+    expect(await code(s.call({ authTime: signedIn, iat: signedIn }))).toBe('served');
     expect(s.gw.endSessions).not.toHaveBeenCalled();
     const rec = await s.check.state(USER);
     expect(rec?.lastState).toBe('held');
     expect(rec?.lastAnswer).toContain('conditional access');
-    // An old sign-in with the same answer ends the sessions, because this person has had a good answer before.
+    // Once a good answer has followed the sign-in, a later "sign in again" (sign-in frequency, MFA) ends the sessions.
     s.advance(20 * 60_000);
-    expect(await code(s.call({ authTime: Math.floor((s.clockMs() - 3600_000) / 1000) }))).toBe('provider_signin_required');
+    answer = ok();
+    expect(await code(s.call({ authTime: signedIn, iat: signedIn }))).toBe('served');
+    s.advance(20 * 60_000);
+    answer = bad('70043');
+    expect(await code(s.call({ authTime: signedIn, iat: signedIn }))).toBe('provider_signin_required');
     expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a person who signs in again after the provider revoked their old token', () => {
+    // The provider answers by the token it is given: the old copy is revoked, the one from the new sign-in works.
+    async function revokedOldToken() {
+      const s = await setup(async () => ok());
+      s.gw.refresh.mockImplementation((async (_e: unknown, _s: unknown, token: string) =>
+        token === 'RT-1' ? bad('50173') : ok()) as never);
+      const firstSignIn = Math.floor(s.clockMs() / 1000);
+      // The first sign-in: the token is taken and the first check is good (RT-1 still works at that moment).
+      s.gw.refresh.mockImplementationOnce((async () => ({ status: 200, body: { access_token: 'a' } })) as never);
+      expect(await code(s.call({ authTime: firstSignIn, iat: firstSignIn }))).toBe('served');
+      return { s, firstSignIn };
+    }
+
+    it('gets a fresh copy of the token before the check, and is not signed out', async () => {
+      const { s } = await revokedOldToken();
+      // The admin resets the password and revokes sessions at the provider; 40 minutes later they sign in again.
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessions).not.toHaveBeenCalled();
+      const tokensAsked = (s.gw.refresh.mock.calls as unknown as unknown[][]).map((c) => c[2]);
+      expect(tokensAsked[tokensAsked.length - 1]).toBe('RT-2');
+      expect((await s.check.state(USER))?.lastState).toBe('ok');
+    });
+
+    it('keeps the device that signed in earlier working when the provider has not revoked anything', async () => {
+      const s = await setup(async () => ok());
+      const firstSignIn = Math.floor(s.clockMs() / 1000);
+      expect(await code(s.call({ authTime: firstSignIn, iat: firstSignIn }))).toBe('served');
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      const captures = s.gw.fetchStoredToken.mock.calls.length;
+      s.advance(20 * 60_000);
+      // The first device (older sign-in) keeps working, and does not take another copy.
+      expect(await code(s.call({ authTime: firstSignIn, iat: Math.floor(s.clockMs() / 1000) }))).toBe('served');
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(captures);
+      expect(await code(s.call({ authTime: secondSignIn, iat: Math.floor(s.clockMs() / 1000) }))).toBe('served');
+      expect(s.gw.endSessions).not.toHaveBeenCalled();
+      expect(s.gw.endSessionsBefore).not.toHaveBeenCalled();
+    });
+
+    it('asks about the old copy before replacing it, and ends only the older sessions (a lost phone)', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      // The revoked old copy was asked about once (it answered "sessions ended") and only sessions that began before the
+      // new sign-in were ended, never the new one, and never everything.
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledTimes(1);
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledWith(USER, secondSignIn * 1000 - 1000);
+      expect(s.gw.endSessions).not.toHaveBeenCalled();
+      const asked = (s.gw.refresh.mock.calls as unknown as unknown[][]).map((c) => c[2]);
+      expect(asked[asked.length - 1]).toBe('RT-2');
+    });
+
+    it('refuses an access token that the lost phone already holds, but not the new sign-in or a sign-in after the cut', async () => {
+      const { s, firstSignIn } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      await s.call({ authTime: secondSignIn, iat: secondSignIn });
+      s.advance(60_000);
+      expect(await code(s.call({ authTime: firstSignIn, iat: Math.floor(s.clockMs() / 1000) - 120 }))).toBe('provider_signin_required');
+      expect(await code(s.call({ authTime: secondSignIn, iat: Math.floor(s.clockMs() / 1000) }))).toBe('served');
+    });
+
+    it('keeps the old copy when the provider could not be asked, and asks again at the next try', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      let down = true;
+      s.gw.refresh.mockImplementation((async (_e: unknown, _s: unknown, token: string) =>
+        down ? { status: 0, body: null } : token === 'RT-1' ? bad('50173') : ok()) as never);
+      const before = s.gw.fetchStoredToken.mock.calls.length;
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before);
+      expect(s.gw.endSessionsBefore).not.toHaveBeenCalled();
+      // The provider is back five minutes later: the old copy is asked about, then replaced.
+      down = false;
+      s.advance(6 * 60_000);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledTimes(1);
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before + 1);
+    });
+
+    it('ends every session when the old copy has no recorded sign-in', async () => {
+      const { s } = await revokedOldToken();
+      // A row stored by the earlier release has no sign-in time.
+      const row = s.store.token!;
+      s.store.token = { ...row, capturedSignInAt: null };
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessionsBefore).not.toHaveBeenCalled();
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+      // Tokens already issued to the ended sessions are refused too.
+      expect((await s.check.state(USER))?.sessionsCutBefore?.getTime()).toBe(s.clockMs());
+    });
+
+    it('keeps the old copy while the check is not working (a wrong secret) and cuts older sessions on an expired answer', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      s.gw.refresh.mockImplementation((async () => bad('7000222', 'invalid_client')) as never);
+      const before = s.gw.fetchStoredToken.mock.calls.length;
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before);
+      s.advance(6 * 60_000);
+      s.gw.refresh.mockImplementation((async () => bad('700082')) as never);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledWith(USER, secondSignIn * 1000 - 1000);
+      expect(s.gw.fetchStoredToken.mock.calls.length).toBe(before + 1);
+    });
+
+    it('ends everything when Keycloak cannot end sessions one by one', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      s.gw.endSessionsBefore.mockRejectedValueOnce(new Error('404'));
+      jest.spyOn((s.enf as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns the account off when the old copy says it is disabled, even on a newer sign-in', async () => {
+      const { s } = await revokedOldToken();
+      s.gw.refresh.mockImplementation((async () => bad('50057')) as never);
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('account_disabled');
+      expect(s.gw.disableUser).toHaveBeenCalledWith(USER);
+    });
+
+    it('never ends a newer sign-in on an answer about an older token when no fresh copy can be taken', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue(null);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessions).not.toHaveBeenCalled();
+      expect((await s.check.state(USER))?.lastState).toBe('held');
+    });
+
+    it('still ends the session when the revoked token belongs to the sign-in being used', async () => {
+      const { s, firstSignIn } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      expect(await code(s.call({ authTime: firstSignIn, iat: Math.floor(s.clockMs() / 1000) }))).toBe('provider_signin_required');
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps the sessions at minutes 1, 11, 30 and 120 after a sign-in the check never got through, asking rarely', async () => {
