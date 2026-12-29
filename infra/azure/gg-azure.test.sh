@@ -14,10 +14,21 @@ cat >"$T/bin/az" <<'FAKE'
 echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
   "account show") [[ "$*" == *"--query id"* ]] && echo sub1 || echo "n id"; exit 0 ;;
-  "group show") [ "${FAKE_GROUP:-ok}" = "ok" ] && exit 0 || exit 1 ;;
+  "group exists") [ "${FAKE_GROUP:-ok}" = "ok" ] && echo true || echo false; exit 0 ;;
+  "resource list") printf '%s\n' "$FAKE_RES_KV" "$FAKE_RES_ST"; exit 0 ;;
   "vm list") [ "${FAKE_VMLIST:-}" = "fail" ] && exit 1; echo "${FAKE_VM:-}"; exit 0 ;;
   "role assignment")
-    if [ "$3" = "list" ]; then cat "$FAKE_ROWS"; exit 0; fi
+    if [ "$3" = "list" ]; then
+      # The real az refuses --all with --scope or a group.
+      case " $* " in *" --all "*) case " $* " in *" --scope "* | *" --resource-group "* | *" -g "*)
+        echo "ERROR: group or scope are not required when --all is used" >&2; exit 2 ;; esac ;; esac
+      [ "${FAKE_LIST:-}" = "fail" ] && { echo "ERROR: AuthorizationFailed" >&2; exit 1; }
+      # Each row is "<scope prefix><TAB>..."; a scope lists its own and what is below it.
+      sc=""; while [ $# -gt 0 ]; do [ "$1" = "--scope" ] && sc="$2"; shift; done
+      while IFS= read -r line; do
+        case "$(printf '%s' "$line" | awk -F'\t' '{print $4}')" in "$sc"*) printf '%s\n' "$line" ;; esac
+      done <"$FAKE_ROWS"; exit 0
+    fi
     if [ "$3" = "delete" ]; then exit 0; fi ;;
   "ad sp") case "$FAKE_SP" in
       gone) echo "ERROR: Resource 'x' does not exist or one of its queried reference-property objects are not present." >&2; exit 1 ;;
@@ -28,6 +39,7 @@ exit 0
 FAKE
 chmod +x "$T/bin/az"
 export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_ROWS="$T/rows"
+export FAKE_RES_KV="$S/providers/Microsoft.KeyVault/vaults/kv" FAKE_RES_ST="$S/providers/Microsoft.Storage/storageAccounts/st"
 tab=$'\t'
 printf '/a1%sp1%sKey Vault Secrets User%s%s/providers/Microsoft.KeyVault/vaults/kv\n' "$tab" "$tab" "$tab" "$S" >"$FAKE_ROWS"
 printf '/a2%sp2%sOwner%s%s\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
@@ -61,4 +73,13 @@ echo "  ok  a live principal, or one that cannot be checked, is left alone"
 FAKE_GROUP=none FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "acted on a group that does not exist"
 echo "  ok  a wrong group name removes nothing"
-echo "gg-azure checks passed"
+
+# A failed listing stops the deploy with az's own message; it is not "nothing to do".
+out="$(FAKE_LIST=fail FAKE_SP=gone FAKE_VM='' run --yes)"
+grep -q 'AuthorizationFailed' <<<"$out" || fail "az's error was hidden"
+grep -q 'Could not list the role assignments' <<<"$out" || fail "no clear stop"
+grep -q 'group create\|deployment group create' "$T/log" && fail "went on to deploy after a failed listing"
+echo "  ok  a failed listing stops with az's error and does not deploy"
+grep -q -- ' --all' "$T/log" && fail "used --all"
+echo "  ok  the fake az would refuse --all with --scope, and the script does not use it"
+echo "gg-azure checks passed (2)"

@@ -55,14 +55,28 @@ echo "Subscription: $(az account show --query '[name,id]' -o tsv | tr '\t' ' ')"
 # An unreadable directory also shows no principal names, which is why the
 # last check is made one by one and not on the listing.
 remove_orphaned_role_assignments() {
-  az group show -n "$RG" >/dev/null 2>&1 || return 0
-  local vm
+  local exists vm scope rows="" part id pid role ascope found=() err res
+  # A failed lookup stops the deploy with az's own message; it is never
+  # read as "nothing to clean up".
+  exists="$(az group exists -n "$RG")" || die "Could not check whether $RG exists."
+  [ "$exists" = "true" ] || return 0
   vm="$(vm_name)" || die "Could not list the VMs in $RG, so not touching role assignments."
   [ -z "$vm" ] || return 0
-  local scope rows id pid role found=() err
   scope="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG"
-  rows="$(az role assignment list --all --scope "$scope" \
-    --query "[?principalType=='ServicePrincipal' && (principalName=='' || principalName==null)].[id,principalId,roleDefinitionName,scope]" -o tsv)" || return 0
+  # az refuses --all together with --scope. --scope alone lists the
+  # assignments at that scope and below. The vault and the storage
+  # accounts are listed on their own as well, so the three assignments are
+  # found even if a CLI version stops at the group's own level.
+  res="$(az resource list -g "$RG" \
+    --query "[?type=='Microsoft.KeyVault/vaults' || type=='Microsoft.Storage/storageAccounts'].id" -o tsv)" ||
+    die "Could not list the resources in $RG."
+  for part in "$scope" $res; do
+    rows+="$(az role assignment list --scope "$part" \
+      --query "[?principalType=='ServicePrincipal' && (principalName=='' || principalName==null)].[id,principalId,roleDefinitionName,scope]" -o tsv)" ||
+      die "Could not list the role assignments at $part."
+    rows+=$'\n'
+  done
+  rows="$(printf '%s\n' "$rows" | sed '/^$/d' | sort -u)"
   [ -n "$rows" ] || return 0
   while IFS=$'\t' read -r id pid role ascope; do
     [ -n "$id" ] && [ -n "$pid" ] || continue
@@ -100,7 +114,7 @@ case "$cmd" in
     [ -n "$LOC" ] || die "Pass -l <location>, for example eastus2."
     [ -f "$PARAMS" ] || die "Pass -p <parameters file> (copy main.parameters.example.json and edit it)."
     if [ "$cmd" = "what-if" ]; then
-      az group show -n "$RG" >/dev/null 2>&1 || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
+      [ "$(az group exists -n "$RG")" = "true" ] || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
       az deployment group what-if -g "$RG" -f "$HERE/main.bicep" -p "@$PARAMS"
     else
       remove_orphaned_role_assignments

@@ -19,6 +19,9 @@
 # test compares the two. A stale copy once matched none of the newer
 # per-organisation keys and printed 0 referenced keys.
 #
+# Also every live key in storage_object, the table the portal keeps of the
+# objects it stored (all kinds, with the per-organisation layout).
+#
 # Covered: the prefixes the housekeeping orphan sweep manages
 # (feature-attachment, item-file, item-tile-layer, item-point-cloud,
 # map-icon, offline-package), found the same way that sweep finds them
@@ -52,6 +55,7 @@ trap 'rm -f "$referenced"' EXIT
 # a restore, being thorough costs nothing.
 sql="$(cat <<'SQL'
 SELECT storage_key FROM feature_attachment
+UNION SELECT key FROM storage_object WHERE deleted_at IS NULL
 UNION SELECT storage_key FROM feature_attachment_trash
 UNION SELECT storage_key FROM map_icon_upload
 UNION SELECT storage_ref FROM item WHERE storage_ref IS NOT NULL
