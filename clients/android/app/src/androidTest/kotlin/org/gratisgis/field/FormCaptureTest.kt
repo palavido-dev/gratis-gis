@@ -237,7 +237,7 @@ class FormCaptureTest {
     // Signatures, repeating groups and routes are captured on the phone now.
     compose.onNodeWithTag("form.sign.pad.sig").performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag("form.repeat.visits").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag("form.input.clip2").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag("form.shape.draw.clip2").performScrollTo().assertIsDisplayed()
     type("name", "Stream A")
     submit()
     compose.waitUntil(60_000) { queued().isNotEmpty() }
