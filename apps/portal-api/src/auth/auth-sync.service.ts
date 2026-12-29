@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isPlaceholderEmail, placeholderEmail } from './placeholder-email.js';
 import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { Organization, OrgRole } from '@prisma/client';
@@ -624,8 +625,10 @@ export class AuthSyncService {
     // authed request from that user. Synthesize a deterministic
     // placeholder so the write always succeeds; if Keycloak later
     // starts sending a real email the next request overwrites it.
+    // A token email that is itself the placeholder counts as no email.
     const email =
-      claims.email ?? `${claims.preferred_username}@local.gratisgis`;
+      (isPlaceholderEmail(claims.email) ? undefined : claims.email) ??
+      placeholderEmail(claims.preferred_username);
 
     // Read-first sync. The previous shape was an unconditional
     // upsert whose update branch rewrote email/fullName/orgRole/
@@ -997,7 +1000,7 @@ export class AuthSyncService {
     const now = Date.now();
     const lastWrite = this.lastSeenWrittenAt.get(key) ?? 0;
     const writeLastSeen = now - lastWrite >= AuthSyncService.LAST_SEEN_THROTTLE_MS;
-    const email = claims.email ?? member.email;
+    const email = (isPlaceholderEmail(claims.email) ? undefined : claims.email) ?? member.email;
     const changed =
       member.subject !== claims.sub ||
       member.email !== email ||

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { deliverableEmail } from '../auth/placeholder-email.js';
 import { randomBytes } from 'node:crypto';
 
 import {
@@ -254,8 +255,9 @@ export class CustomDomainService {
       const esc = (l: string) => l.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
       const html = lines.map((l) => `<p>${esc(l)}</p>`).join('');
       for (const a of admins) {
-        if (a.email.includes('@')) {
-          await this.mail.send({ to: a.email, subject: subject.replace(/[\r\n]+/g, ' '), text, html });
+        const to = deliverableEmail(a.email);
+        if (to) {
+          await this.mail.send({ to, subject: subject.replace(/[\r\n]+/g, ' '), text, html });
         }
       }
     } catch (err) {

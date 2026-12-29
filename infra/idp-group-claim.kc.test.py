@@ -499,8 +499,7 @@ def main() -> int:
         {
             "username": "carol",
             "enabled": True,
-            "firstName": "Carol",
-            "lastName": "NoMail",
+            "firstName": "Carol",  # a one-word name: no last name either
             "credentials": [{"type": "password", "value": "carol-pass", "temporary": False}],
         },
     )
@@ -510,7 +509,7 @@ def main() -> int:
     except SystemExit as exc:
         tok = {}
         print(f"carol sign-in stopped: {exc}", flush=True)
-    check("10 no email from the provider: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
+    check("10 no email and a one-word name: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
     if tok.get("access_token"):
         c = claims_of(tok["access_token"])
         check("10 no email: the token has no email claim", not c.get("email"), str(c.get("email")))

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { NOT_PLACEHOLDER_EMAIL } from '../auth/placeholder-email.js';
 import { assertMayHaveGuest } from '../common/guest-role.js';
 import {
   BadRequestException,
@@ -28,6 +29,7 @@ import {
   IsString,
   ArrayMaxSize,
   MaxLength,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -98,7 +100,7 @@ type OrgRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 class InviteUserDto {
   @IsString() @MinLength(2) @MaxLength(60) username!: string;
-  @IsEmail() email!: string;
+  @IsEmail() @Matches(NOT_PLACEHOLDER_EMAIL, { message: 'email must be a real address' }) email!: string;
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
   @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
@@ -117,7 +119,7 @@ class InviteImportedDto {
 class UpdateUserDto {
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
-  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsEmail() @Matches(NOT_PLACEHOLDER_EMAIL, { message: 'email must be a real address' }) email?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /**
