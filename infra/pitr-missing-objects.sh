@@ -19,6 +19,11 @@
 # test compares the two. A stale copy once matched none of the newer
 # per-organisation keys and printed 0 referenced keys.
 #
+# Also every live key in storage_object, the table the portal keeps of the
+# objects it stored (with the per-organisation layout), except the
+# short-lived kinds nobody needs back: import uploads, data exports and the
+# cached image embeddings.
+#
 # Covered: the prefixes the housekeeping orphan sweep manages
 # (feature-attachment, item-file, item-tile-layer, item-point-cloud,
 # map-icon, offline-package), found the same way that sweep finds them
@@ -52,6 +57,8 @@ trap 'rm -f "$referenced"' EXIT
 # a restore, being thorough costs nothing.
 sql="$(cat <<'SQL'
 SELECT storage_key FROM feature_attachment
+UNION SELECT key FROM storage_object WHERE deleted_at IS NULL
+  AND kind NOT IN ('ingest-upload', 'org-export', 'sam-embed')
 UNION SELECT storage_key FROM feature_attachment_trash
 UNION SELECT storage_key FROM map_icon_upload
 UNION SELECT storage_ref FROM item WHERE storage_ref IS NOT NULL
@@ -101,4 +108,5 @@ if [[ "$referenced_n" -eq 0 && "$bucket_n" -gt 0 ]]; then
   echo "  An empty 'missing' result does not mean nothing is missing here. Check that this is the restored database" >&2
   echo "  ($PITR_CONTAINER) and that it holds items and attachments before you trust it." >&2
 fi
+echo "pitr-missing-objects: import uploads, data exports and the embedding cache are not checked (short-lived, not worth restoring)." >&2
 echo "pitr-missing-objects: $(wc -l <"$referenced") referenced keys, $missing missing from the bucket." >&2
