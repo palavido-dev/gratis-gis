@@ -508,6 +508,14 @@ a.portal-next:hover,
   overflow-wrap: anywhere;
   text-align: left;
 }
+/* The admin's own name for a method, shown under the standard wording when
+ * two methods of the same kind would otherwise look the same. */
+.gg-idp-sub {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  opacity: 0.85;
+}
 .gg-idp-busy {
   opacity: 0.6;
   pointer-events: none;
@@ -586,4 +594,30 @@ a.portal-next:hover,
   border: 1px solid var(--portal-border);
   border-radius: 8px;
   font: inherit;
+}
+
+/* "Try another way" (second-factor and similar pages): the parent's secondary
+ * button, in the portal's colours in both light and dark. */
+#try-another-way {
+  display: block;
+  margin-top: 0.75rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 41px;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--portal-accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--portal-accent) !important;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+#try-another-way:hover {
+  background: var(--portal-surface-0);
+  color: var(--portal-accent-hover) !important;
+}
+#try-another-way:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
 }

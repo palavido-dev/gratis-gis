@@ -16,6 +16,16 @@
 -->
 <#macro show social>
   <div class="gg-or" role="separator"><span>${msg("orLabel")}</span></div>
+  <#-- Kind of every method first, so two of the same kind (two Microsoft
+       tenants, say) can be told apart by the name the admin gave each. -->
+  <#assign kinds = []>
+  <#list social.providers as q>
+    <#assign k = (q.themeConfig.kind)!"">
+    <#if k != "microsoft" && k != "google">
+      <#if (q.providerId)! == "microsoft"><#assign k = "microsoft"><#elseif (q.providerId)! == "google"><#assign k = "google"><#else><#assign k = ""></#if>
+    </#if>
+    <#assign kinds = kinds + [k]>
+  </#list>
   <div id="kc-social-providers" class="gg-idp">
     <ul class="gg-idp-list">
       <#list social.providers as p>
@@ -30,9 +40,10 @@
         <#else>
           <#assign label = msg("signInWithProvider", p.displayName!p.alias)>
         </#if>
+        <#assign twin = kind?has_content && (kinds?filter(x -> x == kind)?size gt 1)>
         <li>
           <a id="social-${p.alias}" class="gg-idp-button gg-idp-${kind?has_content?then(kind, "generic")}"
-             data-once-link data-disabled-class="gg-idp-busy" href="${p.loginUrl}" aria-label="${label}">
+             data-once-link data-disabled-class="gg-idp-busy" href="${p.loginUrl}" aria-label="${label}<#if twin> (${p.displayName!p.alias})</#if>">
             <#if kind == "microsoft">
               <svg class="gg-idp-logo" viewBox="0 0 21 21" width="21" height="21" aria-hidden="true" focusable="false">
                 <rect x="1" y="1" width="9" height="9" fill="#f25022"/>
@@ -52,7 +63,7 @@
                 <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>
               </svg>
             </#if>
-            <span class="gg-idp-name">${label}</span>
+            <span class="gg-idp-name">${label}<#if twin><span class="gg-idp-sub">${p.displayName!p.alias}</span></#if></span>
           </a>
         </li>
       </#list>
