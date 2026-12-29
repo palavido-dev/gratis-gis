@@ -644,8 +644,9 @@ pulled, not built, expect 30 to 35 minutes plus the database restore.
    them) and asks before removing them (`--yes` answers for you). It touches
    only this template's three assignments, and only after Entra says the
    identity no longer exists; if it cannot check, or the VM lookup fails, it
-   removes nothing. If the backup policy fails once
-   with a vague internal error, run the deploy again.
+   removes nothing. If the deploy fails with
+   `CloudInternalError` on the Recovery Services backup policy, run the same
+   deploy again. It is safe to repeat and usually clears on the second run.
 2. Install Docker and clone the repository at the same release, as in
    [restore-runbook.md](restore-runbook.md), part C. The secrets service
    writes `infra/.env.prod` and `infra/.env.pitr` from Key Vault by itself. It is not

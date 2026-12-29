@@ -37,6 +37,30 @@ while [ $# -gt 0 ]; do
 done
 
 die() { echo "gg-azure: $*" >&2; exit 1; }
+
+# Git Bash on Windows rewrites an argument that starts with / into a Windows
+# path before az sees it, so /subscriptions/... reaches az as something else
+# ("MissingSubscription"). Keep those arguments as they are, and keep any
+# exclusion the person already set. Other arguments (-f, -p @file) convert
+# as they always did. Has no effect on Linux or macOS.
+case "${MSYS2_ARG_CONV_EXCL:-}" in
+  "*") ;;
+  "") export MSYS2_ARG_CONV_EXCL="/subscriptions" ;;
+  *) export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL};/subscriptions" ;;
+esac
+
+# True or false, nothing else: any other answer (a banner, an error text)
+# is an error, never "the group does not exist".
+group_exists() {
+  local r
+  r="$(az group exists -n "$RG")" || die "Could not check whether $RG exists."
+  r="$(printf '%s' "$r" | tr -d '[:space:]')"
+  case "$r" in
+    true) return 0 ;;
+    false) return 1 ;;
+    *) die "az group exists answered '${r:0:60}' instead of true or false. Check that az runs cleanly (az group exists -n $RG)." ;;
+  esac
+}
 command -v az >/dev/null 2>&1 || die "The Azure CLI (az) is not installed. https://learn.microsoft.com/cli/azure/install-azure-cli"
 [ -n "$RG" ] || die "Pass -g <resource group>."
 az account show >/dev/null 2>&1 || die "Not signed in. Run: az login"
@@ -56,11 +80,10 @@ echo "Subscription: $(az account show --query '[name,id]' -o tsv | tr '\t' ' ')"
 # An unreadable directory also shows no principal names, which is why the
 # last check is made one by one and not on the listing.
 remove_orphaned_role_assignments() {
-  local exists vm scope scopes rows="" part id pid role ascope found=() err res
+  local vm scope scopes rows="" part id pid role ascope found=() err res
   # A failed lookup stops the deploy with az's own message; it is never
   # read as "nothing to clean up".
-  exists="$(az group exists -n "$RG")" || die "Could not check whether $RG exists."
-  [ "$exists" = "true" ] || return 0
+  group_exists || return 0
   vm="$(vm_name)" || die "Could not list the VMs in $RG, so not touching role assignments."
   [ -z "$vm" ] || return 0
   scope="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG"
@@ -126,13 +149,25 @@ case "$cmd" in
     [ -n "$LOC" ] || die "Pass -l <location>, for example eastus2."
     [ -f "$PARAMS" ] || die "Pass -p <parameters file> (copy main.parameters.example.json and edit it)."
     if [ "$cmd" = "what-if" ]; then
-      [ "$(az group exists -n "$RG")" = "true" ] || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
+      group_exists || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
       az deployment group what-if -g "$RG" -f "$HERE/main.bicep" -p "@$PARAMS"
     else
       remove_orphaned_role_assignments
       az group create -n "$RG" -l "$LOC" --tags app=gratisgis >/dev/null
-      az deployment group create -g "$RG" -n gratisgis -f "$HERE/main.bicep" -p "@$PARAMS" \
-        --query 'properties.outputs' -o json
+      local_out=""
+      local_out="$(az deployment group create -g "$RG" -n gratisgis -f "$HERE/main.bicep" -p "@$PARAMS" \
+        --query 'properties.outputs' -o json)" ||
+        die "The deployment failed. Running the same deploy again is safe, and usually clears a CloudInternalError on the Recovery Services backup policy (a known one-off on the first run)."
+      # Success means the deployment returned its outputs. Anything else
+      # (nothing, a banner from a wrapper) is not a deployment.
+      local_trim="$(printf '%s' "$local_out" | tr -d '\r')"
+      case "$local_trim" in
+        "{"*"}") ;;
+        *) die "az exited without returning deployment outputs, so nothing is known to be deployed. It printed: ${local_trim:0:200}" ;;
+      esac
+      [ "$(printf '%s' "$local_trim" | tr -d '[:space:]')" != "{}" ] ||
+        die "The deployment returned no outputs, so nothing is known to be deployed."
+      printf '%s\n' "$local_trim"
       cat <<MSG
 
 Next (docs/cloud/azure.md, "Install"):
