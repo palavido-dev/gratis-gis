@@ -59,6 +59,7 @@ export const fr: Partial<CatalogShape> = {
     feet: 'pi',
     unreadable: 'La zone enregistrée ne peut pas être affichée ici. Elle est conservée telle quelle si vous enregistrez d’autres modifications.',
     tooFar: 'Au plus {max}. La distance a été fixée à cette valeur.',
+    tooNear: 'Au moins {min}. La distance a été fixée à cette valeur.',
     badDistance: 'Saisissez une distance supérieure à 0.',
     accuracy: 'Position précise à environ {accuracy}.',
     lockedChanged: 'La distance est maintenant de {distance}, comme le fixe cette question.',

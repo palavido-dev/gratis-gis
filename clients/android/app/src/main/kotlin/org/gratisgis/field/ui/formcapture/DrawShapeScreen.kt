@@ -54,6 +54,11 @@ fun DrawShapeScreen(
   modifier: Modifier = Modifier,
 ) {
   val q = remember(questionKey) { viewModel.question(questionKey) }
+  // An area buffer is a point and a distance, on its own screen.
+  if (q?.type == "area-buffer") {
+    DrawBufferScreen(viewModel, questionKey, onDone, modifier)
+    return
+  }
   val kind = remember(q) { q?.type?.let { ShapeAnswer.kindOf(it) } }
   if (q == null || kind == null) {
     LaunchedEffect(Unit) { onDone() }

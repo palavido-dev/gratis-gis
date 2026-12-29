@@ -1003,6 +1003,7 @@ class FeatureEditViewModel(
             }
             closed = true
             sketchDrafts.clear()
+            shapeWalker.stop()
             shapeDrafts.clear()
             persist(null)
             EditDrafts.settle()

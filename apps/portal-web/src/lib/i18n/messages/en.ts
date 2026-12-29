@@ -65,6 +65,7 @@ export const en = {
     feet: 'ft',
     unreadable: 'The saved area can\'t be shown here. It is kept as it is if you save other changes.',
     tooFar: 'At most {max}. The distance was set to that.',
+    tooNear: 'At least {min}. The distance was set to that.',
     badDistance: 'Enter a distance above 0.',
     accuracy: 'Location accurate to about {accuracy}.',
     lockedChanged: 'The distance is now {distance}, which this question fixes.',

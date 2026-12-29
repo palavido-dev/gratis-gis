@@ -652,6 +652,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         return controller.model.find(leaf).flatMap { ShapeAnswer.kind(of: $0.type) }
     }
 
+    /// The area buffer question at `path`, or nil when it is another kind of question.
+    func bufferQuestion(_ path: String) -> FormQuestion? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { $0.type == "area-buffer" ? $0 : nil }
+    }
+
+    /// The raw answer the question holds now (a buffer this phone may not be able to read whole is kept as it is).
+    func storedAnswer(_ path: String) -> JSONValue? { ResponsePath.get(controller.snapshot.response, path) }
+
     /// The points the question holds now.
     func storedShape(_ path: String) -> [LatLon] {
         guard let kind = shapeKind(path) else { return [] }

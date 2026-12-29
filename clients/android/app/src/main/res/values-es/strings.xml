@@ -565,4 +565,22 @@
     <string name="signin_end_pending">Aún no se pudo cerrar el inicio de sesión de la persona anterior. Revise la conexión e inténtelo de nuevo.</string>
     <string name="signin_signed_out_close">Se cerró el inicio de sesión anterior del navegador. Cierre esa página y toque Iniciar sesión de nuevo.</string>
     <string name="signin_provider_ended">Terminó su inicio de sesión con su organización. Inicie sesión de nuevo; su trabajo sin enviar se conserva.</string>
+    <string name="buffer_hint">Mueva el mapa hasta que la cruz esté sobre el punto y toque Fijar punto. Luego elija hasta dónde llega el área.</string>
+    <string name="buffer_set_point">Fijar punto</string>
+    <string name="buffer_use_location">Usar mi ubicación</string>
+    <string name="buffer_no_point">Aún no hay punto</string>
+    <string name="buffer_about">Unos %1$s alrededor del punto</string>
+    <string name="buffer_distance">Distancia (%1$s)</string>
+    <string name="buffer_cannot_draw">Un área de influencia no puede cruzar la línea de 180 grados ni llegar a un polo. Mueva el punto o use una distancia menor.</string>
+    <string name="buffer_words">Unos %1$s alrededor de un punto</string>
+    <string name="buffer_locked">La distancia está fijada para esta pregunta.</string>
+    <string name="buffer_unit_m">metros</string>
+    <string name="buffer_unit_ft">pies</string>
+    <string name="buffer_changed_locked">La distancia ahora es %1$s, que es la que fija esta pregunta.</string>
+    <string name="buffer_at_most">Como máximo %1$s. La distancia se fijó en ese valor.</string>
+    <string name="buffer_at_least">Como mínimo %1$s. La distancia se fijó en ese valor.</string>
+    <string name="buffer_bad_distance">Escriba una distancia mayor que 0.</string>
+    <string name="buffer_unreadable">El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios.</string>
+    <string name="buffer_accuracy">Ubicación precisa a unos %1$s.</string>
+    <string name="buffer_accuracy_loose">Ubicación precisa a unos %1$s, menos precisa que los %2$s exigidos. Mueva el punto si es importante.</string>
 </resources>

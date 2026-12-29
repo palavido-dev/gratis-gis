@@ -57,6 +57,7 @@ export const ptBR: Partial<CatalogShape> = {
     feet: 'pés',
     unreadable: 'A área salva não pode ser mostrada aqui. Ela é mantida como está se você salvar outras alterações.',
     tooFar: 'No máximo {max}. A distância foi definida para esse valor.',
+    tooNear: 'No mínimo {min}. A distância foi definida para esse valor.',
     badDistance: 'Informe uma distância maior que 0.',
     accuracy: 'Localização precisa a cerca de {accuracy}.',
     lockedChanged: 'A distância agora é {distance}, que é a definida por esta pergunta.',
