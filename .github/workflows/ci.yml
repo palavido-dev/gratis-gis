@@ -1107,12 +1107,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  android-emulator:
-    name: Android emulator
+  android-emulator-shard:
+    name: Android emulator shard ${{ matrix.shard }} of 2
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: changes
     if: needs.changes.outputs.android == 'true'
+    # The instrumented tests are split over two runners with AndroidJUnitRunner's numShards and shardIndex, so a
+    # slow runner has half the work to finish inside the limit. Shards are disjoint by construction. The required
+    # check "Android emulator" is the job after this one (android-emulator): it is green only when both shards
+    # passed and together they ran every test.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      GG_SHARD_COUNT: 2
+      GG_SHARD_INDEX: ${{ matrix.shard }}
     permissions:
       # Only to push the collection page pictures to the ci-screenshots branch (see the last step). A pull request
       # from a fork gets a read-only token whatever is asked here, and skips that step.
@@ -1127,7 +1138,7 @@ jobs:
     # map in software (SwiftShader), so the app, the renderer and the
     # test thread starved each other and a camera shot or a form submit
     # randomly took longer than a test would wait (#1000). The timeout is
-    # a ceiling for a slow runner, not a target: a normal run is ~12 min.
+    # a ceiling for a slow runner, not a target. Before sharding a whole run took 25 to 30 min of the 40.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -1220,12 +1231,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-screenshots
+          name: android-emulator-screenshots-${{ matrix.shard }}
           path: clients/android/build/emulator-screenshots/
           if-no-files-found: warn
 
       # A cloud thread cannot download Actions artifacts, but it can read a branch. Small JPEGs of the collection page
-      # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/, replacing the last run's.
+      # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/shard-<0 or 1>/, replacing the last run's.
       - name: Publish the collection page pictures to the ci-screenshots branch
         continue-on-error: true
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1241,6 +1252,7 @@ jobs:
           files=(clients/android/build/emulator-screenshots/collection-page-*.png)
           [ "${#files[@]}" -gt 0 ] || { echo "No collection page pictures in this run."; exit 0; }
           if [ "$EVENT" = pull_request ]; then dest="android-emulator/pr-$PR_NUMBER"; else dest="android-emulator/$(echo "$REF_NAME" | tr '/' '-')"; fi
+          dest="$dest/shard-$GG_SHARD_INDEX"
           out="$RUNNER_TEMP/shots-out"
           rm -rf "$out"; mkdir -p "$out"
           for f in "${files[@]}"; do
@@ -1280,11 +1292,70 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-test-reports
+          name: android-emulator-test-reports-${{ matrix.shard }}
           path: |
             clients/android/**/build/reports/androidTests/
             clients/android/**/build/outputs/androidTest-results/
           if-no-files-found: warn
+
+  android-emulator:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [changes, android-emulator-shard]
+    # Skipped (as before) when nothing under Android changed; otherwise it runs even after a failed or cancelled
+    # shard, so the required check can never pass by being skipped.
+    if: always() && needs.changes.outputs.android == 'true'
+    steps:
+      - name: Both shards must have passed
+        env:
+          SHARDS: ${{ needs.android-emulator-shard.result }}
+        run: |
+          echo "Shard jobs: $SHARDS"
+          [ "$SHARDS" = success ] || { echo "::error::A shard did not pass ($SHARDS), so the emulator tests did not pass."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: clients/android
+
+      - name: Download the shards' test results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: android-emulator-test-reports-*
+          path: shard-results
+
+      - name: Every test ran, in exactly one shard
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, sys, xml.etree.ElementTree as ET
+          ran = {}
+          for shard in (0, 1):
+              for f in glob.glob(f"shard-results/android-emulator-test-reports-{shard}/**/*.xml", recursive=True):
+                  try:
+                      root = ET.parse(f).getroot()
+                  except ET.ParseError:
+                      continue
+                  for case in root.iter("testcase"):
+                      ran.setdefault((f.split("/androidTest-results/")[0], case.get("classname"), case.get("name")), set()).add(shard)
+          both = [k for k, v in ran.items() if len(v) > 1]
+          per = [sum(1 for v in ran.values() if s in v) for s in (0, 1)]
+          # What the runner would list without sharding: every @Test in the androidTest sources.
+          listed = 0
+          for root_dir, _, files in os.walk("clients/android"):
+              if "src/androidTest" not in root_dir.replace(os.sep, "/"):
+                  continue
+              for name in files:
+                  if name.endswith(".kt"):
+                      with open(os.path.join(root_dir, name), encoding="utf-8") as fh:
+                          listed += len(re.findall(r"^\s*@Test\b", fh.read(), re.M))
+          print(f"shard 0 ran {per[0]}, shard 1 ran {per[1]}, together {len(ran)}; the sources list {listed}")
+          if both:
+              print("::error::Ran in both shards: " + ", ".join(f"{c}.{n}" for _, c, n in both[:10])); sys.exit(1)
+          if per[0] == 0 or per[1] == 0:
+              print("::error::A shard ran no tests."); sys.exit(1)
+          if len(ran) != listed:
+              print(f"::error::The shards ran {len(ran)} tests but the sources list {listed}."); sys.exit(1)
+          PY
 
   android-release-smoke:
     name: Android release smoke
