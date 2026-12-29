@@ -2344,7 +2344,7 @@ export class DataLayerFeaturesService {
 
       if (
         opts.baseObservationId !== undefined &&
-        existing.properties._observation_id !== opts.baseObservationId
+        !(await this.dataLayer.headIsOrOnlyRouteFillsSince(itemId, layerId, featureId, opts.baseObservationId, existing.properties._observation_id))
       ) {
         throw await this.raiseFeatureConflict({
           itemId,
@@ -2951,7 +2951,7 @@ export class DataLayerFeaturesService {
     }
     if (
       opts.baseObservationId !== undefined &&
-      existing.properties._observation_id !== opts.baseObservationId
+      !(await this.dataLayer.headIsOrOnlyRouteFillsSince(itemId, layerId, featureId, opts.baseObservationId, existing.properties._observation_id))
     ) {
       throw await this.raiseFeatureConflict({
         itemId,

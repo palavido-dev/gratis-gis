@@ -43,6 +43,8 @@ export const MAX_IN_FLIGHT = 4;
 export interface RouteCaller {
   key: string;
   signedIn: boolean;
+  /** The job that draws saved routes: it takes at most two of the engine's places, so people drawing one are not held up. */
+  background?: boolean;
 }
 
 const OUTSIDE =
@@ -180,6 +182,20 @@ export class RoutingService {
   }
 
   /**
+   * Whether this portal can draw road routes: 'ready' (data built and served), 'waiting' (it is being built, or built data
+   * is not answering yet), or 'none' (no routing here: not configured, or nothing ever built). A saved route waits for
+   * 'waiting' and stays a straight line for good on 'none'.
+   */
+  async routeAvailability(): Promise<{ state: 'ready' | 'waiting' | 'none'; build: string | null }> {
+    const base = routingBase();
+    if (!base) return { state: 'none', build: null };
+    const s = await this.current();
+    if (s.status === 'ready' && s.builtRegions.length > 0) return { state: 'ready', build: s.builtAt };
+    if (['queued', 'downloading', 'building'].includes(s.status) || s.builtRegions.length > 0) return { state: 'waiting', build: null };
+    return { state: 'none', build: null };
+  }
+
+  /**
    * The road line through the stops. Shares the travel-time engine's limit on drawings at once, and gives up after
    * `timeoutMs` (a save never waits long on the engine: the caller keeps the stops and asks again later).
    */
@@ -198,7 +214,7 @@ export class RoutingService {
     if (this.routeCallers.has(caller.key)) {
       throw new HttpException('One route at a time. Wait for the first to finish.', HttpStatus.TOO_MANY_REQUESTS);
     }
-    if (this.inFlight >= (caller.signedIn ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1)) {
+    if (this.inFlight >= (caller.background ? MAX_IN_FLIGHT - 2 : caller.signedIn ? MAX_IN_FLIGHT : MAX_IN_FLIGHT - 1)) {
       throw new ServiceUnavailableException('Routing is busy right now. Try again in a moment.');
     }
     this.inFlight += 1;

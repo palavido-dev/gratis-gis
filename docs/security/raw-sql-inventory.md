@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**466 sites** in 94 files. The guard counts the same 466.
+**474 sites** in 95 files. The guard counts the same 474.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 383 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 391 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 228 |
-| system | 139 |
+| item-scoped | 235 |
+| system | 140 |
 | external | 9 |
 | org-scoped | 30 |
 | user-scoped | 0 |
@@ -711,6 +711,14 @@ the statement they set up.
 | 371h | `auth/provider-sign-in.ts:65` | prisma | `markChanged` | organization (UPDATE provider_sign_ins, one method's entry) | the organization id and the method name from the caller (Admin > Sign-in edit), bound as parameters | **system** | Records that a sign-in method's settings changed. One statement touches only that method's entry and never moves the changed time back, so two saves at once keep both entries. |
 | 371i | `auth/provider-sign-in.ts:81` | prisma | `forget` | organization (UPDATE provider_sign_ins, removes one method's entry) | the organization id and the method name from the caller (Admin > Sign-in remove), bound as parameters | **system** | Drops a removed method's record. One statement, changes nothing when the method has no entry. |
 | 371j | `auth/provider-sign-in.ts:101` | prisma | `noteAccepted` | organization (UPDATE provider_sign_ins, one method's entry) | the organization id from the signed-in person's token, the method name from its `idp_alias` claim, the time from its `auth_time` claim, all bound as parameters | **system** | Notes a sign-in the portal accepted through a method. The same statement checks that the sign-in is not older than the method's last change, so a test sign-in cannot undo an edit. Runs from request authentication. |
+| 371k | `data-layer/route-fill.service.ts:85` | prisma | `claim` | route_fill_job | none (queue claim) | **system** | Worker claim of due road-line jobs, `FOR UPDATE SKIP LOCKED`, under the job-claim stamp. Returns the org id the job runs under. |
+| 371l | `data-layer/route-fill.service.ts:115` | prisma | `readHead` | observation | item id, layer and record id from the claimed job, bound as values | **item-scoped** | Runs inside the job's own org. Reads the record's current answers to see whether the stops are still the ones the job was queued for. |
+| 371m | `data-layer/route-fill.service.ts:186` | prisma | `finish` | route_fill_job | job id from the claimed job, bound as a value | **item-scoped** | Runs inside the job's own org. Removes a finished job. |
+| 371n | `data-layer/route-fill.service.ts:190` | prisma | `later` | route_fill_job | job id from the claimed job, bound as a value | **item-scoped** | Runs inside the job's own org. Sets the next try time and the counts after a wait or a failed try. |
+| 371o | `engine/engine.service.ts:167` | prisma | `queueRouteJobs` | route_fill_job (from item) | item id taken from the observation's scope, bound as a value | **item-scoped** | Queues a road line for a route answer that waits for one. Runs in the writer's own transaction or org. |
+| 371p | `engine/engine.service.ts:187` | prisma | `onlyRouteFillsSince` | observation | scope and record id on the guarded write, bound as values | **item-scoped** | Read only. Lets a phone edit made before a road-line fill go through without a conflict. |
+| 371q | `engine/data-layer.ts:2112` | prisma | `rewriteHeadQuietly` | none (advisory locks) | item id, layer id and record id of the claimed job, through the shared write-lock statement | **item-scoped** | Takes the record's write locks before the head is read. |
+| 371r | `engine/data-layer.ts:2113` | prisma | `rewriteHeadQuietly` | observation | item id, layer id and record id of the claimed job, bound as values | **item-scoped** | Reads the head, then the caller appends the road-line fill with the head's own author and times. |
 
 ## Keeping this up to date
 
