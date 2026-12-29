@@ -579,6 +579,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
+        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
         val before = signingInOver
         signingInOver = null
         if (PersonChange.differs(before, tokens.subject)) {

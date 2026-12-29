@@ -72,7 +72,7 @@ struct RootView: View {
             } else {
                 stack
                     // Another person signing in over open screens starts them afresh: none of the first person's state carries on.
-                    .id(model.signedInAs)
+                    .id(model.signedInSubject)
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
         }

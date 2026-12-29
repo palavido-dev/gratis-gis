@@ -48,6 +48,8 @@ final class AppModel: ObservableObject {
     /// Portals signed in to before on this phone, newest first.
     @Published private(set) var savedPortals: [SavedPortal] = []
     @Published private(set) var signedInAs: String?
+    /// Who is signed in by the stable account id (not the login name, which an admin can rename): the key that rebuilds the screens for another person.
+    @Published private(set) var signedInSubject: String?
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
@@ -1653,6 +1655,7 @@ final class AppModel: ObservableObject {
         let tokens = await auth.currentTokens
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
+        signedInSubject = tokens?.subject
         isRestoring = false
         // A clear that was cut short by the app being killed finishes first.
         await resumeClearing()
@@ -1672,6 +1675,7 @@ final class AppModel: ObservableObject {
                     let tokens = await self.auth.currentTokens
                     self.isSignedIn = signedIn && tokens != nil
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                    self.signedInSubject = signedIn ? tokens?.subject : nil
                     // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
                     if !self.isSignedIn { self.clearSessionCaches() }
                     // A session that ends by itself does not stop a recording (the person may be walking a line). Someone
@@ -1836,6 +1840,7 @@ final class AppModel: ObservableObject {
                 clearSessionCaches()
             }
             signedInAs = tokens.username ?? tokens.subject
+            signedInSubject = tokens.subject
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
@@ -1876,6 +1881,7 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+        signedInSubject = nil
         await trackLog.refresh()
     }
 
