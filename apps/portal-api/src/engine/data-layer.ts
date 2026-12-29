@@ -1941,7 +1941,7 @@ export class DataLayerEngine {
             t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'create',
             t.attrs::jsonb,
             CASE WHEN t.geom_json IS NULL THEN NULL
-                 ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+                 ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
             t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
           FROM unnest(
             ${ids}::uuid[],
@@ -2195,7 +2195,7 @@ export class DataLayerEngine {
         t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'update',
         t.attrs::jsonb,
         CASE WHEN t.geom_json IS NULL THEN NULL
-             ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+             ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
         t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
       FROM unnest(
         ${prepared.map((p) => requireId(p.obs.id))}::uuid[],
