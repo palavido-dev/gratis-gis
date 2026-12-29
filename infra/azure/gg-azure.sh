@@ -95,7 +95,7 @@ remove_orphaned_role_assignments() {
       *) continue ;;
     esac
     case "$role" in
-      "Key Vault Secrets User" | *"backup writer"* | *"files copy writer"*) ;;
+      "Key Vault Secrets User" | *" backup writer ("* | *" files copy writer ("*) ;;
       *) continue ;;
     esac
     if err="$(az ad sp show --id "$pid" 2>&1 >/dev/null)"; then continue; fi

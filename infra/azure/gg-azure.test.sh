@@ -27,7 +27,8 @@ case "$1 $2" in
       sc=""; while [ $# -gt 0 ]; do [ "$1" = "--scope" ] && sc="$2"; shift; done
       while IFS= read -r line; do
         # Pessimistic: only assignments made at exactly this scope.
-        [ "$(printf '%s' "$line" | awk -F'\t' '{print $4}')" = "$sc" ] && printf '%s\n' "$line"
+        # The real --query keeps ServicePrincipal rows with no principal name.
+        printf '%s\n' "$line" | awk -F'\t' -v sc="$sc" '$4==sc && $5=="ServicePrincipal" && $6=="" {print $1"\t"$2"\t"$3"\t"$4}'
       done <"$FAKE_ROWS"; exit 0
     fi
     if [ "$3" = "delete" ]; then exit 0; fi ;;
@@ -42,10 +43,17 @@ chmod +x "$T/bin/az"
 export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_ROWS="$T/rows"
 export FAKE_RES_KV="$S/providers/Microsoft.KeyVault/vaults/kv" FAKE_RES_ST="$S/providers/Microsoft.Storage/storageAccounts/st"
 tab=$'\t'
-printf '/a1%sp1%sKey Vault Secrets User%s%s/providers/Microsoft.KeyVault/vaults/kv\n' "$tab" "$tab" "$tab" "$S" >"$FAKE_ROWS"
-printf '/a2%sp2%sOwner%s%s\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
-printf '/a3%sp3%sx backup writer (u)%s%s/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers/pgbackrest\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
-printf '/a4%sp4%sy files copy writer (u)%s%s/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers/portalfiles\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
+row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >>"$FAKE_ROWS"; }
+: >"$FAKE_ROWS"
+KV="$S/providers/Microsoft.KeyVault/vaults/kv"
+ST="$S/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers"
+row /a1 p1 "Key Vault Secrets User" "$KV" ServicePrincipal ""
+row /a3 p3 "gg backup writer (u1)" "$ST/pgbackrest" ServicePrincipal ""
+row /a4 p4 "gg files copy writer (u1)" "$ST/portalfiles" ServicePrincipal ""
+# Must stay: the person who deployed (a User), a live principal's name shown, other roles.
+row /a5 p5 "Key Vault Secrets Officer" "$KV" User ""
+row /a6 p6 "Key Vault Secrets User" "$KV" ServicePrincipal "some-app"
+row /a2 p2 "Owner" "$S" ServicePrincipal ""
 run() { : >"$T/log"; bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" "$@" 2>&1 </dev/null || true; }
 deleted() { grep -c 'role assignment delete' "$T/log" || true; }
 
@@ -56,7 +64,7 @@ FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
 grep -q -- '--ids /a4' "$T/log" || fail "files container assignment kept"
 grep -q -- '--ids /a1' "$T/log" || fail "first assignment kept"
 grep -q -- '--ids /a3' "$T/log" || fail "third assignment kept"
-grep -q -- '--ids /a2' "$T/log" && fail "deleted an assignment that is not the template's"
+for keep in a2 a5 a6; do grep -q -- "--ids /$keep" "$T/log" && fail "deleted /$keep, which is not a dead template assignment"; done
 echo "  ok  only the template's own, dead-identity assignments go, and only with --yes"
 
 FAKE_SP=gone FAKE_VMLIST=fail run --yes >/dev/null
