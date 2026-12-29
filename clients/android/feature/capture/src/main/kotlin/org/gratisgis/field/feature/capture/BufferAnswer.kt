@@ -59,7 +59,7 @@ object BufferAnswer {
   /** The answer for [buffer]: coordinates to seven decimals, the distance to a tenth of a metre. Nothing the portal owns. */
   fun toAnswer(buffer: Buffer): JsonObject = buildJsonObject {
     put("input", buildJsonObject {
-      put("type", "Point")
+      put("type", JsonPrimitive("Point"))
       put("coordinates", buildJsonArray {
         add(JsonPrimitive(round7(ShapeAnswer.wrapLon(buffer.point.lon))))
         add(JsonPrimitive(round7(buffer.point.lat)))
