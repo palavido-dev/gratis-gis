@@ -525,6 +525,32 @@ def main() -> int:
         c = claims_of(sign_in_via_corp()["access_token"])
         check("10 someone with an email: still gets it", bool(c.get("email")), str(c.get("email")))
 
+    # 11. No names at all: the sign-in still goes straight in, and the token
+    # has no `name` claim, so the portal names the row after the username
+    # (auth-sync.service.ts). A one-word name keeps its word.
+    api(
+        "POST",
+        "/upstream/users",
+        {
+            "username": "dave",
+            "enabled": True,
+            "credentials": [{"type": "password", "value": "dave-pass", "temporary": False}],
+        },
+    )
+    page = {}
+    try:
+        tok = sign_in_via_corp(scope="openid profile", username="dave", password="dave-pass", page_out=page)
+    except SystemExit as exc:
+        tok = {}
+        print(f"dave sign-in stopped: {exc}", flush=True)
+    check("11 no names and no email: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
+    if tok.get("access_token"):
+        c = claims_of(tok["access_token"])
+        check("11 no names: the token has no name claim", not c.get("name"), str(c.get("name")))
+        check("11 no names: the token still has a username to use", bool(c.get("preferred_username")), str(c.get("preferred_username")))
+    c = claims_of(sign_in_via_corp(scope="openid profile", username="carol", password="carol-pass")["access_token"])
+    check("11 a one-word name stays as it is", c.get("name") == "Carol", str(c.get("name")))
+
     # 6. A person cannot edit their own idp_groups.
     ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]
     api("PUT", f"/gratis-gis/clients/{ac['id']}", {**ac, "directAccessGrantsEnabled": True})

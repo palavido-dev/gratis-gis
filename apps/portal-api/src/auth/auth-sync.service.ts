@@ -664,6 +664,7 @@ export class AuthSyncService {
         existing.subject === null &&
         claims.email_verified === true &&
         typeof claims.email === 'string' &&
+        !isPlaceholderEmail(claims.email) &&
         existing.email.toLowerCase() === claims.email.trim().toLowerCase()
       )
     ) {
@@ -795,7 +796,9 @@ export class AuthSyncService {
               orgId: org.id,
               username: claims.preferred_username,
               email,
-              fullName: claims.name,
+              // A person with no first or last name at the provider has no
+              // `name` claim: the row still needs one, so use the username.
+              fullName: claims.name ?? claims.preferred_username,
               orgRole: normalisedRole,
               lastProviderAlias: providerAlias,
               isProtected: protectNow,
@@ -977,7 +980,7 @@ export class AuthSyncService {
               where: { orgId: org.id, subject: null, id: claims.sub },
             })
           : null) ?? null;
-      if (!member && claims.email_verified === true && claims.email) {
+      if (!member && claims.email_verified === true && claims.email && !isPlaceholderEmail(claims.email)) {
         const byName = await this.prisma.user.findFirst({
           where: { orgId: org.id, subject: null, username: claims.preferred_username },
         });
