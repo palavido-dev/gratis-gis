@@ -81,6 +81,8 @@ public sealed record LayerFacts
     public IReadOnlyList<FieldFacts> Fields { get; init; } = Array.Empty<FieldFacts>();
     public IReadOnlyList<DomainFacts> Domains { get; init; } = Array.Empty<DomainFacts>();
     public bool HasGeometry { get; init; } = true;
+    /// <summary>True when the layer holds points. Null (unknown) is treated as lines or polygons, the safe side.</summary>
+    public bool? IsPoints { get; init; }
     public bool HasZ { get; init; }
     public bool HasM { get; init; }
     /// <summary>Null: curves were not looked for.</summary>

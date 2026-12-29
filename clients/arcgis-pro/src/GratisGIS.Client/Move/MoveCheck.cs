@@ -132,7 +132,12 @@ public static class MoveCheck
 
         // What cannot be carried at all.
         if (f.HasZ || f.HasM)
-            Stop("z-or-m", "The layer has Z or M values", "GratisGIS stores flat shapes. Z (height) and M (measure) values would be lost.", "Move a copy without Z and M, or wait until they are supported.");
+            {
+            if (f.IsPoints == true)
+                Stop("z-or-m-points", "The points have Z or M values", "GratisGIS stores flat shapes. The heights (Z) and measures (M) can be kept as number fields in the copy; the shapes themselves come across flat.", "Say yes to keeping them as fields, or leave the layer out.");
+            else
+                Stop("z-or-m", "The layer has Z or M values", "GratisGIS stores flat shapes, and lines and polygons cannot keep a height or measure for each vertex yet. Without a yes they are not moved.", "Say yes to moving without Z and M, or leave the layer out.");
+        }
         // The copy holds every row of the feature class. A definition query we could not read may hide rows the map never shows.
         if (!f.DefinitionQueryRead)
             Stop("definition-query-not-read", "The definition query of the layer was not read", "The map may show only some rows. The copy would hold every row, so it could differ from what the map shows.", "Run the check again from the map, so the add-in can read the query from the layer.");
@@ -293,7 +298,7 @@ public static class MoveCheck
         if (f.HasCurves is null)
             NotChecked("curves-not-read", "Curved segments were not looked for", "A curve left in the export would be refused, and this has not been checked.");
         else if (f.HasCurves == true)
-            Info("curves", "The layer has curved segments", "They are cut into short straight segments at a fixed tolerance. The report names it.");
+            Warn("curves", "The layer has curved segments", "They are cut into short straight segments at a fixed tolerance. The report names it.", "Say yes to straight segments in the copy, or leave the layer out.");
 
         // Room for the copy: checked before anything is written, so a run does not fail hours in.
         if (f.Environment is null)

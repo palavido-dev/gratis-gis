@@ -300,7 +300,7 @@ public class MoveCheckTests
     {
         var r = Ev(Clean() with { SubtypeFields = new[] { "KIND" }, HasCurves = true });
         Assert.Contains("subtypes", Codes(r, Severity.Warning));
-        Assert.Contains("curves", Codes(r, Severity.Info));
+        Assert.Contains("curves", Codes(r, Severity.Warning));
     }
 
     [Fact]
@@ -344,7 +344,8 @@ public class MoveCheckTests
                      "curves-not-read", "room-not-read" })
             Assert.Contains(code, open);
         // No "ok" information about things that were never read, and no invented new pick list.
-        Assert.DoesNotContain(r.Infos, i => i.Code is "date-ok" or "curves");
+        Assert.DoesNotContain(r.Infos, i => i.Code is "date-ok");
+        Assert.DoesNotContain(r.Infos, i => i.Code is "curves");
         Assert.DoesNotContain("pick-list-new", Codes(r, Severity.Warning));
         Assert.Contains(r.Infos, i => i.Title == "4 attachments, size not read yet");
         Assert.Contains("not checked", r.Headline);
