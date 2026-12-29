@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { applyCalculations, pruneHidden, type FormSchema, type Response } from '@gratis-gis/form-schema';
 import { renderToString } from 'react-dom/server';
 
+import recordFixture from '../../../../fixtures/entry-files-record.json';
 import { FormRuntime } from './form-runtime';
 
 // The record a phone sends for a new record with photos in the entries of a repeating group: the same shape the Android
 // and iPhone drain tests check what they send against. See the fixture's own note.
-const fixture = JSON.parse(
-  readFileSync(join(__dirname, '../../../../fixtures/entry-files-record.json'), 'utf8'),
-) as { form: FormSchema; properties: Response };
+const fixture = recordFixture as unknown as { form: FormSchema; properties: Response };
 
 const second = '/api/portal/storage/attachments/fixture-second';
 const third = '/api/portal/storage/attachments/fixture-third';
