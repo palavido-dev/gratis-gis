@@ -340,6 +340,19 @@ class FormSessionTest {
   }
 
   @Test
+  fun aPickedFeatureLeftAsItIsIsNotCheckedAgainButAChangedOneIs() = runTest {
+    val s = FormSession(
+      Json.parseToJsonElement("""{"schemaVersion":1,"id":"p","title":"T","questions":[{"id":"asset","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}""").jsonObject,
+      FakeEngine(),
+    )
+    fun pick(id: Int) = Json.parseToJsonElement("""{"featureId":$id}""")
+    val issues = listOf(ValidationIssue("asset", "Pick a feature on the map."))
+    s.stored = JsonObject(mapOf("asset" to pick(7)))
+    assertEquals(emptyList<ValidationIssue>(), s.withoutUnchangedShapes(issues, JsonObject(mapOf("asset" to pick(7)))))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(mapOf("asset" to pick(8)))))
+  }
+
+  @Test
   fun aPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() = runTest {
     val s = FormSession(shapeSchema, FakeEngine())
     val bowTie = polygon(0 to 0, 1 to 1, 1 to 0, 0 to 1)

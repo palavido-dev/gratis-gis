@@ -239,7 +239,7 @@ final class FormSession {
             if issue.message == Self.requiredMessage { return true }
             var leaf = issue.path.split(separator: ".").last.map(String.init) ?? issue.path
             if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
-            guard let type = model.find(leaf)?.type, type == "geotrace" || type == "geoshape" || type == "area-buffer" else { return true }
+            guard let type = model.find(leaf)?.type, type == "geotrace" || type == "geoshape" || type == "area-buffer" || type == "pick-feature" else { return true }
             guard let now = ResponsePath.get(response, issue.path), now != .null else { return true }
             return now != ResponsePath.get(before, issue.path)
         }

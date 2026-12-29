@@ -46,6 +46,7 @@ import {
   labelForAddressComponent,
   labelForNameComponent,
   pruneHidden,
+  UNCAPTURABLE_QUESTION_TYPES,
   validateKeepingStoredShapes,
   walkQuestions,
   type FormSchema,
@@ -61,6 +62,7 @@ import {
 } from '@/lib/form-attachment-upload';
 import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
+import { PickFeaturePicker } from '@/components/form-inputs/pick-feature-picker';
 import { BufferMapPicker } from './form-inputs/buffer-map-picker';
 import { ShapeMapPicker } from './form-inputs/shape-map-picker';
 import { bufferMax, bufferStart } from '@/lib/buffer-draw';
@@ -393,6 +395,8 @@ export function FormRuntime({
           }
         }}
       >
+        {readOnly ? null : <PickSourceNotice form={form} />}
+
         {/* Page-level row-packing. Same machinery is reused inside
             groups and repeating instances via PackedRows so the
             author's side-by-side layout shows up everywhere, not
@@ -1285,6 +1289,7 @@ function Input({
     case 'area-buffer':
       return <BufferInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'pick-feature':
+      return <PickFeatureInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'route':
       return (
         <div className="rounded-md border border-dashed border-border bg-surface-2/30 p-4 text-center text-xs text-muted">
@@ -2822,6 +2827,88 @@ function ShapeInput({
 }
 
 /** An area buffer: a point and a distance, with the map to place it on (the server draws the stored polygon). */
+/**
+ * Before the person fills in the form: a required pick-a-feature question whose layer they cannot open can never be
+ * answered by them, so say so now and tell them who can fix it (the form's owner shares the layer).
+ */
+function PickSourceNotice({ form }: { form: FormSchema }) {
+  const t = useT();
+  // "Required" is not enforced for this type until the field apps can answer it, so the notice would only worry people.
+  const enforced = !UNCAPTURABLE_QUESTION_TYPES.has('pick-feature');
+  const needed = (enforced ? [...walkQuestions(form)] : []).filter(
+    (q): q is Extract<Question, { type: 'pick-feature' }> => q.type === 'pick-feature' && q.required !== undefined && q.required !== false,
+  );
+  const key = needed.map((q) => `${q.id}:${q.sourceItemId}`).join('|');
+  const [blocked, setBlocked] = useState<string[]>([]);
+  useEffect(() => {
+    if (needed.length === 0) return;
+    const controller = new AbortController();
+    void (async () => {
+      const out: string[] = [];
+      for (const q of needed) {
+        try {
+          const res = q.sourceItemId ? await fetch(`/api/portal/items/${encodeURIComponent(q.sourceItemId)}`, { signal: controller.signal }) : null;
+          if (!res || res.status === 403 || res.status === 404) out.push(q.label || q.id);
+        } catch {
+          // A network failure says nothing about access: the question shows its own message.
+        }
+      }
+      if (!controller.signal.aborted) setBlocked(out);
+    })();
+    return () => controller.abort();
+    // `key` stands for the questions that matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (blocked.length === 0) return null;
+  return (
+    <p role="alert" className="rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-sm text-danger">
+      {t('pickFeatureInput.blocked', { questions: blocked.join(', ') })}
+    </p>
+  );
+}
+
+function PickFeatureInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'pick-feature' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const labels = {
+    mapLabel: t('pickFeatureInput.map'),
+    hint: t('pickFeatureInput.hint'),
+    searchLabel: t('pickFeatureInput.searchLabel'),
+    searchPlaceholder: t('pickFeatureInput.searchPlaceholder'),
+    none: t('pickFeatureInput.none'),
+    clear: t('pickFeatureInput.clear'),
+    noResults: t('pickFeatureInput.noResults'),
+    unavailable: t('pickFeatureInput.unavailable'),
+    noSource: t('pickFeatureInput.noSource'),
+    several: t('pickFeatureInput.several'),
+    sourceFailed: t('pickFeatureInput.sourceFailed'),
+    searchFailed: t('pickFeatureInput.searchFailed'),
+    mapFailed: t('pickFeatureInput.mapFailed'),
+    offline: t('pickFeatureInput.offline'),
+    chosen: (name: string) => t('pickFeatureInput.chosen', { name }),
+    unnamed: t('pickFeatureInput.unnamed'),
+  };
+  return (
+    <PickFeaturePicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      sourceItemId={q.sourceItemId}
+      sourceLayerKey={q.sourceLayerKey}
+    />
+  );
+}
+
 function BufferInput({
   q,
   value,
