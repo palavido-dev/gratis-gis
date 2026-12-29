@@ -338,7 +338,14 @@ export class ProviderCheckService {
       // check is not working. The summary holds the status, the error word and the AADSTS number only.
       const summary = ok ? null : describeAnswer(res.status, res.body);
       if (verdict.kind === 'misconfigured' || verdict.kind === 'expired') {
-        this.warnOnce(rec.alias, `the provider's answer was not understood: ${summary}`);
+        // The scope and the host are settings, not secrets; they are what a hand-made call most often differs in.
+        let host = 'unknown host';
+        try {
+          host = new URL(endpoint.tokenUrl).host;
+        } catch {
+          /* keep the placeholder */
+        }
+        this.warnOnce(rec.alias, `the provider's answer was not understood: ${summary} (asked ${host} with scope "${endpoint.scope}")`);
       }
       await this.store.recordResult(rec.userId, verdict.kind, at, ok, rec.ciphertext, summary);
       // Groups come only from a good answer, so a caller never syncs on an unclear one.
