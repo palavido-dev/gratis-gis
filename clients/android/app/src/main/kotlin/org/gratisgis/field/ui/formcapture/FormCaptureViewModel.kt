@@ -1185,7 +1185,8 @@ class FormCaptureViewModel(
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
-            app.db.drafts().delete(featureId)
+            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted.
+            persistLock.withLock { app.db.drafts().delete(featureId) }
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
           }

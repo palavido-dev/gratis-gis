@@ -154,6 +154,8 @@ class DraftLifecycleTest {
     flow.waitFor(what = "B queued") { queued().size == 1 }
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
 
+    // B's own draft goes with its submit; only A's is left.
+    flow.waitFor(what = "only A's draft left") { drafts().size == 1 }
     // A still has exactly its photo, in the draft and on the device.
     val draftA = drafts().single()
     assertTrue("A keeps its photo", draftA.responseJson.contains(photoA))
