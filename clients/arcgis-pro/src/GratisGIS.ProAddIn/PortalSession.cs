@@ -55,6 +55,8 @@ internal sealed class PortalSession
     public PortalInfo? Info { get; private set; }
     public PortalClient? Client { get; private set; }
     public string? Username { get; private set; }
+    /// <summary>The key typed for the sign-in trial. Never saved, never logged; null unless the trial switch is on.</summary>
+    internal string? TrialApiKey { get; private set; }
     public bool IsSignedIn => Client is not null;
 
     public event Action? Changed;
@@ -128,6 +130,7 @@ internal sealed class PortalSession
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
         var previous = new[] { PortalUrl, LastPortalUrl };
         await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct);
+        TrialApiKey = SignInTrial.Enabled ? apiKey.Trim() : null; // memory only, and only while the trial switch is on
         ForgetPreviousPortal(url, previous); // only once this portal has accepted the key
         await DropSavedBrowserSignInAsync(url, info); // otherwise the next Pro start resumes the old browser sign-in
     }
@@ -186,7 +189,7 @@ internal sealed class PortalSession
         // Ending the sign-in on the server comes after, for at most 10 seconds, and may fail without mattering.
         if (url is not null) _store.Clear(url);
         _oauth = null;
-        Client = null; Info = null; Username = null; PortalUrl = null;
+        Client = null; Info = null; Username = null; PortalUrl = null; TrialApiKey = null;
         RaiseChanged();
         if (oauth is not null) await oauth.SignOutAsync();
         // Whatever kind of sign-in was active, no saved browser sign-in may survive a sign-out (it is already gone from disk).
@@ -196,4 +199,15 @@ internal sealed class PortalSession
             await new OAuthClient(Http, info).RevokeAsync(saved, cts.Token);
         }
     }
+}
+
+
+/// <summary>
+/// Sign-in trial switch (off in every normal build). It is on only when the Windows environment variable
+/// GRATIS_SIGNIN_TRIAL is 1. It exists to answer, in Pro, whether handing the user name and key to Pro in code
+/// avoids the Server Login box, and where Pro keeps them afterwards. Nothing here is a feature.
+/// </summary>
+internal static class SignInTrial
+{
+    public static bool Enabled => Environment.GetEnvironmentVariable("GRATIS_SIGNIN_TRIAL") == "1";
 }

@@ -161,9 +161,28 @@ internal sealed class CatalogViewModel : DockPane
         var layers = await LayerNumbering.FetchAsync(client, item.Id, item.Title, ct);
         if (layers.Count == 0) throw new PortalException("This item has no layers to add.");
         Status = $"Adding {item.Title}...";
+        var trialKey = SignInTrial.Enabled ? Session.TrialApiKey : null;
+        var user = Session.Username;
         await QueuedTask.Run(() =>
         {
             var map = MapView.Active?.Map ?? throw new PortalException("Open a map first, then add the layer.");
+            if (trialKey is not null && user is not null)
+            {
+                // TRIAL ONLY: open the service with the user name and key given in code, then make the layer from the table.
+                var conn = new ArcGIS.Core.Data.ServiceConnectionProperties(new Uri(FeatureServer.ServiceUrl(portal, item.Id, item.Title)))
+                {
+                    User = user,
+                    Password = trialKey,
+                };
+                using var gdb = new ArcGIS.Core.Data.Geodatabase(conn);
+                foreach (var layer in layers)
+                {
+                    var table = gdb.OpenDataset<ArcGIS.Core.Data.FeatureClass>(layer.Number.ToString());
+                    var tname = layers.Count == 1 ? item.Title : $"{item.Title} - {(layer.Name.Length > 0 ? layer.Name : "layer " + layer.Number)}";
+                    LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(table) { Name = tname }, map);
+                }
+                return;
+            }
             foreach (var layer in layers)
             {
                 // A plain URL: no token in the project file. Pro asks for a sign-in the first time.
@@ -172,6 +191,7 @@ internal sealed class CatalogViewModel : DockPane
                 LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(new Uri(url)) { Name = name }, map);
             }
         });
+        if (trialKey is not null) { Status = $"TRIAL route: added {item.Title} with the user name and key given in code. Note whether Pro showed a sign-in box."; return; }
         Status = $"Added {item.Title} to the map. If Pro asks you to sign in, use your user name ({Session.Username}) and a personal API key as the password.";
     }
 }
