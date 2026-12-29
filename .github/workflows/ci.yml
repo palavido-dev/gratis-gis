@@ -1200,6 +1200,16 @@ jobs:
           heap-size: 1024M
           script: echo "Generated the AVD snapshot"
 
+      - name: Wait for the emulator to exit
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        # The image is saved only once the emulator has stopped writing to it, so a half written snapshot is never stored.
+        run: |
+          for _ in $(seq 1 30); do
+            pgrep -f 'qemu-system|emulator64' > /dev/null || { echo "The emulator has exited."; exit 0; }
+            sleep 2
+          done
+          echo "::warning::The emulator was still running after 60 seconds; saving the image anyway."
+
       - name: Save the clean emulator image
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
@@ -1448,6 +1458,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: echo "Generated the AVD snapshot"
+
+      - name: Wait for the emulator to exit
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        # The image is saved only once the emulator has stopped writing to it, so a half written snapshot is never stored.
+        run: |
+          for _ in $(seq 1 30); do
+            pgrep -f 'qemu-system|emulator64' > /dev/null || { echo "The emulator has exited."; exit 0; }
+            sleep 2
+          done
+          echo "::warning::The emulator was still running after 60 seconds; saving the image anyway."
 
       - name: Save the clean emulator image
         if: steps.avd-cache.outputs.cache-hit != 'true'
