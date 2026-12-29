@@ -278,6 +278,21 @@ pitr_metric() {
 # apps/portal-api/src/storage/object-keys.ts (see lib-pitr.test.sh).
 PITR_STORAGE_KEY_PATTERN='((?:feature-attachment|item-file|item-tile-layer|item-point-cloud)/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}|map-icon/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}(?:\.png)?)'
 
+# pitr_pinned_networks: read `docker compose config --format json` on
+# stdin; print one line "NAME SUBNET GATEWAY IP_RANGE" (- for none) for
+# each network that pins an IPv4 subnet.
+pitr_pinned_networks() {
+  python3 -I -c '
+import json, sys
+cfg = json.load(sys.stdin)
+for key, net in (cfg.get("networks") or {}).items():
+    for pool in ((net.get("ipam") or {}).get("config") or []):
+        if pool.get("subnet"):
+            print(net.get("name") or key, pool["subnet"], pool.get("gateway") or "-", pool.get("ip_range") or "-")
+            break
+'
+}
+
 # pitr_missing_keys REFERENCED_FILE BUCKET_FILE: print keys listed in
 # REFERENCED_FILE that are not in BUCKET_FILE. One key per line in
 # each; order and duplicates do not matter.
