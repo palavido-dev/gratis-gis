@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [alone, after]
+        probe: [capture, loop]
     env:
       GG_PROBE: ${{ matrix.probe }}
     permissions:

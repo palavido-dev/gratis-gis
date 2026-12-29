@@ -23,7 +23,7 @@ mkdir -p build/probe-shots
 ( i=0; while true; do adb exec-out screencap -p > "build/probe-shots/shot-$(printf %04d $i).png" 2>/dev/null; i=$((i+1)); sleep 5; done ) &
 shots=$!
 two="org.gratisgis.field.FormTypesTest#aFormWithPageBreaksIsFilledOnePageAtATime,org.gratisgis.field.FormTypesTest#anAudioClipAndAFileAreListedRemovedAndReleasedWithTheRecord"
-if [ "${GG_PROBE:-}" = alone ]; then cls="$two"; else cls="org.gratisgis.field.CaptureTest,org.gratisgis.field.FieldLoopTest,$two"; fi
+if [ "${GG_PROBE:-}" = capture ]; then cls="org.gratisgis.field.CaptureTest,$two"; else cls="org.gratisgis.field.FieldLoopTest,$two"; fi
 ./gradlew --no-daemon --console=plain "${shard[@]}" -PggTestTimeoutMs=120000 "-Pandroid.testInstrumentationRunnerArguments.class=$cls" :app:connectedDebugAndroidTest
 status=$?
 kill $shots 2>/dev/null || true
