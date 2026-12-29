@@ -28,6 +28,9 @@ describe('provider recheck card helpers', () => {
     expect(healthOf({ ...base, lastGoodAnswerAt: minutesAgo(20) }, now)).toBe('amber');
     expect(healthOf({ ...base, lastGoodAnswerAt: minutesAgo(90) }, now)).toBe('red');
     expect(healthOf({ ...base, enabled: false, lastGoodAnswerAt: minutesAgo(90) }, now)).toBe('none');
-    expect(healthOf(base, now)).toBe('none');
+    expect(healthOf({ ...base, lastGoodAnswerAt: null, lastAttemptAt: null }, now)).toBe('none');
+    // Tried but never a good answer: red, not neutral.
+    expect(healthOf({ ...base, lastGoodAnswerAt: null, lastAttemptAt: minutesAgo(3) }, now)).toBe('red');
+    expect(healthOf({ ...base, enabled: false, lastGoodAnswerAt: null, lastAttemptAt: minutesAgo(3) }, now)).toBe('none');
   });
 });

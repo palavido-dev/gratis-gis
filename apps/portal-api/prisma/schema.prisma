@@ -3498,6 +3498,8 @@ model ProviderToken {
   lastState  String    @default("new") @map("last_state")
   /// A short lease so one server at a time asks the provider about this person. Holds no database connection.
   checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
+  /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
+  lastAnswer String?   @map("last_answer")
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

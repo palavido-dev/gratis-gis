@@ -228,9 +228,9 @@ at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
 cannot turn it on. It is built for Microsoft Entra, so only Entra is
-supported. It has not been run against a real Entra tenant yet; run that
-test (disable a user, revoke sessions, expire the client secret) before
-relying on it.
+supported. A first real Entra test (Dec 29, 2026) failed: the provider's answer
+was not understood and the cutoff did not happen. Until that is fixed and the
+test passes, do not rely on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
@@ -261,6 +261,16 @@ relying on it.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
+- **A check that is switched on but never works** (the provider answers
+  something the portal does not understand, or the client secret or address
+  is wrong): the person keeps access only until the same limit, then signs in
+  again; a working sign-in resets it. The check does not lock anyone out
+  sooner, because a wrong setting would then lock out everyone. Instead it is
+  loud. The card is red from the first try that gets no good answer, it shows
+  the provider's last answer (status, error word and AADSTS number, never a
+  token, a secret or the description text), admins are emailed, and the
+  server log has a warning naming the reason. Until it works, a disabled
+  person is not cut off quickly, so do not rely on it.
 - Someone with no stored token yet (they only use an API key, ArcGIS Pro or a
   password since the switch went on) is tied to the method of their last
   accepted provider sign-in, and their limit counts from when the switch was

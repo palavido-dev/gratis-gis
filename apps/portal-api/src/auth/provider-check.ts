@@ -94,6 +94,22 @@ export function classifyRefresh(status: number, body: unknown): ProviderVerdict 
   return { kind: 'misconfigured', code };
 }
 
+/**
+ * A short, safe summary of an answer that was not a plain yes, for the admin panel and the log: the status, the
+ * error word and the AADSTS number. Never the description text, a token or a secret.
+ */
+export function describeAnswer(status: number, body: unknown): string {
+  if (status === 0) return 'no answer from the provider (network error or timeout)';
+  const b = asErrorBody(body);
+  const error = typeof b.error === 'string' && /^[a-z_]{1,40}$/.test(b.error) ? b.error : null;
+  const code = aadstsCode(typeof b.error_description === 'string' ? b.error_description : null);
+  if (status >= 200 && status < 300) {
+    const access = (body as { access_token?: unknown } | null)?.access_token;
+    return typeof access === 'string' && access !== '' ? `HTTP ${status} with a token` : `HTTP ${status} without an access token`;
+  }
+  return ['HTTP ' + status, error, code === null ? null : `AADSTS${code}`].filter(Boolean).join(' ');
+}
+
 export interface CheckWindows {
   /** Younger than this: serve without asking. */
   freshMs: number;

@@ -95,6 +95,39 @@ describe('ProviderCheckService', () => {
     expect(store.token!.lastOkAt).toBeNull();
   });
 
+  it('writes down what the provider said when it was not understood, never the token or the description', async () => {
+    const { svc, store } = await setup(async () => ({
+      status: 400,
+      body: { error: 'invalid_grant', error_description: 'AADSTS70008: The refresh token has expired. Trace ID: secret-looking-text' },
+    }));
+    const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastState).toBe('misconfigured');
+    expect(store.token!.lastAnswer).toBe('HTTP 400 invalid_grant AADSTS70008');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('HTTP 400 invalid_grant AADSTS70008');
+    expect(String(warn.mock.calls[0]![0])).not.toMatch(/Trace ID|RT-1|client-secret-value/);
+  });
+
+  it('says why a check cannot even ask the provider, and clears the note after a good answer', async () => {
+    let good = false;
+    const { svc, store } = await setup(async () => (good ? { status: 200, body: { access_token: 'a' } } : { status: 200, body: null }));
+    const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    const secret = store.secret;
+    store.secret = null;
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastAnswer).toBe('no client secret is saved for this method');
+    expect(warn).toHaveBeenCalled();
+    store.secret = secret;
+    good = true;
+    svc.now = () => new Date(T0.getTime() + 600_000);
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastState).toBe('ok');
+    expect(store.token!.lastAnswer).toBeNull();
+  });
+
   it('is misconfigured, not off, when the client secret is missing', async () => {
     const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });

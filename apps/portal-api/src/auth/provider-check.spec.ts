@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  describeAnswer,
   aadstsCode,
   classifyRefresh,
   dueAction,
@@ -78,6 +79,17 @@ describe('classifyRefresh', () => {
 
   it('recognizes a Keycloak provider disabling an account', () => {
     expect(classifyRefresh(400, err('User disabled'))).toEqual({ kind: 'off', code: null });
+  });
+});
+
+describe('describeAnswer', () => {
+  it('keeps the status, the error word and the AADSTS number, and nothing else', () => {
+    expect(describeAnswer(400, { error: 'invalid_grant', error_description: 'AADSTS70008: expired. Trace ID: abc' })).toBe('HTTP 400 invalid_grant AADSTS70008');
+    expect(describeAnswer(401, { error: 'invalid_client' })).toBe('HTTP 401 invalid_client');
+    expect(describeAnswer(200, { access_token: '' })).toBe('HTTP 200 without an access token');
+    expect(describeAnswer(200, null)).toBe('HTTP 200 without an access token');
+    expect(describeAnswer(0, null)).toMatch(/no answer/);
+    expect(describeAnswer(400, { error: 'Bad Value; drop table' })).toBe('HTTP 400');
   });
 });
 

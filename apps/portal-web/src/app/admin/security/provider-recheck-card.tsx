@@ -20,6 +20,10 @@ export interface ProviderRecheckState {
   keyOwnersWithoutToken?: number;
   lastGoodAnswerAt: string | null;
   lastAttemptAt: string | null;
+  /** What the provider last said when it was not a plain yes (status, error word, AADSTS number), or null. */
+  lastProblem?: string | null;
+  lastProblemAt?: string | null;
+  problemPeople?: number;
 }
 
 const field = 'mt-1 block w-full rounded-md border border-border bg-surface-0 px-3 py-2 text-sm text-ink-0';
@@ -36,7 +40,8 @@ export function ago(iso: string | null, now: number): { minutes: number } | null
 export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'amber' | 'red' | 'none' {
   if (!state.enabled) return 'none';
   const last = ago(state.lastGoodAnswerAt, now);
-  if (last === null) return 'none';
+  // Switched on and tried, but the provider never gave a good answer: that is broken, not neutral.
+  if (last === null) return state.lastAttemptAt !== null ? 'red' : 'none';
   return last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
 }
 
@@ -211,6 +216,16 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           : t('adminSecurity.rcLastChecked', { when: `${last.minutes} min` })}
         {health === 'amber' ? ` ${t('adminSecurity.rcAmber')}` : health === 'red' ? ` ${t('adminSecurity.rcRed')}` : ''}
       </p>
+      {health === 'red' && last === null ? (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcNeverWorked')}
+        </p>
+      ) : null}
+      {state.enabled && state.lastProblem ? (
+        <p className="mt-1 text-xs text-ink-1" role="status">
+          {t('adminSecurity.rcLastAnswer', { answer: state.lastProblem })}
+        </p>
+      ) : null}
       {(state.people.misconfigured ?? 0) > 0 ? (
         <p className="mt-1 text-sm text-danger" role="alert">
           {t('adminSecurity.rcMisconfigured')}
