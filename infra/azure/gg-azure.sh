@@ -78,7 +78,7 @@ remove_orphaned_role_assignments() {
     esac
     if err="$(az ad sp show --id "$pid" 2>&1 >/dev/null)"; then continue; fi
     case "$err" in
-      *"does not exist"* | *"ResourceNotFound"* | *"Request_ResourceNotFound"*) found+=("$id|$role") ;;
+      *"does not exist"* | *"ResourceNotFound"*) found+=("$id|$role") ;;
       *) echo "gg-azure: could not confirm that $pid is gone; leaving $role alone." >&2 ;;
     esac
   done <<<"$rows"

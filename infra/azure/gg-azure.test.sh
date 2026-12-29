@@ -35,11 +35,12 @@ printf '/a3%sp3%sx backup writer (u)%s%s/providers/Microsoft.Storage/storageAcco
 run() { : >"$T/log"; bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" "$@" 2>&1 </dev/null || true; }
 deleted() { grep -c 'role assignment delete' "$T/log" || true; }
 
-FAKE_SP=gone FAKE_VM= run >/dev/null
+FAKE_SP=gone FAKE_VM='' run >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted without being able to ask"
-out="$(FAKE_SP=gone FAKE_VM= run --yes)"
+FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 2 ] || fail "expected the two template assignments to go, got $(deleted)"
-grep -q -- '--ids /a1' "$T/log" && grep -q -- '--ids /a3' "$T/log" || fail "wrong assignments"
+grep -q -- '--ids /a1' "$T/log" || fail "first assignment kept"
+grep -q -- '--ids /a3' "$T/log" || fail "third assignment kept"
 grep -q -- '--ids /a2' "$T/log" && fail "deleted an assignment that is not the template's"
 echo "  ok  only the template's own, dead-identity assignments go, and only with --yes"
 
@@ -51,13 +52,13 @@ FAKE_SP=gone FAKE_VM=gratisgis-vm run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted while a VM exists"
 echo "  ok  nothing is removed while a VM exists"
 
-FAKE_SP=alive FAKE_VM= run --yes >/dev/null
+FAKE_SP=alive FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted an assignment whose principal still exists"
-FAKE_SP=denied FAKE_VM= run --yes >/dev/null
+FAKE_SP=denied FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted when Entra could not be read"
 echo "  ok  a live principal, or one that cannot be checked, is left alone"
 
-FAKE_GROUP=none FAKE_SP=gone FAKE_VM= run --yes >/dev/null
+FAKE_GROUP=none FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "acted on a group that does not exist"
 echo "  ok  a wrong group name removes nothing"
 echo "gg-azure checks passed"
