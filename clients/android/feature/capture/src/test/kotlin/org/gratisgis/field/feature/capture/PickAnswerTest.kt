@@ -13,6 +13,7 @@ import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 
 class PickAnswerTest {
@@ -76,6 +77,27 @@ class PickAnswerTest {
     val at = PickAnswer.representativePoint(g)!!
     assertEquals(35.5, at.lat, 1e-9)
     assertNull(PickAnswer.representativePoint(null))
+  }
+
+  @Test
+  fun everySharedSearchTextCaseGivesTheSameTextAsTheOtherPhone() {
+    var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+    var file: File? = null
+    while (dir != null && file == null) {
+      File(dir, "fixtures/pick-search-text-cases.json").takeIf { it.exists() }?.let { file = it }
+      dir = dir.parentFile
+    }
+    val cases = Json.parseToJsonElement(file!!.readText()).jsonObject["cases"] as JsonArray
+    assertTrue(cases.size >= 6)
+    for (c in cases) {
+      val o = c.jsonObject
+      val fields = (o["fields"] as JsonArray).map { (it as JsonPrimitive).content }
+      val expected = (o["expected"] as JsonPrimitive).content
+      assertEquals(o["why"].toString(), expected, PickAnswer.searchText(o["properties"]!!.jsonObject, fields))
+      // The index and the portal's answer both use the same rule.
+      val feature = buildJsonObject { put("properties", o["properties"]!!) }.toString()
+      assertEquals(expected, PickSource.localCandidate("id", feature, fields)?.haystack)
+    }
   }
 
   @Test

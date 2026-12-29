@@ -659,6 +659,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         return controller.model.find(leaf).flatMap { $0.type == "area-buffer" ? $0 : nil }
     }
 
+    /// The route question at `path`, or nil when it is another kind of question.
+    func routeQuestion(_ path: String) -> FormQuestion? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { $0.type == "route" ? $0 : nil }
+    }
+
     /// The pick-a-feature question at `path`, or nil when it is another kind of question.
     func pickQuestion(_ path: String) -> FormQuestion? {
         var leaf = path.split(separator: ".").last.map(String.init) ?? path

@@ -176,6 +176,27 @@ struct FormCaptureScreen: View {
                 PickFeatureScreen(question: q, source: pickSource(), near: location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) },
                                   onPick: { model.shapeDrawn(key, answer: $0); drawingKey = nil },
                                   onCancel: { drawingKey = nil })
+            } else if let key = drawingKey, let q = model.routeQuestion(key) {
+                // A route: numbered stops and a way of travelling. It opens on the answer, else the receiver's fix.
+                let stored = model.storedAnswer(key)
+                let start = RouteAnswer.read(stored)
+                let unreadable = stored != nil && stored != .null && start == nil
+                let highest = RouteAnswer.maxFor(q.maxWaypoints)
+                let offered = RouteAnswer.offered(q.routeProfiles)
+                let here: LatLon? = start?.stops.first ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
+                MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
+                          picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
+                                            route: RouteDraw(start: start, unreadable: unreadable,
+                                                             minStops: RouteAnswer.minFor(q.minWaypoints, max: highest), maxStops: highest,
+                                                             offered: offered, startProfile: RouteAnswer.startProfile(q.routeProfile, offered: offered),
+                                                             fix: { [location] in
+                                                                 guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                                 return f
+                                                             },
+                                                             looseRequirement: { await model.looseRequirement(for: $0) },
+                                                             onDone: { stops, profile in model.shapeDrawn(key, answer: RouteAnswer.answer(stops: stops, profile: profile)); drawingKey = nil },
+                                                             onClear: { model.shapeDrawn(key, answer: nil); drawingKey = nil },
+                                                             onCancel: { drawingKey = nil })))
             } else if let key = drawingKey, let q = model.bufferQuestion(key) {
                 // An area buffer: a point and a distance. It opens on the answer, else the receiver's fix.
                 let stored = model.storedAnswer(key)

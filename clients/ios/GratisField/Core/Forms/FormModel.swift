@@ -19,6 +19,8 @@ enum QuestionKind: Hashable {
     case areaBuffer
     /// A feature of another layer: the answer is a reference to it (item, layer, feature id).
     case pickFeature
+    /// Stops in order and a way of travelling: the answer is the stops and the mode (the portal draws the road).
+    case route
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
@@ -127,6 +129,11 @@ struct FormQuestion: Equatable {
     var defaultDistanceMeters: Double?
     var maxDistanceMeters: Double?
     var lockDistance = false
+    /// A route's fewest and most stops, its starting way of travelling and the ways it offers (empty offers all).
+    var minWaypoints: Int?
+    var maxWaypoints: Int?
+    var routeProfile: String?
+    var routeProfiles: [String] = []
     /// A pick-a-feature question's source: the data layer item, and its sublayer (nil reads as the first).
     var sourceItemId: String?
     var sourceLayerKey: String?
@@ -268,6 +275,10 @@ enum FormModelParser {
         question.defaultDistanceMeters = num(q["defaultDistanceMeters"])
         question.maxDistanceMeters = num(q["maxDistanceMeters"])
         if case .bool(true)? = q["lockDistance"] { question.lockDistance = true }
+        question.minWaypoints = int(q["minWaypoints"])
+        question.maxWaypoints = int(q["maxWaypoints"])
+        question.routeProfile = str(q["profile"])
+        if case .array(let list)? = q["profiles"] { question.routeProfiles = list.compactMap { if case .string(let v) = $0 { return v } else { return nil } } }
         question.sourceItemId = str(q["sourceItemId"]).flatMap { $0.isEmpty ? nil : $0 }
         question.sourceLayerKey = str(q["sourceLayerKey"]).flatMap { $0.isEmpty ? nil : $0 }
         question.calculated = calculated
@@ -334,6 +345,7 @@ enum FormModelParser {
         case "geoshape": return .geoshape
         case "area-buffer": return .areaBuffer
         case "pick-feature": return .pickFeature
+        case "route": return .route
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge
         case "name": return .name
