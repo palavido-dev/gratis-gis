@@ -19,6 +19,7 @@ import {
   answerToRoute,
   lineFigures,
   lineStateOf,
+  previewStillFits,
   moveStop,
   removeStop,
   replaceStop,
@@ -44,6 +45,10 @@ export interface RouteLabels {
   stop: (n: number) => string;
   moveUp: (n: number) => string;
   moveDown: (n: number) => string;
+  /** "Move stop {n} to the centre" */
+  moveToCenter: (n: number) => string;
+  /** The list of stops, named apart from the map. */
+  stopsLabel: string;
   remove: (n: number) => string;
   travelBy: string;
   profile: (p: RouteProfile) => string;
@@ -300,6 +305,13 @@ export function RouteMapPicker({ value, readOnly, onChange, labels, system, loca
     m.fitBounds(b, { padding: 50, maxZoom: 16, duration: 0 });
   }, [state, ready]);
 
+  function moveStopToCenter(i: number) {
+    const m = mapRef.current;
+    if (!m || !stateRef.current) return;
+    const c = m.getCenter().wrap();
+    commit(replaceStop(stateRef.current, i, [c.lng, c.lat]));
+  }
+
   function setCenterStop() {
     const m = mapRef.current;
     if (!m) return;
@@ -331,11 +343,17 @@ export function RouteMapPicker({ value, readOnly, onChange, labels, system, loca
     if (!preview || !state) return;
     setPreviewing(true);
     setErr(null);
+    // The stops and travel mode this answer is for. If either changed while it was out, it is dropped, not drawn.
+    const asked = state;
+    const stillAsked = () => previewStillFits(asked, stateRef.current);
     try {
-      setRoad(await preview(state));
+      const answer = await preview(state);
+      if (stillAsked()) setRoad(answer);
     } catch (e) {
-      setRoad(null);
-      setErr(e instanceof Error && e.message ? e.message : labels.previewFailed);
+      if (stillAsked()) {
+        setRoad(null);
+        setErr(e instanceof Error && e.message ? e.message : labels.previewFailed);
+      }
     } finally {
       setPreviewing(false);
     }
@@ -396,7 +414,7 @@ export function RouteMapPicker({ value, readOnly, onChange, labels, system, loca
       ) : null}
 
       {state && state.stops.length > 0 ? (
-        <ol className="space-y-1" aria-label={labels.mapLabel}>
+        <ol className="space-y-1" aria-label={labels.stopsLabel}>
           {state.stops.map((p, i) => (
             <li key={`${i}-${p[0]}-${p[1]}`} className="flex items-center gap-2 text-sm text-ink-1">
               <span className="w-16 shrink-0 font-medium">{labels.stop(i + 1)}</span>
@@ -405,6 +423,9 @@ export function RouteMapPicker({ value, readOnly, onChange, labels, system, loca
               </span>
               {!readOnly ? (
                 <>
+                  <button type="button" className={small} aria-label={labels.moveToCenter(i + 1)} title={labels.moveToCenter(i + 1)} disabled={!ready} onClick={() => moveStopToCenter(i)}>
+                    <Crosshair className="h-4 w-4" />
+                  </button>
                   <button type="button" className={small} aria-label={labels.moveUp(i + 1)} disabled={i === 0} onClick={() => commit(moveStop(state, i, i - 1))}>
                     <ArrowUp className="h-4 w-4" />
                   </button>

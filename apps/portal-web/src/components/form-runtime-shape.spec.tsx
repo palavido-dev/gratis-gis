@@ -131,7 +131,9 @@ describe('a route on the web form', () => {
     expect(html).toContain('Stop 1');
     expect(html).toContain('Stop 3');
     expect(html).toContain('Straight lines between the stops');
-    expect(html).toContain('The road route is drawn when the record is saved.');
+    expect(html).toContain('The road route is added after this is sent.');
+    expect(html).toContain('Move stop 2 to the centre');
+    expect(html).toContain('aria-label="Stops"');
     expect(html).toContain('Move stop 2 later');
   });
 

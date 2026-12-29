@@ -122,3 +122,11 @@ export function lineFigures(value: unknown): { meters: number; seconds: number }
   if (typeof v.durationSec !== 'number' || !Number.isFinite(v.durationSec)) return null;
   return { meters: v.distanceMeters, seconds: v.durationSec };
 }
+
+/**
+ * Whether a road preview asked for `asked` still belongs on screen: the stops and the way of travelling are the same.
+ * An answer that comes back after a stop was added, moved, removed or reordered, or the mode changed, is dropped.
+ */
+export function previewStillFits(asked: RouteState | null, current: RouteState | null): boolean {
+  return JSON.stringify(routeToAnswer(asked)) === JSON.stringify(routeToAnswer(current));
+}

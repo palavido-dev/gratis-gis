@@ -6,6 +6,7 @@ import {
   lineStateOf,
   moveStop,
   offeredProfiles,
+  previewStillFits,
   removeStop,
   replaceStop,
   routeMax,
@@ -90,5 +91,17 @@ describe('route checks', () => {
     expect(routeStopsProblem({ stops: [a], profile: 'auto' }, 2, 10, ['auto'])).toBe('Pick at least 2 stops on the map.');
     expect(routeStopsProblem({ stops: [a, a], profile: 'auto' }, 2, 10, ['auto'])).toBe('Two stops in a row are the same place.');
     expect(routeStopsProblem(base, 2, 10, ['auto'])).toBeNull();
+  });
+});
+
+describe('a road preview that comes back late', () => {
+  it('is kept only while the stops and the way of travelling are the ones it was asked for', () => {
+    expect(previewStillFits(base, { ...base })).toBe(true);
+    expect(previewStillFits(base, addStop(base, [-122.5, 37.8], 10))).toBe(false);
+    expect(previewStillFits(base, replaceStop(base, 1, [-122.5, 37.8]))).toBe(false);
+    expect(previewStillFits(base, removeStop(base, 2))).toBe(false);
+    expect(previewStillFits(base, moveStop(base, 0, 1))).toBe(false);
+    expect(previewStillFits(base, { ...base, profile: 'pedestrian' })).toBe(false);
+    expect(previewStillFits(base, null)).toBe(false);
   });
 });

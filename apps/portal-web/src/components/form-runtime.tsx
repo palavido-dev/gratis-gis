@@ -172,6 +172,9 @@ export type SubmitOutcome =
   | { kind: 'saved'; signIn?: boolean }
   | { kind: 'failed'; reason: string };
 
+/** The id of the form being filled in, for questions that ask the portal something about their own form. */
+const FormIdContext = createContext<string | null>(null);
+
 export function FormRuntime({
   form,
   initial,
@@ -386,6 +389,7 @@ export function FormRuntime({
         ) : null}
       </header>
 
+      <FormIdContext.Provider value={form.id}>
       <form
         id={formId}
         className="space-y-5"
@@ -478,6 +482,7 @@ export function FormRuntime({
         </div>
         )}
       </form>
+      </FormIdContext.Provider>
     </div>
   );
 }
@@ -2990,6 +2995,7 @@ function RouteInput({
 }) {
   const t = useT();
   const locale = useLocale();
+  const formItemId = useContext(FormIdContext);
   const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
   useEffect(() => setSystem(profileUnitSystem()), []);
   // Whether the portal can draw road routes: when it cannot, the stops are kept and shown as straight lines.
@@ -3017,6 +3023,8 @@ function RouteInput({
     stop: (n: number) => t('routeInput.stop', { n }),
     moveUp: (n: number) => t('routeInput.moveUp', { n }),
     moveDown: (n: number) => t('routeInput.moveDown', { n }),
+    moveToCenter: (n: number) => t('routeInput.moveToCenter', { n }),
+    stopsLabel: t('routeInput.stops'),
     remove: (n: number) => t('routeInput.remove', { n }),
     travelBy: t('routeInput.travelBy'),
     profile: (p: 'auto' | 'pedestrian' | 'bicycle') => t(`routeInput.${p}`),
@@ -3039,7 +3047,8 @@ function RouteInput({
         const res = await fetch('/api/portal/routing/route', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ waypoints: state.stops, profile: state.profile }),
+          // A public form has no sign-in: the portal lets the preview through only for a route question of a public form.
+          body: JSON.stringify({ waypoints: state.stops, profile: state.profile, ...(formItemId ? { formId: formItemId, questionId: q.id } : {}) }),
         });
         if (!res.ok) {
           let message = '';
