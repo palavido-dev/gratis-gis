@@ -144,6 +144,15 @@ fun FormCaptureScreen(
   // The question a capture screen was opened from, kept until that screen closes so the question can take the focus back.
   var openedFrom by remember { mutableStateOf<String?>(null) }
   var focusBack by remember { mutableStateOf<String?>(null) }
+  // The photo camera is a screen of its own, so the form leaves the composition while it is open and comes back new:
+  // the question it was opened from is kept across that, and takes the focus back once the form is on screen again.
+  var cameraFrom by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(Unit) {
+    cameraFrom?.let {
+      focusBack = it
+      cameraFrom = null
+    }
+  }
   // The question takes the focus in the frame after this is set. If it is not on screen (another page, a hidden or
   // removed question) nothing answers, and the request is dropped, not kept for when that question shows up again.
   LaunchedEffect(focusBack) {
@@ -176,7 +185,10 @@ fun FormCaptureScreen(
       snapshot = s.snapshot,
       callbacks = FormCallbacks(
         onAnswer = viewModel::setAnswer,
-        onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
+        onTakePhoto = { question ->
+          cameraFrom = question
+          onTakePhoto(viewModel.photoTarget(question))
+        },
         onPickPhoto = { question ->
           galleryFor = question
           gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
