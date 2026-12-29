@@ -15,12 +15,15 @@ struct FormCaptureScreen: View {
     let onDone: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
     /// The Location question being placed on the map, while the sheet is open.
     @State private var pickingKey: String?
     /// The path or area question whose map is open.
     @State private var drawingKey: String?
     /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
     @State private var finished = false
+    /// The warning and the related-record banner fold away while the keyboard is up, so the question keeps the room.
+    @StateObject private var keyboard = KeyboardWatcher()
 
     /// Back on a new record writes the draft first, and closes only when it is written.
     private func leaveTapped() {
@@ -36,7 +39,7 @@ struct FormCaptureScreen: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if model.driftWarning {
+                if model.driftWarning, !keyboard.up {
                     VStack(alignment: .leading, spacing: Spacing.s8) {
                         Text("form_drift_title").font(FieldFont.rowTitle)
                         Text("form_drift_body").font(FieldFont.secondary)
@@ -46,7 +49,7 @@ struct FormCaptureScreen: View {
                     .padding(Spacing.s12)
                     .background(FieldTone.warn.fill)
                 }
-                if let parent = model.setup.relatedTo {
+                if let parent = model.setup.relatedTo, !keyboard.up {
                     // Which feature this record is for, fixed at the top of the form.
                     Text(verbatim: String(format: String(localized: "related_parent_banner"), parent.title)).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
@@ -81,6 +84,7 @@ struct FormCaptureScreen: View {
         }
         .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
+        .resignKeyboard(whenTrue: pickingKey != nil || drawingKey != nil)
         // A map to place the point on: opens on the answer or the receiver's fix; "Use this spot" takes the middle of the map.
         .fullScreenCover(isPresented: Binding(get: { pickingKey != nil }, set: { if !$0 { pickingKey = nil } })) {
             if let key = pickingKey {
@@ -97,13 +101,15 @@ struct FormCaptureScreen: View {
             }
         }
         // A map to draw a path or area on: opens on the answer, the kept drawing, or the receiver's fix.
+        // Leaving the map ends a walk (the points stay); the phone locking or another app opening does not.
+        .onChange(of: drawingKey) { if $0 == nil { model.walker?.stop(); model.flushShapeDrafts() } }
         .fullScreenCover(isPresented: Binding(get: { drawingKey != nil }, set: { if !$0 { drawingKey = nil } })) {
             if let key = drawingKey, let kind = model.shapeKind(key) {
                 let points = model.shapeDrafts[key] ?? model.storedShape(key)
                 let here: LatLon? = points.first ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
                 MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
                           picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
-                                            shape: ShapeDraw(kind: kind, start: points,
+                                            shape: ShapeDraw(kind: kind, start: points, key: key, walker: model.walker,
                                                              fix: { [location] in
                                                                  guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                                                                  return f
@@ -113,6 +119,25 @@ struct FormCaptureScreen: View {
                                                              onChange: { model.holdShapeDraft(key, $0 == model.storedShape(key) ? nil : $0) },
                                                              onDone: { model.shapeDrawn(key, answer: ShapeAnswer.answer(kind, $0)); drawingKey = nil },
                                                              onCancel: { drawingKey = nil })))
+            } else if let key = drawingKey, let q = model.bufferQuestion(key) {
+                // An area buffer: a point and a distance. It opens on the answer, else the receiver's fix.
+                let stored = model.storedAnswer(key)
+                let start = BufferAnswer.read(stored)
+                let unreadable = stored != nil && stored != .null && start == nil
+                let limit = BufferAnswer.maxFor(q.maxDistanceMeters)
+                let here: LatLon? = start?.point ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
+                MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
+                          picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
+                                            buffer: BufferDraw(start: start, unreadable: unreadable,
+                                                               startMeters: BufferAnswer.startFor(q.defaultDistanceMeters, limit: limit), limit: limit,
+                                                               locked: BufferAnswer.lockedMeters(lock: q.lockDistance, defaultMeters: q.defaultDistanceMeters, questionMax: q.maxDistanceMeters),
+                                                               fix: { [location] in
+                                                                   guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                                   return f
+                                                               },
+                                                               looseRequirement: { await model.looseRequirement(for: $0) },
+                                                               onDone: { model.shapeDrawn(key, answer: $0.map { BufferAnswer.answer($0) }); drawingKey = nil },
+                                                               onCancel: { drawingKey = nil })))
             }
         }
         // "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway.
@@ -144,6 +169,7 @@ struct FormCaptureScreen: View {
             Text(String(localized: "draft_save_failed_body"))
         }
         // Leaving any other way than Submit or Discard keeps the draft.
+        .task { model.attachWalking(location: location, settings: settings, account: await app.accountScope().map { "\($0.userId)|\($0.portal)" }) }
         .onDisappear { Task { await model.leave() } }
         // Going to the background may end in the app being killed: write what is typed now.
         .onChange(of: scenePhase) { phase in

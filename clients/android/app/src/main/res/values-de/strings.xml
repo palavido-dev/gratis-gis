@@ -333,6 +333,16 @@
     <string name="shape_undo">Rückgängig</string>
     <string name="shape_clear_all">Löschen</string>
     <string name="shape_done">Fertig</string>
+    <string name="shape_walk">Abgehen</string>
+    <string name="shape_walk_stop">Gehen beenden</string>
+    <string name="shape_walking">Gehen: Beim Bewegen wird ein Punkt hinzugefügt. Sie können das Telefon sperren; das Abgehen läuft weiter.</string>
+    <string name="shape_walk_waiting">Warte auf eine bessere GPS-Position (%1$s m oder besser nötig). Es wird nichts aufgezeichnet.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d Position übersprungen, ungenauer als %2$s m.</item>
+        <item quantity="other">%1$d Positionen übersprungen, ungenauer als %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">Keine GPS-Position. Es wird nichts aufgezeichnet.</string>
+    <string name="shape_walk_not_kept">Dieses Telefon konnte das Abgehen bei ausgeschaltetem Bildschirm nicht fortsetzen. Lassen Sie den Bildschirm an, während Sie gehen.</string>
     <string name="shape_crosses">Die Fläche überschneidet sich. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
     <string name="shape_no_area">Die Ecken müssen eine Fläche einschließen. Machen Sie die Ecken bis zur falschen Ecke rückgängig oder löschen Sie alles und zeichnen Sie neu.</string>
     <plurals name="shape_fix_crossing">
@@ -551,4 +561,22 @@
     <string name="signin_end_pending">Die Anmeldung der letzten Person konnte noch nicht beendet werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
     <string name="signin_signed_out_close">Die frühere Anmeldung im Browser wurde beendet. Schließen Sie diese Seite und tippen Sie erneut auf Anmelden.</string>
     <string name="signin_provider_ended">Ihre Anmeldung bei Ihrer Organisation wurde beendet. Melden Sie sich erneut an; Ihre nicht gesendete Arbeit bleibt erhalten.</string>
+    <string name="buffer_hint">Bewegen Sie die Karte, bis das Kreuz auf dem Punkt liegt, und tippen Sie auf Punkt setzen. Wählen Sie dann, wie weit der Bereich reicht.</string>
+    <string name="buffer_set_point">Punkt setzen</string>
+    <string name="buffer_use_location">Meinen Standort verwenden</string>
+    <string name="buffer_no_point">Noch kein Punkt</string>
+    <string name="buffer_about">Etwa %1$s um den Punkt</string>
+    <string name="buffer_distance">Entfernung (%1$s)</string>
+    <string name="buffer_cannot_draw">Ein Puffer darf weder die 180-Grad-Linie überqueren noch einen Pol erreichen. Verschieben Sie den Punkt oder wählen Sie eine kleinere Entfernung.</string>
+    <string name="buffer_words">Etwa %1$s um einen Punkt</string>
+    <string name="buffer_locked">Die Entfernung ist für diese Frage festgelegt.</string>
+    <string name="buffer_unit_m">Meter</string>
+    <string name="buffer_unit_ft">Fuß</string>
+    <string name="buffer_changed_locked">Die Entfernung ist jetzt %1$s, was diese Frage vorgibt.</string>
+    <string name="buffer_at_most">Höchstens %1$s. Die Entfernung wurde darauf gesetzt.</string>
+    <string name="buffer_at_least">Mindestens %1$s. Die Entfernung wurde darauf gesetzt.</string>
+    <string name="buffer_bad_distance">Geben Sie eine Entfernung über 0 ein.</string>
+    <string name="buffer_unreadable">Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern.</string>
+    <string name="buffer_accuracy">Standort auf etwa %1$s genau.</string>
+    <string name="buffer_accuracy_loose">Standort auf etwa %1$s genau, ungenauer als die geforderten %2$s. Verschieben Sie den Punkt, wenn das wichtig ist.</string>
 </resources>

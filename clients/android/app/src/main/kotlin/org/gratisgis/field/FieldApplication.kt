@@ -433,6 +433,8 @@ class FieldApplication : Application() {
         clearSessionCaches()
         // Saved utility network copies are downloaded data of the account too.
         networks.removeAllFor(marker.scope.userId, marker.scope.portal)
+        // Paths and areas drawn or walked for the account are its data too.
+        org.gratisgis.field.ui.formcapture.ShapeDraftFile.removeOwned(File(filesDir, "shape-drafts"), "${marker.scope.userId}@${marker.scope.portal}")
         org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
         org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
         org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
@@ -576,10 +578,15 @@ class FieldApplication : Application() {
     // walking a line); someone else signing in does, and the track is saved under the person who made it.
     // The stop also runs inside the sign-in itself, before the new tokens are stored, so no position of the new person
     // lands in the old track in between.
-    auth.beforeSignIn = { subject -> runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) } }
+    // A walk of a path or area follows the same rule: an expired session lets it go on, someone else signing in ends it.
+    auth.beforeSignIn = { subject ->
+      runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+      runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
+    }
     appScope.launch {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
         runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+        runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
       }
     }
     // Look for work filed under another address each time someone is signed in and the phone is online (so a look that

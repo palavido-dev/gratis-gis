@@ -337,6 +337,16 @@
     <string name="shape_undo">Annuler</string>
     <string name="shape_clear_all">Effacer</string>
     <string name="shape_done">Terminé</string>
+    <string name="shape_walk">Le parcourir</string>
+    <string name="shape_walk_stop">Arrêter la marche</string>
+    <string name="shape_walking">En marche : un point est ajouté pendant que vous avancez. Vous pouvez verrouiller le téléphone ; le parcours continue.</string>
+    <string name="shape_walk_waiting">En attente d\'une meilleure position GPS (%1$s m ou mieux requis). Rien n\'est enregistré.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d position ignorée, moins précise que %2$s m.</item>
+        <item quantity="other">%1$d positions ignorées, moins précises que %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">Pas de position GPS. Rien n\'est enregistré.</string>
+    <string name="shape_walk_not_kept">Ce téléphone n\'a pas pu poursuivre le parcours écran éteint. Gardez l\'écran allumé pendant la marche.</string>
     <string name="shape_crosses">La zone se croise elle-même. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
     <string name="shape_no_area">Les coins doivent délimiter une surface. Annulez jusqu\'au mauvais coin, ou effacez tout et redessinez-la.</string>
     <plurals name="shape_fix_crossing">
@@ -555,4 +565,22 @@
     <string name="signin_end_pending">La connexion de la personne précédente n\'a pas pu être fermée pour le moment. Vérifiez la connexion et réessayez.</string>
     <string name="signin_signed_out_close">La connexion précédente du navigateur a été fermée. Fermez cette page, puis touchez de nouveau Se connecter.</string>
     <string name="signin_provider_ended">Votre connexion avec votre organisation a pris fin. Reconnectez-vous ; votre travail non envoyé est conservé.</string>
+    <string name="buffer_hint">Déplacez la carte jusqu’à ce que la croix soit sur le point, puis touchez Fixer le point. Choisissez ensuite jusqu’où la zone s’étend.</string>
+    <string name="buffer_set_point">Fixer le point</string>
+    <string name="buffer_use_location">Utiliser ma position</string>
+    <string name="buffer_no_point">Pas encore de point</string>
+    <string name="buffer_about">Environ %1$s autour du point</string>
+    <string name="buffer_distance">Distance (%1$s)</string>
+    <string name="buffer_cannot_draw">Une zone tampon ne peut pas franchir la ligne des 180 degrés ni atteindre un pôle. Déplacez le point ou choisissez une distance plus petite.</string>
+    <string name="buffer_words">Environ %1$s autour d’un point</string>
+    <string name="buffer_locked">La distance est fixée pour cette question.</string>
+    <string name="buffer_unit_m">mètres</string>
+    <string name="buffer_unit_ft">pieds</string>
+    <string name="buffer_changed_locked">La distance est maintenant de %1$s, comme le fixe cette question.</string>
+    <string name="buffer_at_most">Au plus %1$s. La distance a été fixée à cette valeur.</string>
+    <string name="buffer_at_least">Au moins %1$s. La distance a été fixée à cette valeur.</string>
+    <string name="buffer_bad_distance">Saisissez une distance supérieure à 0.</string>
+    <string name="buffer_unreadable">La zone enregistrée ne peut pas être affichée ici. Elle est conservée telle quelle si vous enregistrez d’autres modifications.</string>
+    <string name="buffer_accuracy">Position précise à environ %1$s.</string>
+    <string name="buffer_accuracy_loose">Position précise à environ %1$s, moins précise que les %2$s demandés. Déplacez le point si cela compte.</string>
 </resources>

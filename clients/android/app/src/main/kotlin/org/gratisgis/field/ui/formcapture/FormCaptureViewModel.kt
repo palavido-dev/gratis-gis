@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -135,7 +137,26 @@ class FormCaptureViewModel(
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
 
   /** Paths and areas being drawn (see [ShapeDraftStore]). */
-  override val shapeDrafts = ShapeDraftStore()
+  override val shapeDrafts = ShapeDraftStore(viewModelScope) { viewModelScope.launch { persist() } }
+
+  /** Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open. */
+  override val shapeWalker = org.gratisgis.field.feature.capture.ShapeWalker(
+    scope = viewModelScope,
+    location = app.locationSource,
+    keepAlive = walkKeepAlive(getApplication()),
+    requiredAccuracyM = { runCatching { gpsRequiredM(app.engine.await()) }.getOrNull() },
+    policy = { walkPolicy(app) },
+    owner = app.accountScope()?.userId,
+    onStarted = { viewModelScope.launch { persist() } },
+    onPoints = { key, points -> shapeDrafts.hold(key, points) },
+  )
+
+  /** Where this form's drawings are saved, once its draft is known: a walk survives the app being killed. */
+  private fun attachShapeDrafts(id: String) {
+    val account = app.accountScope() ?: return
+    val dir = java.io.File(app.filesDir, "shape-drafts")
+    shapeDrafts.attach(ShapeDraftFile.forScope(dir, "new-$id") { "${account.userId}@${account.portal}" })
+  }
 
   /** The finished path or area: it becomes the answer, and the kept points are let go. */
   override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
@@ -432,6 +453,7 @@ class FormCaptureViewModel(
       _state.update {
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
+      attachShapeDrafts(_state.value.draftId)
       // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
       // the app being killed before then must not lose a line or polygon that took a long walk.
       if (draft == null && geometry != null) runCatching { persist() }
@@ -903,7 +925,7 @@ class FormCaptureViewModel(
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
       // neither is not. Held photos count too: the draft is how they are found again.
-      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
+      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty() && shapeDrafts.keys.value.isEmpty()) {
         app.db.drafts().delete(id)
         return
       }
@@ -1021,6 +1043,8 @@ class FormCaptureViewModel(
       waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
+      shapeWalker.stop()
+      shapeDrafts.discard()
       photoWatch?.cancel()
       blobWatch?.cancel()
       val id = _state.value.draftId
@@ -1159,11 +1183,15 @@ class FormCaptureViewModel(
             submitted = true
             closed = true
             sketchDrafts.clear()
+            // A walk still running would put its points back into the drawings that were just cleared.
+            shapeWalker.stop()
             shapeDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
-            app.db.drafts().delete(featureId)
+            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted. The delete
+            // is not cancelled with the screen: the record is already queued, so a draft left behind would show as unsent work.
+            withContext(NonCancellable) { persistLock.withLock { app.db.drafts().delete(featureId) } }
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
           }
@@ -1211,6 +1239,8 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
+    shapeWalker.stop()
+    shapeDrafts.flush()
     parentAnswer?.complete(null)
     // The answers are written after every change; this only covers a change still in flight when the screen is torn
     // down. Off the main thread: a slow disk must never hold the UI.
@@ -1224,7 +1254,9 @@ class FormCaptureViewModel(
     // What the form already saw is in its answers; only files arriving during the final wait are new.
     if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
     clearHolder(closeRecord = false)
+    TearDownWrites.begin()
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      try {
       if (record == null || opening == null) return@launch
       when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
         // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
@@ -1233,6 +1265,9 @@ class FormCaptureViewModel(
           if (write) runCatching { persist(outcome.arrived) }
           holder.closeRecord(record, opening)
         }
+      }
+      } finally {
+        TearDownWrites.end()
       }
     }
     super.onCleared()
@@ -1283,6 +1318,26 @@ class FormCaptureViewModel(
 
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L
+
+/**
+ * The saves a closed form still has to make (see onCleared). Tests that reset the database wait for them first, so a
+ * draft from the previous test's form is never written into the next test's empty database.
+ */
+object TearDownWrites {
+  private val open = java.util.concurrent.atomic.AtomicInteger()
+  internal fun begin() { open.incrementAndGet() }
+  internal fun end() { open.decrementAndGet() }
+
+  /** True once none is left, or false after [timeoutMs]. */
+  suspend fun settle(timeoutMs: Long = 15_000L): Boolean {
+    val until = System.nanoTime() + timeoutMs * 1_000_000L
+    while (open.get() > 0) {
+      if (System.nanoTime() > until) return false
+      kotlinx.coroutines.delay(25)
+    }
+    return true
+  }
+}
 
 /** How long a leave writes the draft before it says it is still saving. */
 private const val STILL_SAVING_MS = 3_000L

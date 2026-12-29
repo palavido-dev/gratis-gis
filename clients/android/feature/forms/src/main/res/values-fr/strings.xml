@@ -178,4 +178,7 @@
     <string name="voice_not_command">Vous avez dit, pas une commande</string>
     <string name="voice_just_set">à l’instant</string>
     <string name="voice_next_question">Question suivante</string>
+    <string name="form_buffer_none">Aucune zone placée pour le moment</string>
+    <string name="form_buffer_draw">Placer la zone</string>
+    <string name="form_buffer_change">Modifier la zone</string>
 </resources>

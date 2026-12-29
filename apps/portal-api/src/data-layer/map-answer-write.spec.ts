@@ -222,6 +222,22 @@ describe('cachedMapRules', () => {
     expect(() => cleanMapAnswers(limited, { buffer: { ...ok, distanceMeters: 501 } })).toThrow(/at most 500/);
   });
 
+  it('reads a locked distance and refuses any other on a changed answer, never on an unchanged one', () => {
+    const r = mapRulesFor(
+      [{ linkedLayerKey: 'main', questions: [{ id: 'b1', type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 250 }, { id: 'b2', type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 900, maxDistanceMeters: 300 }, { id: 'b3', type: 'area-buffer' }] }],
+      'main',
+    );
+    expect(r.locks?.get('b1')).toBe(250);
+    expect(r.locks?.get('b2')).toBe(300);
+    expect(r.locks?.has('b3')).toBe(false);
+    const at = (distanceMeters: number) => ({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters });
+    const locked = { ...rules, limits: new Map([['buffer', 1000]]), locks: new Map([['buffer', 250]]) };
+    expect(() => cleanMapAnswers(locked, { buffer: at(250) })).not.toThrow();
+    expect(() => cleanMapAnswers(locked, { buffer: at(251) })).toThrow(/fixed at 250/);
+    // A record saved before the author locked it can still be saved with other changes.
+    expect(() => cleanMapAnswers(locked, { buffer: at(900) }, { buffer: at(900) })).not.toThrow();
+  });
+
   it('refuses plain text, a number or a yes/no as a map answer, and clears with null', () => {
     expect(() => cleanMapAnswers(rules, { path: 'a text' })).toThrow(MapAnswerError);
     expect(() => cleanMapAnswers(rules, { buffer: 12 })).toThrow(MapAnswerError);

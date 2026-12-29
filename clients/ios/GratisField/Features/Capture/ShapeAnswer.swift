@@ -32,7 +32,7 @@ enum ShapeAnswer {
     /// The answer for `vertices`, or nil under the minimum (no answer yet). Coordinates are rounded to seven decimals.
     static func answer(_ kind: GeometryKind, _ vertices: [LatLon]) -> JSONValue? {
         guard vertices.count >= minVertices(kind) else { return nil }
-        let rounded = vertices.prefix(maxVertices).map { LatLon(lat: round7($0.lat), lon: round7($0.lon)) }
+        let rounded = vertices.prefix(maxVertices).map { LatLon(lat: round7($0.lat), lon: round7(wrapLon($0.lon))) }
         return Geometries.geoJSON(kind, Array(rounded))
     }
 
@@ -125,4 +125,11 @@ enum ShapeAnswer {
     }
 
     private static func round7(_ v: Double) -> Double { (v * 1e7).rounded() / 1e7 }
+
+    /// A longitude brought into -180...180 (a map panned round the world reports one outside it), as the web does.
+    static func wrapLon(_ lon: Double) -> Double {
+        guard lon.isFinite, lon < -180 || lon > 180 else { return lon }
+        let r = (lon + 180).truncatingRemainder(dividingBy: 360)
+        return (r < 0 ? r + 360 : r) - 180
+    }
 }

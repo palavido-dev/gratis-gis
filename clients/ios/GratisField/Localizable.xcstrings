@@ -3176,6 +3176,636 @@
         }
       }
     },
+    "buffer_about": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$@ around the point"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environ %1$@ autour du point"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %1$@ alrededor del punto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etwa %1$@ um den Punkt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %1$@ ao redor do ponto"
+          }
+        }
+      }
+    },
+    "buffer_accuracy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location accurate to about %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position précise à environ %1$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubicación precisa a unos %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standort auf etwa %1$@ genau."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localização precisa a cerca de %1$@."
+          }
+        }
+      }
+    },
+    "buffer_accuracy_loose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location accurate to about %1$@, looser than the %2$@ asked for. Move the point if that matters."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position précise à environ %1$@, moins précise que les %2$@ demandés. Déplacez le point si cela compte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubicación precisa a unos %1$@, menos precisa que los %2$@ exigidos. Mueva el punto si es importante."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standort auf etwa %1$@ genau, ungenauer als die geforderten %2$@. Verschieben Sie den Punkt, wenn das wichtig ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localização precisa a cerca de %1$@, menos precisa que os %2$@ exigidos. Mova o ponto se isso for importante."
+          }
+        }
+      }
+    },
+    "buffer_at_least": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least %1$@. The distance was set to that."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au moins %1$@. La distance a été fixée à cette valeur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como mínimo %1$@. La distancia se fijó en ese valor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindestens %1$@. Die Entfernung wurde darauf gesetzt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No mínimo %1$@. A distância foi definida para esse valor."
+          }
+        }
+      }
+    },
+    "buffer_at_most": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At most %1$@. The distance was set to that."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au plus %1$@. La distance a été fixée à cette valeur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como máximo %1$@. La distancia se fijó en ese valor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Höchstens %1$@. Die Entfernung wurde darauf gesetzt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No máximo %1$@. A distância foi definida para esse valor."
+          }
+        }
+      }
+    },
+    "buffer_bad_distance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a distance above 0."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez une distance supérieure à 0."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escriba una distancia mayor que 0."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geben Sie eine Entfernung über 0 ein."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informe uma distância maior que 0."
+          }
+        }
+      }
+    },
+    "buffer_cannot_draw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A buffer cannot cross the 180 degree line or reach a pole. Move the point or use a smaller distance."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une zone tampon ne peut pas franchir la ligne des 180 degrés ni atteindre un pôle. Déplacez le point ou choisissez une distance plus petite."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un área de influencia no puede cruzar la línea de 180 grados ni llegar a un polo. Mueva el punto o use una distancia menor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Puffer darf weder die 180-Grad-Linie überqueren noch einen Pol erreichen. Verschieben Sie den Punkt oder wählen Sie eine kleinere Entfernung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um buffer não pode cruzar a linha de 180 graus nem chegar a um polo. Mova o ponto ou use uma distância menor."
+          }
+        }
+      }
+    },
+    "buffer_changed_locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The distance is now %1$@, which this question fixes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La distance est maintenant de %1$@, comme le fixe cette question."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La distancia ahora es %1$@, que es la que fija esta pregunta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Entfernung ist jetzt %1$@, was diese Frage vorgibt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A distância agora é %1$@, que é a definida por esta pergunta."
+          }
+        }
+      }
+    },
+    "buffer_distance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance (%1$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance (%1$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distancia (%1$@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernung (%1$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distância (%1$@)"
+          }
+        }
+      }
+    },
+    "buffer_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the map so the cross is on the point, then tap Set point. Then choose how far the area reaches."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacez la carte jusqu’à ce que la croix soit sur le point, puis touchez Fixer le point. Choisissez ensuite jusqu’où la zone s’étend."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mueva el mapa hasta que la cruz esté sobre el punto y toque Fijar punto. Luego elija hasta dónde llega el área."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bewegen Sie die Karte, bis das Kreuz auf dem Punkt liegt, und tippen Sie auf Punkt setzen. Wählen Sie dann, wie weit der Bereich reicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mova o mapa até a cruz ficar sobre o ponto e toque em Definir ponto. Depois escolha até onde a área chega."
+          }
+        }
+      }
+    },
+    "buffer_locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The distance is fixed for this question."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La distance est fixée pour cette question."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La distancia está fijada para esta pregunta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Entfernung ist für diese Frage festgelegt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A distância está fixa para esta pergunta."
+          }
+        }
+      }
+    },
+    "buffer_no_point": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No point yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore de point"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay punto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch kein Punkt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda sem ponto"
+          }
+        }
+      }
+    },
+    "buffer_set_point": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set point"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixer le point"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar punto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Punkt setzen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definir ponto"
+          }
+        }
+      }
+    },
+    "buffer_unit_ft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "feet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pieds"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pies"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuß"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pés"
+          }
+        }
+      }
+    },
+    "buffer_unit_m": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metres"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mètres"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metros"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meter"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metros"
+          }
+        }
+      }
+    },
+    "buffer_unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved area can't be shown here. It is kept as it is if you save other changes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La zone enregistrée ne peut pas être affichée ici. Elle est conservée telle quelle si vous enregistrez d’autres modifications."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gespeicherte Bereich kann hier nicht angezeigt werden. Er bleibt unverändert, wenn Sie andere Änderungen speichern."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A área salva não pode ser mostrada aqui. Ela é mantida como está se você salvar outras alterações."
+          }
+        }
+      }
+    },
+    "buffer_use_location": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my location"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser ma position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar mi ubicación"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Standort verwenden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar minha localização"
+          }
+        }
+      }
+    },
+    "buffer_words": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$@ around a point"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environ %1$@ autour d’un point"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %1$@ alrededor de un punto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etwa %1$@ um einen Punkt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %1$@ ao redor de um ponto"
+          }
+        }
+      }
+    },
     "camera_delete": {
       "extractionState": "manual",
       "localizations": {
@@ -16310,6 +16940,111 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voltar"
+          }
+        }
+      }
+    },
+    "form_buffer_change": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change the area"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier la zone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar el área"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereich ändern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterar a área"
+          }
+        }
+      }
+    },
+    "form_buffer_draw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place the area"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Placer la zone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colocar el área"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereich setzen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colocar a área"
+          }
+        }
+      }
+    },
+    "form_buffer_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No area placed yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune zone placée pour le moment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no se ha colocado el área"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch kein Bereich gesetzt"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma área colocada ainda"
           }
         }
       }
@@ -37488,6 +38223,311 @@
         }
       }
     },
+    "shape_walk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk it"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le parcourir"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorrerlo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgehen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorrer"
+          }
+        }
+      }
+    },
+    "shape_walk_no_gps": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No GPS position. Nothing is being recorded."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de position GPS. Rien n'est enregistré."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin posición GPS. No se está registrando nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine GPS-Position. Es wird nichts aufgezeichnet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem posição GPS. Nada está sendo gravado."
+          }
+        }
+      }
+    },
+    "shape_walk_not_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone could not keep the walk going with the screen off. Keep the screen on while you walk."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce téléphone n'a pas pu poursuivre le parcours écran éteint. Gardez l'écran allumé pendant la marche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este teléfono no pudo mantener el recorrido con la pantalla apagada. Mantenga la pantalla encendida mientras camina."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Telefon konnte das Abgehen bei ausgeschaltetem Bildschirm nicht fortsetzen. Lassen Sie den Bildschirm an, während Sie gehen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este telefone não conseguiu manter o percurso com a tela apagada. Mantenha a tela ligada enquanto caminha."
+          }
+        }
+      }
+    },
+    "shape_walk_skipped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld position skipped, looser than %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld positions skipped, looser than %2$@ m."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld position ignorée, moins précise que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld positions ignorées, moins précises que %2$@ m."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posición omitida, peor que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posiciones omitidas, peores que %2$@ m."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Position übersprungen, ungenauer als %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Positionen übersprungen, ungenauer als %2$@ m."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posição ignorada, pior que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posições ignoradas, piores que %2$@ m."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "shape_walk_stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop walking"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter la marche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de caminar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehen beenden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de caminhar"
+          }
+        }
+      }
+    },
+    "shape_walk_waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for a better GPS position (%1$@ m or better is needed). Nothing is being recorded."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente d'une meilleure position GPS (%1$@ m ou mieux requis). Rien n'est enregistré."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando una mejor posición GPS (se necesitan %1$@ m o mejor). No se está registrando nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte auf eine bessere GPS-Position (%1$@ m oder besser nötig). Es wird nichts aufgezeichnet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando uma posição GPS melhor (é preciso %1$@ m ou melhor). Nada está sendo gravado."
+          }
+        }
+      }
+    },
+    "shape_walking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walking: a point is added as you move. You can lock the phone; the walk goes on."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En marche : un point est ajouté pendant que vous avancez. Vous pouvez verrouiller le téléphone ; le parcours continue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caminando: se añade un punto a medida que se mueve. Puede bloquear el teléfono; el recorrido continúa."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehen: Beim Bewegen wird ein Punkt hinzugefügt. Sie können das Telefon sperren; das Abgehen läuft weiter."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caminhando: um ponto é adicionado conforme você se move. Você pode bloquear o telefone; o percurso continua."
+          }
+        }
+      }
+    },
     "signin_bad_address": {
       "extractionState": "manual",
       "localizations": {
@@ -38524,31 +39564,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vertices keep dropping while the screen is off. Open the app to pause or finish."
+            "value": "Points keep being added while the screen is off. Open the app to stop or finish."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les sommets continuent d'être ajoutés écran éteint. Ouvrez l'app pour mettre en pause ou terminer."
+            "value": "Les points continuent d'être ajoutés écran éteint. Ouvrez l'app pour arrêter ou terminer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los vértices siguen añadiéndose con la pantalla apagada. Abre la app para pausar o terminar."
+            "value": "Los puntos siguen añadiéndose con la pantalla apagada. Abre la app para detener o terminar."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stützpunkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu pausieren oder zu beenden."
+            "value": "Punkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu beenden oder abzuschließen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os vértices continuam sendo adicionados com a tela apagada. Abra o app para pausar ou concluir."
+            "value": "Os pontos continuam sendo adicionados com a tela apagada. Abra o app para parar ou concluir."
           }
         }
       }
@@ -38559,31 +39599,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Streaming a line"
+            "value": "Recording a path or area"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flux d'une ligne en cours"
+            "value": "Enregistrement d'un tracé ou d'une zone"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transmitiendo una línea"
+            "value": "Grabando una ruta o un área"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Linie wird gestreamt"
+            "value": "Pfad oder Fläche wird aufgezeichnet"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transmitindo uma linha"
+            "value": "Gravando um percurso ou uma área"
           }
         }
       }

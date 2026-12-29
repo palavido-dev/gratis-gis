@@ -321,12 +321,23 @@ class FormSessionTest {
   private val shapeSchema = Json.parseToJsonElement(
     """{"title":"T","questions":[
       {"id":"area","type":"geoshape","label":"Area","required":true},
-      {"id":"walk","type":"geotrace","label":"Walk"}
+      {"id":"walk","type":"geotrace","label":"Walk"},
+      {"id":"zone","type":"area-buffer","label":"Zone"}
     ]}""",
   ).jsonObject
   private fun polygon(vararg corners: Pair<Int, Int>) = Json.parseToJsonElement(
     """{"type":"Polygon","coordinates":[[""" + (corners.toList() + corners.first()).joinToString(",") { "[${it.first},${it.second}]" } + "]]}",
   )
+
+  @Test
+  fun anAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() = runTest {
+    val s = FormSession(shapeSchema, FakeEngine())
+    fun zone(meters: Int) = Json.parseToJsonElement("""{"input":{"type":"Point","coordinates":[1,2]},"distanceMeters":$meters}""")
+    val issues = listOf(ValidationIssue("zone", "The buffer distance can be at most 500 meters."))
+    s.stored = JsonObject(mapOf("zone" to zone(900)))
+    assertEquals(emptyList<ValidationIssue>(), s.withoutUnchangedShapes(issues, JsonObject(mapOf("zone" to zone(900)))))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(mapOf("zone" to zone(800)))))
+  }
 
   @Test
   fun aPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() = runTest {

@@ -487,6 +487,10 @@ object MapSketch {
     return collection(shape + vertices.mapIndexed { i, v -> point(v, selected = i == selected) })
   }
 
+  /** A buffer being placed: the circle's outline [ring] filled lightly, and one dot on its [center]. */
+  fun circle(center: LatLon, ring: List<LatLon>): String =
+    collection(listOfNotNull(if (ring.size >= 3) polygonFeature(ring) else null) + point(center))
+
   private fun collection(features: List<kotlinx.serialization.json.JsonElement>): String =
     buildJsonObject {
       put("type", "FeatureCollection")

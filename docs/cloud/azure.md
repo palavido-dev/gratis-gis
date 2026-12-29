@@ -644,8 +644,9 @@ pulled, not built, expect 30 to 35 minutes plus the database restore.
    them) and asks before removing them (`--yes` answers for you). It touches
    only this template's three assignments, and only after Entra says the
    identity no longer exists; if it cannot check, or the VM lookup fails, it
-   removes nothing. If the backup policy fails once
-   with a vague internal error, run the deploy again.
+   removes nothing. If the deploy fails with
+   `CloudInternalError` on the Recovery Services backup policy, run the same
+   deploy again. It is safe to repeat and usually clears on the second run.
 2. Install Docker and clone the repository at the same release, as in
    [restore-runbook.md](restore-runbook.md), part C. The secrets service
    writes `infra/.env.prod` and `infra/.env.pitr` from Key Vault by itself. It is not
@@ -792,6 +793,16 @@ A deallocated VM stops compute billing only. Disks, the public IP, VM
 backups, Key Vault and the storage account keep billing. For a test,
 set `autoShutdownTimeUtc` and a budget (`budgetContactEmails`,
 `budgetAmount`), and use `infra/azure/gg-azure.sh stop` and `start`.
+
+**A budget keeps its start date.** Azure refuses to change the start date of a
+budget that exists ("Start date of budgets cannot be updated"), and
+`budgetStartDate` defaults to the current month. So once a budget exists, a
+deploy in a later month fails unless the date is the one the budget has.
+`gg-azure.sh` reads the existing `<namePrefix>-monthly` budget and passes its
+date for you (it stops if your parameters file sets a different one, and only
+warns if you are not allowed to read budgets). If you run `az deployment group
+create` yourself, set `budgetStartDate` to the date the budget already has,
+without a time (Azure may show `2026-11-01T00:00:00Z`; use `2026-11-01`).
 
 **What it costs to leave a managed database server stopped.** Azure starts a
 stopped Flexible Server again by itself after 7 days, and it then bills like

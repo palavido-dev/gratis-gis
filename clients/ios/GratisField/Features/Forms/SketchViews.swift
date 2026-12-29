@@ -157,6 +157,7 @@ struct SketchQuestionView: View {
         } message: {
             Text("form_sketch_clear_body")
         }
+        .resignKeyboard(whenTrue: drawing)
         .fullScreenCover(isPresented: $drawing) {
             SketchDrawingView(question: question, path: path, aspect: aspect, answer: answer,
                               otherChars: max(0, recordChars - (answer?.count ?? 0)),
