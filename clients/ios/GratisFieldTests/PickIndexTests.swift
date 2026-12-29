@@ -80,6 +80,20 @@ final class PickIndexTests: XCTestCase {
         }
     }
 
+    func testSavingTheSameRowTwiceWithInsertOrReplaceMovesTheCountBothTimes() async throws {
+        let db = try FieldDatabase()
+        try await db.queue.write { d in
+            try d.execute(sql: "INSERT OR REPLACE INTO feature (collectionId, dataLayerId, layerKey, globalId, featureJson, cachedAt) VALUES ('c1', 'dl1', 'points', 'f1', '{}', 'now')")
+        }
+        let first = await db.featureWrites(collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        try await db.queue.write { d in
+            try d.execute(sql: "INSERT OR REPLACE INTO feature (collectionId, dataLayerId, layerKey, globalId, featureJson, cachedAt) VALUES ('c1', 'dl1', 'points', 'f1', '{\"a\":1}', 'now')")
+        }
+        let second = await db.featureWrites(collectionId: "c1", dataLayerId: "dl1", layerKey: "points")
+        XCTAssertGreaterThan(first, 0)
+        XCTAssertGreaterThan(second, first, "a row saved again with insert-or-replace must still move the count")
+    }
+
     func testAWriteToAnotherLayerReusesTheIndex() async throws {
         let db = try FieldDatabase()
         try await db.insertFeatures(rows("points", 0..<5))

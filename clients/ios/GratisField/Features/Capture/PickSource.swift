@@ -32,19 +32,26 @@ struct PickSource {
     func search(itemId: String, layerKey wanted: String?, query: String, near: LatLon?, online: Bool) async -> Search {
         let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
         let layer = (wanted ?? "").isEmpty ? layers.first : layers.first { $0.layerKey == wanted }
+        var local: Search?
         if let layer {
             let order = PickAnswer.fieldNames(json: layer.fieldsJson)
             let index = await PickIndexCache.shared.index(db: db, account: account, collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, order: order)
-            if index.count > 0 { return .found(layerKey: layer.layerKey, items: index.query(query, near: near), kept: true) }
+            if index.count > 0 {
+                let items = index.query(query, near: near)
+                local = .found(layerKey: layer.layerKey, items: items, kept: true)
+                // A kept layer can be clipped to the downloaded area, so a feature outside it is not here: with nothing found on
+                // the phone and a signal, the portal is asked too (with the person's own access).
+                if !items.isEmpty || !online { return .found(layerKey: layer.layerKey, items: items, kept: true) }
+            }
         }
-        guard online, let live else { return .notAvailable }
+        guard online, let live else { return local ?? .notAvailable }
         // A first list (no search typed) asks for the features around the person, so it can be nearest first; if there are
         // none there, the layer's first page is used instead.
         let around = query.trimmingCharacters(in: .whitespaces).isEmpty ? near.map(Self.aroundBox) : nil
         var found: LiveAnswer?
         if let around, let a = await live(itemId, wanted, query, around), !Self.parseOnline(a.body, order: a.order).isEmpty { found = a }
         if found == nil { found = await live(itemId, wanted, query, nil) }
-        guard let answer = found else { return .notAvailable }
+        guard let answer = found else { return local ?? .notAvailable }
         return .found(layerKey: answer.layerKey, items: PickAnswer.rank(Self.parseOnline(answer.body, order: answer.order), query: "", near: near), kept: false)
     }
 
@@ -79,7 +86,7 @@ struct PickSource {
     static func localCandidate(_ id: String, _ featureText: String, _ order: [String]) -> PickAnswer.Candidate? {
         guard let feature = JSONValue.parse(featureText), case .object = feature else { return nil }
         let props = feature["properties"]
-        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: haystack(props))
+        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: haystack(props, order))
     }
 
     /// What the portal answered: a search's `results` (with places) or a page's `features` (without).
@@ -91,21 +98,30 @@ struct PickSource {
                 guard let id = row["id"]?.stringValue else { continue }
                 var at: LatLon?
                 if case .array(let p)? = row["point"], p.count >= 2, case .number(let lon) = p[0], case .number(let lat) = p[1] { at = LatLon(lat: lat, lon: lon) }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"], order: order) ?? "", at: at, haystack: haystack(row["properties"])))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"], order: order) ?? "", at: at, haystack: haystack(row["properties"], order)))
             }
         }
         if case .array(let features)? = root["features"] {
             for row in features {
                 let props = row["properties"]
                 guard let id = row["id"]?.stringValue ?? props?["_global_id"]?.stringValue else { continue }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: haystack(props)))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: haystack(props, order)))
             }
         }
         return out
     }
 
-    private static func haystack(_ props: JSONValue?) -> String {
+    /// The text a search looks through: the feature's text and number values (not yes/no, not system keys), in the layer's field
+    /// order and then by name, the same on both phones. A whole number has no decimals.
+    private static func haystack(_ props: JSONValue?, _ order: [String]) -> String {
         guard case .object(let o)? = props else { return "" }
-        return o.filter { !$0.key.hasPrefix("_") }.values.compactMap { $0.stringValue }.joined(separator: " ")
+        let keys = order.filter { o[$0] != nil } + o.keys.filter { !order.contains($0) }.sorted()
+        return keys.filter { !$0.hasPrefix("_") }.compactMap { k -> String? in
+            switch o[k] {
+            case .string(let t)?: return t
+            case .number(let d)?: return d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(d)
+            default: return nil
+            }
+        }.joined(separator: " ")
     }
 }

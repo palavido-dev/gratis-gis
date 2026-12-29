@@ -38,9 +38,13 @@ object FeatureWrites {
   /** The number of writes to this layer so far (it only goes up). Blocking: call it off the main thread. */
   fun of(db: FieldDatabase, collectionId: String, dataLayerId: String, layerKey: String): Long {
     val helper = db.openHelper
-    synchronized(ready) {
-      if (ready.add(db)) install(helper.writableDatabase)
+    // Marked ready only once it is set up: a set-up that failed (a full disk, a read-only database) is tried again next time,
+    // and meanwhile the answer is a number that is never the same twice, so whatever is built from the rows is rebuilt.
+    val installed = synchronized(ready) {
+      if (db in ready) true
+      else runCatching { install(helper.writableDatabase) }.isSuccess.also { if (it) ready.add(db) }
     }
+    if (!installed) return -System.nanoTime()
     helper.readableDatabase.query(
       "SELECT n FROM feature_writes WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
       arrayOf(collectionId, dataLayerId, layerKey),
