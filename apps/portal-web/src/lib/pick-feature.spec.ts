@@ -52,11 +52,15 @@ describe('pickLayerPath', () => {
     expect(pickLayerPath(item, 'sites')).toBe(`/api/portal/items/${item}/layers/sites`);
     expect(pickLayerPath(item, 'layer_0-b')).toBe(`/api/portal/items/${item}/layers/layer_0-b`);
   });
+  it('keeps a layer key with a space or a dot, encoded', () => {
+    expect(pickLayerPath(item, 'Water mains')).toBe(`/api/portal/items/${item}/layers/Water%20mains`);
+    expect(pickLayerPath(item, 'parcels.2024')).toBe(`/api/portal/items/${item}/layers/parcels.2024`);
+    expect(pickLayerPath(item, 'a/b')).toBe(`/api/portal/items/${item}/layers/a%2Fb`);
+  });
   it('refuses anything that could move the request around the portal', () => {
     expect(pickLayerPath('..', 'sites')).toBeNull();
     expect(pickLayerPath(item, '..')).toBeNull();
-    expect(pickLayerPath(item, '../../admin')).toBeNull();
-    expect(pickLayerPath(item, 'a/b')).toBeNull();
+    expect(pickLayerPath(item, '.')).toBeNull();
     expect(pickLayerPath(item, '')).toBeNull();
     expect(pickLayerPath('', 'sites')).toBeNull();
     expect(pickLayerPath(`${item}/x`, 'sites')).toBeNull();

@@ -84,7 +84,6 @@ export function sourceLayerOf(item: unknown, wantedKey: string | undefined): Sou
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LAYER_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** A feature's stable global id, the form the portal gives it. */
 export const isFeatureId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
@@ -96,6 +95,8 @@ export const isFeatureId = (v: unknown): v is string => typeof v === 'string' &&
  */
 export function pickLayerPath(itemId: unknown, layerKey: unknown): string | null {
   if (typeof itemId !== 'string' || !UUID_RE.test(itemId)) return null;
-  if (typeof layerKey !== 'string' || !LAYER_KEY_RE.test(layerKey)) return null;
-  return `/api/portal/items/${itemId}/layers/${layerKey}`;
+  // A layer key can be any text its source gave it (a space or a dot is fine), so only the keys that name no layer, or
+  // that point at a directory, are refused; encoding takes care of a slash.
+  if (typeof layerKey !== 'string' || layerKey === '' || layerKey === '.' || layerKey === '..') return null;
+  return `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerKey)}`;
 }
