@@ -51,8 +51,9 @@ export interface EditorDependencyNode {
 export async function loadEditorDependencyChain(
   editorId: string,
   /**
-   * `mapOnly` is for a data collection: its map and the map's basemap are what a phone or the web app must read to
-   * open it at all. The data layers are left out on purpose: what a collector may see or change in them is set by the
+   * `mapOnly` is for a data collection: its map, the map's basemap and the forms it collects with are what a phone or
+   * the web app must read to open it and to collect. Reading a form is a plain item read, so a private form is refused
+   * to a collector. The data layers are left out on purpose: what a collector may see or change in them is set by the
    * collection's own collector settings, and view access on a layer would widen it.
    */
   opts: { mapOnly?: boolean } = {},
@@ -66,6 +67,8 @@ export async function loadEditorDependencyChain(
     data?: {
       mapId?: string;
       targets?: Array<{ dataLayerId?: string }>;
+      layerForms?: Record<string, { formItemId?: string | null } | null>;
+      formBindings?: Record<string, { formItemId?: string | null } | null>;
     } | null;
   };
   const editorData = editor.data ?? {};
@@ -81,6 +84,16 @@ export async function loadEditorDependencyChain(
   for (const t of opts.mapOnly ? [] : (editorData.targets ?? [])) {
     if (typeof t?.dataLayerId === 'string') {
       direct.push({ id: t.dataLayerId, rationale: 'Editing target' });
+    }
+  }
+
+  if (opts.mapOnly) {
+    for (const bound of [editorData.layerForms, editorData.formBindings]) {
+      for (const v of Object.values(bound ?? {})) {
+        if (typeof v?.formItemId === 'string') {
+          direct.push({ id: v.formItemId, rationale: 'Form used to collect' });
+        }
+      }
     }
   }
 
