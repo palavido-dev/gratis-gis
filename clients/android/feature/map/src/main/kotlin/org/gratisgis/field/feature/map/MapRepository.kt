@@ -517,8 +517,8 @@ class MapRepository(
   suspend fun pickRowOnline(dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
     val client = portal() ?: return@withContext null
     withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
-      runCatching {
-        val body = client.getFeaturesByEntityChecked(dataLayerId, layerKey, featureId)
+      runCatching<Pair<String, List<String>>?> {
+        val body = client.getFeaturesByEntityChecked(dataLayerId, layerKey, featureId) ?: return@runCatching null
         body to (onlineSublayer(client, dataLayerId, layerKey)?.second ?: emptyList())
       }.getOrNull()
     }
