@@ -23,4 +23,25 @@ public class CatalogHintsTests
         Assert.Equal("Untitled, Map", CatalogHints.RowName("  ", "Map"));
         Assert.Equal("Parks", CatalogHints.RowName("Parks", null));
     }
+
+    [Theory]
+    [InlineData("The remote server returned an error: (401) Unauthorized.")]
+    [InlineData("HTTP 401")]
+    [InlineData("Invalid token.")]
+    public void A_refused_sign_in_becomes_one_plain_sentence_that_says_what_to_do(string raw)
+    {
+        var text = CatalogHints.ExplainAddFailure(raw, "matt-operator");
+        Assert.NotNull(text);
+        Assert.Contains("matt-operator", text);
+        Assert.Contains("personal API key", text);
+        Assert.DoesNotContain("401", text);
+    }
+
+    [Fact]
+    public void Other_failures_are_left_alone()
+    {
+        Assert.Null(CatalogHints.ExplainAddFailure("The map is not open", "x"));
+        Assert.Null(CatalogHints.ExplainAddFailure("", "x"));
+        Assert.Null(CatalogHints.ExplainAddFailure(null, "x"));
+    }
 }

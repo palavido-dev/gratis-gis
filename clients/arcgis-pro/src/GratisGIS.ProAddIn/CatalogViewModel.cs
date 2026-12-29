@@ -37,7 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
-        ClearSearchCommand = new RelayCommand(async () => { Query = ""; OnlyMine = false; await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
+        ClearSearchCommand = new RelayCommand(async () => { Query = ""; _onlyMine = false; NotifyPropertyChanged(nameof(OnlyMine)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
     }
 
@@ -63,8 +63,17 @@ internal sealed class CatalogViewModel : DockPane
         NotifyPropertyChanged(nameof(EmptyTitle)); NotifyPropertyChanged(nameof(CountText));
     }
     private ItemRow? _selected; public ItemRow? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
-    private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set => SetProperty(ref _onlyMine, value); }
-    private bool _maps; public bool IncludeMaps { get => _maps; set => SetProperty(ref _maps, value); }
+    // A real click, the space bar and a screen reader all end here, so the list follows the two tick boxes without pressing Search.
+    private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set { if (SetProperty(ref _onlyMine, value)) SearchAgain(); } }
+    private bool _maps; public bool IncludeMaps { get => _maps; set { if (SetProperty(ref _maps, value)) SearchAgain(); } }
+    private bool _searchAgain;
+    private void SearchAgain()
+    {
+        if (!IsSignedIn || !_searched) return;
+        // Busy: the running search would show the old choice, so ask for one more when it ends.
+        if (Busy) { _searchAgain = true; return; }
+        _ = RunAsync(_ => SearchAsync(null));
+    }
 
     public bool IsSignedIn => Session.IsSignedIn;
     public bool IsSignedOut => !Session.IsSignedIn;
@@ -99,8 +108,8 @@ internal sealed class CatalogViewModel : DockPane
         try { await work(_cts.Token); }
         catch (OperationCanceledException) { Status = "Cancelled."; }
         catch (PortalException ex) { ErrorText = ex.Message; Status = ""; if (ex.ClientNotAllowed) KeyOptionOpen = true; }
-        catch (Exception ex) { ErrorText = "Something went wrong: " + ex.Message; Status = ""; }
-        finally { Busy = false; _searching = false; Recount(); }
+        catch (Exception ex) { ErrorText = CatalogHints.ExplainAddFailure(ex.Message, Session.Username) ?? "Something went wrong: " + ex.Message; Status = ""; }
+        finally { Busy = false; _searching = false; Recount(); if (_searchAgain) { _searchAgain = false; SearchAgain(); } }
     }
 
     private async Task ResumeAsync()

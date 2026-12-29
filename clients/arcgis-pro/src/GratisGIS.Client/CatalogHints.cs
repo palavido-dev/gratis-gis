@@ -17,4 +17,20 @@ public static class CatalogHints
         var t = string.IsNullOrWhiteSpace(title) ? "Untitled" : title.Trim();
         return string.IsNullOrWhiteSpace(typeName) ? t : $"{t}, {typeName.Trim()}";
     }
+
+    /// <summary>
+    /// What to tell the person when Pro could not read a layer it was given. Pro's own sign-in box appears for a layer shared with only the person, and when
+    /// it is cancelled or refused Pro answers with a raw 401. That is shown as one plain sentence that says what to do. Anything else is left as it is.
+    /// </summary>
+    public static string? ExplainAddFailure(string? message, string? username)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return null;
+        var m = message;
+        var denied = m.Contains("401", StringComparison.Ordinal) || m.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
+            || m.Contains("Invalid token", StringComparison.OrdinalIgnoreCase) || m.Contains("token required", StringComparison.OrdinalIgnoreCase);
+        if (!denied) return null;
+        var who = string.IsNullOrWhiteSpace(username) ? "your user name" : $"your user name ({username.Trim()})";
+        return $"Pro could not sign in to this layer. It is not shared with everyone, so Pro asks for {who} and a personal API key as the password. "
+             + "Try again and fill in that box, or ask the owner to share the layer with your organization.";
+    }
 }
