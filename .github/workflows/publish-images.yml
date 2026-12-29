@@ -64,7 +64,8 @@ permissions:
 # one, because edge only ever follows the tip of main, so building
 # every old commit in turn only keeps the runners busy. The tip's own
 # run is never replaced by an older one. The cost: a main commit that
-# was replaced before it published gets no :sha-<12> image.
+# was replaced before it published gets no :sha-<12> image. A manual run
+# on a release/* branch is refused by the gate and not supported here.
 # The two kinds still must not push side by side (on v1.3.0 GitHub then
 # never created script-runner), so the gate makes the newer run wait
 # for the older one (infra/publish-gate.sh).
