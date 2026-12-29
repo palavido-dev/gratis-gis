@@ -63,6 +63,10 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
     private var gate: WebSignInGate?
 
     func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+        try await authenticate(url: url, callbackScheme: callbackScheme, ephemeral: false)
+    }
+
+    func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL {
         // A sheet still open from an earlier call is closed and its caller told, so nobody waits for ever.
         gate?.finish(.failure(SignInError.cancelled))
         session?.cancel()
@@ -79,7 +83,7 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
                     }
                 }
                 s.presentationContextProvider = self
-                s.prefersEphemeralWebBrowserSession = false
+                s.prefersEphemeralWebBrowserSession = ephemeral
                 session = s
                 if !s.start() {
                     session = nil
