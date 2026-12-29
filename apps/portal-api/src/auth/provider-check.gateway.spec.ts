@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createServer } from 'node:http';
+
 import type { AddressInfo } from 'node:net';
 import { classifyRefresh } from './provider-check.js';
+import { _setSafeFetchTransportForTests, pinnedRequest } from '../common/net-guards.js';
 import { HttpProviderCheckGateway } from './provider-check.gateway.js';
+
+jest.mock('node:dns/promises', () => ({
+  lookup: jest.fn(async () => ({ address: '203.0.113.10', family: 4 })),
+}));
 
 describe('HttpProviderCheckGateway.refresh', () => {
   it('refuses a token address on a private network unless the operator named the host', async () => {
@@ -30,6 +36,9 @@ describe('HttpProviderCheckGateway.refresh', () => {
 });
 
 describe('HttpProviderCheckGateway.refresh over a real connection', () => {
+  // The suite's default fake dial hands the body to a plain fetch, which hides how the real connection treats it.
+  // The suite's fake dial is replaced by the real one (node:http), pointed at the local server.
+  const dial = (port: number) => _setSafeFetchTransportForTests((url, init) => pinnedRequest(url, init, '127.0.0.1'));
   afterEach(() => {
     delete process.env.OIDC_ALLOWED_HOSTS;
   });
@@ -47,11 +56,11 @@ describe('HttpProviderCheckGateway.refresh over a real connection', () => {
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     try {
-      process.env.OIDC_ALLOWED_HOSTS = '127.0.0.1';
       const port = (server.address() as AddressInfo).port;
+      dial(port);
       const gw = new HttpProviderCheckGateway();
       const res = await gw.refresh(
-        { clientId: 'app', tokenUrl: `http://127.0.0.1:${port}/token`, scope: 'openid offline_access' },
+        { clientId: 'app', tokenUrl: `http://login.example.test:${port}/token`, scope: 'openid offline_access' },
         'the-secret',
         'the-refresh-token',
       );
@@ -73,6 +82,9 @@ describe('HttpProviderCheckGateway.refresh over a real connection', () => {
 });
 
 describe('HttpProviderCheckGateway.refresh reads an Entra-style error answer', () => {
+  // The suite's default fake dial hands the body to a plain fetch, which hides how the real connection treats it.
+  // The suite's fake dial is replaced by the real one (node:http), pointed at the local server.
+  const dial = (port: number) => _setSafeFetchTransportForTests((url, init) => pinnedRequest(url, init, '127.0.0.1'));
   afterEach(() => {
     delete process.env.OIDC_ALLOWED_HOSTS;
   });
@@ -98,11 +110,11 @@ describe('HttpProviderCheckGateway.refresh reads an Entra-style error answer', (
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     try {
-      process.env.OIDC_ALLOWED_HOSTS = '127.0.0.1';
       const port = (server.address() as AddressInfo).port;
+      dial(port);
       const gw = new HttpProviderCheckGateway();
       const res = await gw.refresh(
-        { clientId: 'app', tokenUrl: `http://127.0.0.1:${port}/token`, scope: 'openid email profile offline_access' },
+        { clientId: 'app', tokenUrl: `http://login.example.test:${port}/token`, scope: 'openid email profile offline_access' },
         's',
         'r',
       );

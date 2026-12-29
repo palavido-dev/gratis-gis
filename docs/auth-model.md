@@ -228,9 +228,11 @@ at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
 cannot turn it on. It is built for Microsoft Entra, so only Entra is
-supported. A first real Entra test (Dec 29, 2026) failed: the provider's answer
-was not understood and the cutoff did not happen. Until that is fixed and the
-test passes, do not rely on it.
+supported. The first real Entra test (Dec 29, 2026) failed: in 2.7.0 and 2.7.1 the
+check's request to the provider went out with an empty body, so the provider
+never saw the token and the cutoff never happened. That is fixed; run the real
+test again (disable a user, revoke sessions, expire the client secret) before
+relying on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
