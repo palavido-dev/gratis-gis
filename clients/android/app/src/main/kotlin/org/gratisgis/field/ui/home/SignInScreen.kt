@@ -227,8 +227,12 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
             title = { Text(stringResource(R.string.signin_confirm_title)) },
             text = {
               Text(
-                stringResource(R.string.signin_confirm_body, c.portalHost, c.issuerHost) +
-                  (c.apiHost?.let { "\n\n" + stringResource(R.string.signin_confirm_api, it) } ?: ""),
+                if (c.fromLink) {
+                  stringResource(R.string.signin_confirm_new_portal, c.portalHost)
+                } else {
+                  stringResource(R.string.signin_confirm_body, c.portalHost, c.issuerHost) +
+                    (c.apiHost?.let { "\n\n" + stringResource(R.string.signin_confirm_api, it) } ?: "")
+                },
               )
             },
             confirmButton = {

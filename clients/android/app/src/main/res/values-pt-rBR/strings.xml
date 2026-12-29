@@ -4,6 +4,7 @@
     <string name="signin_confirm_title">Entrar neste portal?</string>
     <string name="signin_confirm_body">Você vai entrar em %1$s. O login é feito por %2$s. Continue só se você conhece os dois endereços.</string>
     <string name="signin_confirm_api">Seus registros são enviados para %1$s.</string>
+    <string name="signin_confirm_new_portal">Este endereço veio de um link ou de um código QR, e este telefone nunca entrou nele antes. Continue só se você conhece e confia em %1$s.</string>
     <string name="signin_https_only">O login precisa de um endereço seguro (https).</string>
     <string name="signin_bad_address">Isso não parece um endereço de portal. Tente algo como portal.example.org.</string>
     <string name="signin_host_unknown">Não encontramos esse portal. Verifique se o endereço tem erros de digitação.</string>
@@ -482,6 +483,8 @@
     <string name="managed_voice_description">Limita a captura por voz neste telefone. Só pode ser mais restrita que a configuração do portal, nunca mais livre.</string>
     <string name="managed_track_logs_title">Permitir registro de trilhas</string>
     <string name="managed_track_logs_description">Quando desativado, novos registros de trilha são interrompidos. As trilhas já gravadas são mantidas até serem enviadas. Só pode ser mais restrito que a configuração do portal.</string>
+    <string name="managed_gallery_title">Permitir cópias na galeria</string>
+    <string name="managed_gallery_description">Quando desativado, as fotos não são copiadas para a galeria do telefone e a opção correspondente fica oculta. As cópias que já estão na galeria permanecem.</string>
     <string name="collection_tile_to_send">A enviar</string>
     <string name="collection_tile_on_phone">Neste telefone</string>
     <string name="collection_tile_not_on_phone">Não baixada</string>
@@ -525,4 +528,7 @@
     <string name="address_move_body">%1$d itens não enviados foram feitos em %2$s. Este endereço, %3$s, conhece as mesmas coleções e permite as mesmas ações. Envie-os aqui somente se for o mesmo portal.</string>
     <string name="address_move_send">Enviar aqui</string>
     <string name="address_move_keep">Deixar lá</string>
+    <string name="signin_end_pending">Ainda não foi possível encerrar o login da pessoa anterior. Verifique a conexão e tente novamente.</string>
+    <string name="signin_signed_out_close">O login anterior do navegador foi encerrado. Feche essa página e toque em Entrar novamente.</string>
+    <string name="signin_provider_ended">Seu login com sua organização terminou. Entre novamente; seu trabalho não enviado foi mantido.</string>
 </resources>

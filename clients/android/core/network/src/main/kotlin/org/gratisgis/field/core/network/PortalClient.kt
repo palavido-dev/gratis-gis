@@ -117,7 +117,8 @@ class PortalClient(
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
           val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
           if (apiAnswer) {
-            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+            val sent = response.call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content, sent)
           }
           throw PortalError.forStatus(
             status = response.status.value,

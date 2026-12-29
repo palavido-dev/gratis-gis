@@ -7,6 +7,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import kotlinx.serialization.json.Json
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseUrlEncodedParameters
@@ -33,6 +34,13 @@ class AuthSessionTest {
   private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
 
   /** An unsigned JWT with the claims the app reads. */
+  /**
+   * [AuthSession.prepareSignIn] on real time. It limits the ask with withTimeout, and under runTest that limit counts virtual time,
+   * which jumps ahead while the mock engine answers on its own thread, so the ask would be cut off at once.
+   */
+  private suspend fun AuthSession.prepare(): Boolean =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { prepareSignIn() }
+
   private fun jwt(sub: String = "u1", iss: String = issuer, expSec: Long = 9_999_999_999): String {
     val enc = Base64.getUrlEncoder().withoutPadding()
     val header = enc.encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
@@ -106,6 +114,13 @@ class AuthSessionTest {
     assertNull(store.loadPending())
     assertEquals(set, store.load())
     assertEquals(set.accessToken, session.accessToken())
+    // A first sign-in asks for no new password; one after a sign-out does, once.
+    assertNull(p["prompt"])
+    session.signOut(endAtServer = false)
+    val again = session.beginSignIn(config)
+    assertEquals("login", again.parameters["prompt"])
+    session.completeSignIn(Url("gratisgis://auth-callback?state=${store.loadPending()!!.state}&code=abc"))
+    assertNull(session.beginSignIn(config).parameters["prompt"])
   }
 
   @Test
@@ -335,7 +350,7 @@ class AuthSessionTest {
         req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
         else -> {
           // The person signs out while the refresh request is on the wire.
-          session.signOut()
+          session.signOut(endAtServer = false)
           respond(tokenJson(jwt(sub = "old"), refresh = "r2"), HttpStatusCode.OK, jsonHeaders)
         }
       }
@@ -356,7 +371,7 @@ class AuthSessionTest {
         req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
         req.form()["grant_type"] == "refresh_token" -> {
           // Someone else signs in while the old refresh is in flight, then the old one is refused.
-          session.signOut()
+          session.signOut(endAtServer = false)
           val url = session.beginSignIn(session.discover(issuer))
           val state = url.parameters["state"]!!
           session.completeSignIn(Url("gratisgis://auth-callback?code=c&state=$state"))
@@ -396,5 +411,194 @@ class AuthSessionTest {
     val session = AuthSession(store, engine = engine, clock = { 5_000_000L })
     assertNull(session.refreshAccessToken())
     assertTrue(session.isSignedIn)
+  }
+
+  @Test
+  fun signOutAsksTheSignInServerToRevokeTheRefreshToken() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var revoked: Map<String, String>? = null
+    val withRevocation = discovery.replace(
+      "\"jwks_uri\"",
+      "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+    )
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/revoke") -> {
+          revoked = req.form()
+          respond("", HttpStatusCode.OK)
+        }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    assertFalse(session.isSignedIn)
+    assertNull(store.load())
+    // The request runs on the engine's own threads, so wait for it.
+    session.endSessionJob?.join()
+    assertEquals("r1", revoked?.get("token"))
+    assertEquals("refresh_token", revoked?.get("token_type_hint"))
+    assertEquals(AuthSession.CLIENT_ID, revoked?.get("client_id"))
+  }
+
+  @Test
+  fun anEndThatDidNotGetThroughIsTriedAgainBeforeTheNextSignInPage() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var reachable = false
+    var revoked: Map<String, String>? = null
+    val withRevocation = discovery.replace(
+      "\"jwks_uri\"",
+      "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+    )
+    val engine = MockEngine { req ->
+      if (!reachable) throw java.io.IOException("offline")
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/revoke") -> { revoked = req.form(); respond("", HttpStatusCode.OK) }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    session.endSessionJob?.join()
+    // The request never got through, so the token is kept for the retry.
+    assertEquals("r1", store.loadUnfinishedEnd()?.refreshToken)
+
+    reachable = true
+    assertTrue(session.prepare())
+    assertEquals("r1", revoked?.get("token"))
+    assertNull("forgotten once the server has taken it", store.loadUnfinishedEnd())
+  }
+
+  @Test
+  fun aRetryThatFailsKeepsTheEndAndSendsTheBrowserThroughTheSignOutPage() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    val engine = MockEngine { throw java.io.IOException("offline") }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    session.signOut()
+    session.endSessionJob?.join()
+    assertFalse("the earlier session is still not ended, every time", session.prepare())
+    assertFalse(session.prepare())
+    assertEquals("the token is still kept for later", "r1", store.loadUnfinishedEnd()?.refreshToken)
+    // The path taken then: the server's sign-out page first, asking to come back to the app.
+    val config = Json { ignoreUnknownKeys = true }.decodeFromString(OidcConfig.serializer(), discovery)
+    val page = session.browserSignOutUrl(config)!!
+    assertEquals("$issuer/protocol/openid-connect/logout", page.toString().substringBefore('?'))
+    assertEquals(AuthSession.CLIENT_ID, page.parameters["client_id"])
+    assertEquals(AuthSession.REDIRECT_URI, page.parameters["post_logout_redirect_uri"])
+    // For a server that does not allow the return address, the plain page: no return address at all.
+    val plain = session.browserSignOutUrl(config, withReturn = false)!!
+    assertEquals(AuthSession.CLIENT_ID, plain.parameters["client_id"])
+    assertNull(plain.parameters["post_logout_redirect_uri"])
+  }
+
+  @Test
+  fun onlyASuccessAnswerEndsTheRetry() = runTest {
+    for ((status, ended) in listOf(
+      HttpStatusCode.OK to true, HttpStatusCode.NoContent to true,
+      HttpStatusCode.BadRequest to false, HttpStatusCode.Unauthorized to false, HttpStatusCode.Forbidden to false,
+      HttpStatusCode.ServiceUnavailable to false,
+    )) {
+      val store = InMemoryTokenStore()
+      store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+      var mode = "down"
+      val withRevocation = discovery.replace(
+        "\"jwks_uri\"",
+        "\"revocation_endpoint\":\"$issuer/protocol/openid-connect/revoke\",\"jwks_uri\"",
+      )
+      val engine = MockEngine { req ->
+        if (mode == "down") throw java.io.IOException("offline")
+        when {
+          req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(withRevocation, HttpStatusCode.OK, jsonHeaders)
+          else -> respond("""{"error":"x"}""", status, jsonHeaders)
+        }
+      }
+      val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+      session.signOut()
+      session.endSessionJob?.join()
+      mode = "up"
+      assertEquals("status $status", ended, session.prepare())
+      assertEquals("status $status", !ended, store.loadUnfinishedEnd() != null)
+    }
+  }
+
+  @Test
+  fun aSignOutWithNothingToEndItWithStillSendsTheBrowserThroughTheSignOutPage() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), null, null, expiresAtMs = 0, scope = null))
+    val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing })
+    session.signOut()
+    assertFalse("the browser may still hold the sign-in", session.prepare())
+  }
+
+  @Test
+  fun aProviderSignInThatEndedSignsOutAndKeepsEverythingElse() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var told = 0
+    val session = AuthSession(store, engine = MockEngine { fail("nothing to send") as Nothing }, onProviderSignInEnded = { told++ })
+    val current = store.load()!!.accessToken
+    session.noteResponse(401, "some_other_code", current)
+    session.noteResponse(403, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
+    assertTrue("another code or status changes nothing", session.isSignedIn)
+    assertEquals(0, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, "an-older-access-token")
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, null)
+    assertTrue("an answer to a request sent with another token is not about this session", session.isSignedIn)
+    assertEquals(0, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
+    assertFalse(session.isSignedIn)
+    assertNull(store.load())
+    assertNull("the portal ended the session already: nothing to end at the sign-in server", store.loadUnfinishedEnd())
+    assertEquals(1, told)
+    session.noteResponse(401, AuthSession.PROVIDER_SIGNIN_REQUIRED, current)
+    assertEquals("nobody signed in: nothing more to say", 1, told)
+  }
+
+  @Test
+  fun aKeptEndWhoseTokenHasExpiredIsForgotten() = runTest {
+    val store = InMemoryTokenStore()
+    store.saveUnfinishedEnd(UnfinishedEnd(issuer, jwt(expSec = 1_000)))
+    val engine = MockEngine { fail("nothing to send for an expired token") as Nothing }
+    val session = AuthSession(store, engine = engine, clock = { 5_000_000L })
+    assertTrue(session.prepare())
+    assertNull(store.loadUnfinishedEnd())
+  }
+
+  @Test
+  fun signOutStillWorksWhenTheSignInServerCannotBeReached() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    val engine = MockEngine { throw java.io.IOException("offline") }
+    val session = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    val problems = mutableListOf<String>()
+    val watched = AuthSession(store, engine = engine, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), onEndSessionProblem = { problems += it })
+    watched.signOut()
+    watched.endSessionJob?.join()
+    assertFalse(watched.isSignedIn)
+    assertNull(store.load())
+    assertEquals("the reason is reported, with nothing secret in it", listOf("IOException"), problems)
+  }
+
+  @Test
+  fun aSessionTheServerAlreadyRefusedIsNotRevokedAgain() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))
+    var logouts = 0
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/logout") -> { logouts++; respond("", HttpStatusCode.OK) }
+        else -> respond("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest, jsonHeaders)
+      }
+    }
+    val session = AuthSession(store, engine = engine, clock = { 5_000_000L }, endSessionScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+    assertNull(session.accessToken())
+    assertFalse(session.isSignedIn)
+    assertEquals(0, logouts)
   }
 }

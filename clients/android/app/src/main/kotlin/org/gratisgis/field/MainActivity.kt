@@ -74,7 +74,9 @@ class MainActivity : ComponentActivity() {
   private fun handleRedirect(intent: Intent?) {
     val data = intent?.data ?: return
     if (data.scheme == "gratisgis" && data.host == "auth-callback") {
-      viewModel.completeSignIn(data.toString())
+      // The server's sign-out page returns here with no code, no state and no error: go on to the sign-in page.
+      val bare = data.getQueryParameter("code") == null && data.getQueryParameter("error") == null && data.getQueryParameter("state") == null
+      if (!(bare && viewModel.continueAfterBrowserSignOut())) viewModel.completeSignIn(data.toString())
       intent.data = null
     } else if (data.scheme == "gratisgis" && data.host == "open") {
       // A collection link or QR code from the portal's landing page (#1815).
