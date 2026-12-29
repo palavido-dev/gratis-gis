@@ -111,10 +111,15 @@ class OfflineDownloader(
   private val packageDir: File,
   /** Keeps the pictures the collection's forms show; null where the host has none. A failure here never fails a download. */
   private val pictures: PictureKeeper? = null,
+  /** Whether the portal sends the layer refusal codes (see [OfflineDownloadRules.sendsLayerCodes]). Unknown: no. */
+  private val portalSendsLayerCodes: Boolean = false,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
   companion object {
+    /** Whether a portal of this version sends the layer refusal codes (2.7.0 and later); the app passes the answer to the constructor. */
+    fun sendsLayerCodes(portalVersion: String?): Boolean = OfflineDownloadRules.sendsLayerCodes(portalVersion)
+
     /** A download is not a save: a rule pick list may take longer than the 2 s a save waits. */
     const val RULE_LIST_DOWNLOAD_TIMEOUT_MS = 15_000L
 
@@ -219,6 +224,7 @@ class OfflineDownloader(
     var featureCount = 0
     var layersPulled = 0
     val layersAfter = layers.toMutableList()
+    val dropped = HashSet<Int>()
     val limited = mutableListOf<String>()
     for ((index, layer) in layers.withIndex()) {
       report(progress.copy(detail = layer.label))
@@ -276,8 +282,17 @@ class OfflineDownloader(
           // yet sent stay in the Outbox and say why they cannot be sent.
           db.features().deleteForLayer(collection.id, layer.dataLayerId, layer.layerKey)
           AccessCheck.clear(db, collection.id, layer.dataLayerId, layer.layerKey)
-          db.layers().upsertAll(listOf(layer.copy(syncVersion = null, syncBboxJson = null, syncClipFingerprint = null)))
-          layersAfter[index] = layer.copy(syncVersion = null, syncBboxJson = null, syncClipFingerprint = null)
+          if (layerHoldsUnsentWork(collection.id, layer)) {
+            // Unsent work still names this layer: it keeps its record (its name) until that work is sent or discarded.
+            // The next refresh asks the portal again and removes the record once nothing waits on it.
+            val cleared = layer.copy(syncVersion = null, syncBboxJson = null, syncClipFingerprint = null)
+            db.layers().upsertAll(listOf(cleared))
+            layersAfter[index] = cleared
+          } else {
+            // The layer goes too, not only its rows: it is no longer in the collection's list on this phone.
+            db.layers().delete(collection.id, layer.dataLayerId, layer.layerKey)
+            dropped += index
+          }
           shortfalls += "${layer.label}: no longer available to you, so its records were removed from this phone"
         } else {
           shortfalls += "${layer.label}: ${t.message}"
@@ -287,7 +302,7 @@ class OfflineDownloader(
     }
 
     // Bound forms and the pick lists they use.
-    fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter, now, scope, shortfalls, progress, ::report)
+    fetchFormsAndPickLists(collection.id, keepPictures = true, layersAfter.filterIndexed { i, _ -> i !in dropped }, now, scope, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -874,6 +889,13 @@ class OfflineDownloader(
     return layer.copy(syncClipFingerprint = state.fingerprint, syncVersion = rewound)
   }
 
+  /** Records, drafts or files not yet sent that belong to this layer. Their layer record stays while they wait. */
+  private suspend fun layerHoldsUnsentWork(collectionId: String, layer: LayerEntity): Boolean =
+    db.queue().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
+      db.drafts().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
+      db.blobs().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey } ||
+      db.attachmentDeletes().forCollection(collectionId).any { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey }
+
   /**
    * Full replace + seed. The head cursor is read FIRST: a write that
    * commits during the download is then newer than the stored cursor
@@ -1020,7 +1042,9 @@ class OfflineDownloader(
         items[id] = portal.getItem(id)
       } catch (t: Throwable) {
         rethrowIfCancelled()
-        if (t is PortalError.NotFound) {
+        // A portal that sends the layer codes drops a layer here only on its own coded answer: a bare 404 can come from
+        // a proxy, so it keeps what the phone has, and the layer's read answers with the code if it is really gone.
+        if (OfflineDownloadRules.itemLookupDropsLayer(t, portalSendsLayerCodes)) {
           shortfalls += "layer ${id.take(8)}: no longer available"
         } else {
           unreachable += id

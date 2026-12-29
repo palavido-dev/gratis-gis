@@ -34,6 +34,12 @@ data class PortalInfo(
      */
     val providerOnly: String? = null,
   )
+
+  /**
+   * What the phone stored at sign-in, with only the version taken from a fresh read. The sign-in server and the rest stay
+   * as they were confirmed at sign-in; the version says what the portal can do now, so an upgrade or downgrade is noticed.
+   */
+  fun withVersionOf(fresh: PortalInfo): PortalInfo = if (fresh.version == version) this else copy(version = fresh.version)
 }
 
 /** `GET /api/items/{id}/offline-areas`. Mirrors OfflineAreaWithPackage. */

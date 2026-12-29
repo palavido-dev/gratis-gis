@@ -291,6 +291,14 @@ class FieldApplication : Application() {
     applyFieldPolicy()
   }
 
+  /** The portal's version is read again with its policy: an upgraded or downgraded portal is noticed without a sign-in. */
+  private fun rememberPortalVersion(fresh: PortalInfo) {
+    val stored = settings.portalInfoJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() } ?: return
+    val updated = stored.withVersionOf(fresh)
+    if (updated != stored) settings.portalInfoJson = Json.encodeToString(PortalInfo.serializer(), updated)
+  }
+
   /**
    * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
    * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
@@ -300,6 +308,7 @@ class FieldApplication : Application() {
     appScope.launch {
       val url = settings.portalUrl
       val info = runCatching { discover(url) }.getOrNull() ?: return@launch
+      rememberPortalVersion(info)
       rememberFieldPolicy(info)
     }
   }
