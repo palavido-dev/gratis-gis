@@ -28,6 +28,12 @@ final class MapRepository {
         self.portal = portal
     }
 
+    /// Whether this account holds the collection on this phone (downloaded, or provisioned for live capture).
+    func holdsCollection(_ id: String) async -> Bool {
+        guard let account = await scope(), let collection = try? await db.collection(id: id) else { return false }
+        return account.ownsCollection(collection)
+    }
+
     /// Whether this phone has a portal to read from (signed in), as opposed to nothing to open a collection with.
     var hasPortal: Bool { apiBase() != nil }
 
