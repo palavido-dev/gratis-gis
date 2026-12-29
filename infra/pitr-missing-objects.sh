@@ -72,6 +72,17 @@ SQL
 )"
 pattern="$PITR_STORAGE_KEY_PATTERN"
 
+# Row-level security hides rows from a login without superuser or
+# BYPASSRLS, and it does so silently: the answer would be 0 referenced
+# files. The bundled database's login is a superuser, which skips it. Stop
+# if this one is not, rather than report "nothing missing".
+sees_all="$(docker exec -u postgres "$PITR_CONTAINER" sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"' 2>/dev/null || true)"
+if [[ "$sees_all" != "t" ]]; then
+  echo "pitr-missing-objects: the database login cannot be shown to skip row-level security (superuser or BYPASSRLS)." >&2
+  echo "  Its answer could be empty without any error. Run this against the bundled database as its own login." >&2
+  exit 1
+fi
+
 docker exec -i -u postgres "$PITR_CONTAINER" sh -c 'psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   <<<"WITH pat AS (SELECT '$pattern'::text AS p) $sql;" >"$referenced"
 
