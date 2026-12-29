@@ -145,6 +145,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(signedInAs = null, error = app.getString(org.gratisgis.field.R.string.signin_provider_ended)) }
       }
     }
+    // The session can die while a screen is open (the portal ended it, or the sign-in server refused the refresh and the phone
+    // forgot it). The screens must not carry on as if signed in, with Sign out greyed out: go to the sign-in screen. Work not yet sent stays on the phone.
+    viewModelScope.launch {
+      app.auth.tokens.collect { t ->
+        if (t == null && _state.value.signedInAs != null) {
+          _state.update {
+            it.copy(
+              signedInAs = null,
+              collections = emptyList(),
+              groups = emptyList(),
+              selected = null,
+              error = app.getString(org.gratisgis.field.R.string.signin_see_collections),
+            )
+          }
+        }
+      }
+    }
     viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h.filter { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {
