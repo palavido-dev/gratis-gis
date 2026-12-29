@@ -48,6 +48,12 @@ internal static class Theme
         Set("PrimaryDisabledBg", dark ? "#2D4C6B" : "#BBD7EC");
         Set("PrimaryDisabledBorder", dark ? "#3D6288" : "#9CC3E0");
         Set("PrimaryDisabledText", dark ? "#D3E4F5" : "#1F4A6E");
+        Set("OkText", dark ? "#7FD6A0" : "#17683A");
+        Set("OkBg", dark ? "#24402F" : "#DDF1E4");
+        Set("WarnText", dark ? "#F0C060" : "#7A4F00");
+        Set("WarnBg", dark ? "#4A3E20" : "#FBEBC8");
+        Set("StopText", dark ? "#F59A92" : "#A8221A");
+        Set("StopBg", dark ? "#4D2B28" : "#F8DAD7");
         Set("Err", dark ? "#3B2523" : "#FDE8E5");
         Set("ErrBorder", dark ? "#A5463B" : "#C0392B");
         return d;

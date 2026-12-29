@@ -84,7 +84,7 @@
         </button>
         <button id="GratisGIS_CheckBeforeMoving" condition="esri_mapping_mapPane" caption="Check before moving" className="CheckBeforeMovingButton" loadOnClick="true"
                 smallImage="Images\Catalog16.png" largeImage="Images\Catalog32.png">
-          <tooltip heading="Check before moving">Read the selected feature class and say what would stop a move to GratisGIS, what changes and what comes across. Changes nothing.<disabledText>Open a map and select a feature layer first.</disabledText></tooltip>
+          <tooltip heading="Check before moving">Check the whole map or the selected layers and say what would stop a move to GratisGIS, what changes and what comes across. Changes nothing.<disabledText>Open a map first.</disabledText></tooltip>
         </button>
         <button id="GratisGIS_RestoreToTime" condition="esri_mapping_mapPane" caption="Restore to a time" className="RestoreToTimeButton" loadOnClick="true"
                 smallImage="Images\RestoreToTime16.png" largeImage="Images\RestoreToTime32.png">
@@ -96,6 +96,10 @@
         <dockPane id="GratisGIS_Catalog" caption="GratisGIS Catalog" className="CatalogViewModel"
                   dock="group" dockWith="esri_core_projectDockPane">
           <content className="CatalogView" />
+        </dockPane>
+        <dockPane id="GratisGIS_MovePane" caption="Move to GratisGIS" className="MovePaneViewModel"
+                  dock="group" dockWith="esri_core_projectDockPane">
+          <content className="MovePaneView" />
         </dockPane>
       </dockPanes>
 
