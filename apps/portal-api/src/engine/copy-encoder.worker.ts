@@ -224,7 +224,11 @@ function geomToEwkt(g: unknown): string {
     const name = WKT_TYPE_NAMES[t];
     return name ? `${SRID_PREFIX}${name} EMPTY` : '';
   }
-  const hasZ = detectZ(c);
+  // Layer tables hold flat shapes: a height never reaches the log. The
+  // import cuts it earlier and keeps a point's height as an attribute;
+  // this is the last gate, so a writer that did not still cannot make
+  // the whole COPY fail on a third ordinate.
+  const hasZ = false;
   const dimTag = hasZ ? ' Z' : '';
   switch (t) {
     case 'Point':
@@ -252,15 +256,6 @@ const WKT_TYPE_NAMES: Record<string, string> = {
   MultiLineString: 'MULTILINESTRING',
   MultiPolygon: 'MULTIPOLYGON',
 };
-
-function detectZ(c: unknown): boolean {
-  if (!Array.isArray(c) || c.length === 0) return false;
-  const first = c[0];
-  if (typeof first === 'number') {
-    return c.length >= 3 && typeof c[2] === 'number';
-  }
-  return detectZ(first);
-}
 
 function pointToWkt(c: unknown, hasZ: boolean): string {
   if (!Array.isArray(c) || c.length < 2) return '';

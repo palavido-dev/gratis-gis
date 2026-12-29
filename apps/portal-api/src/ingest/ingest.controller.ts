@@ -768,6 +768,7 @@ export class IngestController {
       let startedFlushed = false;
       let lastDriver = '';
       let lastSourceSrs: string | null = null;
+      let lastWarning: string | null = null;
 
       // Shared streaming/progress loop, parameterized by how a batch
       // is inserted. Emits the start event on the first batch (or on an
@@ -812,8 +813,10 @@ export class IngestController {
           {
             isTable: layer.geometryType == null,
             layerLabel: provenanceFileName,
+            targetFields: fieldNames,
           },
         );
+        lastWarning = meta.warning ?? null;
         lastDriver = meta.driver;
         lastSourceSrs = meta.sourceSrs;
         // Empty-source edge case: streamLayer opens fine but yields
@@ -960,6 +963,7 @@ export class IngestController {
         sourceLayer: null,
         inserted: totalInserted,
         sourceSrs: lastSourceSrs,
+        ...(lastWarning ? { warning: lastWarning } : {}),
         mode: ingestMode,
         ...(ingestMode === 'replace' ? { replaced: truncated } : {}),
       });

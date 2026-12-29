@@ -286,6 +286,34 @@ d('CopyWriter on PostGIS', () => {
     expect(r.rows.map((x) => x.e)).toEqual([true, true, true, false]);
   });
 
+  it('stores a shape that carries heights as a flat shape instead of failing the import', async () => {
+    // A KML from Google Earth, a PointZ shapefile or a 3D GeoJSON gives the encoder a third ordinate. The
+    // layer tables hold flat shapes, so it is cut here; a table that refuses a height used to fail the whole COPY.
+    const writer = new CopyWriter(DB_URL);
+    await writer.begin();
+    writer.beginCopy();
+    const t0 = new Date('2026-06-01T00:00:00Z');
+    const geoms: unknown[] = [
+      { type: 'Point', coordinates: [1, 2, 3] },
+      { type: 'LineString', coordinates: [[0, 0, 5], [1, 1, 6]] },
+      { type: 'Polygon', coordinates: [[[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 0, 1]]] },
+      { type: 'MultiPoint', coordinates: [[0, 0, 1], [2, 2]] },
+    ];
+    await writer.writeBatch(
+      geoms.map((geom, i) => ({
+        ...row('88888888-8888-8888-8888-88888888888' + i, `cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcd0${i}`, t0),
+        geom,
+      })) as Observation[],
+    );
+    await writer.sealCopy();
+    await writer.commit();
+    await writer.close();
+    const r = await pool.query<{ z: number }>(
+      `SELECT ST_Zmflag(geom)::int AS z FROM observation WHERE entity::text LIKE '88888888-%' ORDER BY entity`,
+    );
+    expect(r.rows.map((x) => x.z)).toEqual([0, 0, 0, 0]);
+  });
+
   it('stores text and attributes that contain NUL characters', async () => {
     // DBF fields padded with NUL are common. Postgres refuses U+0000
     // in text and in jsonb, so the encoder drops it.
