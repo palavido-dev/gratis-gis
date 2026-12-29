@@ -53,6 +53,8 @@ final class WebSignInGate: @unchecked Sendable {
     }
 }
 
+@MainActor private final class OwnGate { var gate: WebSignInGate? }
+
 /// ASWebAuthenticationSession: the system browser sheet that shares the phone's
 /// Safari cookies, so a portal behind single sign-on signs in with one tap, and
 /// that hands the `gratisgis://auth-callback` redirect straight back. No URL
@@ -71,9 +73,12 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
         gate?.finish(.failure(SignInError.cancelled))
         session?.cancel()
         session = nil
+        // This call's own gate, so a cancel that arrives late never closes a newer sign-in's sheet.
+        let own = OwnGate()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
                 let gate = WebSignInGate(continuation)
+                own.gate = gate
                 self.gate = gate
                 let s = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { callback, error in
                     gate.handle(callback: callback, error: error)
@@ -99,9 +104,9 @@ final class WebAuthenticator: NSObject, WebAuthenticating, ASWebAuthenticationPr
         } onCancel: {
             // The calling task was cancelled: close the sheet; its answer then resumes the caller as cancelled.
             Task { @MainActor [weak self] in
-                guard let self, let gate = self.gate else { return }
+                guard let gate = own.gate else { return }
                 gate.finish(.failure(SignInError.cancelled))
-                self.session?.cancel()
+                if let self, self.gate === gate { self.session?.cancel() }
             }
         }
     }
