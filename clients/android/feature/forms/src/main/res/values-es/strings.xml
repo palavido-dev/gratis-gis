@@ -84,6 +84,15 @@
     <string name="form_stored_remove_message">Se quita del registro cuando guarde.</string>
     <string name="form_stored_unnamed">Archivo</string>
     <string name="form_pick_on_map">Elegir en el mapa</string>
+    <string name="form_path_none">Aún no se ha dibujado ningún trazado</string>
+    <string name="form_area_none">Aún no se ha dibujado ningún área</string>
+    <string name="form_path_draw">Dibujar el trazado</string>
+    <string name="form_area_draw">Dibujar el área</string>
+    <string name="form_path_change">Cambiar el trazado</string>
+    <string name="form_area_change">Cambiar el área</string>
+    <string name="form_shape_continue">Continuar el dibujo</string>
+    <string name="form_shape_clear">Borrar</string>
+    <string name="form_shape_unreadable">Esta forma se guardó en la web de un modo que este teléfono no puede cambiar. Se conserva tal como está.</string>
     <string name="voice_start">Voz</string>
     <string name="voice_stop">Detener</string>
     <string name="voice_stop_spoken">Detener voz</string>

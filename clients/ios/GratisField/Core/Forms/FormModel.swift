@@ -13,6 +13,8 @@ enum QuestionKind: Hashable {
     /// A group the person adds entries to: each entry is an object of the children.
     case repeatGroup
     case signature, geopoint, barcode, audio, video, file
+    /// A path drawn on a map (the answer is a GeoJSON LineString) and an area (a Polygon with one ring).
+    case geotrace, geoshape
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
@@ -312,6 +314,8 @@ enum FormModelParser {
         case "video": return .video
         case "file": return .file
         case "geopoint": return .geopoint
+        case "geotrace": return .geotrace
+        case "geoshape": return .geoshape
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge
         case "name": return .name

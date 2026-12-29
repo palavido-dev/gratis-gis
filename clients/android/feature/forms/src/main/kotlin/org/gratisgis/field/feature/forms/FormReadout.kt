@@ -41,6 +41,10 @@ data class ReadoutWords(
   val drawing: String = "Drawing",
   /** What stands for an answer that is a picture too big for this phone. */
   val tooLarge: String = "Too large for this phone",
+  /** A path or area in words ("12 points, 124 m"), or null when the answer holds no shape this phone can read. */
+  val shape: (type: String, answer: JsonElement) -> String? = { _, _ -> null },
+  /** What stands for a path or area saved in a way this phone cannot read. */
+  val shapeUnreadable: String = "Saved",
   val photos: (Int) -> String,
 )
 
@@ -135,6 +139,7 @@ object FormReadout {
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
       QuestionKind.MATRIX_SINGLE, QuestionKind.MATRIX_RATING, QuestionKind.MATRIX_MULTI, QuestionKind.MATRIX_DROPDOWN -> matrixText(q, answer)
       QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
+      QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE -> words.shape(q.type, answer) ?: words.shapeUnreadable
       QuestionKind.SKETCH -> if ((answer as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) "" else words.drawing
       QuestionKind.IMAGE_CHOICE ->
         if (q.multi) AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) } else label(q, AnswerCodec.toText(answer))

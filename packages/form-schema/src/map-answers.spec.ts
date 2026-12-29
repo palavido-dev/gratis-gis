@@ -10,6 +10,7 @@ import {
   formatMapLength,
   polygonAreaSquareMeters,
   polygonProblem,
+  validateKeepingStoredShapes,
   lineStringProblem,
   withoutServerOwnedKeys,
   type FormSchema,
@@ -208,5 +209,21 @@ describe('shapes the layer cannot hold', () => {
   it('refuses a path across the 180 degree line but accepts one that loops', () => {
     expect(lineStringProblem({ type: 'LineString', coordinates: [[179, 0], [-179, 0]] })).toMatch(/180 degree/);
     expect(lineStringProblem({ type: 'LineString', coordinates: [[0, 0], [1, 1], [1, 0], [0, 1]] })).toBeNull();
+  });
+});
+
+describe('validateKeepingStoredShapes', () => {
+  const bowTie = { type: 'Polygon', coordinates: [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]] };
+  const f = form({ type: 'geoshape', required: true });
+
+  it('does not hold an unchanged stored area to the shape rules, but a changed one is', () => {
+    expect(validate(f, { q: bowTie }).ok).toBe(false);
+    expect(validateKeepingStoredShapes(f, { q: bowTie }, { q: JSON.parse(JSON.stringify(bowTie)) }).ok).toBe(true);
+    const moved = { type: 'Polygon', coordinates: [[[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]] };
+    expect(validateKeepingStoredShapes(f, { q: moved }, { q: bowTie }).ok).toBe(false);
+  });
+
+  it('still needs a required area to be there', () => {
+    expect(validateKeepingStoredShapes(f, {}, { q: bowTie }).ok).toBe(false);
   });
 });

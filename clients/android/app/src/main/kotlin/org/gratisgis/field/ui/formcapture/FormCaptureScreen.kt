@@ -41,6 +41,7 @@ private sealed interface FormOverlay {
   data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
   data class Video(val questionKey: String, val maxSeconds: Int?) : FormOverlay
   data class PickOnMap(val questionKey: String) : FormOverlay
+  data class DrawShape(val questionKey: String) : FormOverlay
 }
 
 /** Survives a rotation: the system file picker and a recording can both outlive the activity. */
@@ -51,6 +52,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
       is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
       is FormOverlay.Video -> listOf("video", o.questionKey, o.maxSeconds ?: -1)
       is FormOverlay.PickOnMap -> listOf("map", o.questionKey)
+      is FormOverlay.DrawShape -> listOf("shape", o.questionKey)
       null -> emptyList()
     }
   },
@@ -60,6 +62,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
       "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
       "video" -> FormOverlay.Video(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
       "map" -> FormOverlay.PickOnMap(l[1] as String)
+      "shape" -> FormOverlay.DrawShape(l[1] as String)
       else -> null
     }
   },
@@ -122,6 +125,7 @@ fun FormCaptureScreen(
 
   // Leaving could not write the draft: the form stays open and asks what to do.
   val context = androidx.compose.ui.platform.LocalContext.current
+  val shapeDraftKeys by viewModel.shapeDrafts.keys.collectAsStateWithLifecycle()
   if (s.leaveFailed) {
     org.gratisgis.field.ui.DraftNotSavedDialogs(
       onRetry = viewModel::retryLeave,
@@ -155,6 +159,9 @@ fun FormCaptureScreen(
         },
         currentLocation = viewModel::currentLocation,
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
+        onDrawShape = { question -> overlay = FormOverlay.DrawShape(question) },
+        describeShape = { type, answer -> ShapeWords.describe(context.resources, type, answer) },
+        shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,
       ),
@@ -205,6 +212,11 @@ fun FormCaptureScreen(
               viewModel.pickedOnMap(open.questionKey, lat, lon)
             },
             onCancel = { overlay = null },
+          )
+          is FormOverlay.DrawShape -> DrawShapeScreen(
+            viewModel = viewModel,
+            questionKey = open.questionKey,
+            onDone = { overlay = null },
           )
           is FormOverlay.Audio -> {
             val account = viewModel.account()

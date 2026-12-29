@@ -129,10 +129,26 @@ class FormCaptureViewModel(
   private val scannedCode: String? = null,
   /** A class tapped in the Collect list: the styling field's value the new record starts with. A resumed draft brings its own. */
   classPreset: ClassPreset? = null,
-) : AndroidViewModel(application) {
+) : AndroidViewModel(application), ShapeHost {
 
   /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
   val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
+
+  /** Paths and areas being drawn (see [ShapeDraftStore]). */
+  override val shapeDrafts = ShapeDraftStore()
+
+  /** The finished path or area: it becomes the answer, and the kept points are let go. */
+  override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
+    shapeDrafts.hold(questionKey, null)
+    setAnswer(questionKey, answer, null)
+  }
+
+  /** The receiver's position for a path or area, with the requirement it fails (see [ShapeHere]). It is not the Location answer's fix. */
+  override suspend fun here(): ShapeHere? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return ShapeHere(fix.lat, fix.lon, fix.accuracyM, looseRequirement(fix))
+  }
 
   private var classPreset: ClassPreset? = classPreset
 
@@ -823,7 +839,7 @@ class FormCaptureViewModel(
   }
 
   /** The receiver's latest position for a location question, or null with no fix. */
-  fun currentLocation(): Pair<Double, Double>? {
+  override fun currentLocation(): Pair<Double, Double>? {
     val fix = app.locationSource.state.value.fix ?: return null
     // An old fix is no fix: the form says there is none rather than using where the person was.
     if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
@@ -832,9 +848,9 @@ class FormCaptureViewModel(
   }
 
   /** What the pick-on-map sheet draws: the collection's map, as the main map does, cached for offline when downloaded. */
-  val mapRepository get() = app.mapRepository
-  val online get() = app.connectivity.online
-  val mapCollectionId: String get() = collectionId
+  override val mapRepository get() = app.mapRepository
+  override val online get() = app.connectivity.online
+  override val mapCollectionId: String get() = collectionId
 
   /** Where the pick-on-map sheet opens: the question's answer if it has one, else the receiver's fix, else null. */
   fun pickerStart(questionKey: String): Pair<Double, Double>? {
@@ -851,7 +867,10 @@ class FormCaptureViewModel(
   }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
-  fun question(id: String) = _state.value.model?.find(id)
+  override fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
+
+  /** The answer held at an answer path (an entry of a repeating group included), or null. */
+  override fun answerAt(path: String): JsonElement? = org.gratisgis.field.feature.forms.model.ResponsePath.get(_state.value.snapshot.response, path)
 
   /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
   val saveScope get() = viewModelScope
@@ -1140,6 +1159,7 @@ class FormCaptureViewModel(
             submitted = true
             closed = true
             sketchDrafts.clear()
+            shapeDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()

@@ -71,6 +71,14 @@ class FormSession(
 
   private var current: JsonObject = schema
 
+  /**
+   * The answers the record holds, for a record being edited. A path or area that is exactly the stored one is not held to
+   * the shape rules again (see [withoutUnchangedShapes]), so a record whose stored shape the form would no longer accept
+   * can still be saved with other changes.
+   */
+  @Volatile
+  var stored: JsonObject? = null
+
   /** The schema the engine evaluates: the map supplies the geometry, so
    *  the form's own location question is removed, as the web field app
    *  does (`withoutMapGeometryQuestion`). With [keepGeometryQuestion] (a record added from a form with no
@@ -240,16 +248,36 @@ class FormSession(
     val states = engine.state(engineSchema, calculated).associateBy { it.path }
     // Once the respondent has tried to submit, messages follow edits.
     val errors = if (snap.submitAttempted) {
-      engine.validate(engineSchema, engineView(calculated)).toMessages()
+      validateAnswers(calculated).toMessages()
     } else {
       snap.errors
     }
     return snap.copy(response = calculated, states = states, errors = errors, entryIds = entryIdsFor(calculated, snap.entryIds))
   }
 
+  private suspend fun validateAnswers(response: JsonObject): List<ValidationIssue> =
+    withoutUnchangedShapes(engine.validate(engineSchema, engineView(response)), response)
+
+  /**
+   * [issues] without those for a path or area equal to the one the record already holds. An answer that is missing is
+   * never "unchanged", so a required path or area still has to be there.
+   */
+  internal fun withoutUnchangedShapes(issues: List<ValidationIssue>, response: JsonObject): List<ValidationIssue> {
+    val before = stored ?: return issues
+    return issues.filterNot { issue ->
+      // "Required" is never an unchanged-shape error: an answer that counts as empty still has to be given.
+      if (issue.message == REQUIRED_MESSAGE) return@filterNot false
+      val leaf = issue.path.substringAfterLast('.').substringBefore('[')
+      val kind = model.find(leaf)?.kind
+      if (kind != QuestionKind.GEOTRACE && kind != QuestionKind.GEOSHAPE) return@filterNot false
+      val now = ResponsePath.get(response, issue.path)
+      now != null && now !is kotlinx.serialization.json.JsonNull && now == ResponsePath.get(before, issue.path)
+    }
+  }
+
   suspend fun submit(snap: FormSnapshot): SubmitOutcome {
     val settled = refresh(snap.copy(submitAttempted = false))
-    val issues = engine.validate(engineSchema, engineView(settled.response))
+    val issues = validateAnswers(settled.response)
     if (issues.isNotEmpty()) {
       return SubmitOutcome.Invalid(settled.copy(submitAttempted = true, errors = issues.toMessages()))
     }
@@ -331,6 +359,8 @@ class FormSession(
     (schema["geometryQuestionId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
   private companion object {
+    /** The engine's message for a required question left empty. Must stay in step with packages/form-schema `REQUIRED_MESSAGE`; the issues are filtered before they are translated. */
+    const val REQUIRED_MESSAGE = "This field is required."
     val BLOB_KINDS = setOf(QuestionKind.PHOTO, QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.VIDEO, QuestionKind.FILE)
   }
 }

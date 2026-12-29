@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.formcapture
+
+import android.content.res.Resources
+import kotlinx.serialization.json.JsonElement
+import org.gratisgis.field.R
+import org.gratisgis.field.feature.capture.ShapeAnswer
+
+/** A path or area answer in words: "12 points, 124 m", in the person's language and units. */
+object ShapeWords {
+  /** The words for [answer] of a question of [type], or null when it holds no shape this phone can read. */
+  fun describe(resources: Resources, type: String, answer: JsonElement?): String? {
+    val kind = ShapeAnswer.kindOf(type) ?: return null
+    val points = ShapeAnswer.vertices(kind, answer)
+    if (points.isEmpty()) return null
+    val count = resources.getQuantityString(R.plurals.shape_points, points.size, points.size)
+    return ShapeAnswer.measure(kind, points)?.let { "$count, $it" } ?: count
+  }
+}

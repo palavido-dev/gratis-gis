@@ -8,6 +8,10 @@ struct FormHost {
     var currentLocation: () -> (lat: Double, lng: Double)? = { nil }
     /// A location question's Pick on map: the host opens a map and answers the question. Nil where it cannot.
     var pickOnMap: ((_ questionPath: String) -> Void)?
+    /// A path or area question's Draw: the host opens a map to draw it on and answers the question. Nil where it cannot.
+    var drawShape: ((_ questionPath: String) -> Void)?
+    /// True while a drawing of this question is kept unfinished, so the button says it will be continued.
+    var shapeDraftKept: (_ questionPath: String) -> Bool = { _ in false }
     /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).
     var photos: PhotoSupport?
     /// The record's own photos (the layer's attachments), apart from any photo question; nil where the layer takes none.

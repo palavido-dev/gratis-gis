@@ -188,7 +188,11 @@ fun FeatureHost(
         BackHandler(enabled = audioFor != null) { audioFor = null }
         var videoFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         BackHandler(enabled = videoFor != null) { videoFor = null }
-        BackHandler(enabled = audioFor == null && videoFor == null) { back() }
+        // A path or area is drawn on a map over the form; Back from the map keeps the points.
+        var shapeFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        val shapeKept by vm.shapeDrafts.keys.collectAsStateWithLifecycle()
+        BackHandler(enabled = shapeFor != null) { shapeFor = null }
+        BackHandler(enabled = audioFor == null && videoFor == null && shapeFor == null) { back() }
         Surface(
           Modifier
             .fillMaxSize()
@@ -233,6 +237,10 @@ fun FeatureHost(
               },
               loadPicture = { address, edge -> app.pictures.bitmap(address, edge) },
               sketchDrafts = vm.sketchDrafts,
+              onDrawShape = { question -> shapeFor = question },
+              describeShape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+              shapeDraftKept = { question -> question in shapeKept },
+              currentLocation = vm::currentLocation,
             ),
             busy = st.busy,
             message = st.message,
@@ -263,6 +271,12 @@ fun FeatureHost(
                 maxSeconds = vm.question(recording)?.maxDurationSec,
                 late = vm.lateClips,
               )
+            }
+          }
+          val drawing = shapeFor
+          if (drawing != null) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+              org.gratisgis.field.ui.formcapture.DrawShapeScreen(viewModel = vm, questionKey = drawing, onDone = { shapeFor = null })
             }
           }
           val filming = videoFor

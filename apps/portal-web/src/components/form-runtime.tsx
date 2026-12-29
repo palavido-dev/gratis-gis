@@ -46,7 +46,7 @@ import {
   labelForAddressComponent,
   labelForNameComponent,
   pruneHidden,
-  validate,
+  validateKeepingStoredShapes,
   walkQuestions,
   type FormSchema,
   type Question,
@@ -143,6 +143,11 @@ export interface FormRuntimeProps {
    * form re-renders without end. Runs after the form's own calculations.
    */
   deriveValues?: (response: Response) => Response;
+  /**
+   * The record's answers as stored, when it is being edited: a path or area that has not been changed is not checked
+   * again, so a record whose stored shape is no longer accepted can still be saved with other changes.
+   */
+  stored?: Response;
 }
 
 /** Same answers, key by key, so an equal copy does not count as a change. */
@@ -168,6 +173,7 @@ export function FormRuntime({
   formId,
   hideSubmitButton = false,
   deriveValues,
+  stored,
 }: FormRuntimeProps) {
   const t = useT();
   const resolvedSubmitLabel = submitLabel ?? t('formRuntime.submit');
@@ -242,7 +248,7 @@ export function FormRuntime({
 
   async function handleSubmit() {
     if (readOnly || lockedRef.current) return;
-    const result = validate(form, response);
+    const result = validateKeepingStoredShapes(form, response, stored);
     if (!result.ok) {
       setErrors(result.errors);
       // Jump to the first page with an error. An error inside a repeat

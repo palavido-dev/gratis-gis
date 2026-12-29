@@ -141,6 +141,8 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         drawing = app.getString(FormsR.string.form_sketch_desc),
         tooLarge = app.getString(FormsR.string.form_value_too_large),
         points = { n, max -> app.getString(if (max == 1) FormsR.string.form_hotspot_count_one else FormsR.string.form_hotspot_count_other, n, max) },
+        shape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+        shapeUnreadable = app.getString(FormsR.string.form_shape_unreadable),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {

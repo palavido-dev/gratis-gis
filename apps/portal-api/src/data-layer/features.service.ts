@@ -353,7 +353,8 @@ export class DataLayerFeaturesService {
     existing?: Record<string, unknown>,
   ): Record<string, unknown> | undefined {
     try {
-      return cleanMapAnswers(rules, props, existing);
+      // One record written by a person: a changed path or area must be a shape the layer can hold (imports use the batch).
+      return cleanMapAnswers(rules, props, existing, true);
     } catch (e) {
       if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
       throw e;

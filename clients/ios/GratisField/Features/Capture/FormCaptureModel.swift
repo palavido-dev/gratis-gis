@@ -373,6 +373,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
+        // What the record holds: a path or area left as it is is not checked again.
+        session.stored = setup.editing?.original
         await controller.open(openAnswers ?? SchemaDrift.strip(saved), entryIds: resumed?.entryIds ?? savedEntryIds,
                               lineage: resumed != nil ? resumed?.entryLineage : savedLineage, requiredEngineVersion: requiredVersion)
         if setup.editing == nil {
@@ -556,6 +558,41 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 await persist()
             }
         }
+    }
+
+    /// Paths and areas being drawn, by question path: kept here so backing out of the map or a call does not lose the points
+    /// ("Continue drawing"). Dropped when the person finishes the shape or the record is sent.
+    @Published private(set) var shapeDrafts: [String: [LatLon]] = [:]
+
+    func holdShapeDraft(_ path: String, _ vertices: [LatLon]?) {
+        if let vertices { shapeDrafts[path] = vertices } else { shapeDrafts.removeValue(forKey: path) }
+    }
+
+    /// The accuracy the collection (or the person's stricter setting) asks for when `fix` is looser than it, else nil
+    /// (also nil when the rule cannot be read). "Add my location" on a path or area says so when it is.
+    func looseRequirement(for fix: GpsFix) async -> Double? {
+        let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
+        guard let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM()), verdict.flag else { return nil }
+        return verdict.requiredM
+    }
+
+    /// The kind of shape a question draws, from the form as the engine sees it.
+    func shapeKind(_ path: String) -> GeometryKind? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { ShapeAnswer.kind(of: $0.type) }
+    }
+
+    /// The points the question holds now.
+    func storedShape(_ path: String) -> [LatLon] {
+        guard let kind = shapeKind(path) else { return [] }
+        return ShapeAnswer.vertices(kind, ResponsePath.get(controller.snapshot.response, path))
+    }
+
+    /// The finished path or area (nil clears it): it becomes the answer, and the kept points are let go.
+    func shapeDrawn(_ path: String, answer: JSONValue?) {
+        holdShapeDraft(path, nil)
+        controller.answer(path, answer)
     }
 
     /// The point picked on the map for a Location question: hand-placed, so it carries no receiver fix.

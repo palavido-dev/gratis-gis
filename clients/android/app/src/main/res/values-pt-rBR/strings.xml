@@ -330,6 +330,30 @@
     <string name="dl_error">O download parou: %1$s</string>
     <string name="pick_map_use">Usar este ponto</string>
     <string name="pick_map_hint">Mova o mapa até que a cruz fique sobre o ponto.</string>
+    <string name="shape_hint_path">Mova o mapa até que a cruz fique onde vai o próximo ponto e toque em Adicionar ponto.</string>
+    <string name="shape_hint_area">Adicione os cantos da área: mova o mapa até que a cruz fique sobre um canto e toque em Adicionar ponto.</string>
+    <string name="shape_add_point">Adicionar ponto</string>
+    <string name="shape_use_location">Adicionar minha localização</string>
+    <string name="shape_undo">Desfazer</string>
+    <string name="shape_clear_all">Limpar</string>
+    <string name="shape_done">Concluir</string>
+    <string name="shape_crosses">A área se cruza sozinha. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
+    <string name="shape_no_area">Os cantos devem delimitar alguma área. Desfaça até o canto errado, ou limpe tudo e desenhe de novo.</string>
+    <plurals name="shape_fix_crossing">
+        <item quantity="one">Remover o último ponto</item>
+        <item quantity="other">Remover os últimos %1$d pontos</item>
+    </plurals>
+    <string name="shape_loose_fix">Esta posição tem precisão de %1$s m, pior que os %2$s m exigidos. Desfazer a remove.</string>
+    <string name="shape_need_path">Adicione pelo menos 2 pontos</string>
+    <string name="shape_need_area">Adicione pelo menos 3 pontos</string>
+    <string name="shape_full">Sem espaço para mais pontos</string>
+    <string name="shape_no_fix">Ainda sem posição GPS.</string>
+    <string name="shape_title_path">Desenhar um trajeto</string>
+    <string name="shape_title_area">Desenhar uma área</string>
+    <plurals name="shape_points">
+        <item quantity="one">%1$d ponto</item>
+        <item quantity="other">%1$d pontos</item>
+    </plurals>
 
     <!-- Which parent a placed record belongs to when its location does not decide it. -->
     <string name="parent_choice_title">Qual %1$s?</string>

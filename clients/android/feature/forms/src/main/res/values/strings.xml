@@ -84,6 +84,15 @@
     <string name="form_stored_remove_message">It is taken off the record when you save.</string>
     <string name="form_stored_unnamed">File</string>
     <string name="form_pick_on_map">Pick on map</string>
+    <string name="form_path_none">No path drawn yet</string>
+    <string name="form_area_none">No area drawn yet</string>
+    <string name="form_path_draw">Draw the path</string>
+    <string name="form_area_draw">Draw the area</string>
+    <string name="form_path_change">Change the path</string>
+    <string name="form_area_change">Change the area</string>
+    <string name="form_shape_continue">Continue drawing</string>
+    <string name="form_shape_clear">Clear</string>
+    <string name="form_shape_unreadable">This shape was saved on the web in a way this phone cannot change. It is kept as it is.</string>
     <string name="voice_start">Voice</string>
     <string name="voice_stop">Stop</string>
     <string name="voice_stop_spoken">Stop voice</string>

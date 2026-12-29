@@ -1719,6 +1719,41 @@ export function validate(form: FormSchema, response: Response): ValidationResult
 }
 
 /**
+ * validate(), for a record that is being edited: a path or area that is exactly the one the record already holds is not
+ * checked again, so a record whose stored shape is no longer one the form accepts (it came in by an import, or from before
+ * the rules were tightened) can still be saved with other changes. Only a shape that changed is held to the shape rules.
+ * A missing answer is never "unchanged", so a required path or area still has to be there.
+ */
+/** The message of a required question left empty. The phones keep it when they skip the shape rules for an unchanged answer. */
+export const REQUIRED_MESSAGE = 'This field is required.';
+
+export function validateKeepingStoredShapes(form: FormSchema, response: Response, stored: Response | undefined): ValidationResult {
+  const result = validate(form, response);
+  if (result.ok || !stored) return result;
+  const shapes = new Set<string>();
+  for (const q of walkQuestions(form)) if (q.type === 'geotrace' || q.type === 'geoshape') shapes.add(q.id);
+  const errors = result.errors.filter((e) => {
+    const leaf = e.questionId.split('.').pop()!.replace(/\[\d+\]$/, '');
+    if (!shapes.has(leaf) || e.message === REQUIRED_MESSAGE) return true;
+    const now = valueAtPath(response, e.questionId);
+    return !(now !== undefined && now !== null && JSON.stringify(now) === JSON.stringify(valueAtPath(stored, e.questionId)));
+  });
+  return { ok: errors.length === 0, errors };
+}
+
+/** The value at an answer path such as `visits[0].area`, or undefined. */
+function valueAtPath(root: unknown, path: string): unknown {
+  let cur: unknown = root;
+  for (const part of path.split('.')) {
+    const m = /^([^[]+)(?:\[(\d+)\])?$/.exec(part);
+    if (!m || cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[m[1]!];
+    if (m[2] !== undefined) cur = Array.isArray(cur) ? cur[Number(m[2])] : undefined;
+  }
+  return cur;
+}
+
+/**
  * Shared walker behind validate(). `response` is the evaluation
  * context for this level: the full response at the top, the
  * instance object inside a repeat group. `pathPrefix` accumulates
@@ -1829,7 +1864,7 @@ function validateLevel(
     ) {
       errors.push({
         questionId: `${pathPrefix}${q.id}`,
-        message: 'This field is required.',
+        message: REQUIRED_MESSAGE,
       });
       continue;
     }
