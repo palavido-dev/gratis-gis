@@ -95,6 +95,39 @@ describe('ProviderCheckService', () => {
     expect(store.token!.lastOkAt).toBeNull();
   });
 
+  it('writes down what the provider said when it was not understood, never the token or the description', async () => {
+    const { svc, store } = await setup(async () => ({
+      status: 400,
+      body: { error: 'invalid_grant', error_description: 'AADSTS70008: The refresh token has expired. Trace ID: secret-looking-text' },
+    }));
+    const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastState).toBe('misconfigured');
+    expect(store.token!.lastAnswer).toBe('HTTP 400 invalid_grant AADSTS70008');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('HTTP 400 invalid_grant AADSTS70008');
+    expect(String(warn.mock.calls[0]![0])).not.toMatch(/Trace ID|RT-1|client-secret-value/);
+  });
+
+  it('says why a check cannot even ask the provider, and clears the note after a good answer', async () => {
+    let good = false;
+    const { svc, store } = await setup(async () => (good ? { status: 200, body: { access_token: 'a' } } : { status: 200, body: null }));
+    const warn = jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    const secret = store.secret;
+    store.secret = null;
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastAnswer).toBe('no client secret is saved for this method');
+    expect(warn).toHaveBeenCalled();
+    store.secret = secret;
+    good = true;
+    svc.now = () => new Date(T0.getTime() + 600_000);
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(store.token!.lastState).toBe('ok');
+    expect(store.token!.lastAnswer).toBeNull();
+  });
+
   it('is misconfigured, not off, when the client secret is missing', async () => {
     const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
     await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
@@ -162,5 +195,28 @@ describe('ProviderCheckService under failure', () => {
     await svc.capture({ userId: 'u1', orgId: 'org-1', alias: 'entra', bearer: 'b' });
     await svc.check({ userId: 'u1', orgId: 'org-1' });
     expect(order).toEqual(['endpoint', 'lease']);
+  });
+
+  it('does not cache a failed lookup, reports unreachable (not misconfigured) and retries', async () => {
+    const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    jest.spyOn((svc as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+    await svc.capture({ userId: USER, orgId: ORG, alias: ALIAS, bearer: 'b' });
+    const good = { clientId: 'app', tokenUrl: 'https://login.example.test/token', scope: 'openid offline_access' };
+    gw.endpoint.mockRejectedValueOnce(new Error('Keycloak answered 403 when the sign-in method was read'));
+    const first = await svc.check({ userId: USER, orgId: ORG });
+    expect(first).toMatchObject({ kind: 'verdict', verdict: { kind: 'unreachable' } });
+    expect(store.token!.lastState).toBe('unreachable');
+    expect(store.token!.lastAnswer).toContain('403');
+    expect(gw.refresh).not.toHaveBeenCalled();
+    // The next check (after the short backoff) asks Keycloak again, finds the method, and reaches the provider.
+    gw.endpoint.mockResolvedValue(good);
+    svc.now = () => new Date(T0.getTime() + 120_000);
+    const second = await svc.check({ userId: USER, orgId: ORG });
+    expect(second).toMatchObject({ kind: 'verdict', verdict: { kind: 'ok' } });
+    expect(store.token!.lastAnswer).toBeNull();
+    // A good lookup is kept; a null one (method without client id) is not.
+    gw.endpoint.mockClear();
+    await svc.check({ userId: USER, orgId: ORG });
+    expect(gw.endpoint).not.toHaveBeenCalled();
   });
 });

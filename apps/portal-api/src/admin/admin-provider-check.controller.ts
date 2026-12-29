@@ -57,7 +57,7 @@ export class AdminProviderCheckController {
     if (!user.orgId) throw new BadRequestException('No organization on this request.');
     const setting = await this.settings.forAlias(user.orgId, target);
     const now = new Date();
-    const [rows, secret, newest, captured, keyOwners] = await Promise.all([
+    const [rows, secret, newest, captured, keyOwners, problem, problemPeople] = await Promise.all([
       this.prisma.providerToken.groupBy({
         by: ['lastState'],
         where: { orgId: user.orgId, alias: target },
@@ -75,6 +75,13 @@ export class AdminProviderCheckController {
         select: { userId: true },
         distinct: ['userId'],
       }),
+      // The newest answer that was not a plain yes, in plain words, so an admin can see why a check is not working.
+      this.prisma.providerToken.findFirst({
+        where: { orgId: user.orgId, alias: target, lastAnswer: { not: null } },
+        orderBy: { lastTryAt: 'desc' },
+        select: { lastAnswer: true, lastTryAt: true },
+      }),
+      this.prisma.providerToken.count({ where: { orgId: user.orgId, alias: target, lastAnswer: { not: null } } }),
     ]);
     const withToken = new Set(
       (
@@ -104,6 +111,11 @@ export class AdminProviderCheckController {
       capturedPeople: captured,
       /** People who own a live API key but cannot be checked, because no provider token was captured for them. */
       keyOwnersWithoutToken: uncheckedKeyOwners,
+      /** What the provider last said when it was not a plain yes (status, error word, AADSTS number), or null. */
+      lastProblem: problem?.lastAnswer ?? null,
+      lastProblemAt: problem?.lastTryAt?.toISOString() ?? null,
+      /** How many people the last answer was a problem for. */
+      problemPeople,
       lastGoodAnswerAt: newest._max.lastOkAt?.toISOString() ?? null,
       lastAttemptAt: newest._max.lastTryAt?.toISOString() ?? null,
     };
