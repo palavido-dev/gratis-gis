@@ -60,7 +60,7 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { ANY_TENANTS, checkNewMicrosoftMethod, microsoftTenantOf } from './microsoft-tenant.js';
+import { ANY_TENANTS, checkNewMicrosoftMethod, looksLikeSecretId, microsoftTenantOf, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
 import { ProviderSignInService } from '../auth/provider-sign-in.js';
 
@@ -784,6 +784,11 @@ export class AdminSecurityController {
             'Turn the requirement off first, change them, have people sign in once, then turn it back on.',
         );
       }
+    }
+    // A new secret on a Microsoft method that is the secret's ID, not its value, can never work.
+    if (dto.clientSecret && looksLikeSecretId(dto.clientSecret)) {
+      const row = (await this.keycloak.listIdentityProviders()).find((p) => p.alias === target);
+      if (row?.microsoft) throw new BadRequestException(SECRET_ID_MESSAGE);
     }
     let domain: string | null | undefined;
     if (dto.domain !== undefined) {

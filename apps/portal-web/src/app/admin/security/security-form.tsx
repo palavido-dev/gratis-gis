@@ -32,6 +32,8 @@ export interface SecurityState {
     tested?: boolean;
     /** Saved with a Microsoft tenant that lets anyone with a Microsoft account in. */
     anyTenant?: string | null;
+    /** Its addresses are Microsoft Entra's. */
+    microsoft?: boolean;
   }>;
   mfaRequired: boolean;
   providerOnly?: ProviderOnlyState;
@@ -399,13 +401,15 @@ function RolesFor({
           <span className="block text-xs text-ink-1">{t('adminSignIn.rolesFromGroupsHelp')}</span>
         </span>
       </label>
-      {on && tested && seenLoaded && seen.length === 0 ? (
+      {on && tested && seenLoaded && seen.length === 0 && provider.microsoft === true ? (
         <Notice tone="warn">{t('adminSignIn.rolesNoGroupsSeen', { name: provider.displayName })}</Notice>
       ) : null}
-      <details className="mt-3 text-sm">
-        <summary className="cursor-pointer text-accent">{t('adminSignIn.rolesEntraSummary')}</summary>
-        <p className="mt-1 text-ink-1">{t('adminSignIn.rolesEntraBody')}</p>
-      </details>
+      {provider.microsoft === true ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-accent">{t('adminSignIn.rolesEntraSummary')}</summary>
+          <p className="mt-1 text-ink-1">{t('adminSignIn.rolesEntraBody')}</p>
+        </details>
+      ) : null}
       {on ? (
         <GroupMappingEditor alias={provider.alias} initial={provider.groupMapping ?? null} onSaved={onSaved} seen={seen} embedded />
       ) : null}

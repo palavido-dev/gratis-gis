@@ -146,6 +146,9 @@ export async function assertMicrosoftSecretAccepted(tokenUrl: string, clientId: 
   }
 }
 
+export const SECRET_ID_MESSAGE =
+  'That looks like the secret ID. Copy the secret value from the Value column, not the ID next to it. If you did not copy the value when you made the secret, make a new one.';
+
 /** A client secret ID looks like this. The secret itself (the "Value" column) never does. */
 export function looksLikeSecretId(secret: string): boolean {
   return GUID.test(secret.trim());
@@ -173,9 +176,7 @@ export async function checkNewMicrosoftMethod(
     );
   }
   if (looksLikeSecretId(input.secret)) {
-    throw new BadRequestException(
-      'That looks like the secret ID. Copy the secret value from the Value column, not the ID next to it. If you did not copy the value when you made the secret, make a new one.',
-    );
+    throw new BadRequestException(SECRET_ID_MESSAGE);
   }
   let found: MicrosoftEndpoints;
   try {
