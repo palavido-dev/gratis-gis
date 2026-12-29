@@ -336,14 +336,19 @@ d('the road line of a saved route', () => {
     expect(await jobs(made.globalIds[0]!)).toHaveLength(0);
   });
 
-  it('waits for a record that is not there yet, then drops the job (S1, an import that has not committed)', async () => {
+  it('waits for a record that is not there yet, up to seven days, then drops the job (an import that has not committed)', async () => {
     const ghost = randomUUID();
     await pool.query(`INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key) VALUES ($1, $2, $3, $4, 'k')`, [ORG, ITEM, LAYER, ghost]);
     const [young] = await jobs(ghost);
     expect(await fill.run(young!)).toBe('waiting');
     expect(await jobs(ghost)).toHaveLength(1);
-    // The same job two hours old is dropped.
-    const old = { ...young!, createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) };
+    // It keeps waiting on the normal back-off: a very large import can take hours.
+    const [after] = await jobs(ghost);
+    expect(after!.waits).toBe(1);
+    const hours = { ...after!, createdAt: new Date(Date.now() - 20 * 60 * 60 * 1000) };
+    expect(await fill.run(hours)).toBe('waiting');
+    // After seven days it is dropped.
+    const old = { ...after!, createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) };
     expect(await fill.run(old)).toBe('dropped');
     expect(await jobs(ghost)).toHaveLength(0);
   });

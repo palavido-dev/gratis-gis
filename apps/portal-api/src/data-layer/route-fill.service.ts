@@ -49,9 +49,8 @@ export const BUSY_WAIT_SECONDS = 30;
 /** Answers from the engine that were not "no road" and not a line: the line stays straight after this many. */
 export const MAX_BAD_ANSWERS = 5;
 
-/** A job whose record is not there yet is looked at again every two minutes for an hour before it is dropped. */
-export const ABSENT_WAIT_SECONDS = 120;
-export const ABSENT_WAIT_LIMIT_MS = 60 * 60 * 1000;
+/** A job whose record is not there yet (an import still running) waits on the normal back-off, up to the same 7 days. */
+export const ABSENT_WAIT_LIMIT_MS = 7 * 24 * 60 * 60 * 1000;
 /** A job that has waited this long for an engine is given up: the line stays straight. */
 export const GIVE_UP_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a claimed job is held before another pass may take it (a pass that died). */
@@ -235,7 +234,7 @@ export class RouteFillService {
     // A record that is not there yet may be in an import that has not committed: wait for a young job instead of
     // dropping it, or that route would stay dotted for good.
     if (attrs === 'absent' && now - job.createdAt.getTime() < ABSENT_WAIT_LIMIT_MS) {
-      await this.later(job, ABSENT_WAIT_SECONDS, 'none');
+      await this.later(job, unreachableWaitMinutes(job.waits) * 60, 'waits');
       return 'waiting';
     }
     const input = attrs === null || attrs === 'absent' ? null : RouteFillService.pendingInput(attrs, job.routeKey);

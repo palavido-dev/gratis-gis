@@ -416,9 +416,9 @@ export function RouteMapPicker({ value, readOnly, onChange, labels, system, loca
       {state && state.stops.length > 0 ? (
         <ol className="space-y-1" aria-label={labels.stopsLabel}>
           {state.stops.map((p, i) => (
-            <li key={`${i}-${p[0]}-${p[1]}`} className="flex items-center gap-2 text-sm text-ink-1">
+            <li key={`${i}-${p[0]}-${p[1]}`} className="flex flex-wrap items-center gap-2 text-sm text-ink-1">
               <span className="w-16 shrink-0 font-medium">{labels.stop(i + 1)}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted">
+              <span className="min-w-[8rem] flex-1 text-xs text-muted">
                 {p[1].toFixed(5)}, {p[0].toFixed(5)}
               </span>
               {!readOnly ? (
