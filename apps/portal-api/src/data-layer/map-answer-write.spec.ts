@@ -81,7 +81,7 @@ describe('cleanMapAnswers', () => {
     expect(buffer.distanceMeters).toBe(5);
     expect(buffer.geometry.type).toBe('Polygon');
     expect(buffer.geometry.coordinates[0]).toHaveLength(65);
-    expect(out.route).toEqual({ waypoints: [[1, 2], [3, 4]], profile: 'walking' });
+    expect(out.route).toEqual({ waypoints: [[1, 2], [3, 4]], profile: 'pedestrian', routeState: 'pending' });
     expect(out.pick).toEqual({ itemId: 'i', layerKey: 'l', featureId: 'f' });
   });
 
@@ -108,7 +108,7 @@ describe('cleanMapAnswers', () => {
   });
 
   it('refuses a write that makes the record\'s map detail too big, but not an edit of a record already over', () => {
-    const route = { waypoints: Array.from({ length: 10 }, () => [1, 2]) };
+    const route = { waypoints: Array.from({ length: 10 }, (_, i) => [1 + i * 0.01, 2]) };
     const hugeStored = { path: big(20_000) };
     expect(() => cleanMapAnswers(rules, { route }, hugeStored)).toThrow(MapAnswerError);
     // Over before and over after, with nothing added: another field is edited, or the same answer sent back.
@@ -287,5 +287,40 @@ describe('cleanMapAnswers with strict shapes (a record written by a person)', ()
   it('takes a good area, and an import (not strict) still takes a loose one', () => {
     expect(() => cleanMapAnswers(child, { inner: square }, undefined, true)).not.toThrow();
     expect(() => cleanMapAnswers(child, { inner: bowTie })).not.toThrow();
+  });
+});
+
+describe('route answers', () => {
+  const stops = [[-122.4, 37.77], [-122.41, 37.78]];
+  const drawn = { waypoints: stops, profile: 'auto', routeState: 'engine', engineBuild: 'b1', geometry: { type: 'LineString', coordinates: [[-122.4, 37.77], [-122.41, 37.78]] }, distanceMeters: 1400, durationSec: 300 };
+
+  it('starts a new or changed route as pending, whatever the client says about the line', () => {
+    const out = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'driving', routeState: 'engine', geometry: { type: 'LineString', coordinates: [] }, distanceMeters: 1, durationSec: 1 } })!;
+    expect(out.route).toEqual({ waypoints: stops, profile: 'auto', routeState: 'pending' });
+    const changed = cleanMapAnswers(rules, { route: { waypoints: [...stops, [-122.42, 37.79]], profile: 'auto' } }, { route: drawn })!;
+    expect(changed.route).toEqual({ waypoints: [...stops, [-122.42, 37.79]], profile: 'auto', routeState: 'pending' });
+    const mode = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'bicycle' } }, { route: drawn })!;
+    expect((mode.route as { routeState: string }).routeState).toBe('pending');
+    expect(mode.route).not.toHaveProperty('geometry');
+  });
+
+  it('keeps a drawn line exactly when the same stops come back, even without the line', () => {
+    const back = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'auto' }, name: 'x' }, { route: drawn })!;
+    expect(back.route).toBe(drawn);
+    // The older mode name means the same mode.
+    expect(cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'driving' } }, { route: drawn })!.route).toBe(drawn);
+    // A write that does not mention the route leaves it alone.
+    expect(cleanMapAnswers(rules, { name: 'y' }, { route: drawn })).toEqual({ name: 'y' });
+  });
+
+  it('refuses stops that cannot be a route, and plain text', () => {
+    expect(() => cleanMapAnswers(rules, { route: { waypoints: [[1, 2]] } })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'truck' } })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { route: 'a to b' })).toThrow(MapAnswerError);
+  });
+
+  it('settles a route that was stored with stops only', () => {
+    const old = { waypoints: stops, profile: 'auto' };
+    expect((cleanMapAnswers(rules, { route: old }, { route: old })!.route as { routeState: string }).routeState).toBe('pending');
   });
 });
