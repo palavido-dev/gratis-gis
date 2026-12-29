@@ -434,7 +434,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
    * When the portal requires its identity provider the page opens straight at it. [local] skips that, for the emergency local
    * admin (the same way in as `/signin?local=1` on the web).
    */
+  /** Who the open screens belong to when sign-in was started from the "please sign in again" banner (the session was already gone). */
+  private var signingInOver: String? = null
+
+  /** The account the list on screen was built for, kept after the session ends so the sign-out warning can still count its waiting work. */
+  val lastScope: org.gratisgis.field.core.database.AccountScope? get() = shownFor
+
   fun signIn(local: Boolean = false) {
+    signingInOver = if (!app.auth.isSignedIn && _state.value.signedInAs != null) shownFor?.userId else null
     applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
@@ -562,6 +569,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
+        val before = signingInOver
+        signingInOver = null
+        if (before != null && before != tokens.subject) {
+          // A different person signed in over the first person's open screens: tear them down (the form sheet, the map) through the
+          // signed-out state. Work waiting to send stays under its owner.
+          app.clearSessionCaches()
+          org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
+          org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+          previews.clear()
+          _state.update { it.copy(signedInAs = null, collections = emptyList(), groups = emptyList(), selected = null) }
+          kotlinx.coroutines.delay(200)
+        }
         _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)

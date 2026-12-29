@@ -1820,11 +1820,24 @@ final class AppModel: ObservableObject {
             // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
             // browser from carrying them into this sign-in; when that still cannot be done the page opens in a private session.
             let ended = await auth.prepareSignIn()
+            // Signing in again from the "please sign in again" banner happens with the first person's screens still open.
+            let previousSubject = isSignedIn ? await auth.currentTokens?.subject : nil
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             // A walk belongs to the person who started it: someone else signing in ends it (the same person coming back does not).
             ShapeWalker.stopIfNotFor(tokens.subject)
+            if let previousSubject, previousSubject != tokens.subject {
+                // A different person: their forms, map and lists must not carry on from the one who left. Go through the signed-out
+                // state so the open screens are torn down (work waiting to send stays under its owner).
+                downloadModels = [:]
+                LayerVisibility.clearAll()
+                CameraMemory.clearAll()
+                clearSessionCaches()
+                isSignedIn = false
+                signedInAs = nil
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
             signedInAs = tokens.username ?? tokens.subject
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
