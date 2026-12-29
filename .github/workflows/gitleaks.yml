@@ -28,9 +28,15 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a newer push cancels the older run.
+# Pushes to main (only refs/heads/main): one group, a run already in
+# progress finishes, and a newer push replaces the one waiting behind
+# it, so a burst of merges does not queue one full run per commit. The
+# newest commit is never dropped. Release branches, schedules and
+# manual runs keep a group per commit and are never replaced.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || format('{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f

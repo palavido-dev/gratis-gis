@@ -37,13 +37,20 @@ permissions:
   security-events: write
   actions: read
 
-# A newer push to a pull request cancels the older run. A push to
-# main gets a group per commit instead: publish-images.yml needs this
-# workflow to pass on the exact release commit, and a shared group let
-# the next merge cancel that run, so the release tag failed its gate.
+# Pull requests: a newer push cancels the older run.
+# Pushes to main (only refs/heads/main): one group, a run already in
+# progress finishes, and a newer push replaces the one waiting behind
+# it, so a burst of merges does not queue one full run per commit. The
+# newest commit is never dropped. Release branches, schedules and
+# manual runs keep a group per commit and are never replaced.
+# publish-images.yml reads this workflow's result for the exact commit
+# it publishes. A commit whose waiting run was replaced has none and
+# publishes no :sha-<12> image; the tip of
+# main always runs. A release tag whose commit lost its run makes the
+# gate re-run it once (infra/publish-gate.sh).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || format('{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pnpm-audit:
