@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { deliverableEmail } from '../auth/placeholder-email.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -277,11 +278,7 @@ export function resolveAddress(
   user: { email: string },
 ): string | null {
   if (channel === 'email') {
-    // An account whose provider sent no email carries a placeholder address
-    // (auth-sync.service.ts) that no server delivers to: no address.
-    return user.email && user.email.includes('@') && !user.email.toLowerCase().endsWith('@local.gratisgis')
-      ? user.email
-      : null;
+    return deliverableEmail(user.email);
   }
   return null;
 }
