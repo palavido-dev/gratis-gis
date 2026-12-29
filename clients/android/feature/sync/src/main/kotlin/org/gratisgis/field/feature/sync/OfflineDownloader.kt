@@ -950,8 +950,10 @@ class OfflineDownloader(
   private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String, access: Boolean = false): LayerDeltaResponse? =
     try {
       portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1, access = access)
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
       rethrowIfCancelled()
+      // The portal's own answer that the layer is no longer readable or gone is not "endpoint unavailable".
+      if (OfflineDownloadRules.noLongerReadable(t)) throw t
       null
     }
 

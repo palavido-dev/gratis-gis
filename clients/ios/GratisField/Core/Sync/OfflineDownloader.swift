@@ -676,6 +676,8 @@ final class OfflineDownloader {
         }
         catch {
             if Task.isCancelled { throw CancellationError() }
+            // The portal's own answer that the layer is no longer readable or gone is not "endpoint unavailable".
+            if DownloadRules.noLongerReadable(error) { throw error }
             return nil
         }
     }
