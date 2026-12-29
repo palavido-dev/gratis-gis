@@ -23,10 +23,11 @@ case "$1 $2" in
       case " $* " in *" --all "*) case " $* " in *" --scope "* | *" --resource-group "* | *" -g "*)
         echo "ERROR: group or scope are not required when --all is used" >&2; exit 2 ;; esac ;; esac
       [ "${FAKE_LIST:-}" = "fail" ] && { echo "ERROR: AuthorizationFailed" >&2; exit 1; }
-      # Each row is "<scope prefix><TAB>..."; a scope lists its own and what is below it.
+      # Each row's fourth column is the scope it was made at.
       sc=""; while [ $# -gt 0 ]; do [ "$1" = "--scope" ] && sc="$2"; shift; done
       while IFS= read -r line; do
-        case "$(printf '%s' "$line" | awk -F'\t' '{print $4}')" in "$sc"*) printf '%s\n' "$line" ;; esac
+        # Pessimistic: only assignments made at exactly this scope.
+        [ "$(printf '%s' "$line" | awk -F'\t' '{print $4}')" = "$sc" ] && printf '%s\n' "$line"
       done <"$FAKE_ROWS"; exit 0
     fi
     if [ "$3" = "delete" ]; then exit 0; fi ;;
@@ -43,14 +44,16 @@ export FAKE_RES_KV="$S/providers/Microsoft.KeyVault/vaults/kv" FAKE_RES_ST="$S/p
 tab=$'\t'
 printf '/a1%sp1%sKey Vault Secrets User%s%s/providers/Microsoft.KeyVault/vaults/kv\n' "$tab" "$tab" "$tab" "$S" >"$FAKE_ROWS"
 printf '/a2%sp2%sOwner%s%s\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
-printf '/a3%sp3%sx backup writer (u)%s%s/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers/c\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
+printf '/a3%sp3%sx backup writer (u)%s%s/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers/pgbackrest\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
+printf '/a4%sp4%sy files copy writer (u)%s%s/providers/Microsoft.Storage/storageAccounts/st/blobServices/default/containers/portalfiles\n' "$tab" "$tab" "$tab" "$S" >>"$FAKE_ROWS"
 run() { : >"$T/log"; bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" "$@" 2>&1 </dev/null || true; }
 deleted() { grep -c 'role assignment delete' "$T/log" || true; }
 
 FAKE_SP=gone FAKE_VM='' run >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted without being able to ask"
 FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
-[ "$(deleted)" = 2 ] || fail "expected the two template assignments to go, got $(deleted)"
+[ "$(deleted)" = 3 ] || fail "expected the three template assignments to go, got $(deleted)"
+grep -q -- '--ids /a4' "$T/log" || fail "files container assignment kept"
 grep -q -- '--ids /a1' "$T/log" || fail "first assignment kept"
 grep -q -- '--ids /a3' "$T/log" || fail "third assignment kept"
 grep -q -- '--ids /a2' "$T/log" && fail "deleted an assignment that is not the template's"

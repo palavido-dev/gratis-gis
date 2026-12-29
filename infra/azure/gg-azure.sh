@@ -55,7 +55,7 @@ echo "Subscription: $(az account show --query '[name,id]' -o tsv | tr '\t' ' ')"
 # An unreadable directory also shows no principal names, which is why the
 # last check is made one by one and not on the listing.
 remove_orphaned_role_assignments() {
-  local exists vm scope rows="" part id pid role ascope found=() err res
+  local exists vm scope scopes rows="" part id pid role ascope found=() err res
   # A failed lookup stops the deploy with az's own message; it is never
   # read as "nothing to clean up".
   exists="$(az group exists -n "$RG")" || die "Could not check whether $RG exists."
@@ -63,14 +63,22 @@ remove_orphaned_role_assignments() {
   vm="$(vm_name)" || die "Could not list the VMs in $RG, so not touching role assignments."
   [ -z "$vm" ] || return 0
   scope="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG"
-  # az refuses --all together with --scope. --scope alone lists the
-  # assignments at that scope and below. The vault and the storage
-  # accounts are listed on their own as well, so the three assignments are
-  # found even if a CLI version stops at the group's own level.
+  # az refuses --all together with --scope, and --scope may list only the
+  # assignments made at exactly that scope. So ask at each place the
+  # template makes one: the group, the vault, and the two backup containers
+  # of each storage account (names fixed in main.bicep).
   res="$(az resource list -g "$RG" \
     --query "[?type=='Microsoft.KeyVault/vaults' || type=='Microsoft.Storage/storageAccounts'].id" -o tsv)" ||
     die "Could not list the resources in $RG."
-  for part in "$scope" $res; do
+  scopes=("$scope")
+  for part in $res; do
+    scopes+=("$part")
+    case "$part" in
+      */Microsoft.Storage/storageAccounts/*)
+        scopes+=("$part/blobServices/default/containers/pgbackrest" "$part/blobServices/default/containers/portalfiles") ;;
+    esac
+  done
+  for part in "${scopes[@]}"; do
     rows+="$(az role assignment list --scope "$part" \
       --query "[?principalType=='ServicePrincipal' && (principalName=='' || principalName==null)].[id,principalId,roleDefinitionName,scope]" -o tsv)" ||
       die "Could not list the role assignments at $part."
