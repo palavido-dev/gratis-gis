@@ -94,7 +94,7 @@ object PickSource {
         have?.index?.cancel()
         have = Built(
           writes,
-          builder.async { buildIndex(maps, collectionId, itemId, layer) },
+          startBuild(maps, collectionId, itemId, layer),
           0,
         )
         built[key] = have
@@ -116,6 +116,10 @@ object PickSource {
       buildIndex(maps, collectionId, itemId, layer)
     }
   }
+
+  /** Starts the read on the builder scope (a plain call, so it can be made while the cache lock is held). */
+  private fun startBuild(maps: MapRepository, collectionId: String, itemId: String, layer: MapRepository.PickLayer): kotlinx.coroutines.Deferred<PickIndex> =
+    builder.async { buildIndex(maps, collectionId, itemId, layer) }
 
   private suspend fun buildIndex(maps: MapRepository, collectionId: String, itemId: String, layer: MapRepository.PickLayer): PickIndex {
     val b = PickIndex.Builder(layer.order)
