@@ -33,8 +33,7 @@ final class FormPictures: @unchecked Sendable {
     static func makeCache(account: @escaping @Sendable () async -> String?, apiBase: @escaping @Sendable () async -> String?,
                           signedIn: @escaping @Sendable (String, Int) async -> Data?, root: URL? = nil) -> PictureCache {
         let fetcher = PictureFetcher()
-        let folder = root ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("form-pictures", isDirectory: true)
+        let folder = root ?? FieldDatabase.dataFolder(named: "form-pictures")
         return PictureCache(root: folder, account: account, apiBaseUrl: apiBase, signedIn: signedIn,
                             plain: { url, max in await fetcher.fetch(url, maxBytes: max) })
     }

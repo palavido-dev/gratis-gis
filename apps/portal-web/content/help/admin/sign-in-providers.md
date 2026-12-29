@@ -203,6 +203,8 @@ registration**.
 - Token URL:
   `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`
 
+Running the whole install on Azure? See [Run GratisGIS on Azure](/help/admin/azure).
+
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept
 accounts from any tenant.

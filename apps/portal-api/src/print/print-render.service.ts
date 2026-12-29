@@ -89,10 +89,39 @@ export interface PrintRenderNotes {
   incompleteLayers?: string[];
   /** A map on the sheet was not finished when the page was captured. */
   unfinished?: boolean;
+  /** Visible layers left off because the print's scale is outside their zoom range. */
+  outOfRangeLayers?: string[];
 }
 
 /** Longest URL-encoded layer list the header carries. */
 const INCOMPLETE_LAYERS_HEADER_MAX = 2000;
+
+/**
+ * As many whole names as fit in the header. A single name too long for it on its own is cut
+ * (with an ellipsis) rather than dropped, so the list is never empty when there is something to name.
+ */
+function fitLayerNames(names: string[]): string[] {
+  const fit: string[] = [];
+  for (const name of names) {
+    if (encodeURIComponent(JSON.stringify([...fit, name])).length <= INCOMPLETE_LAYERS_HEADER_MAX) {
+      fit.push(name);
+      continue;
+    }
+    if (fit.length === 0) {
+      let cut = Array.from(name);
+      while (
+        cut.length > 1 &&
+        encodeURIComponent(JSON.stringify([`${cut.join('')}…`])).length >
+          INCOMPLETE_LAYERS_HEADER_MAX
+      ) {
+        cut = cut.slice(0, Math.max(1, Math.floor(cut.length * 0.9)));
+      }
+      fit.push(`${cut.join('')}…`);
+    }
+    break;
+  }
+  return fit;
+}
 
 /**
  * Says on the response whether the PDF may be missing content: a count
@@ -105,16 +134,20 @@ export function setIncompleteHeaders(
   res: { setHeader(name: string, value: string): unknown },
   notes: PrintRenderNotes,
 ): void {
+  // Not an incomplete print: the map hides these at this scale. Said apart from failures.
+  const hidden = notes.outOfRangeLayers ?? [];
+  if (hidden.length > 0) {
+    res.setHeader('x-print-out-of-range-count', String(hidden.length));
+    const fitHidden = fitLayerNames(hidden);
+    if (fitHidden.length > 0) {
+      res.setHeader('x-print-out-of-range-layers', encodeURIComponent(JSON.stringify(fitHidden)));
+    }
+  }
   const layers = notes.incompleteLayers ?? [];
   if (layers.length === 0 && !notes.unfinished) return;
   res.setHeader('x-print-incomplete-count', String(layers.length));
   if (notes.unfinished) res.setHeader('x-print-incomplete-unfinished', '1');
-  const fit: string[] = [];
-  for (const name of layers) {
-    const next = encodeURIComponent(JSON.stringify([...fit, name]));
-    if (next.length > INCOMPLETE_LAYERS_HEADER_MAX) break;
-    fit.push(name);
-  }
+  const fit = fitLayerNames(layers);
   if (fit.length > 0) {
     res.setHeader('x-print-incomplete-layers', encodeURIComponent(JSON.stringify(fit)));
   }
@@ -195,6 +228,8 @@ export class PrintRenderService {
     // a permission failure as null so a basemap the user can't
     // read drops back to the OSM raster fallback rather than
     // failing the whole render.
+    // The map as this person may read it, so a layer they cannot open is never drawn or named.
+    const readableMap = (await this.items.filterMapForViewer(authUser, map.data)) as MapData | null;
     let basemap: BasemapData | null = null;
     const basemapId = (map.data as MapData | null)?.basemap ?? '';
     if (basemapId) {
@@ -213,9 +248,7 @@ export class PrintRenderService {
       }
     }
     const userDisplayName =
-      (user.fullName && user.fullName.trim().length > 0
-        ? user.fullName
-        : null) ??
+      (user.fullName && user.fullName.trim().length > 0 ? user.fullName : null) ??
       user.username ??
       'Reviewer';
     return {
@@ -234,13 +267,10 @@ export class PrintRenderService {
         id: map.id,
         title: map.title,
         type: map.type,
-        data: map.data,
+        data: readableMap,
       },
       basemap,
-      readCredential: this.printRead.mint(
-        user.id,
-        printReadItemIds(map.data as MapData | null),
-      ),
+      readCredential: this.printRead.mint(user.id, printReadItemIds(readableMap)),
     };
   }
 
@@ -261,9 +291,7 @@ export class PrintRenderService {
     // 1. Load + permission-check both items via the items service.
     const template = await this.items.get(user, args.templateId);
     if (template.type !== 'print_template') {
-      throw new BadRequestException(
-        `Item ${args.templateId} is not a print_template`,
-      );
+      throw new BadRequestException(`Item ${args.templateId} is not a print_template`);
     }
     const map = await this.items.get(user, args.mapId);
     if (map.type !== 'map') {
@@ -321,9 +349,7 @@ export class PrintRenderService {
     ) {
       paramValues['title'] = map.title;
     }
-    const paramsBlob = Buffer.from(JSON.stringify(paramValues)).toString(
-      'base64url',
-    );
+    const paramsBlob = Buffer.from(JSON.stringify(paramValues)).toString('base64url');
     const previewUrl =
       `${previewBase}/print-preview/${encodeURIComponent(args.templateId)}` +
       `?map=${encodeURIComponent(args.mapId)}` +
@@ -337,9 +363,7 @@ export class PrintRenderService {
     // page's third-party resources in this process, so a replica runs
     // only a few at once and turns the rest away.
     if (this.activeRenders >= MAX_CONCURRENT_RENDERS) {
-      throw new ServiceUnavailableException(
-        'The print service is busy. Try again in a minute.',
-      );
+      throw new ServiceUnavailableException('The print service is busy. Try again in a minute.');
     }
     if (this.orgRenders.atShare(user.orgId)) {
       throw new HttpException(
@@ -425,19 +449,22 @@ export class PrintRenderService {
         // caller can say so next to the download button.
         if (notes) {
           try {
-            const raw = await page.evaluate(
-              "document.body.dataset.incompleteLayers || ''",
-            );
-            const parsed: unknown =
-              typeof raw === 'string' && raw ? JSON.parse(raw) : [];
+            const raw = await page.evaluate("document.body.dataset.incompleteLayers || ''");
+            const parsed: unknown = typeof raw === 'string' && raw ? JSON.parse(raw) : [];
             if (Array.isArray(parsed)) {
               notes.incompleteLayers = parsed
                 .filter((x): x is string => typeof x === 'string')
                 .slice(0, 200);
             }
-            const unfinished = await page.evaluate(
-              "document.body.dataset.mapUnfinished === '1'",
-            );
+            const hiddenRaw = await page.evaluate("document.body.dataset.outOfRangeLayers || ''");
+            const hiddenParsed: unknown =
+              typeof hiddenRaw === 'string' && hiddenRaw ? JSON.parse(hiddenRaw) : [];
+            if (Array.isArray(hiddenParsed)) {
+              notes.outOfRangeLayers = hiddenParsed
+                .filter((x): x is string => typeof x === 'string')
+                .slice(0, 200);
+            }
+            const unfinished = await page.evaluate("document.body.dataset.mapUnfinished === '1'");
             if (unfinished === true) notes.unfinished = true;
           } catch {
             // Could not read the sheet's own report: say so rather

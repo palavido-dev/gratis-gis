@@ -117,7 +117,8 @@ class PortalClient(
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
           val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
           if (apiAnswer) {
-            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+            val sent = response.call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content, sent)
           }
           throw PortalError.forStatus(
             status = response.status.value,
@@ -403,12 +404,15 @@ class PortalClient(
     /** Only changes inside this box, `[west, south, east, north]`;
      *  used for a layer whose cache is limited to the offline areas. */
     bbox: List<Double>? = null,
+    /** Also ask for the access fingerprint (see [LayerDeltaResponse.accessFingerprint]). */
+    access: Boolean = false,
   ): LayerDeltaResponse =
     http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/delta") {
       parameter("since", since)
       if (bbox != null) parameter("bbox", bbox.joinToString(","))
       if (after != null) parameter("after", after)
       if (limit != null) parameter("limit", limit)
+      if (access) parameter("access", "fingerprint")
     }.body()
 
   /**

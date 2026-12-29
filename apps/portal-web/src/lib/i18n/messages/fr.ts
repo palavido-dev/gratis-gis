@@ -1549,6 +1549,7 @@ export const fr: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
+    noteOutOfRange: 'Ces couches ne figurent pas sur les pages, car la carte les masque à cette échelle : {layers}. Choisis une autre échelle ou modifie leur plage de zoom sur la carte.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
     noteOutside:
@@ -2363,6 +2364,8 @@ export const fr: Partial<CatalogShape> = {
     downloadPdf: 'Télécharger le PDF',
     incompleteNotice: 'Carte incomplète. {layers} n\'a pas pu être chargé, le PDF est donc incomplet.',
     incompleteMore: 'Carte incomplète. {layers} et {count} autres n\'ont pas pu être chargés, le PDF est donc incomplet.',
+    outOfRangeNotice: "Absent du PDF : {layers}. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
+    outOfRangeMore: "Absent du PDF : {layers} et {count} autres. La carte n'affiche pas ces couches à l'échelle de cette mise en page.",
     incompleteGeneric: 'Ce PDF est peut-être incomplet. Une partie du contenu de la carte n\'a pas fini de se charger.',
     retry: 'Réessayer',
     downloadIncompletePdf: 'Télécharger le PDF incomplet',
@@ -3023,6 +3026,7 @@ export const fr: Partial<CatalogShape> = {
       layerCached:
         '{layer} : {count, plural, one {# entité mise en cache} other {# entités mises en cache}}',
       layerHttpError: '{layer} a échoué avec le code HTTP {status}',
+      layerGone: '{layer} n’est plus disponible pour vous, ses enregistrements ont donc été retirés de cet appareil',
       layerMalformed: '{layer} a renvoyé une réponse mal formée',
       layerOutOfSpace: "{layer} n'a plus d'espace de stockage",
       layerFailed: '{layer} a échoué : {error}',
@@ -6887,6 +6891,13 @@ export const fr: Partial<CatalogShape> = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Distance de départ (mètres)',
+      bufferDefaultHint: 'Utilisée lors de la pose du point. Vide : 100 m.',
+      bufferMax: 'Distance maximale (mètres)',
+      bufferMaxHint: 'Jusqu\'à 100 000 m. Vide : 100 000 m.',
+      bufferLock: 'Fixer la distance',
+      bufferLockHint: 'Tout le monde reçoit la distance de départ et ne peut pas la changer.',
+      bufferStartAboveMax: 'La distance de départ dépasse la distance maximale ; elle sera ramenée à celle-ci.',
       components: "Components",
       maxFiles: "Max files",
       maxBytes: "Max bytes",

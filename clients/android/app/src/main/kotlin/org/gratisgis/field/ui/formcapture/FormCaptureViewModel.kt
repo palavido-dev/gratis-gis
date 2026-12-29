@@ -1185,7 +1185,8 @@ class FormCaptureViewModel(
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
-            app.db.drafts().delete(featureId)
+            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted.
+            persistLock.withLock { app.db.drafts().delete(featureId) }
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
           }
@@ -1248,7 +1249,9 @@ class FormCaptureViewModel(
     // What the form already saw is in its answers; only files arriving during the final wait are new.
     if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
     clearHolder(closeRecord = false)
+    TearDownWrites.begin()
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      try {
       if (record == null || opening == null) return@launch
       when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
         // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
@@ -1257,6 +1260,9 @@ class FormCaptureViewModel(
           if (write) runCatching { persist(outcome.arrived) }
           holder.closeRecord(record, opening)
         }
+      }
+      } finally {
+        TearDownWrites.end()
       }
     }
     super.onCleared()
@@ -1307,6 +1313,26 @@ class FormCaptureViewModel(
 
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L
+
+/**
+ * The saves a closed form still has to make (see onCleared). Tests that reset the database wait for them first, so a
+ * draft from the previous test's form is never written into the next test's empty database.
+ */
+object TearDownWrites {
+  private val open = java.util.concurrent.atomic.AtomicInteger()
+  internal fun begin() { open.incrementAndGet() }
+  internal fun end() { open.decrementAndGet() }
+
+  /** True once none is left, or false after [timeoutMs]. */
+  suspend fun settle(timeoutMs: Long = 15_000L): Boolean {
+    val until = System.nanoTime() + timeoutMs * 1_000_000L
+    while (open.get() > 0) {
+      if (System.nanoTime() > until) return false
+      kotlinx.coroutines.delay(25)
+    }
+    return true
+  }
+}
 
 /** How long a leave writes the draft before it says it is still saving. */
 private const val STILL_SAVING_MS = 3_000L

@@ -21,7 +21,12 @@ import { IsString, MaxLength } from 'class-validator';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
-import type { BasemapData, MapData } from '@gratis-gis/shared-types';
+import {
+  layersHiddenAtZoom,
+  zoomForScale,
+  type BasemapData,
+  type MapData,
+} from '@gratis-gis/shared-types';
 import { BasemapKeyResolver } from '../items/basemap-key.js';
 import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
@@ -109,6 +114,8 @@ export class MapBooksController {
     if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     // Said here, while the person is still choosing, not after they have filled everything in.
     const swap = await this.checkBasemap(user, map.data as unknown as MapData | null);
+    // The map as this person may read it: a layer they cannot open is not named in a warning.
+    const readable = (await this.items.filterMapForViewer(user, map.data)) as MapData | null;
     let plan;
     try {
       plan = planMapBook(request, undefined, PREVIEW_MILLIS);
@@ -129,7 +136,11 @@ export class MapBooksController {
       pageCount: plan.pages.length,
       scaleLabel: plan.scaleLabel,
       scaleDen: plan.scaleDen,
-      warnings: swap ? { ...plan.warnings, basemapSwap: swap } : plan.warnings,
+      warnings: {
+        ...plan.warnings,
+        ...(swap ? { basemapSwap: swap } : {}),
+        ...outOfRangeWarning(readable, plan),
+      },
       pages: plan.pages.map((p) => ({
         page: p.page,
         id: p.id,
@@ -347,4 +358,20 @@ export function fileStem(title: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
   return s || 'map-book';
+}
+
+/**
+ * The layers a book at this plan's scale leaves off every page, because the map only shows
+ * them within a zoom range. Said while the person is choosing the scale, and again with the result.
+ * The scale is read at the first page's latitude, so for a book that spans a wide range of latitude this
+ * preview can differ a little from the finished book's list, which is exact, page by page.
+ */
+export function outOfRangeWarning(
+  map: MapData | null,
+  plan: { pages: Array<{ center: [number, number] }>; scaleDen: number },
+): { outOfRangeLayers?: string[] } {
+  const first = plan.pages[0];
+  if (!first || !map?.layers?.length) return {};
+  const hidden = layersHiddenAtZoom(map.layers, zoomForScale(first.center[1], plan.scaleDen));
+  return hidden.length > 0 ? { outOfRangeLayers: hidden } : {};
 }

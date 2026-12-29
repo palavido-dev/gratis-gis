@@ -86,6 +86,14 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(exchange.body.contains("code=the-code"))
         XCTAssertTrue(exchange.body.contains("code_verifier=\(pending.verifier)"))
         XCTAssertTrue(exchange.body.contains("redirect_uri=gratisgis%3A%2F%2Fauth-callback"))
+        // A first sign-in asks for no new password; one after a sign-out does, once.
+        XCTAssertNil(q["prompt"])
+        await auth.signOut(endAtServer: false)
+        let again = try await auth.beginSignIn(config: config)
+        XCTAssertEqual(AuthSession.queryParameters(of: again)["prompt"], "login")
+        _ = try await auth.completeSignIn(redirect: redirect(state: stateOf(again)))
+        let later = try await auth.beginSignIn(config: config)
+        XCTAssertNil(AuthSession.queryParameters(of: later)["prompt"])
     }
 
     func testAPortalThatRequiresItsProviderSendsTheHintAndAnOlderOneDoesNot() async throws {
@@ -190,12 +198,27 @@ final class AuthTests: XCTestCase {
         XCTAssertFalse(SignInTrust.sameOrigin(issuer, "https://auth.example.org:8443/x"))
     }
 
-    func testPlainHttpIsOnlyForThisMachineOrTheLocalNetwork() {
+    func testPlainHttpIsRefusedExceptToATestServerInADebugBuild() {
         XCTAssertTrue(SignInTrust.isAllowedAddress("https://portal.example.org"))
-        XCTAssertTrue(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
-        XCTAssertTrue(SignInTrust.isAllowedAddress("http://localhost:8080"))
         XCTAssertFalse(SignInTrust.isAllowedAddress("http://portal.example.org"))
         XCTAssertFalse(SignInTrust.isAllowedAddress("http://10.example.org"))
+        #if DEBUG
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://localhost:8080"))
+        #else
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://localhost:8080"))
+        #endif
+    }
+
+    func testAPortalFromALinkThePhoneHasNeverSignedInToAsksOnceEvenOnItsOwnHost() {
+        let own = "https://demo.example.org/realms/x"
+        let api = "https://demo.example.org/api"
+        let portal = "https://demo.example.org"
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api, trusted: nil, fromLink: true))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api, trusted: nil, fromLink: false))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api,
+                                                trusted: SignInTrust.fingerprint(issuer: own, apiBaseUrl: api), fromLink: true))
     }
 
     func testALookAlikeHostIsShownInAscii() {
@@ -504,7 +527,7 @@ final class AuthTests: XCTestCase {
         let refresh = Task { await auth.accessToken() }
         // Wait until the token request is in flight, then sign out underneath it.
         _ = await Task.detached { hit.wait(timeout: .now() + 10) }.value
-        await auth.signOut()
+        await auth.signOut(endAtServer: false)
         gate.signal()
         _ = await refresh.value
         XCTAssertNil(store.load(), "the late refresh must not write the old session back")
@@ -686,5 +709,140 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.serverCertificateUntrusted)), String(localized: "signin_tls_failed"))
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.notConnectedToInternet)), String(localized: "error_no_connection"))
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.appTransportSecurityRequiresSecureConnection)), String(localized: "signin_https_only"))
+    }
+
+    // MARK: ending the sign-in server's session on sign-out
+
+    func testSignOutAsksTheSignInServerToRevokeTheRefreshToken() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") {
+                var doc = self.oidc
+                doc["revocation_endpoint"] = self.issuer + "/protocol/openid-connect/revoke"
+                return .json(doc)
+            }
+            return url.hasSuffix("/revoke") ? .init(status: 200) : .init(status: 404)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        let signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+        XCTAssertNil(store.load())
+        await auth.endSessionTask?.value
+        let revoke = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertTrue(revoke.url.absoluteString.hasSuffix("/revoke"))
+        XCTAssertTrue(revoke.body.contains("token_type_hint=refresh_token"))
+        XCTAssertTrue(revoke.body.contains("client_id=field-app"))
+    }
+
+    func testSignOutWorksWithNoConnection() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let session = StubURLProtocol.makeSession { _ in .init(status: 503) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        let signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+        XCTAssertNil(store.load())
+    }
+
+    private final class Flag: @unchecked Sendable { var up = false }
+
+    private func discoveryWithRevocation() -> [String: Any] {
+        var doc = oidc
+        doc["revocation_endpoint"] = issuer + "/protocol/openid-connect/revoke"
+        return doc
+    }
+
+    func testAnEndThatDidNotGetThroughIsTriedAgainBeforeTheNextSignInPage() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let flag = Flag()
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") {
+                return .json(self.discoveryWithRevocation())
+            }
+            return url.hasSuffix("/revoke") ? .init(status: flag.up ? 200 : 503) : .init(status: 404)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        XCTAssertNotNil(store.loadUnfinishedEnd(), "the request did not get through, so the token is kept for the retry")
+        let failed = await auth.prepareSignIn()
+        XCTAssertFalse(failed, "still not ended: the sign-in page opens in a private session")
+        flag.up = true
+        let ended = await auth.prepareSignIn()
+        XCTAssertTrue(ended)
+        XCTAssertNil(store.loadUnfinishedEnd(), "forgotten once the server has taken it")
+    }
+
+    func testOnlyASuccessAnswerEndsTheRetry() async throws {
+        for (status, ended) in [(200, true), (204, true), (400, false), (401, false), (403, false), (503, false)] {
+            let store = InMemoryTokenStore()
+            signedIn(store: store, expiresIn: 300, now: Date())
+            let flag = Flag()
+            let session = StubURLProtocol.makeSession { req in
+                let url = req.url!.absoluteString
+                if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.discoveryWithRevocation()) }
+                return flag.up ? .init(status: status) : .init(status: 503)
+            }
+            let auth = AuthSession(store: store, session: session)
+            await auth.signOut()
+            await auth.endSessionTask?.value
+            flag.up = true
+            let result = await auth.prepareSignIn()
+            XCTAssertEqual(result, ended, "status \(status)")
+            XCTAssertEqual(store.loadUnfinishedEnd() == nil, ended, "status \(status)")
+        }
+    }
+
+    func testAKeptEndWhoseTokenHasExpiredIsForgotten() async throws {
+        let store = InMemoryTokenStore()
+        store.saveUnfinishedEnd(UnfinishedEnd(issuer: issuer, refreshToken: jwt(["exp": 1_000])))
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session, clock: { Date(timeIntervalSince1970: 5_000_000) })
+        let ready = await auth.prepareSignIn()
+        XCTAssertTrue(ready)
+        XCTAssertNil(store.loadUnfinishedEnd())
+    }
+
+    func testASignOutWithNothingToEndItWithStillOpensThePageInAPrivateSession() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, refresh: nil, now: Date())
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        let ready = await auth.prepareSignIn()
+        XCTAssertFalse(ready, "the browser may still hold the sign-in")
+    }
+
+    func testAProviderSignInThatEndedSignsOutAndKeepsEverythingElse() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let told = Flag()
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.setProviderSignInEndedHandler { told.up = true }
+        let current = await auth.currentTokens?.accessToken
+        await auth.noteResponse(status: 401, code: "some_other_code", token: current)
+        await auth.noteResponse(status: 403, code: AuthSession.providerSignInRequired, token: current)
+        let stillIn = await auth.isSignedIn
+        XCTAssertTrue(stillIn, "another code or status changes nothing")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: "an-older-access-token")
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired)
+        let stillInAfterOld = await auth.isSignedIn
+        XCTAssertTrue(stillInAfterOld, "an answer to a request sent with another token is not about this session")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: current)
+        let signedIn = await auth.isSignedIn
+        XCTAssertFalse(signedIn)
+        XCTAssertNil(store.load())
+        XCTAssertNil(store.loadUnfinishedEnd(), "the portal ended the session already: nothing to end at the sign-in server")
+        XCTAssertTrue(told.up)
     }
 }

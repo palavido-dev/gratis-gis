@@ -69,6 +69,7 @@ export type OfflineMessage =
   | { code: 'download.layerCached'; params: { layer: string; count: number } }
   | { code: 'download.layerHttpError'; params: { layer: string; status: number } }
   | { code: 'download.layerMalformed'; params: { layer: string } }
+  | { code: 'download.layerGone'; params: { layer: string } }
   | { code: 'download.layerOutOfSpace'; params: { layer: string } }
   | { code: 'download.layerFailed'; params: { layer: string; error: string } }
   | { code: 'download.fetchingForm'; params: { form: string } }
@@ -164,6 +165,7 @@ export const OFFLINE_MESSAGE_CODES = [
   'download.layerCached',
   'download.layerHttpError',
   'download.layerMalformed',
+  'download.layerGone',
   'download.layerOutOfSpace',
   'download.layerFailed',
   'download.fetchingForm',

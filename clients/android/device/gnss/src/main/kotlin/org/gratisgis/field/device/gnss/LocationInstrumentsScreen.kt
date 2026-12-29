@@ -197,6 +197,7 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
               startTrack()
             }
           },
+          colors = org.gratisgis.field.core.design.fieldSwitchColors(),
           modifier = Modifier.testTag("instruments.track_switch"),
         )
       }
