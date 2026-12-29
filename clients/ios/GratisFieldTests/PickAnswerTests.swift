@@ -72,7 +72,9 @@ final class PickAnswerTests: XCTestCase {
         guard case .array(let cases)? = JSONValue.parse(text)?["cases"] else { return XCTFail("no cases") }
         XCTAssertGreaterThan(cases.count, 10)
         for c in cases {
-            let fields = PickAnswer.fieldNames(c["fields"])
+            // The shared cases list the layer's fields as plain names.
+            var fields: [String] = []
+            if case .array(let names)? = c["fields"] { fields = names.compactMap { $0.stringValue } }
             XCTAssertEqual(PickAnswer.label(c["properties"], order: fields), c["expected"]?.stringValue, c["why"]?.stringValue ?? "")
         }
     }

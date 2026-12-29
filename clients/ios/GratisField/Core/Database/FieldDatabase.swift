@@ -293,12 +293,14 @@ final class FieldDatabase {
             try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
         }
         // A count of writes per layer, kept by triggers so it goes up for every write whoever makes it and never for a write
-        // to another layer: the pick list's search index is current only while its layer's count has not moved.
+        // to another layer: the pick list's search index is current only while its layer's count has not moved. The first count
+        // row is a guarded plain insert, never INSERT OR IGNORE: a row saved with INSERT OR REPLACE would make SQLite apply
+        // REPLACE to the trigger's own insert and reset the count to 0.
         m.registerMigration("v11-feature-writes") { db in
             try db.execute(sql: "CREATE TABLE feature_writes (collectionId TEXT NOT NULL, dataLayerId TEXT NOT NULL, layerKey TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (collectionId, dataLayerId, layerKey))")
             for (event, rows) in [("INSERT", ["NEW"]), ("UPDATE", ["NEW", "OLD"]), ("DELETE", ["OLD"])] {
                 let body = rows.map { r in
-                    "INSERT OR IGNORE INTO feature_writes (collectionId, dataLayerId, layerKey, n) VALUES (\(r).collectionId, \(r).dataLayerId, \(r).layerKey, 0); UPDATE feature_writes SET n = n + 1 WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey;"
+                    "INSERT INTO feature_writes (collectionId, dataLayerId, layerKey, n) SELECT \(r).collectionId, \(r).dataLayerId, \(r).layerKey, 0 WHERE NOT EXISTS (SELECT 1 FROM feature_writes WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey); UPDATE feature_writes SET n = n + 1 WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey;"
                 }.joined(separator: " ")
                 try db.execute(sql: "CREATE TRIGGER feature_writes_\(event.lowercased()) AFTER \(event) ON feature BEGIN \(body) END")
             }
