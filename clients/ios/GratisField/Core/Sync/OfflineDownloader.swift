@@ -108,6 +108,8 @@ final class OfflineDownloader {
     private var deltaNeedsCheck = false
     /// Keeps the pictures the collection's forms show; nil where the host has none. Never fails a download.
     private let pictures: PictureKeeper?
+    /// Whether the portal sends the layer refusal codes (see `DownloadRules.sendsLayerCodes`). Unknown: no.
+    private let portalSendsLayerCodes: Bool
 
     /// Page size for the keyset-paged full GeoJSON pull.
     static let fullPageLimit = 5_000
@@ -115,7 +117,7 @@ final class OfflineDownloader {
     init(api: DownloadAPI, db: FieldDatabase, supportDir: URL,
          schemaHash: @escaping (JSONValue) async throws -> String,
          deltaNext: @escaping (JSONValue) async throws -> JSONValue,
-         clock: @escaping () -> Date = Date.init, pictures: PictureKeeper? = nil) {
+         clock: @escaping () -> Date = Date.init, pictures: PictureKeeper? = nil, portalSendsLayerCodes: Bool = false) {
         self.api = api
         self.db = db
         self.supportDir = supportDir
@@ -123,6 +125,7 @@ final class OfflineDownloader {
         self.schemaHash = schemaHash
         self.clock = clock
         self.pictures = pictures
+        self.portalSendsLayerCodes = portalSendsLayerCodes
     }
 
     enum DownloadError: Error, LocalizedError {
@@ -196,6 +199,7 @@ final class OfflineDownloader {
         var featureCount = 0
         var layersPulled = 0
         var layersAfter = layers
+        var dropped = Set<Int>()
         var limited: [String] = []
         for (index, layer) in (schemasOnly ? [] : layers).enumerated() {
             report { $0.detail = layer.label }
@@ -250,18 +254,28 @@ final class OfflineDownloader {
                     // Records not yet sent stay in the Outbox and say why they cannot be sent.
                     try await db.deleteFeatures(collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
                     try? await AccessCheck.clear(db: db, collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
-                    var cleared = layer
-                    cleared.syncVersion = nil
-                    cleared.syncBboxJson = nil
-                    cleared.syncClipFingerprint = nil
-                    try await db.upsert(cleared)
-                    layersAfter[index] = cleared
+                    if try await layerHoldsUnsentWork(collectionId: collection.id, layer: layer) {
+                        // Unsent work still names this layer: it keeps its record (its name) until that work is sent or
+                        // discarded. The next refresh asks the portal again and removes the record once nothing waits on it.
+                        var cleared = layer
+                        cleared.syncVersion = nil
+                        cleared.syncBboxJson = nil
+                        cleared.syncClipFingerprint = nil
+                        try await db.upsert(cleared)
+                        layersAfter[index] = cleared
+                    } else {
+                        // The layer goes too, not only its rows: it is no longer in the collection's list on this phone.
+                        try await db.deleteLayer(collectionId: collection.id, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+                        dropped.insert(index)
+                    }
                     shortfall("\(layer.label): no longer available to you, so its records were removed from this phone")
                 } else {
                     shortfall("\(layer.label): \(AppModel.describe(error))")
                 }
             }
         }
+
+        if !dropped.isEmpty { layersAfter = layersAfter.enumerated().filter { !dropped.contains($0.offset) }.map(\.element) }
 
         // Bound forms.
         report { $0.phase = .forms }
@@ -682,9 +696,19 @@ final class OfflineDownloader {
         }
     }
 
+    /// Records, drafts or files not yet sent that belong to this layer. Their layer record stays while they wait.
+    private func layerHoldsUnsentWork(collectionId: String, layer: LayerRecord) async throws -> Bool {
+        let queued = try await db.queuedRows(collectionId: collectionId)
+        if queued.contains(where: { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }) { return true }
+        let drafts = try await db.drafts(collectionId: collectionId)
+        if drafts.contains(where: { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }) { return true }
+        let blobs = try await db.blobs(collectionId: collectionId)
+        return blobs.contains { $0.dataLayerId == layer.dataLayerId && $0.layerKey == layer.layerKey }
+    }
+
     /// The map's editable layers. A data-layer item that could not be fetched this time
     /// (timeout, 5xx, auth) keeps the layer rows the device already has for it, with a
-    /// shortfall. Only an item the server says is gone (404) is dropped, and that is reported too.
+    /// shortfall. Only an item the portal says is gone or not readable, with its own code, is dropped, and that is reported too.
     ///
     /// What the layers come with (the related-table links, the access answer and the layers' rules) is not written
     /// here: it is handed back in `alongside`, to be saved in the same step as the layers, so an update that stops part
@@ -720,7 +744,9 @@ final class OfflineDownloader {
                 items[ref.dataLayerId] = try await api.getItem(id: ref.dataLayerId)
             } catch {
                 try Task.checkCancellation()
-                if case PortalError.notFound = error {
+                // A portal that sends the layer codes drops a layer here only on its own coded answer: a bare 404 can come
+                // from a proxy, so it keeps what the phone has, and the layer's read answers with the code if it is really gone.
+                if DownloadRules.itemLookupDropsLayer(error, portalSendsLayerCodes: portalSendsLayerCodes) {
                     shortfalls.append("layer \(ref.dataLayerId.prefix(8)): no longer available")
                 } else {
                     unreachable.insert(ref.dataLayerId)

@@ -91,6 +91,25 @@ enum DownloadRules {
         }
     }
 
+    /// Whether this portal's layer reads carry the refusal codes above (portal 2.7.0 and later). Against an older one, or
+    /// a version the phone cannot read, the codes can never come, so nothing is judged by them.
+    static func sendsLayerCodes(_ portalVersion: String?) -> Bool {
+        guard let trimmed = portalVersion?.trimmingCharacters(in: .whitespaces) else { return false }
+        let body = trimmed.hasPrefix("v") ? String(trimmed.dropFirst()) : trimmed
+        let parts = body.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count >= 3, let major = Int(parts[0]), let minor = Int(parts[1]), parts[2].first?.isNumber == true else { return false }
+        return major > 2 || (major == 2 && minor >= 7)
+    }
+
+    /// Whether a failed lookup of a data layer's item drops the layer. A portal that sends the codes drops it only on its
+    /// own coded answer (a plain 404 can come from a proxy); the layer's read answers it again, with the code, if it is
+    /// really gone. A portal that does not send them never will, so a 404 there still drops it, as it always did.
+    static func itemLookupDropsLayer(_ error: Error, portalSendsLayerCodes: Bool) -> Bool {
+        if noLongerReadable(error) { return true }
+        if !portalSendsLayerCodes, case PortalError.notFound? = error as? PortalError { return true }
+        return false
+    }
+
     static func decodeBox(_ text: String?) -> Box? {
         guard let text, let v = JSONValue.parse(text) else { return nil }
         return parseBox(v)

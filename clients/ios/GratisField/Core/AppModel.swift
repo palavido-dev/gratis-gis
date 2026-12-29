@@ -437,11 +437,12 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         let downloader = OfflineDownloader(
             api: client, db: self.database, supportDir: supportDir,
             schemaHash: { try await engine.schemaHash(fields: $0) },
             deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
         // The lock and the background task cover the records only. The wait for the portal to build the map can take
         // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
         onPhase(.records)
@@ -478,6 +479,7 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         // One run at a time per collection: an area's package download writes the same folder.
         let asked = Date()
         return try await collectionLocks.withLock(collectionId) {
@@ -490,7 +492,7 @@ final class AppModel: ObservableObject {
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
                 deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
             return try await downloader.download(item, scope: scope, onProgress: onProgress)
         }
     }
@@ -515,6 +517,7 @@ final class AppModel: ObservableObject {
         }
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         do {
             let asked = Date()
             try await collectionLocks.withLock(collectionId) {
@@ -529,7 +532,7 @@ final class AppModel: ObservableObject {
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
                     deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
                 MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }

@@ -50,4 +50,30 @@ class AccessRulesTest {
     assertFalse(OfflineDownloadRules.shouldFallbackToFull(PortalError.Auth(403, "forbidden", code = "layer_not_readable")))
     assertTrue(OfflineDownloadRules.shouldFallbackToFull(PortalError.NotFound("older portal")))
   }
+
+  @Test
+  fun thePhoneKnowsFromTheVersionWhetherThePortalSendsTheLayerCodes() {
+    assertTrue(OfflineDownloadRules.sendsLayerCodes("2.7.0"))
+    assertTrue(OfflineDownloadRules.sendsLayerCodes("2.7.1"))
+    assertTrue(OfflineDownloadRules.sendsLayerCodes("2.10.0"))
+    assertTrue(OfflineDownloadRules.sendsLayerCodes("3.0.0"))
+    assertTrue(OfflineDownloadRules.sendsLayerCodes("v2.8.0-rc1"))
+    assertFalse(OfflineDownloadRules.sendsLayerCodes("2.6.9"))
+    assertFalse(OfflineDownloadRules.sendsLayerCodes("2.1.2"))
+    assertFalse(OfflineDownloadRules.sendsLayerCodes("1.9.0"))
+    assertFalse("a version nobody can read counts as an older portal", OfflineDownloadRules.sendsLayerCodes("dev"))
+    assertFalse(OfflineDownloadRules.sendsLayerCodes(null))
+  }
+
+  @Test
+  fun aLayersItemIsDroppedOnABareNotFoundOnlyWhereThePortalNeverSendsCodes() {
+    val bare = PortalError.NotFound("Item not found")
+    val coded = PortalError.NotFound("gone", code = "layer_not_found")
+    assertTrue("an older portal: a 404 drops it, as it always did", OfflineDownloadRules.itemLookupDropsLayer(bare, portalSendsLayerCodes = false))
+    assertFalse("a portal with codes: a bare 404 keeps it", OfflineDownloadRules.itemLookupDropsLayer(bare, portalSendsLayerCodes = true))
+    assertTrue(OfflineDownloadRules.itemLookupDropsLayer(coded, portalSendsLayerCodes = true))
+    assertTrue(OfflineDownloadRules.itemLookupDropsLayer(coded, portalSendsLayerCodes = false))
+    assertFalse(OfflineDownloadRules.itemLookupDropsLayer(PortalError.Auth(403, "forbidden"), portalSendsLayerCodes = false))
+    assertFalse(OfflineDownloadRules.itemLookupDropsLayer(IOException("no signal"), portalSendsLayerCodes = false))
+  }
 }

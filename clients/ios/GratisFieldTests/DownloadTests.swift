@@ -148,14 +148,14 @@ final class DownloadTests: XCTestCase {
         return dir
     }()
 
-    private func downloader(_ api: StubAPI, _ db: FieldDatabase) -> OfflineDownloader {
+    private func downloader(_ api: StubAPI, _ db: FieldDatabase, portalSendsLayerCodes: Bool = false) -> OfflineDownloader {
         var tick = 0
         let engine = try! FieldEngine.load()
         return OfflineDownloader(api: api, db: db, supportDir: packageDir, schemaHash: { _ in "hash16" },
                                  deltaNext: { try await engine.callJSON("sync.deltaNext", $0) }, clock: {
             tick += 1
             return Date(timeIntervalSince1970: 1_800_000_000 + Double(tick) * 10)
-        })
+        }, portalSendsLayerCodes: portalSendsLayerCodes)
     }
 
     func testFullDownloadWritesLayersFeaturesFormsAndPickLists() async throws {
@@ -556,6 +556,132 @@ final class DownloadTests: XCTestCase {
         _ = try await d.download(collection, scope: scope) { _ in }
         let gone = try await ids(db)
         XCTAssertTrue(gone.isEmpty, "the portal says this layer is no longer yours to read")
+    }
+
+    func testABareNotFoundOnTheLayerItemKeepsTheLayerAgainstAPortalThatSendsCodes() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db, portalSendsLayerCodes: true)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+        XCTAssertFalse(before.isEmpty)
+
+        // A proxy's 404 page, or another code, keeps the layer and its rows.
+        for refusal in [PortalError.notFound(message: "<html>"),
+                        PortalError.notFound(message: "gone", code: "something_else")] {
+            api.restartPaging()
+            api.itemErrors["dl1"] = refusal
+            _ = try await d.download(collection, scope: scope) { _ in }
+            let kept = try await ids(db)
+            XCTAssertEqual(kept, before)
+            let layers = try await db.layers(collectionId: "c1")
+            XCTAssertEqual(layers.count, 1, "the layer stays")
+        }
+
+        // The portal's own "layer not found" on the item drops it.
+        api.restartPaging()
+        api.itemErrors["dl1"] = PortalError.notFound(message: "gone", code: "layer_not_found")
+        let done = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(done.shortfalls.contains { $0.contains("no longer available") })
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertTrue(layers.isEmpty)
+    }
+
+    func testABareNotFoundOnTheLayerItemStillDropsTheLayerAgainstAnOlderPortal() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db, portalSendsLayerCodes: false)
+        try await d.download(collection, scope: scope) { _ in }
+        api.restartPaging()
+        api.itemErrors["dl1"] = PortalError.notFound(message: "Item not found")
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertTrue(layers.isEmpty, "an older portal never sends the code, so a 404 is all there is")
+    }
+
+    private func unsent() -> QueueRecord {
+        QueueRecord(id: "q1", collectionId: "c1", op: "insert", dataLayerId: "dl1", layerKey: "pts", globalId: "g-unsent",
+                    geometryJson: nil, propertiesJson: "{}", queuedAt: "2026-12-28T10:00:00Z", schemaHash: "hash16",
+                    syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: scope.userId,
+                    baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false, label: nil)
+    }
+
+    func testALayerThePortalSaysIsGoneKeepsItsRecordWhileUnsentWorkNamesItAndComesBackWithAccess() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db, portalSendsLayerCodes: true)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+        let row = unsent()
+        try await db.queue.write { try row.save($0) }
+
+        api.restartPaging()
+        api.deltaError = PortalError.notFound(message: "gone", code: "layer_not_found")
+        let done = try await d.download(collection, scope: scope) { _ in }
+        let rows = try await ids(db)
+        XCTAssertTrue(rows.isEmpty, "its rows are gone")
+        XCTAssertTrue(done.shortfalls.contains { $0.contains("no longer available") })
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.count, 1, "the layer the unsent record belongs to keeps its record, so the record keeps its name")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.map(\.id), ["q1"], "the unsent record is kept")
+
+        // Access comes back: the next refresh reads the layer again and the record can still be sent.
+        api.restartPaging()
+        api.deltaError = nil
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let back = try await ids(db)
+        XCTAssertEqual(back, before, "the rows are back")
+        let after = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(after.first?.syncStatus, "pending")
+    }
+
+    func testALayerThePortalSaysIsGoneDisappearsWholeOnceNothingWaitsOnItAndComesBackWithAccess() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db, portalSendsLayerCodes: true)
+        try await d.download(collection, scope: scope) { _ in }
+        let before = try await ids(db)
+        api.restartPaging()
+        api.deltaError = PortalError.notFound(message: "gone", code: "layer_not_found")
+        let done = try await d.download(collection, scope: scope) { _ in }
+        let rows = try await ids(db)
+        XCTAssertTrue(rows.isEmpty, "its rows are gone")
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertTrue(layers.isEmpty, "and so is the layer, with its name in the list")
+        XCTAssertTrue(done.shortfalls.contains { $0.contains("no longer available") })
+
+        api.restartPaging()
+        api.deltaError = nil
+        _ = try await d.download(collection, scope: scope) { _ in }
+        let restored = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(restored.count, 1, "the layer is listed again")
+        let back = try await ids(db)
+        XCTAssertEqual(back, before, "and its rows are back")
+    }
+
+    func testRemovingALayerRecordNeverTouchesUnsentWork() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        try await downloader(api, db).download(collection, scope: scope) { _ in }
+        let row = unsent()
+        try await db.queue.write { try row.save($0) }
+        try await db.deleteLayer(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
+        let queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.map(\.id), ["q1"], "no foreign key or cascade reaches the queue")
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertTrue(layers.isEmpty)
+    }
+
+    func testThePhoneKnowsFromTheVersionWhetherThePortalSendsTheLayerCodes() {
+        for v in ["2.7.0", "2.7.1", "2.10.0", "3.0.0", "v2.8.0-rc1"] { XCTAssertTrue(DownloadRules.sendsLayerCodes(v), v) }
+        for v in ["2.6.9", "2.1.2", "1.9.0", "dev", ""] { XCTAssertFalse(DownloadRules.sendsLayerCodes(v), v) }
+        XCTAssertFalse(DownloadRules.sendsLayerCodes(nil))
+        let bare = PortalError.notFound(message: "Item not found")
+        XCTAssertTrue(DownloadRules.itemLookupDropsLayer(bare, portalSendsLayerCodes: false))
+        XCTAssertFalse(DownloadRules.itemLookupDropsLayer(bare, portalSendsLayerCodes: true))
+        XCTAssertTrue(DownloadRules.itemLookupDropsLayer(PortalError.notFound(message: "gone", code: "layer_not_found"), portalSendsLayerCodes: true))
+        XCTAssertFalse(DownloadRules.itemLookupDropsLayer(PortalError.auth(status: 403, message: "no", code: nil), portalSendsLayerCodes: false))
     }
 
     func testReadyPackagesAreDownloadedOnceAndRefreshedWhenTheBuildChanges() async throws {
