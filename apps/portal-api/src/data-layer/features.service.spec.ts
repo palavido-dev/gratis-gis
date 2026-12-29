@@ -178,6 +178,10 @@ function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFo
     writeFeatureDelete,
     writeFeaturesCreateIdempotent,
     commitLayerSync,
+    // The conflict guard asks whether the head is the client's base, or only route lines the portal filled in came after.
+    headIsOrOnlyRouteFillsSince: jest.fn(
+      async (_itemId: string, _layerId: string, _entity: string, base: string, head: unknown) => head === base,
+    ),
   };
   const cacheRefresh = {
     notifySourceWrite: jest.fn(() => Promise.resolve()),
