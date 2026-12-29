@@ -51,9 +51,11 @@ export class RouteFillWorker implements OnModuleInit, OnModuleDestroy {
   /** One pass over the jobs that are due. True when it took a full pass, so more may be waiting. */
   async pass(): Promise<boolean> {
     const jobs = await this.fill.claim(PASS_SIZE);
-    for (const job of jobs) {
+    for (let i = 0; i < jobs.length; i += 1) {
       if (!this.running) break;
-      await this.fill.run(job);
+      // The jobs still to do keep their claim while the ones before them run.
+      await this.fill.renew(jobs.slice(i).map((j) => j.id));
+      await this.fill.run(jobs[i]!);
     }
     return jobs.length >= PASS_SIZE;
   }

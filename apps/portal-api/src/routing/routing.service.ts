@@ -258,8 +258,8 @@ export class RoutingService {
    */
   async isPublicRouteQuestion(formId: unknown, questionId: unknown): Promise<boolean> {
     if (typeof formId !== 'string' || typeof questionId !== 'string' || !isUuidShape(formId)) return false;
-    const item = await runAsSystem('route-public-form', () =>
-      this.prisma.item.findFirst({ where: { id: formId, type: 'form', access: 'public' }, select: { data: true } }),
+    const item = await runAsSystem('route-public-form', async () =>
+      await this.prisma.item.findFirst({ where: { id: formId, type: 'form', access: 'public' }, select: { data: true } }),
     );
     return item !== null && hasRouteQuestion(item.data, questionId);
   }

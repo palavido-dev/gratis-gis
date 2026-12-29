@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { pendingRoute, pendingRouteKeys, routeKey, sameRouteInput, settleRouteAnswers, settledRoute } from './route-answer.js';
+import { pendingRoute, pendingRouteKeys, routeFieldsOf, routeKey, sameRouteInput, settleRouteAnswers, settledRoute } from './route-answer.js';
 
 const stops = [[-122.4, 37.77], [-122.41, 37.78]];
 const line = { geometry: { type: 'LineString', coordinates: [[-122.4, 37.77], [-122.41, 37.78]] }, distanceMeters: 1400, durationSec: 300 };
@@ -53,5 +53,23 @@ describe('settling the pending routes of a record', () => {
     expect(settled).toBe(2);
     expect((out.legs as Array<{ r: { routeState: string }; note?: string }>).map((e) => e.r.routeState)).toEqual(['engine', 'engine']);
     expect((out.legs as Array<{ note?: string }>)[0]!.note).toBe('x');
+  });
+
+  it('only the answers of real route questions are looked at when the layer says which fields they are', () => {
+    const fields = routeFieldsOf({
+      types: new Map([['trip', 'route'], ['shape', 'geoshape']]),
+      repeats: new Map([['legs', new Map([['r', 'route']])]]),
+    });
+    expect([...fields.top]).toEqual(['trip']);
+    const props = {
+      trip: pending,
+      notARoute: pending,
+      legs: [{ r: pending, other: { ...pending, waypoints: [[1, 1], [2, 2]] } }],
+      stray: [{ r: pending }],
+    };
+    // Without the rules every pending-looking object counts; with them only the real route fields do.
+    expect(pendingRouteKeys(props).length).toBeGreaterThan(1);
+    expect(pendingRouteKeys(props, fields)).toEqual([key]);
+    expect(pendingRouteKeys({ notARoute: pending, stray: [{ r: pending }] }, fields)).toEqual([]);
   });
 });

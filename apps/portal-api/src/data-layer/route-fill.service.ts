@@ -48,6 +48,10 @@ export const UNREACHABLE_WAIT_MINUTES = [1, 5, 15, 60] as const;
 export const BUSY_WAIT_SECONDS = 30;
 /** Answers from the engine that were not "no road" and not a line: the line stays straight after this many. */
 export const MAX_BAD_ANSWERS = 5;
+
+/** A job whose record is not there yet is looked at again every two minutes for an hour before it is dropped. */
+export const ABSENT_WAIT_SECONDS = 120;
+export const ABSENT_WAIT_LIMIT_MS = 60 * 60 * 1000;
 /** A job that has waited this long for an engine is given up: the line stays straight. */
 export const GIVE_UP_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a claimed job is held before another pass may take it (a pass that died). */
@@ -81,8 +85,8 @@ export class RouteFillService {
 
   /** Take up to `limit` due jobs, oldest first, for a few minutes (a second worker never takes the same one). */
   async claim(limit: number): Promise<RouteJob[]> {
-    const rows = await runAsSystem('job-claim', () =>
-      this.prisma.$queryRaw<
+    const rows = await runAsSystem('job-claim', async () =>
+      await this.prisma.$queryRaw<
         Array<{ id: string; org_id: string; item_id: string; layer_id: string; feature_id: string; route_key: string; tries: number; waits: number; created_at: Date }>
       >`
         UPDATE route_fill_job
@@ -110,8 +114,25 @@ export class RouteFillService {
     }));
   }
 
-  /** The record's current attributes (the head), or null when it is gone. */
-  private async readHead(job: RouteJob): Promise<Obj | null> {
+  /**
+   * Keep the claim on these jobs for another lease. A pass runs its jobs one after another and each can take as long as
+   * the engine's timeout, so the worker renews what it still holds before each job; a second worker never takes them.
+   */
+  async renew(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await runAsSystem('job-claim', async () =>
+      await this.prisma.$executeRaw`
+        UPDATE route_fill_job SET locked_until = now() + (${LEASE_SECONDS} * interval '1 second')
+        WHERE id = ANY(${ids as string[]}::uuid[]) AND locked_until IS NOT NULL
+      `,
+    );
+  }
+
+  /**
+   * The record's current attributes (the head), null when it is gone (deleted, or no attributes), or 'absent' when it has
+   * no observation at all yet: an import commits its rows after it queued the job.
+   */
+  private async readHead(job: RouteJob): Promise<Obj | null | 'absent'> {
     const rows = await this.prisma.$queryRaw<Array<{ kind: string; attrs: unknown }>>`
       SELECT kind, attrs FROM observation
       WHERE scope = ${this.dataLayer.scope(job.itemId, job.layerId)} AND entity = ${job.featureId}::uuid
@@ -119,7 +140,8 @@ export class RouteFillService {
       LIMIT 1
     `;
     const head = rows[0];
-    if (!head || head.kind === 'delete' || head.attrs === null || typeof head.attrs !== 'object' || Array.isArray(head.attrs)) return null;
+    if (!head) return 'absent';
+    if (head.kind === 'delete' || head.attrs === null || typeof head.attrs !== 'object' || Array.isArray(head.attrs)) return null;
     return head.attrs as Obj;
   }
 
@@ -210,7 +232,13 @@ export class RouteFillService {
 
   private async runInOrg(job: RouteJob, now: number): Promise<FillOutcome> {
     const attrs = await this.readHead(job);
-    const input = attrs === null ? null : RouteFillService.pendingInput(attrs, job.routeKey);
+    // A record that is not there yet may be in an import that has not committed: wait for a young job instead of
+    // dropping it, or that route would stay dotted for good.
+    if (attrs === 'absent' && now - job.createdAt.getTime() < ABSENT_WAIT_LIMIT_MS) {
+      await this.later(job, ABSENT_WAIT_SECONDS, 'none');
+      return 'waiting';
+    }
+    const input = attrs === null || attrs === 'absent' ? null : RouteFillService.pendingInput(attrs, job.routeKey);
     // The record is gone, or its stops changed, or the line is already there: nothing waits for this job.
     if (input === null) {
       await this.finish(job);

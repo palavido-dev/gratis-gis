@@ -139,7 +139,7 @@ d('the road line of a saved route', () => {
         PHONE,
         JSON.stringify({
           version: 3,
-          layers: [{ id: LAYER, syncVersion: 0, fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }, { name: 'route', type: 'json', label: 'Route', nullable: true }] }],
+          layers: [{ id: LAYER, syncVersion: 0, fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }, { name: 'route', type: 'json', label: 'Route', nullable: true }, { name: 'stray', type: 'json', label: 'Stray', nullable: true }] }],
         }),
       ],
     );
@@ -326,6 +326,40 @@ d('the road line of a saved route', () => {
     expect(await fill.run(job!)).toBe('dropped');
     expect(await jobs(id)).toHaveLength(0);
     expect(routeCalls).toHaveLength(0);
+  });
+
+  it('queues only the answers of real route questions (S3)', async () => {
+    const id = await insertRoute([[-70, 41], [-70.1, 41.1]], { stray: { waypoints: [[1, 1], [2, 2]], profile: 'auto', routeState: 'pending' } });
+    // One job, for the route question; the pending-looking object in another field is left alone.
+    expect(await jobs(id)).toHaveLength(1);
+    const made = await service.insertFeatures(ITEM, LAYER, [{ geometry: null, properties: { note: 'x', stray: { waypoints: [[1, 1], [2, 2]], profile: 'auto', routeState: 'pending' } } }], phone);
+    expect(await jobs(made.globalIds[0]!)).toHaveLength(0);
+  });
+
+  it('waits for a record that is not there yet, then drops the job (S1, an import that has not committed)', async () => {
+    const ghost = randomUUID();
+    await pool.query(`INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key) VALUES ($1, $2, $3, $4, 'k')`, [ORG, ITEM, LAYER, ghost]);
+    const [young] = await jobs(ghost);
+    expect(await fill.run(young!)).toBe('waiting');
+    expect(await jobs(ghost)).toHaveLength(1);
+    // The same job two hours old is dropped.
+    const old = { ...young!, createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) };
+    expect(await fill.run(old)).toBe('dropped');
+    expect(await jobs(ghost)).toHaveLength(0);
+  });
+
+  it('a pass that runs long keeps its claim, so a second worker does not take the same jobs (S2)', async () => {
+    await pool.query(`DELETE FROM route_fill_job`);
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) ids.push(await insertRoute([[-60 + i, 40], [-60 + i, 40.1]]));
+    const mine = await fill.claim(10);
+    expect(mine).toHaveLength(3);
+    // The lease is about to run out.
+    await pool.query(`UPDATE route_fill_job SET locked_until = now() + interval '1 second'`);
+    await fill.renew(mine.map((j) => j.id));
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await fill.claim(10)).toHaveLength(0);
+    for (const j of mine) await fill.run(j);
   });
 
   it('the jobs go with the layer item', async () => {

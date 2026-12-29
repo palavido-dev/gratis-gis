@@ -70,20 +70,42 @@ export function settledRoute(answer: Obj, drawn: DrawnLine | null, build: string
 }
 
 /** The route answers in a record that wait for their road line: top level and inside repeating groups' entries. */
-function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void): Obj {
+/** The fields that are route questions: the layer's own, and those inside each repeating group (by group name). */
+export interface RouteFields {
+  top: ReadonlySet<string>;
+  repeats: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** The route questions among a layer's map rules (see map-answer-write.ts). */
+export function routeFieldsOf(rules: { types: ReadonlyMap<string, string>; repeats: ReadonlyMap<string, ReadonlyMap<string, string>> }): RouteFields {
+  const top = new Set<string>();
+  for (const [id, type] of rules.types) if (type === 'route') top.add(id);
+  const repeats = new Map<string, ReadonlySet<string>>();
+  for (const [group, inner] of rules.repeats) {
+    const ids = new Set<string>();
+    for (const [id, type] of inner) if (type === 'route') ids.add(id);
+    if (ids.size > 0) repeats.set(group, ids);
+  }
+  return { top, repeats };
+}
+
+function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void, only?: RouteFields): Obj {
   let out: Obj | undefined;
   for (const [k, v] of Object.entries(props)) {
     if (isObj(v) && Array.isArray(v.waypoints)) {
+      if (only !== undefined && !only.top.has(k)) continue;
       fn(v, (next) => {
         out ??= { ...props };
         out[k] = next;
       });
     } else if (Array.isArray(v)) {
       let entries: unknown[] | undefined;
+      const inGroup = only?.repeats.get(k);
       v.forEach((e, i) => {
         if (!isObj(e)) return;
         for (const [ek, ev] of Object.entries(e)) {
           if (isObj(ev) && Array.isArray(ev.waypoints)) {
+            if (only !== undefined && inGroup?.has(ek) !== true) continue;
             fn(ev, (next) => {
               entries ??= v.slice();
               const copy: Obj = isObj(entries![i]) ? { ...(entries![i] as Obj) } : { ...e };
@@ -103,7 +125,7 @@ function visit(props: Obj, fn: (answer: Obj, set: (next: Obj) => void) => void):
 }
 
 /** The keys of the answers in this record that are waiting for their road line. */
-export function pendingRouteKeys(props: Obj | null | undefined): string[] {
+export function pendingRouteKeys(props: Obj | null | undefined, only?: RouteFields): string[] {
   const keys = new Set<string>();
   if (!props) return [];
   visit(props, (answer) => {
@@ -111,7 +133,7 @@ export function pendingRouteKeys(props: Obj | null | undefined): string[] {
       const key = routeKey(answer);
       if (key !== null) keys.add(key);
     }
-  });
+  }, only);
   return [...keys];
 }
 
