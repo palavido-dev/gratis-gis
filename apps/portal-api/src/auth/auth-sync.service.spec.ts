@@ -161,6 +161,17 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     expect(prisma.organization.upsert).not.toHaveBeenCalled();
   });
 
+  it('names a new person with no first or last name after their username', async () => {
+    // Keycloak sends no `name` claim when both parts are empty, and the row's full name cannot be empty.
+    const prisma = makePrisma();
+    prisma.user.findFirst.mockImplementation(async () => null as never);
+    const { name: _name, email: _email, ...noNameNoEmail } = makeClaims({ preferred_username: 'ana@palavido.org' });
+    await svc(prisma).upsertFromClaims(noNameNoEmail as KeycloakClaims);
+    const call = prisma.user.upsert.mock.calls[0]![0] as unknown as { create: { fullName: string; email: string } };
+    expect(call.create.fullName).toBe('ana@palavido.org');
+    expect(call.create.email).toBe('ana@palavido.org@local.gratisgis');
+  });
+
   it('creates the org only when the read misses', async () => {
     const prisma = makePrisma({ org: null });
     await svc(prisma).upsertFromClaims(makeClaims());
