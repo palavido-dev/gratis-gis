@@ -292,6 +292,19 @@ final class FieldDatabase {
             }
             try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
         }
+        // A count of writes per layer, kept by triggers so it goes up for every write whoever makes it and never for a write
+        // to another layer: the pick list's search index is current only while its layer's count has not moved. The first count
+        // row is a guarded plain insert, never INSERT OR IGNORE: a row saved with INSERT OR REPLACE would make SQLite apply
+        // REPLACE to the trigger's own insert and reset the count to 0.
+        m.registerMigration("v11-feature-writes") { db in
+            try db.execute(sql: "CREATE TABLE feature_writes (collectionId TEXT NOT NULL, dataLayerId TEXT NOT NULL, layerKey TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (collectionId, dataLayerId, layerKey))")
+            for (event, rows) in [("INSERT", ["NEW"]), ("UPDATE", ["NEW", "OLD"]), ("DELETE", ["OLD"])] {
+                let body = rows.map { r in
+                    "INSERT INTO feature_writes (collectionId, dataLayerId, layerKey, n) SELECT \(r).collectionId, \(r).dataLayerId, \(r).layerKey, 0 WHERE NOT EXISTS (SELECT 1 FROM feature_writes WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey); UPDATE feature_writes SET n = n + 1 WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey;"
+                }.joined(separator: " ")
+                try db.execute(sql: "CREATE TRIGGER feature_writes_\(event.lowercased()) AFTER \(event) ON feature BEGIN \(body) END")
+            }
+        }
         return m
     }
 
@@ -608,6 +621,30 @@ final class FieldDatabase {
         try await queue.read { db in
             try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                      && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
+
+    /// How many writes this layer's rows have had (it only goes up). Android `FeatureWrites.of`.
+    func featureWrites(collectionId: String, dataLayerId: String, layerKey: String) async -> Int64 {
+        (try? await queue.read { db in
+            try Int64.fetchOne(db, sql: "SELECT n FROM feature_writes WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
+                               arguments: [collectionId, dataLayerId, layerKey])
+        }).flatMap { $0 } ?? 0
+    }
+
+    /// Whether a layer holds any row (reads no JSON). Android `hasRows`.
+    func featureHasRows(collectionId: String, dataLayerId: String, layerKey: String) async throws -> Bool {
+        try await queue.read { db in
+            try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?)",
+                              arguments: [collectionId, dataLayerId, layerKey]) ?? false
+        }
+    }
+
+    /// The next `limit` rows of a layer after `after`, in id order, for reading a big layer a page at a time. Android `page`.
+    func featurePage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.fetchAll(db, sql: "SELECT * FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId > ? ORDER BY globalId LIMIT ?",
+                                       arguments: [collectionId, dataLayerId, layerKey, after, limit])
         }
     }
 
@@ -1374,3 +1411,4 @@ extension FieldDatabase {
         }
     }
 }
+

@@ -135,6 +135,7 @@ struct FormScreen: View {
                         .foregroundStyle(Contour.ink)
                 }
                 if pageIndex == 0, !blockedNames.isEmpty { webBlockedNote }
+                if pageIndex == 0, !host.pickMissing.isEmpty { pickMissingNote }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
@@ -155,6 +156,14 @@ struct FormScreen: View {
             .accessibilityIdentifier("form.web_blocked")
     }
 
+    private var pickMissingNote: some View {
+        Text(String(format: String(localized: "form_pick_missing"), host.pickMissing.joined(separator: ", ")))
+            .font(FieldFont.secondary)
+            .foregroundStyle(Contour.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("form.pick_missing")
+    }
+
     private var visibleQuestions: [FormQuestion] {
         if paged, pages.indices.contains(pageIndex) { return pages[pageIndex].page.questions }
         return controller.model.questions
@@ -167,6 +176,7 @@ struct FormScreen: View {
             if !tight {
             // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
             if isLastPage, !blockedNames.isEmpty, !squeezed { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
+            if isLastPage, !host.pickMissing.isEmpty, !squeezed { pickMissingNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
             footerRow
             if let onSaveDraft, !squeezed {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.

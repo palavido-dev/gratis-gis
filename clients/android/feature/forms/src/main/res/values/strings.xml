@@ -179,6 +179,11 @@
     <string name="voice_just_set">just set</string>
     <string name="voice_next_question">Next question</string>
     <string name="form_buffer_none">No area placed yet</string>
+    <string name="form_pick_none">No feature chosen yet</string>
+    <string name="form_pick_choose">Choose a feature</string>
+    <string name="form_pick_change">Choose a different feature</string>
+    <string name="form_pick_gone">Feature (not available)</string>
+    <string name="form_pick_missing">%1$s needs a layer that is not on this phone. Connect to the internet or download the collection again before you fill this in.</string>
     <string name="form_buffer_draw">Place the area</string>
     <string name="form_buffer_change">Change the area</string>
 </resources>

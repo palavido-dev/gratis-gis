@@ -10,6 +10,10 @@ struct FormHost {
     var pickOnMap: ((_ questionPath: String) -> Void)?
     /// A path or area question's Draw: the host opens a map to draw it on and answers the question. Nil where it cannot.
     var drawShape: ((_ questionPath: String) -> Void)?
+    /// The required pick-a-feature questions whose layer is neither on this phone nor reachable now, named at the top.
+    var pickMissing: [String] = []
+    /// The name of the feature a pick-a-feature answer points to, or nil when this person cannot read it (or it is gone).
+    var describePick: (_ answer: JSONValue?) async -> String? = { _ in nil }
     /// True while a drawing of this question is kept unfinished, so the button says it will be continued.
     var shapeDraftKept: (_ questionPath: String) -> Bool = { _ in false }
     /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).

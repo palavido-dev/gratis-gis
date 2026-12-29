@@ -1841,6 +1841,8 @@ final class AppModel: ObservableObject {
 
     /// Copies of other people's photos, opened attachments and card previews, which live in the cache folders.
     private func clearSessionCaches() {
+        // The pick list's search indexes are built from this account's copy of a layer.
+        Task { await PickIndexCache.shared.forget() }
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()

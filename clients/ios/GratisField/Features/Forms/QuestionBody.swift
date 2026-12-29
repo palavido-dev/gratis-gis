@@ -122,6 +122,11 @@ struct QuestionBody: View {
                               draw: host.drawShape.map { open in { open(path) } }) {
                 controller.answer(path, $0)
             }
+        case .pickFeature:
+            PickFeatureQuestionView(path: path, label: label, value: value, enabled: enabled, describe: host.describePick,
+                                    choose: host.drawShape.map { open in { open(path) } }) {
+                controller.answer(path, $0)
+            }
         case .acknowledge:
             AcknowledgeQuestionView(question: q, path: path, label: label, checked: AnswerCodec.toAcknowledged(value),
                                     at: AnswerCodec.acknowledgedAt(value), enabled: enabled) { checked, body, agree in
@@ -605,6 +610,53 @@ struct ShapeQuestionView: View {
         if draftKept { return "form_shape_continue" }
         if has { return buffer ? "form_buffer_change" : area ? "form_area_change" : "form_path_change" }
         return buffer ? "form_buffer_draw" : area ? "form_area_draw" : "form_path_draw"
+    }
+}
+
+/// A feature of another layer: its name (looked up now, with this person's own access) and a button that opens the list to
+/// choose or change it. A feature this person cannot read, or one that was deleted, is said to be not available.
+struct PickFeatureQuestionView: View {
+    let path: String
+    let label: String
+    let value: JSONValue?
+    let enabled: Bool
+    let describe: (JSONValue?) async -> String?
+    var choose: (() -> Void)?
+    let onChange: (JSONValue?) -> Void
+    @State private var name: String?
+    @State private var looked = false
+
+    private var has: Bool { PickAnswer.read(value) != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            Group {
+                if !has { Text("form_pick_none") }
+                else if let name { Text(verbatim: name) }
+                else if looked { Text("form_pick_gone") }
+                else { Text(verbatim: "\u{2026}") }
+            }
+            .font(FieldFont.body).foregroundStyle(Contour.ink)
+            .accessibilityIdentifier("form.pick.summary.\(path)")
+            if let choose, enabled {
+                HStack(spacing: Spacing.s8) {
+                    Button { choose() } label: { Text(has ? "form_pick_change" : "form_pick_choose") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.pick.choose.\(path)")
+                    if has {
+                        Button("form_shape_clear") { onChange(nil) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("form.pick.clear.\(path)")
+                    }
+                }
+            }
+        }
+        .task(id: value) {
+            looked = false
+            name = has ? await describe(value) : nil
+            looked = true
+        }
     }
 }
 

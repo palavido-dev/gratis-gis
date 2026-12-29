@@ -5,6 +5,7 @@
 /packages/field-engine/                          @palavido-dev
 /packages/network-trace/                           @palavido-dev
 /packages/form-schema/src/engine-version.ts      @palavido-dev
+/packages/form-schema/src/feature-name.ts        @palavido-dev
 /packages/form-schema/src/from-layer.ts          @palavido-dev
 /packages/form-schema/src/index.ts               @palavido-dev
 /packages/form-schema/src/map-answers.ts        @palavido-dev

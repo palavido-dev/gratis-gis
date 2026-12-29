@@ -11,6 +11,7 @@ clients/ios/
 packages/field-engine/
 packages/network-trace/
 packages/form-schema/src/engine-version.ts
+packages/form-schema/src/feature-name.ts
 packages/form-schema/src/from-layer.ts
 packages/form-schema/src/index.ts
 packages/form-schema/src/map-answers.ts

@@ -90,6 +90,8 @@ fun FormScreenContent(
   attachments: FormAttachments? = null,
   /** The voice strip (mic, read-back switch, what was heard), shown under the title; null where voice is not offered. */
   voice: org.gratisgis.field.feature.forms.voice.VoiceInputState? = null,
+  /** Required pick-a-feature questions whose layer is neither on this phone nor reachable now, named at the top. */
+  pickMissing: List<String> = emptyList(),
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
@@ -169,6 +171,7 @@ fun FormScreenContent(
       } else if (model != null) {
         // A required question the phone cannot answer is said up front, on the first page, before anything is filled in.
         if (index == 0 && blocking.isNotEmpty()) WebBlockedNote(blocking)
+        if (index == 0 && pickMissing.isNotEmpty()) PickMissingNote(pickMissing)
         if (paged) {
           Text(
             pages[index].page.title,
@@ -195,6 +198,7 @@ fun FormScreenContent(
       val last = !paged || index == pages.size - 1
       // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
       if (last && blocking.isNotEmpty() && !squeezed) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
+      if (last && pickMissing.isNotEmpty() && !squeezed) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { PickMissingNote(pickMissing) }
       // One thumb-sized action row: Back (paged forms) beside a primary button that takes the rest of
       // the width, Next or Submit. A third button here squeezed Next into a tall narrow pill.
       Row(
@@ -304,6 +308,16 @@ private fun DriftNote(onDismiss: () -> Unit) {
       }
     }
   }
+}
+
+@Composable
+private fun PickMissingNote(names: List<String>) {
+  Text(
+    stringResource(R.string.form_pick_missing, names.joinToString(", ")),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.fillMaxWidth().testTag("form.pick_missing"),
+  )
 }
 
 @Composable

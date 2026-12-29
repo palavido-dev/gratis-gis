@@ -191,6 +191,12 @@ class FieldApplication : Application() {
   var portal: PortalClient? = null
     private set
 
+  /** A search index of a big layer is megabytes: it is let go only when the app is in the background and memory is low (taking a photo or leaving a screen keeps it), and read again when next needed. */
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
+  }
+
   override fun onCreate() {
     super.onCreate()
     org.gratisgis.field.feature.offline.DownloadKeepAliveHost.jobs = offlineJobs
@@ -545,7 +551,12 @@ class FieldApplication : Application() {
    * without knowing about the worker.
    */
   private fun startBackgroundSync() {
-    DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    DrainHost.environment = DrainEnvironment {
+      if (!backgroundDrainEnabled) return@DrainEnvironment null
+      // A send that finishes before the start-up clean-up has looked would leave a draft of an already sent record behind.
+      kotlinx.coroutines.withTimeoutOrNull(DRAFT_RECONCILE_WAIT_MS) { draftsReconciled.await() }
+      drainContext()
+    }
     // Photos are deleted with the insert that was thrown away from the Outbox.
     discardHooks += { row ->
       if (row.op == "insert") {
@@ -603,7 +614,13 @@ class FieldApplication : Application() {
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
-    appScope.launch { runCatching { reconcileDrafts() } }
+    appScope.launch {
+      try {
+        runCatching { reconcileDrafts() }
+      } finally {
+        draftsReconciled.complete(Unit)
+      }
+    }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
@@ -632,6 +649,9 @@ class FieldApplication : Application() {
       }
     }
   }
+
+  /** Completes once the start-up clean-up of drafts has run (whether or not it found any); background sends wait for it. */
+  private val draftsReconciled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
   /** Delete drafts whose record is already queued as an insert (the app was killed between the two steps of a submit). */
   suspend fun reconcileDrafts() {
@@ -744,6 +764,8 @@ class FieldApplication : Application() {
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    // The pick list's search indexes are built from this account's copy of a layer.
+    org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
     pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
     org.gratisgis.field.ui.details.AttachedFiles.clear(this)
@@ -994,3 +1016,6 @@ class PortalSettings(context: Context) {
 /** Set once the launch repair of rows too big for the row window has finished (see OversizedRows); bump the number to run it again. */
 private const val OVERSIZED_ROWS_REPAIRED = "oversized_rows_repaired_v1"
 private const val OVERSIZED_ROWS_TRIES = "oversized_rows_repair_tries_v1"
+
+/** The longest a background send waits for the start-up clean-up of drafts before it goes ahead without it. */
+private const val DRAFT_RECONCILE_WAIT_MS = 15_000L

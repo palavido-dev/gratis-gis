@@ -5,6 +5,8 @@
  * form is shown, with the reader's own access, and is never copied into the record.
  */
 
+import { featureName } from '@gratis-gis/form-schema';
+
 export interface PickedFeature {
   itemId: string;
   layerKey: string;
@@ -33,19 +35,12 @@ export function pickToAnswer(itemId: string, layerKey: string, featureId: string
   return { itemId, layerKey, featureId };
 }
 
-const MAX_LABEL = 60;
-
-/** A short name for a feature: its first filled text or number attribute (system keys that start with _ are skipped). */
-export function featureLabel(properties: Record<string, unknown> | null | undefined): string | null {
-  if (!properties) return null;
-  for (const [key, v] of Object.entries(properties)) {
-    if (key.startsWith('_')) continue;
-    if (typeof v !== 'string' && typeof v !== 'number') continue;
-    const s = String(v).trim();
-    if (s.length === 0) continue;
-    return s.length > MAX_LABEL ? `${s.slice(0, MAX_LABEL - 1)}…` : s;
-  }
-  return null;
+/**
+ * The name of a feature: the one rule the web and both phones share (`featureName` in form-schema, checked against
+ * fixtures/feature-name-cases.json everywhere). `order` is the layer's field names in its own order.
+ */
+export function featureLabel(properties: Record<string, unknown> | null | undefined, order: readonly string[] = []): string | null {
+  return featureName(properties, order);
 }
 
 export interface SourceLayer {
@@ -53,6 +48,8 @@ export interface SourceLayer {
   key: string;
   geometry: 'point' | 'line' | 'polygon' | 'none';
   bbox: [number, number, number, number] | null;
+  /** The layer's field names in its own order, which decide a feature's name. */
+  fields: string[];
 }
 
 function geometryOf(raw: unknown): SourceLayer['geometry'] {
@@ -71,7 +68,9 @@ export function sourceLayerOf(item: unknown, wantedKey: string | undefined): Sou
   if (!isObject(item)) return null;
   const data = isObject(item.data) ? item.data : {};
   const layers = Array.isArray(data.layers) ? data.layers.filter(isObject) : [];
-  const pick = wantedKey ? layers.find((l) => l.key === wantedKey || l.id === wantedKey) : layers[0];
+  const pick = wantedKey
+    ? layers.find((l) => l.key === wantedKey || l.id === wantedKey)
+    : (layers.find((l) => typeof l.geometryType === 'string') ?? layers[0]);
   if (!pick) return null;
   const key = typeof pick.id === 'string' ? pick.id : typeof pick.key === 'string' ? pick.key : null;
   if (key === null) return null;
@@ -80,7 +79,8 @@ export function sourceLayerOf(item: unknown, wantedKey: string | undefined): Sou
     Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === 'number' && Number.isFinite(n))
       ? ([b[0], b[1], b[2], b[3]] as [number, number, number, number])
       : null;
-  return { key, geometry: geometryOf(pick.geometryType), bbox };
+  const fields = (Array.isArray(pick.fields) ? pick.fields : []).flatMap((f) => (isObject(f) && typeof f.name === 'string' ? [f.name] : []));
+  return { key, geometry: geometryOf(pick.geometryType), bbox, fields };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

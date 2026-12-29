@@ -17,6 +17,8 @@ enum QuestionKind: Hashable {
     case geotrace, geoshape
     /// An area around one point: the answer is the point and a distance (the portal draws the polygon).
     case areaBuffer
+    /// A feature of another layer: the answer is a reference to it (item, layer, feature id).
+    case pickFeature
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
@@ -125,6 +127,9 @@ struct FormQuestion: Equatable {
     var defaultDistanceMeters: Double?
     var maxDistanceMeters: Double?
     var lockDistance = false
+    /// A pick-a-feature question's source: the data layer item, and its sublayer (nil reads as the first).
+    var sourceItemId: String?
+    var sourceLayerKey: String?
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
     var capture: String?
     /// True when the question has a `calculate` expression: the engine fills it, a person does not.
@@ -263,6 +268,8 @@ enum FormModelParser {
         question.defaultDistanceMeters = num(q["defaultDistanceMeters"])
         question.maxDistanceMeters = num(q["maxDistanceMeters"])
         if case .bool(true)? = q["lockDistance"] { question.lockDistance = true }
+        question.sourceItemId = str(q["sourceItemId"]).flatMap { $0.isEmpty ? nil : $0 }
+        question.sourceLayerKey = str(q["sourceLayerKey"]).flatMap { $0.isEmpty ? nil : $0 }
         question.calculated = calculated
         question.maxDurationSec = int(q["maxDurationSec"])
         question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
@@ -326,6 +333,7 @@ enum FormModelParser {
         case "geotrace": return .geotrace
         case "geoshape": return .geoshape
         case "area-buffer": return .areaBuffer
+        case "pick-feature": return .pickFeature
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge
         case "name": return .name

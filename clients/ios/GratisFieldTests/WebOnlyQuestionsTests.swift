@@ -40,6 +40,16 @@ final class WebOnlyQuestionsTests: XCTestCase {
         XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), ["Route walked"])
     }
 
+    func testARequiredPickAFeatureIsNotAWebRowNowThatThePhoneCanChooseOne() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[{"id":"p","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}
+        """) else { fatalError("bad schema") }
+        var snap = FormSnapshot()
+        snap.states = states([("p", true, true)])
+        XCTAssertEqual(FormModelParser.parse(schema).questions.first?.kind, .pickFeature)
+        XCTAssertTrue(WebOnlyQuestions.of(FormModelParser.parse(schema), snap).isEmpty)
+    }
+
     func testAnOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
         var snap = FormSnapshot()
         snap.states = states([("v", true, true), ("m", false, true), ("t", true, true), ("h", true, false)])

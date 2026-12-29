@@ -48,6 +48,19 @@ interface FeatureDao {
       "AND featureJson LIKE '%' || :text || '%' ESCAPE '\\'",
   )
   suspend fun forLayerMentioning(collectionId: String, dataLayerId: String, layerKey: String, text: String): List<FeatureEntity>
+  /** Whether a layer holds any row (reads no JSON). */
+  @Query(
+    "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey)",
+  )
+  suspend fun hasRows(collectionId: String, dataLayerId: String, layerKey: String): Boolean
+
+  /** The next [limit] rows of a layer after [after], in id order, for reading a big layer a page at a time. */
+  @Query(
+    "SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey " +
+      "AND globalId > :after ORDER BY globalId LIMIT :limit",
+  )
+  suspend fun page(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int): List<FeatureEntity>
+
   /**
    * The rows whose JSON is longer than [minChars], by key only (the rows themselves can be too big to read back). Android reads
    * a row through a window of about 2 MB, so a record from before big inline pictures were replaced on the way in may not be readable.

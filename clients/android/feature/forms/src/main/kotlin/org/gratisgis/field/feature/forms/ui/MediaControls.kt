@@ -688,3 +688,58 @@ internal fun ShapeQuestion(
     }
   }
 }
+
+/**
+ * A pick-a-feature question: the name of the feature chosen (looked up with this person's own access, so a feature they
+ * cannot read, or one that was deleted, reads as not available), a button that opens the list, and Clear. Only the
+ * reference is saved. Same layout on iOS.
+ */
+@Composable
+internal fun PickQuestion(
+  q: org.gratisgis.field.feature.forms.model.FormQuestion,
+  path: String,
+  label: String,
+  value: kotlinx.serialization.json.JsonElement?,
+  enabled: Boolean,
+  describe: suspend (org.gratisgis.field.feature.forms.model.FormQuestion, kotlinx.serialization.json.JsonElement?) -> String?,
+  onChoose: (() -> Unit)?,
+  onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
+) {
+  val has = value != null && value !is kotlinx.serialization.json.JsonNull
+  // The name arrives after the lookup: null while it is being read is shown as "..." and never as "not available".
+  val name by androidx.compose.runtime.produceState<PickName>(PickName.Loading, value) {
+    this.value = if (!has) PickName.None else describe(q, value)?.let { PickName.Named(it) } ?: PickName.Gone
+  }
+  Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(
+      when (val n = name) {
+        PickName.None -> stringResource(R.string.form_pick_none)
+        PickName.Loading -> "\u2026"
+        PickName.Gone -> stringResource(R.string.form_pick_gone)
+        is PickName.Named -> n.text
+      },
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("form.pick.summary.$path"),
+    )
+    if (onChoose != null && enabled) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp).testTag("form.pick.choose.$path")) {
+          Text(stringResource(if (has) R.string.form_pick_change else R.string.form_pick_choose))
+        }
+        if (has) {
+          TextButton(onClick = { onChange(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.pick.clear.$path")) {
+            Text(stringResource(R.string.form_shape_clear))
+          }
+        }
+      }
+    }
+  }
+}
+
+private sealed interface PickName {
+  data object None : PickName
+  data object Loading : PickName
+  data object Gone : PickName
+  data class Named(val text: String) : PickName
+}

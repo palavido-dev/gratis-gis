@@ -26,13 +26,42 @@ object WebOnlyQuestions {
    * Types the engine never asks for, even when marked required (packages/form-schema UNCAPTURABLE_QUESTION_TYPES):
    * the form goes through without them, so they are never a reason the form cannot be sent.
    */
-  private val UNCAPTURABLE = setOf("pick-feature", "route")
+  private val UNCAPTURABLE = setOf("route")
 
   /** The listed questions, in form order, each name once. Questions that already hold an answer are left out. */
   fun of(model: FormModel, snapshot: FormSnapshot): List<Entry> {
     val out = LinkedHashMap<String, Entry>()
     walk(model.questions, "", snapshot.response, snapshot, out)
     return out.values.toList()
+  }
+
+  /** A pick-a-feature question that is showing and required: where its features come from. */
+  data class PickNeed(val label: String, val itemId: String?, val layerKey: String?)
+
+  /** The required pick-a-feature questions showing now (the screen says up front when one has no layer to choose from). */
+  fun requiredPicks(model: FormModel, snapshot: FormSnapshot): List<PickNeed> {
+    val out = ArrayList<PickNeed>()
+    fun walkPicks(qs: List<FormQuestion>, prefix: String, scope: JsonObject) {
+      for (q in qs) {
+        if (q.kind == QuestionKind.SKIPPED || q.kind == QuestionKind.PAGE) continue
+        val path = prefix + q.id
+        val state = snapshot.states[path]
+        if (state != null && !state.visible) continue
+        when (q.kind) {
+          QuestionKind.GROUP -> walkPicks(q.children, prefix, scope)
+          QuestionKind.REPEAT -> (scope[q.id] as? JsonArray)?.forEachIndexed { i, entry ->
+            (entry as? JsonObject)?.let { walkPicks(q.children, "$path[$i].", it) }
+          }
+          QuestionKind.PICK_FEATURE -> if (state?.required == true && !answered(scope[q.id])) {
+            val label = q.label.ifBlank { q.id }
+            if (out.none { it.label == label }) out += PickNeed(label, q.sourceItemId, q.sourceLayerKey)
+          }
+          else -> Unit
+        }
+      }
+    }
+    walkPicks(model.questions, "", snapshot.response)
+    return out
   }
 
   /** What the person is told the form cannot be sent over: the names of the questions that block it. */

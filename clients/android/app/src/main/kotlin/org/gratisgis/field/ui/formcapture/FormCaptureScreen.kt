@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -178,9 +179,12 @@ fun FormCaptureScreen(
       openedFrom = null
     }
   }
+  val isOnline by viewModel.online.collectAsStateWithLifecycle()
+  val pickMissing by produceState(emptyList<String>(), s.model, s.snapshot, isOnline) { value = viewModel.pickMissing(s.model, s.snapshot) }
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
+      pickMissing = pickMissing,
       model = s.model,
       snapshot = s.snapshot,
       callbacks = FormCallbacks(
@@ -209,6 +213,7 @@ fun FormCaptureScreen(
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
         onDrawShape = { question -> overlay = FormOverlay.DrawShape(question) },
         describeShape = { type, answer -> ShapeWords.describe(context.resources, type, answer) },
+        describePick = { _, answer -> viewModel.pickName(answer) },
         shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,

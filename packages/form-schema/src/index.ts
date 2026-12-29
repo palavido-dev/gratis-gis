@@ -160,7 +160,6 @@ export type QuestionType = (typeof QUESTION_TYPES)[number];
  */
 export const UNCAPTURABLE_QUESTION_TYPES: ReadonlySet<QuestionType> =
   new Set<QuestionType>([
-    'pick-feature',
     'route',
   ]);
 
@@ -3318,6 +3317,8 @@ export {
   type EngineRequirement,
   type ExpressionOp,
 } from './engine-version';
+
+export { featureName } from './feature-name';
 
 // #103: XLSForm / Survey123 importer.  Pure translator from a
 // parsed XLSForm workbook into a FormSchema.  See xlsform-import.ts

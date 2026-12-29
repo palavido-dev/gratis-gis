@@ -524,6 +524,22 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                        headers: collectionId.map { ["x-data-collection-id": $0] } ?? [:]).0
     }
 
+    /// `GET .../features-search` (for a `query`) or `.../features-page` (with none) of one sublayer: at most `limit` features the
+    /// caller's own scope lets them read. A search answers `results` (with `id`, `properties`, `point`); a page answers
+    /// `features` (with `id`, `properties`; no places).
+    func searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int, bbox: String? = nil) async throws -> Data {
+        let base = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))"
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            // Only the features around the person, so a first list can be nearest first.
+            // A page carries no places unless asked: one point each is enough to say which is nearest.
+            var items = [URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "geometry", value: "centroid")]
+            if let bbox { items.append(URLQueryItem(name: "bbox", value: bbox)) }
+            return try await send(path: base + "/features-page", query: items).0
+        }
+        return try await send(path: base + "/features-search", query: [URLQueryItem(name: "q", value: trimmed), URLQueryItem(name: "limit", value: String(limit))]).0
+    }
+
     /// `GET .../features/{globalId}/attachments`: the attachments the portal holds for the feature.
     func listAttachments(dataLayerId: String, layerKey: String, globalId: String) async throws -> [AttachmentSummary] {
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",

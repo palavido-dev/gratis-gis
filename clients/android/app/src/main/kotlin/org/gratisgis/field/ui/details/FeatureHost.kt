@@ -209,8 +209,11 @@ fun FeatureHost(
             .testTag("feature.edit.form"),
           color = MaterialTheme.colorScheme.background,
         ) {
+          val isOnline by vm.online.collectAsStateWithLifecycle()
+          val pickMissing by produceState(emptyList<String>(), st.model, st.snapshot, isOnline) { value = vm.pickMissing(st.model, st.snapshot) }
           Box(Modifier.statusBarsPadding()) {
           FormScreenContent(
+            pickMissing = pickMissing,
             title = stringResource(R.string.edit_title, st.layerLabel),
             model = st.model,
             snapshot = st.snapshot,
@@ -243,6 +246,7 @@ fun FeatureHost(
               sketchDrafts = vm.sketchDrafts,
               onDrawShape = { question -> shapeFor = question },
               describeShape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+              describePick = { _, answer -> vm.pickName(answer) },
               shapeDraftKept = { question -> question in shapeKept },
               currentLocation = vm::currentLocation,
             ),

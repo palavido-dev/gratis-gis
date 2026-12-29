@@ -46,6 +46,9 @@ enum class QuestionKind {
 
   /** An area around one point: the answer is the point and a distance (the portal draws the polygon). */
   AREA_BUFFER,
+
+  /** A feature of another layer; the answer is a reference to it (item, layer, feature id). */
+  PICK_FEATURE,
   BARCODE,
   AUDIO,
   VIDEO,
@@ -182,6 +185,9 @@ data class FormQuestion(
   val defaultDistanceMeters: Double? = null,
   val maxDistanceMeters: Double? = null,
   val lockDistance: Boolean = false,
+  /** A pick-a-feature question's source: the data layer item, and its sublayer (null reads as the first). */
+  val sourceItemId: String? = null,
+  val sourceLayerKey: String? = null,
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
   val capture: String? = null,
   /** The question has a `calculate` expression, so the engine fills it and a person does not. */
@@ -347,6 +353,8 @@ object FormModelParser {
       defaultDistanceMeters = (q["defaultDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
       maxDistanceMeters = (q["maxDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
       lockDistance = (q["lockDistance"] as? JsonPrimitive)?.booleanOrNull == true,
+      sourceItemId = q.str("sourceItemId")?.takeIf { it.isNotBlank() },
+      sourceLayerKey = q.str("sourceLayerKey")?.takeIf { it.isNotBlank() },
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
@@ -417,6 +425,7 @@ object FormModelParser {
       "geotrace" -> QuestionKind.GEOTRACE
       "geoshape" -> QuestionKind.GEOSHAPE
       "area-buffer" -> QuestionKind.AREA_BUFFER
+      "pick-feature" -> QuestionKind.PICK_FEATURE
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
       "name" -> QuestionKind.NAME

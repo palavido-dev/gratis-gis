@@ -579,6 +579,16 @@
     <string name="buffer_changed_locked">La distancia ahora es %1$s, que es la que fija esta pregunta.</string>
     <string name="buffer_at_most">Como máximo %1$s. La distancia se fijó en ese valor.</string>
     <string name="buffer_at_least">Como mínimo %1$s. La distancia se fijó en ese valor.</string>
+    <string name="pick_title">Elegir un elemento</string>
+    <string name="pick_search">Buscar por nombre o valor</string>
+    <string name="pick_loading">Preparando la lista…</string>
+    <string name="pick_none_found">No se encontraron elementos.</string>
+    <string name="pick_not_here">Esta capa no está en este teléfono y no hay señal para consultar el portal. Inténtelo de nuevo con conexión. Si no puede abrir la capa, pida al propietario del formulario que la comparta con usted.</string>
+    <string name="pick_no_source">Esta pregunta no tiene capa para elegir. Pregunte al propietario del formulario.</string>
+    <string name="pick_from_portal">Leído desde el portal. Escriba para buscar.</string>
+    <string name="pick_unnamed">Elemento sin nombre</string>
+    <string name="pick_words">Un elemento de otra capa</string>
+    <string name="pick_gone">Elemento (no disponible)</string>
     <string name="buffer_bad_distance">Escriba una distancia mayor que 0.</string>
     <string name="buffer_unreadable">El área guardada no se puede mostrar aquí. Se conserva tal como está si guarda otros cambios.</string>
     <string name="buffer_accuracy">Ubicación precisa a unos %1$s.</string>
