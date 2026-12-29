@@ -1173,14 +1173,17 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Cache the emulator image
+      # Restore only. The image is saved by the step after the one that creates it, never by this job's end: a save
+      # at the end of the job stored the image with the app and the test run's leftovers already on it, and a later
+      # run that restored it either found the app signed with another key or started from a used device.
+      - name: Restore the emulator image
         id: avd-cache
-        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api34-x86_64-emulated-camera-4core-v2
+          key: avd-api34-x86_64-emulated-camera-4core-v3
 
       - name: Create the emulator and save its boot snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -1196,6 +1199,15 @@ jobs:
           ram-size: 4096M
           heap-size: 1024M
           script: echo "Generated the AVD snapshot"
+
+      - name: Save the clean emulator image
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-emulated-camera-4core-v3
 
       - name: Instrumented tests
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
@@ -1413,14 +1425,17 @@ jobs:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: ./gradlew --no-daemon --console=plain -PreleaseSmoke :app:assembleRelease
 
-      - name: Cache the emulator image
+      # Restore only. The image is saved by the step after the one that creates it, never by this job's end: a save
+      # at the end of the job stored the image with the app and the test run's leftovers already on it, and a later
+      # run that restored it either found the app signed with another key or started from a used device.
+      - name: Restore the emulator image
         id: avd-cache
-        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api34-x86_64-nocamera-v1
+          key: avd-api34-x86_64-nocamera-v2
 
       - name: Create the emulator and save its boot snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -1433,6 +1448,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: echo "Generated the AVD snapshot"
+
+      - name: Save the clean emulator image
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-nocamera-v2
 
       - name: Install and start the release APK
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
