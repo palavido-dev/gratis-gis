@@ -39,6 +39,8 @@ export interface StoredToken {
   lastAnswer?: string | null;
   /** The provider sign-in (its auth_time) the token was taken for; null when that was not known. */
   capturedSignInAt?: Date | null;
+  /** Sessions that began before this time were ended (the provider revoked them); null when none were. */
+  sessionsCutBefore?: Date | null;
 }
 
 export interface ProviderCheckStore {
@@ -59,6 +61,8 @@ export interface ProviderCheckStore {
     expectedCiphertext: string | null,
     answer?: string | null,
   ): Promise<void>;
+  /** Note that sessions that began before this time were ended, so an access token from one is refused. */
+  markSessionsCut(userId: string, before: Date): Promise<void>;
   /** A row with no token, so the person's clock has a start. Does nothing when a row exists. */
   ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
   /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
@@ -209,6 +213,10 @@ export class ProviderCheckService {
 
   endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void> {
     return this.gateway.endSessionsBefore(keycloakUserId, beforeMs);
+  }
+
+  markSessionsCut(userId: string, before: Date): Promise<void> {
+    return this.store.markSessionsCut(userId, before);
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -423,6 +431,10 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     });
   }
 
+  async markSessionsCut(userId: string, before: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId }, data: { sessionsCutBefore: before } });
+  }
+
   async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId },
@@ -457,6 +469,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         lastState: 'none',
         createdAt: at,
         checkingUntil: null,
+        sessionsCutBefore: null,
       },
     });
   }

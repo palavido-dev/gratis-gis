@@ -218,6 +218,17 @@ export class ProviderEnforcementService {
       }
     }
 
+    // An access token from a session that was ended after the provider revoked it (a lost phone) is refused until it
+    // expires; a sign-in made after the cut is not affected.
+    if (
+      !owner &&
+      authTime !== undefined &&
+      rec.sessionsCutBefore != null &&
+      authTime * 1000 < rec.sessionsCutBefore.getTime()
+    ) {
+      throw providerSigninRequired();
+    }
+
     // A person who signed in again after the portal took its copy of their provider token gets a fresh copy first.
     // The old one may be a token the provider has since revoked (a password reset, "revoke sessions"), and an answer
     // about it says nothing about the new sign-in.
@@ -225,20 +236,29 @@ export class ProviderEnforcementService {
       // Ask about the old copy once before it is replaced. A revoke or a password reset kills it for every device, and
       // the new copy would answer "on", so without this the older sessions of the same person (a lost phone) would
       // never be asked about.
+      let oldAnswered = true;
       if (rec.ciphertext !== null) {
+        const stamped = rec.capturedSignInAt != null;
         const old = await this.check.check({ userId: input.userId, orgId: input.orgId }).catch(() => null);
+        // Replace the old copy only after a definite answer about it. If the provider could not be asked (down, busy,
+        // an error), keep it: the next try in five minutes asks again, and the stale hold serves the new sign-in
+        // meanwhile. Replacing it unasked would lose the one chance to learn that the older sessions are revoked.
+        oldAnswered = old !== null && old.kind === 'verdict' && old.verdict.kind !== 'unreachable';
         if (old !== null && old.kind === 'verdict') {
           if (old.verdict.kind === 'off') {
             const refusal = await this.apply(ids, old, limit, authTime, owner);
             if (refusal !== null) throw refusal;
           } else if (old.verdict.kind === 'revoked' || (old.verdict.kind === 'reauth' && old.lastOkAt !== null)) {
-            await this.endOlderSessions(ids, authTime, old.verdict.kind, old.verdict.code);
+            await this.endOlderSessions(ids, stamped ? authTime : undefined, old.verdict.kind, old.verdict.code);
           }
         }
       }
-      const got = await this.check
-        .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer!, signInAt: signInAt(authTime) })
-        .catch(() => false);
+      if (oldAnswered) {
+        const got = await this.check
+          .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer!, signInAt: signInAt(authTime) })
+          .catch(() => false);
+        void got;
+      }
       rec = (await this.check.state(input.userId)) ?? rec;
     }
 
@@ -287,7 +307,12 @@ export class ProviderEnforcementService {
     const keycloakId = ids.keycloakId !== '' ? ids.keycloakId : ((await this.keycloakIdOf(ids.userId)) ?? ids.userId);
     this.log.log(`The provider answered "${kind}" (AADSTS${code ?? '?'}) about the older token; the sessions from before the newest sign-in were ended.`);
     try {
-      await this.check.endSessionsBefore(keycloakId, (authTime ?? 0) * 1000);
+      // Without a recorded sign-in for the old copy there is no safe cut (the copy may belong to any device), so all
+      // sessions end. One second of slack: a session's start and auth_time are whole seconds that can straddle.
+      if (authTime === undefined) throw new Error('no sign-in recorded for the old copy');
+      await this.check.endSessionsBefore(keycloakId, authTime * 1000 - 1000);
+      // An access token already issued to an ended session stays valid until it expires; refuse it from now on.
+      await this.check.markSessionsCut(ids.userId, new Date(authTime * 1000 - 1000)).catch(() => undefined);
     } catch (e) {
       this.log.warn(`Could not end the older sessions one by one, ending them all: ${String(e)}`);
       await this.endSessionsQuietly(keycloakId);

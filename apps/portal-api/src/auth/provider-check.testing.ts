@@ -36,7 +36,12 @@ export class MemStore implements ProviderCheckStore {
       lastOkAt: null,
       lastState: 'new',
       capturedSignInAt: r.capturedSignInAt ?? null,
+      sessionsCutBefore: old?.sessionsCutBefore ?? null,
     });
+  }
+  async markSessionsCut(u: string, before: Date): Promise<void> {
+    const t = this.rows.get(u);
+    if (t) this.rows.set(u, { ...t, sessionsCutBefore: before });
   }
   async rotateToken(u: string, expected: string, ciphertext: string, iv: string): Promise<void> {
     const t = this.rows.get(u);
