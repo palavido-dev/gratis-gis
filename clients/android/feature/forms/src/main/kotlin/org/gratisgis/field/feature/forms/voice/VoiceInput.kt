@@ -238,10 +238,10 @@ object VoicePolicy {
 /**
  * The strip under the form's title: one status (a dot and the words), what is being said right now, the last
  * result, and the mic button. In a hands-free session it is the only status on screen, because the map's own bar
- * is hidden while a form is up.
+ * is hidden while a form is up. [compact] keeps just the status and Stop.
  */
 @Composable
-fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
+fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier, compact: Boolean = false) {
   val status = state.status
   val hearing = status == SpeechStatus.Hearing
   val dot = if (hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
@@ -293,12 +293,13 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
           }
         }
       }
-      state.partial?.let {
+      // Compact (the keyboard is up): only the status and Stop, so the microphone is seen and can be stopped.
+      if (!compact) state.partial?.let {
         Text(stringResource(R.string.voice_you_said), style = MaterialTheme.typography.labelSmall)
         Text("\u201C$it\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.voice.heard"))
       }
       // The newest result is the one that matters; the older ones are in the form itself, highlighted when they landed.
-      state.lines.take(if (state.session) 1 else 3).forEach {
+      if (!compact) state.lines.take(if (state.session) 1 else 3).forEach {
         Text(it, style = MaterialTheme.typography.bodyMedium)
       }
     }
