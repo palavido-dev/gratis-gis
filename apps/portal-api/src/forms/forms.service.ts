@@ -2011,7 +2011,8 @@ function formatAnswerValue(
   // Object value (matrix, signature object, etc.) -- compact JSON.
   if (value && typeof value === 'object') {
     try {
-      const text = describeUnknownObject(value) ?? JSON.stringify(value);
+      const text = describeUnknownObject(value);
+      if (!text) return null;
       return text.length > 200 ? `${text.slice(0, 197)}...` : text;
     } catch {
       return null;

@@ -24,6 +24,24 @@ describe('describeObjectAnswer', () => {
       ),
     ).toBe('Roads: Good; r2: b');
   });
+  it('reads dropdown, multi and rating grids', () => {
+    expect(
+      describeObjectAnswer(
+        'matrix-dropdown',
+        { r1: { c1: 'x' } },
+        {
+          rows: [{ id: 'r1', label: 'Roads' }],
+          columns: [{ value: 'c1', label: 'Now', choices: [{ value: 'x', label: 'Poor' }] }],
+        },
+      ),
+    ).toBe('Roads: Now: Poor');
+    expect(describeObjectAnswer('matrix-multi', { r1: ['a', 'b'] }, { rows: [{ id: 'r1', label: 'R' }] })).toBe('R: a, b');
+    expect(describeObjectAnswer('matrix-rating', { r1: 4 }, { rows: [{ id: 'r1', label: 'R' }] })).toBe('R: 4');
+  });
+  it('skips empty hotspots and blank names', () => {
+    expect(describeObjectAnswer('image-hotspot', [])).toBeNull();
+    expect(describeObjectAnswer('name', { first: '' })).toBeNull();
+  });
   it('returns null for anything else', () => {
     expect(describeObjectAnswer('text', 'hi')).toBeNull();
     expect(describeObjectAnswer('geopoint', { foo: 1 })).toBeNull();
