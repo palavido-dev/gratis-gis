@@ -158,7 +158,8 @@ fun FormScreenContent(
     if (paged && !drainOnly && !squeezed) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (driftWarning && !drainOnly && !squeezed) DriftNote(onDismissDrift)
-    if (voice != null && !drainOnly && !squeezed) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
+    // The voice row stays while the microphone is on, so it can be stopped.
+    if (voice != null && !drainOnly && (!squeezed || voice.active)) org.gratisgis.field.feature.forms.voice.VoiceBar(voice, compact = squeezed)
     Column(
       modifier = Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),

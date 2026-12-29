@@ -46,7 +46,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if squeezed { EmptyView() } else if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
+                if squeezed && !voice.mic.active { EmptyView() } else if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown, compact: squeezed) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {

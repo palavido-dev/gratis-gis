@@ -10,8 +10,11 @@ final class KeyboardWatcher: ObservableObject {
 
     init() {
         let center = NotificationCenter.default
-        tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.up = true
+        // Counted as up only when it covers a real part of the screen: an iPad's shortcut bar, shown with a hardware
+        // keyboard, is a strip of about 55 pt and must not fold the form.
+        tokens.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+            guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+            self?.up = end.height > 100 && end.minY < UIScreen.main.bounds.height
         })
         tokens.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
             self?.up = false

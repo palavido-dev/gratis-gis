@@ -793,8 +793,24 @@ class FormTypesTest {
   }
 
   @Test
-  fun aQuestionOnPageTwoStaysInViewWhileTheKeyboardIsUp() {
-    // A small phone: the keyboard leaves little of the form, and the field being typed into must keep it.
+  fun aQuestionOnPageTwoStaysInViewWhileTheKeyboardIsUp() = pageTwoStaysInViewWithTheKeyboardUp()
+
+  @Test
+  fun aQuestionOnPageTwoStaysInViewWithTheLargestFontAndTheKeyboardUp() {
+    val shell = { cmd: String ->
+      InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
+      Thread.sleep(500)
+    }
+    shell("settings put system font_scale 2.0")
+    try {
+      pageTwoStaysInViewWithTheKeyboardUp()
+    } finally {
+      shell("settings put system font_scale 1.0")
+    }
+  }
+
+  /** A small phone: the keyboard leaves little of the form, and the field being typed into must keep it. */
+  private fun pageTwoStaysInViewWithTheKeyboardUp() {
     openForm(pagedForm)
     flow.waitForTag("form.page.status")
     androidx.test.espresso.Espresso.closeSoftKeyboard()
@@ -809,6 +825,8 @@ class FormTypesTest {
     compose.onNodeWithTag("form.input.b").assertIsDisplayed()
     val box = compose.onNodeWithTag("form.input.b").getBoundsInRoot()
     assertTrue("the field has room, was ${box.bottom - box.top}", box.bottom - box.top >= 40.dp)
+    // Its label is in view with it.
+    compose.onNodeWithText("Habitat note", substring = true).assertIsDisplayed()
     compose.onNodeWithTag("form.input.b").performTextInput("gravel")
     flow.settle()
     compose.onNodeWithTag("form.input.b").assertIsDisplayed()
