@@ -55,6 +55,17 @@ class DraftLifecycleTest {
   }
 
   private fun drafts() = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(collectionId) }
+
+  /** The one draft there should be; when there are more, the message says what each one is. */
+  private fun theDraft(): org.gratisgis.field.core.database.DraftEntity {
+    val all = drafts()
+    assertEquals(
+      "one draft expected, found: " + all.joinToString { "[id=${it.id} collection=${it.collectionId} geometry=${it.geometryJson} updatedAt=${it.updatedAt} answers=${it.responseJson}]" },
+      1,
+      all.size,
+    )
+    return all.single()
+  }
   private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
   private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(collectionId) }
 
@@ -145,7 +156,7 @@ class DraftLifecycleTest {
     flow.takePhoto()
     val photoA = blobs().single().id
     leaveForm()
-    assertTrue(drafts().single().responseJson.contains(photoA))
+    assertTrue(theDraft().responseJson.contains(photoA))
 
     // Feature B, with its own photo, submitted.
     flow.placePointAtCrosshair()
@@ -157,7 +168,7 @@ class DraftLifecycleTest {
     // B's own draft goes with its submit; only A's is left.
     flow.waitFor(what = "only A's draft left") { drafts().size == 1 }
     // A still has exactly its photo, in the draft and on the device.
-    val draftA = drafts().single()
+    val draftA = theDraft()
     assertTrue("A keeps its photo", draftA.responseJson.contains(photoA))
     val others = blobs().map { it.id }.filter { it != photoA }
     assertTrue("B's photo is not in A", others.none { draftA.responseJson.contains(it) })
@@ -169,7 +180,7 @@ class DraftLifecycleTest {
     flow.waitForTag("form.photo.photo.$photoA")
     Screenshots.captureScreen("draft-resumed-with-photo")
     leaveForm()
-    assertTrue(drafts().single().responseJson.contains(photoA))
+    assertTrue(theDraft().responseJson.contains(photoA))
     assertNotNull(blobs().firstOrNull { it.id == photoA })
   }
 
