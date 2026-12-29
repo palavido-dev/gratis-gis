@@ -12,6 +12,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Fixed: on Android and iPhone, rows of a downloaded layer that left a person's reach (their area, own-rows-only or share changed) no longer stay on the phone after a change-only sync. The phone reads the layer whole once, resumes it if the signal drops, removes rows only when it is complete, and replays changes made meanwhile. A layer the portal says is no longer readable or is gone has its rows removed; a proxy's error page or an outage keeps them. Records not yet sent are never removed.
 - Fixed: on Android and iPhone, refreshing a downloaded collection no longer drops a layer because its item lookup answered a plain 404, when the portal (2.7.0 and later) sends its own codes. Only the portal's own answer (layer gone or not readable) removes a layer, and it now removes the layer from the collection's list, not only its rows, once no unsent work names it. A portal older than 2.7.0 behaves as before.
 
+## [2.7.2] - 2026-12-29
+
+Patch release. Fixes the web page of a data collection, which did not open in 2.7.0 and 2.7.1, and the answers shown in response emails. Nothing else in 2.7.1 changes.
+
+- Fixed: the web page of a data collection opens again. In 2.7.0 and 2.7.1 it failed with an error. A check in CI now keeps a page from calling code that only runs in the browser.
+- Fixed: the "New submission" response email shows location and other object answers, and grid answers, as readable text instead of raw data.
+
 ## [2.7.1] - 2026-12-29
 
 Patch release. Fixes for forms, map books and prints, rebuilding an Azure install, and a few access checks. Nothing else in 2.7.0 changes.
