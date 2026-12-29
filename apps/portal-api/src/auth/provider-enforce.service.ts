@@ -81,6 +81,21 @@ export interface EnforceInput {
  * API keys, Esri tokens, assistant credentials and custom-address sessions never ask the provider with a bearer
  * token; `enforceOwner` applies the same rules to the person who owns them.
  */
+/** The provider sign-in time for a stored copy: Keycloak's auth_time as a date, or null when the request has none. */
+function signInAt(authTime: number | undefined): Date | null {
+  return authTime === undefined ? null : new Date(authTime * 1000);
+}
+
+/**
+ * True when this request's sign-in (auth_time, Keycloak's clock) is newer than the one the stored token was taken for.
+ * Both sides are Keycloak's own times, so the portal's clock never enters. A copy taken for an unknown sign-in counts
+ * as older, once: the fresh copy records the sign-in.
+ */
+function copyOlderThanSignIn(rec: StoredToken, authTime: number | undefined): boolean {
+  if (authTime === undefined) return false;
+  return rec.capturedSignInAt == null || authTime * 1000 > rec.capturedSignInAt.getTime();
+}
+
 @Injectable()
 export class ProviderEnforcementService {
   private readonly log = new Logger(ProviderEnforcementService.name);
@@ -168,7 +183,7 @@ export class ProviderEnforcementService {
       if (answeredAt !== null && (issued === null || issued <= answeredAt.getTime())) throw providerSigninRequired();
       const got =
         input.bearer !== null
-          ? await this.check.capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer }).catch(() => false)
+          ? await this.check.capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer, signInAt: signInAt(authTime) }).catch(() => false)
           : false;
       if (!got) {
         // A real provider sign-in proves the account is on even when no token can be taken (a check that cannot
@@ -193,7 +208,7 @@ export class ProviderEnforcementService {
       const retryDue = rec?.lastTryAt == null || now.getTime() - rec.lastTryAt.getTime() >= CAPTURE_RETRY_MS || newerSignIn;
       if (!owner && retryDue && input.bearer !== null) {
         const got = await this.check
-          .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer })
+          .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer, signInAt: signInAt(authTime) })
           .catch(() => false);
         if (!got) await this.check.touchTry(input.userId, now);
         rec = await this.check.state(input.userId);
@@ -207,10 +222,24 @@ export class ProviderEnforcementService {
     // The old one may be a token the provider has since revoked (a password reset, "revoke sessions"), and an answer
     // about it says nothing about the new sign-in.
     if (!owner && this.signedInAfterCapture(rec, input, alias, authTime) && this.recaptureAllowed(input.userId, now)) {
+      // Ask about the old copy once before it is replaced. A revoke or a password reset kills it for every device, and
+      // the new copy would answer "on", so without this the older sessions of the same person (a lost phone) would
+      // never be asked about.
+      if (rec.ciphertext !== null) {
+        const old = await this.check.check({ userId: input.userId, orgId: input.orgId }).catch(() => null);
+        if (old !== null && old.kind === 'verdict') {
+          if (old.verdict.kind === 'off') {
+            const refusal = await this.apply(ids, old, limit, authTime, owner);
+            if (refusal !== null) throw refusal;
+          } else if (old.verdict.kind === 'revoked' || (old.verdict.kind === 'reauth' && old.lastOkAt !== null)) {
+            await this.endOlderSessions(ids, authTime, old.verdict.kind, old.verdict.code);
+          }
+        }
+      }
       const got = await this.check
-        .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer! })
+        .capture({ userId: input.userId, orgId: input.orgId, alias, bearer: input.bearer!, signInAt: signInAt(authTime) })
         .catch(() => false);
-      if (got) rec = (await this.check.state(input.userId)) ?? rec;
+      rec = (await this.check.state(input.userId)) ?? rec;
     }
 
     const action = dueAction(rec.lastOkAt, now, this.windows);
@@ -234,16 +263,36 @@ export class ProviderEnforcementService {
     return false;
   }
 
-  /** True when a real sign-in through the governing method is newer than the stored copy of the provider token. */
+  /** True when a real sign-in through the governing method is newer than the sign-in the stored copy was taken for. */
   private signedInAfterCapture(
     rec: StoredToken,
     input: EnforceInput,
     alias: string,
     authTime: number | undefined,
   ): boolean {
-    if (input.bearer === null || input.alias === null || input.alias !== alias || authTime === undefined) return false;
-    const copyFrom = (rec.capturedAt ?? rec.createdAt).getTime();
-    return authTime * 1000 > copyFrom;
+    if (input.bearer === null || input.alias === null || input.alias !== alias) return false;
+    return copyOlderThanSignIn(rec, authTime);
+  }
+
+  /**
+   * The provider says the person's old sessions are gone: end the ones that began before their newest sign-in and keep
+   * the new one. If Keycloak cannot do that one by one, end them all (the person signs in again).
+   */
+  private async endOlderSessions(
+    ids: { userId: string; orgId: string; keycloakId: string },
+    authTime: number | undefined,
+    kind: 'revoked' | 'reauth',
+    code: string | null,
+  ): Promise<void> {
+    const keycloakId = ids.keycloakId !== '' ? ids.keycloakId : ((await this.keycloakIdOf(ids.userId)) ?? ids.userId);
+    this.log.log(`The provider answered "${kind}" (AADSTS${code ?? '?'}) about the older token; the sessions from before the newest sign-in were ended.`);
+    try {
+      await this.check.endSessionsBefore(keycloakId, (authTime ?? 0) * 1000);
+    } catch (e) {
+      this.log.warn(`Could not end the older sessions one by one, ending them all: ${String(e)}`);
+      await this.endSessionsQuietly(keycloakId);
+    }
+    this.record(ids, kind === 'revoked' ? 'sessions_ended' : 'signin_again', code);
   }
 
   /** At most one fresh copy per person every five minutes when Keycloak has none to give. */
@@ -371,8 +420,7 @@ export class ProviderEnforcementService {
         // An answer about a copy of the token that is older than this request's sign-in (a fresh copy could not be
         // taken) says nothing about the new sign-in: it must not end it. Held for either kind of answer.
         const recNow = await this.check.state(ids.userId);
-        const staleCopy =
-          authTime !== undefined && recNow !== null && authTime * 1000 > (recNow.capturedAt ?? recNow.createdAt).getTime();
+        const staleCopy = recNow !== null && copyOlderThanSignIn(recNow, authTime);
         if (staleCopy) {
           await this.check
             .markUnclear(ids.userId, recNow.ciphertext, `${v.kind === 'revoked' ? 'sessions ended' : 'sign in again'} (AADSTS${v.code ?? ''}) about a provider token older than this sign-in: held until a fresh one can be taken`)

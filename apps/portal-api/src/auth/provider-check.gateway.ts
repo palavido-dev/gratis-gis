@@ -163,6 +163,64 @@ export class HttpProviderCheckGateway implements ProviderCheckGateway {
     if (failures.length > 0) throw new Error(`Could not end every session: ${failures.join(', ')}`);
   }
 
+  /**
+   * End only the person's sessions that began before `beforeMs` (browser sessions and offline ones the phones hold), so
+   * a sign-in made after a provider revoke stays. Verified on Keycloak 26.8.2: sessions list with a start time in
+   * milliseconds, and DELETE /sessions/{id} (with isOffline=true for an offline one) ends one session. Throws after
+   * trying everything when any step failed.
+   */
+  async endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void> {
+    const token = await this.adminToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const realm = `${this.base}/admin/realms/${this.realm}`;
+    const user = `${realm}/users/${encodeURIComponent(keycloakUserId)}`;
+    const failures: string[] = [];
+    const drop = async (id: string, offline: boolean): Promise<void> => {
+      const del = await fetch(`${realm}/sessions/${encodeURIComponent(id)}${offline ? '?isOffline=true' : ''}`, {
+        method: 'DELETE',
+        headers,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!del.ok && del.status !== 404) failures.push(`session ${del.status}`);
+    };
+    const online = await fetch(`${user}/sessions`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (online.ok) {
+      for (const s of (await online.json()) as Array<{ id?: string; start?: number }>) {
+        if (s.id && typeof s.start === 'number' && s.start < beforeMs) await drop(s.id, false);
+      }
+    } else {
+      failures.push(`sessions ${online.status}`);
+    }
+    // Offline sessions are listed per client; the person's consents name the clients that hold any.
+    const consents = await fetch(`${user}/consents`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (consents.ok) {
+      for (const row of (await consents.json()) as Array<{ clientId?: string }>) {
+        if (!row.clientId) continue;
+        const found = await fetch(`${realm}/clients?clientId=${encodeURIComponent(row.clientId)}&first=0&max=2`, {
+          headers,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!found.ok) {
+          failures.push(`client ${found.status}`);
+          continue;
+        }
+        const uuid = ((await found.json()) as Array<{ id?: string; clientId?: string }>).find((c) => c.clientId === row.clientId)?.id;
+        if (!uuid) continue;
+        const list = await fetch(`${user}/offline-sessions/${encodeURIComponent(uuid)}`, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!list.ok) {
+          failures.push(`offline ${list.status}`);
+          continue;
+        }
+        for (const s of (await list.json()) as Array<{ id?: string; start?: number }>) {
+          if (s.id && typeof s.start === 'number' && s.start < beforeMs) await drop(s.id, true);
+        }
+      }
+    } else {
+      failures.push(`consents ${consents.status}`);
+    }
+    if (failures.length > 0) throw new Error(`Could not end every older session: ${failures.join(', ')}`);
+  }
+
   /** Turn the Keycloak account off (read, then write back with enabled false, so nothing else is cleared). */
   async disableUser(keycloakUserId: string): Promise<void> {
     const token = await this.adminToken();

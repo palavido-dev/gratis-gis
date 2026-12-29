@@ -37,13 +37,13 @@ export interface StoredToken {
   lastState: string;
   /** A short summary of the last answer that was not a plain yes (see `describeAnswer`), or null. */
   lastAnswer?: string | null;
-  /** When the portal took the token from Keycloak (null for rows made before this was recorded). */
-  capturedAt?: Date | null;
+  /** The provider sign-in (its auth_time) the token was taken for; null when that was not known. */
+  capturedSignInAt?: Date | null;
 }
 
 export interface ProviderCheckStore {
   getToken(userId: string): Promise<StoredToken | null>;
-  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void>;
+  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void>;
   /** Replace the stored token after the provider rotated it, only if it is still the one that was redeemed. */
   rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void>;
   /**
@@ -100,6 +100,8 @@ export interface ProviderCheckGateway {
   fetchStoredToken(alias: string, bearer: string): Promise<{ refreshToken: string } | null>;
   /** End the person's sessions in Keycloak so they must sign in again. The account stays on. */
   endSessions(keycloakUserId: string): Promise<void>;
+  /** End only the sessions that began before this time (milliseconds), online and offline. The account stays on. */
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void>;
   /** Let Keycloak store the provider's tokens for a sign-in method and let people read their own. */
   prepareProvider(alias: string): Promise<void>;
   releaseProvider(alias: string): Promise<void>;
@@ -156,11 +158,11 @@ export class ProviderCheckService {
    * Returns false when Keycloak has none (the person needs the read-token role,
    * or signed in before stored tokens were turned on).
    */
-  async capture(input: { userId: string; orgId: string; alias: string; bearer: string }): Promise<boolean> {
+  async capture(input: { userId: string; orgId: string; alias: string; bearer: string; signInAt?: Date | null }): Promise<boolean> {
     const found = await this.gateway.fetchStoredToken(input.alias, input.bearer);
     if (found === null || found.refreshToken === '') return false;
     const enc = encryptCredential(found.refreshToken, tokenAad(input.userId, input.alias));
-    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc });
+    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc, capturedSignInAt: input.signInAt ?? null });
     return true;
   }
 
@@ -203,6 +205,10 @@ export class ProviderCheckService {
 
   endSessions(keycloakUserId: string): Promise<void> {
     return this.gateway.endSessions(keycloakUserId);
+  }
+
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void> {
+    return this.gateway.endSessionsBefore(keycloakUserId, beforeMs);
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -376,10 +382,10 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     return this.prisma.providerToken.findFirst({ where: { userId } });
   }
 
-  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
+  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId: rec.userId },
-      create: { ...rec, capturedAt: new Date() },
+      create: { ...rec, capturedSignInAt: rec.capturedSignInAt ?? null },
       update: {
         orgId: rec.orgId,
         alias: rec.alias,
@@ -388,7 +394,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         // A newly captured token has not been asked about yet, so the next request checks it first.
         lastOkAt: null,
         lastState: 'new',
-        capturedAt: new Date(),
+        capturedSignInAt: rec.capturedSignInAt ?? null,
       },
     });
   }

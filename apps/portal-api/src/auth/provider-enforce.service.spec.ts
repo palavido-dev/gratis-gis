@@ -260,6 +260,42 @@ describe('ProviderEnforcementService', () => {
       expect(s.gw.endSessions).not.toHaveBeenCalled();
     });
 
+    it('asks about the old copy before replacing it, and ends only the older sessions (a lost phone)', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      // The revoked old copy was asked about once (it answered "sessions ended") and only sessions that began before the
+      // new sign-in were ended, never the new one, and never everything.
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledTimes(1);
+      expect(s.gw.endSessionsBefore).toHaveBeenCalledWith(USER, secondSignIn * 1000);
+      expect(s.gw.endSessions).not.toHaveBeenCalled();
+      const asked = (s.gw.refresh.mock.calls as unknown as unknown[][]).map((c) => c[2]);
+      expect(asked[asked.length - 1]).toBe('RT-2');
+    });
+
+    it('ends everything when Keycloak cannot end sessions one by one', async () => {
+      const { s } = await revokedOldToken();
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      s.gw.endSessionsBefore.mockRejectedValueOnce(new Error('404'));
+      jest.spyOn((s.enf as unknown as { log: { warn: (m: string) => void } }).log, 'warn').mockImplementation(() => undefined);
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('served');
+      expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns the account off when the old copy says it is disabled, even on a newer sign-in', async () => {
+      const { s } = await revokedOldToken();
+      s.gw.refresh.mockImplementation((async () => bad('50057')) as never);
+      s.advance(40 * 60_000);
+      const secondSignIn = Math.floor(s.clockMs() / 1000);
+      s.gw.fetchStoredToken.mockResolvedValue({ refreshToken: 'RT-2' });
+      expect(await code(s.call({ authTime: secondSignIn, iat: secondSignIn }))).toBe('account_disabled');
+      expect(s.gw.disableUser).toHaveBeenCalledWith(USER);
+    });
+
     it('never ends a newer sign-in on an answer about an older token when no fresh copy can be taken', async () => {
       const { s } = await revokedOldToken();
       s.advance(40 * 60_000);

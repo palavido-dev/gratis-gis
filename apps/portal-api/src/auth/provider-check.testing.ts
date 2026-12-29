@@ -27,7 +27,7 @@ export class MemStore implements ProviderCheckStore {
   async getToken(userId: string): Promise<StoredToken | null> {
     return this.rows.get(userId) ?? null;
   }
-  async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
+  async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void> {
     const old = this.rows.get(r.userId);
     this.rows.set(r.userId, {
       createdAt: old?.createdAt ?? this.clock(),
@@ -35,7 +35,7 @@ export class MemStore implements ProviderCheckStore {
       ...r,
       lastOkAt: null,
       lastState: 'new',
-      capturedAt: this.clock(),
+      capturedSignInAt: r.capturedSignInAt ?? null,
     });
   }
   async rotateToken(u: string, expected: string, ciphertext: string, iv: string): Promise<void> {
@@ -111,6 +111,7 @@ export function makeGateway(refresh: () => Promise<RefreshResult>) {
     })),
     refresh: jest.fn(refresh),
     endSessions: jest.fn(async () => undefined),
+    endSessionsBefore: jest.fn(async (_u: string, _b: number) => undefined),
     disableUser: jest.fn(async () => undefined),
     prepareProvider: jest.fn(async () => undefined),
     releaseProvider: jest.fn(async () => undefined),

@@ -3524,8 +3524,8 @@ model ProviderToken {
   checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
   /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
   lastAnswer String?   @map("last_answer")
-  /// When the portal took the stored token from Keycloak. A sign-in after this time gets a fresh copy before the next check.
-  capturedAt DateTime? @map("captured_at") @db.Timestamptz(6)
+  /// The provider sign-in (its auth_time, Keycloak's clock) the stored token was taken for. A newer sign-in gets a fresh copy first.
+  capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
