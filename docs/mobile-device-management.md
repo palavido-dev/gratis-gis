@@ -18,6 +18,7 @@ Both apps read the same settings from managed app configuration.
 | `clear_unsent_on_revoke` | boolean | Default false. Needs `clear_on_revoke`. Also clears work that was not sent, after the person has saved it to a file or tapped Done, and after 14 days at the latest. |
 | `voice` | string | `on`, `on_device` or `off`. A limit on voice capture on this phone. It can only be stricter than the portal's own setting. See [field-app-switches.md](./field-app-switches.md). |
 | `track_logs` | boolean | `false` turns track logs off on this phone, which can only be stricter than the portal's own setting. Tracks already recorded are kept until they are sent. |
+| `allow_gallery_copy` | boolean | Default true. `false` stops the app copying photos to the phone's own gallery and hides the "save photos to the gallery" switch, on both phones. Copies already in the gallery stay there. |
 | `lock_portal_url` | boolean | When true, the address cannot be changed on the phone. The sign-in screen shows the address instead of a box, the QR scan and the saved portals list are hidden, and a collection link for another portal is refused. A lock without a `portal_url` does nothing. |
 
 ### Intune
@@ -63,5 +64,5 @@ With `clear_unsent_on_revoke` also on, the held work is removed when the person 
 
 - A person whose account was disabled can still save their own unsent records and photos to a file from the phone, because that file is made from what is on the phone and does not need the portal. If that is not acceptable for your organization, turn on `clear_unsent_on_revoke` so the held work is removed after the person is done or after 14 days, and use your device manager's own wipe for a phone you need cleared at once.
 - A phone that never reaches the portal never learns that the account was removed. The phone's own remote wipe from your device manager covers a lost phone. This setting is the app level clear for a phone that still connects.
-- Photos a person saved to the phone's own gallery, outside the app, are not touched.
+- Photos a person saved to the phone's own gallery, outside the app, are not touched. To keep new photos out of the gallery in the first place, set `allow_gallery_copy` to false.
 - The setting is read when the app starts, so a change takes effect the next time the app is opened.

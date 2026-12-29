@@ -54,6 +54,29 @@ describe('print render through the portal proxy', () => {
     expect(res.headers.get('x-print-incomplete-layers')).toBe(names);
   });
 
+  it('forwards the layers left off for their zoom range', async () => {
+    const names = encodeURIComponent(JSON.stringify(['Trees']));
+    global.fetch = jest.fn(
+      async () =>
+        new Response('%PDF-1.4', {
+          status: 200,
+          headers: {
+            'content-type': 'application/pdf',
+            'x-print-out-of-range-count': '1',
+            'x-print-out-of-range-layers': names,
+          },
+        }),
+    ) as unknown as typeof fetch;
+    const req = new NextRequest('http://localhost:3000/api/portal/print/render', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000' },
+      body: '{}',
+    });
+    const res = await POST(req, { params: Promise.resolve({ path: ['print', 'render'] }) });
+    expect(res.headers.get('x-print-out-of-range-count')).toBe('1');
+    expect(res.headers.get('x-print-out-of-range-layers')).toBe(names);
+  });
+
   it('adds nothing to a complete print', async () => {
     global.fetch = jest.fn(
       async () =>

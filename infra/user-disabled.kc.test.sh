@@ -16,7 +16,7 @@ docker run -d --name "$NAME" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
   -e KC_BOOTSTRAP_ADMIN_PASSWORD=bootstrap-test-secret \
   -p "127.0.0.1:${PORT}:8080" \
-  quay.io/keycloak/keycloak:26.8.2 start-dev >/dev/null
+  quay.io/keycloak/keycloak:26.8.4 start-dev >/dev/null
 
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -77,8 +77,10 @@ kcadm update "users/${user_id}" -r gratis-gis -s enabled=true >/dev/null
 
 # Ending a person's sessions (the provider check, "sessions ended" and "sign in again" answers) must also end the
 # offline sessions the phones and the plugin hold. Both calls the portal makes are proven here, each on its own:
-#  - the admin log-out marks every token issued before it stale, so the next refresh answers 400 invalid_grant
-#    "Stale token" (it is timed by the second, so the token must be older than the log-out);
+#  - the admin log-out ends every session the person holds, so the next refresh answers 400 invalid_grant
+#    ("Stale token" on Keycloak 26.8.2, "Offline user session not found" on 26.8.4; it is timed by the
+#    second, so the token must be older than the log-out). Either wording is a refusal that is not
+#    "User disabled", which is all the apps rely on;
 #  - deleting the person's consent for a client ends that client's offline sessions, and the next refresh answers
 #    invalid_grant "Offline user session not found".
 # Neither says "User disabled", so the apps sign the person out and clear nothing.
@@ -107,7 +109,10 @@ for client in field-app qgis-plugin; do
   status="$(refresh_status "$client" "${rt[$client]}")"
   [[ "$status" == "400" ]] || fail "after an admin log-out the $client refresh answered $status, not 400"
   text="$(refresh_text)"
-  [[ "$text" == "invalid_grant | Stale token" ]] || fail "after an admin log-out the $client refresh said: $text"
+  case "$text" in
+    "invalid_grant | Stale token"|"invalid_grant | Offline user session not found") ;;
+    *) fail "after an admin log-out the $client refresh said: $text" ;;
+  esac
 done
 # A sign-in after the log-out works again, and deleting the consent then ends that client's offline session.
 sleep 2

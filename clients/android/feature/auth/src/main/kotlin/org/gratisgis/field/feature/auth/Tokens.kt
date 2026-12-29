@@ -16,6 +16,7 @@ data class OidcConfig(
   @SerialName("authorization_endpoint") val authorizationEndpoint: String,
   @SerialName("token_endpoint") val tokenEndpoint: String,
   @SerialName("end_session_endpoint") val endSessionEndpoint: String? = null,
+  @SerialName("revocation_endpoint") val revocationEndpoint: String? = null,
 )
 
 /** Keycloak's token endpoint response. */
