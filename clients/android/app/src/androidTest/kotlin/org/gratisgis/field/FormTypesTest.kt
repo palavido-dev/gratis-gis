@@ -4,6 +4,7 @@ package org.gratisgis.field
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -668,6 +669,16 @@ class FormTypesTest {
     flow.tap("form.blob.remove.clip.$clipId")
     flow.tap("form.blob.discard.confirm.clip")
     flow.waitFor(what = "the add button to come back") { runCatching { node("form.blob.add.clip").assertIsEnabled() }.isSuccess }
+  }
+
+  @Test
+  fun aQuestionTakesTheFocusBackWhenTheScreenItOpenedCloses() {
+    openForm(schema(name, film))
+    flow.tapUntil("form.blob.add.film", "the video screen to open", scroll = true) { flow.hasTag("screen.video") }
+    flow.tap("video.done")
+    flow.waitFor(what = "the question to hold the focus again") {
+      runCatching { compose.onNodeWithTag("form.q.film").assertIsFocused() }.isSuccess
+    }
   }
 
   @Test

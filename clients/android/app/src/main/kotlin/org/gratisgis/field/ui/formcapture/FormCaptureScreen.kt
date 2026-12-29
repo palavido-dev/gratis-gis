@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -140,6 +141,25 @@ fun FormCaptureScreen(
       onLeave = viewModel::leaveWithoutSaving,
     )
   }
+  // The question a capture screen was opened from, kept until that screen closes so the question can take the focus back.
+  var openedFrom by remember { mutableStateOf<String?>(null) }
+  var focusBack by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(overlay) {
+    val now = when (val o = overlay) {
+      is FormOverlay.Scan -> o.questionKey
+      is FormOverlay.Audio -> o.questionKey
+      is FormOverlay.Video -> o.questionKey
+      is FormOverlay.PickOnMap -> o.questionKey
+      is FormOverlay.DrawShape -> o.questionKey
+      null -> null
+    }
+    if (now != null) {
+      openedFrom = now
+    } else if (openedFrom != null) {
+      focusBack = openedFrom
+      openedFrom = null
+    }
+  }
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
@@ -171,6 +191,8 @@ fun FormCaptureScreen(
         shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,
+        focusBack = focusBack,
+        onFocusBackDone = { focusBack = null },
       ),
       busy = s.busy,
       message = s.message,
