@@ -133,6 +133,7 @@ internal static class MoveCheckReader
                 Fields = fieldFacts,
                 Domains = domainFacts,
                 HasGeometry = def.GetShapeType() != GeometryType.Unknown,
+                IsPoints = def.GetShapeType() is GeometryType.Point or GeometryType.Multipoint,
                 HasZ = def.HasZ(),
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,

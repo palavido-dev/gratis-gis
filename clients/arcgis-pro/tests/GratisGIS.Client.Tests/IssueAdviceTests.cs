@@ -33,6 +33,9 @@ public class IssueAdviceTests
 
     [Theory]
     [InlineData("z-or-m")]
+    [InlineData("z-or-m-points")]
+    [InlineData("text-too-long")]
+    [InlineData("curves")]
     [InlineData("field-binary")]
     [InlineData("not-a-number")]
     [InlineData("attachment-oversize")]
@@ -71,6 +74,27 @@ public class IssueAdviceTests
     {
         Assert.Equal(LayerState.CouldNotCheck, LayerStatus.Of(R(F("topology-not-read", Severity.NotChecked))));
         Assert.Equal(LayerState.CouldNotCheck, LayerStatus.Of(new CheckResult { Layer = "L" }));
+    }
+
+    [Fact]
+    public void A_yes_or_a_choice_never_reads_as_ready_whatever_its_severity()
+    {
+        foreach (var code in new[] { "curves", "z-or-m", "text-too-long", "definition-query", "date-zone" })
+            foreach (var sev in new[] { Severity.Info, Severity.Warning, Severity.Stop })
+                Assert.Equal(LayerState.NeedsChoice, LayerStatus.Of(R(F(code, sev))));
+    }
+
+    [Fact]
+    public void Z_and_M_on_points_keep_as_fields_but_on_other_shapes_say_so()
+    {
+        var points = MoveCheck.Evaluate(new LayerFacts { Name = "p", HasZ = true, IsPoints = true });
+        var lines = MoveCheck.Evaluate(new LayerFacts { Name = "l", HasZ = true, IsPoints = false });
+        var unknown = MoveCheck.Evaluate(new LayerFacts { Name = "u", HasM = true });
+        Assert.Contains(points.Findings, f => f.Code == "z-or-m-points");
+        Assert.Contains(lines.Findings, f => f.Code == "z-or-m");
+        Assert.Contains(unknown.Findings, f => f.Code == "z-or-m");
+        Assert.Contains("lines and polygons", IssueAdvice.For(new Finding("z-or-m", Severity.Stop, "t", "d")).WhatItDoes!);
+        Assert.DoesNotContain("number fields", IssueAdvice.For(new Finding("z-or-m", Severity.Stop, "t", "d")).WhatItDoes!);
     }
 
     [Fact]

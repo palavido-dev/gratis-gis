@@ -40,7 +40,8 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["definition-query"] = new(FixKind.Choice, "Choose rows", "You choose to move only the rows the map shows, or all rows. " + CopyOnly),
         ["definition-query-not-read"] = new(FixKind.NotChecked, null, null),
         // Data lost in the copy: always a yes.
-        ["z-or-m"] = new(FixKind.Yes, "Keep as fields", "For points, heights (Z) and measures (M) are kept as number fields in the copy. For lines and polygons the values cannot be kept yet: you say yes to moving without them, or leave the layer out. " + CopyOnly),
+        ["z-or-m-points"] = new(FixKind.Yes, "Keep as fields", "Heights (Z) and measures (M) are kept as number fields in the copy. " + CopyOnly),
+        ["z-or-m"] = new(FixKind.Yes, "Move without Z and M", "The values are not kept: lines and polygons cannot hold them yet. Or leave the layer out. " + CopyOnly),
         ["field-binary"] = new(FixKind.Yes, "Leave the field out", "The field is left out of the copy. " + CopyOnly),
         ["not-a-number"] = new(FixKind.Yes, "Leave those cells empty", "The values that are not numbers are left empty in the copy. " + CopyOnly),
         ["attachment-oversize"] = new(FixKind.Yes, "Skip those files", "The files over the limit are not copied and are listed in the report. " + CopyOnly),
@@ -53,7 +54,7 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["reproject-no-step"] = new(FixKind.Choice, "Choose a datum step", "The step Pro uses to reach WGS 84, used for this move. " + CopyOnly),
         ["big-numbers"] = new(FixKind.Choice, "Carry as text", "The field is carried as text in the copy so no digit is lost. " + CopyOnly),
         ["decimal-precision"] = new(FixKind.Choice, "Carry as text", "The field is carried as text in the copy so no digit is lost. " + CopyOnly),
-        ["text-too-long"] = new(FixKind.Choice, "Choose", "Cut the text at the limit in the copy (a yes), or shorten it in your own table. " + CopyOnly, IssuePlace.AttributeTable),
+        ["text-too-long"] = new(FixKind.Yes, "Cut at the limit", "The text is cut at the limit in the copy, or you shorten it in your own table. " + CopyOnly, IssuePlace.AttributeTable),
         ["copy-in-progress"] = new(FixKind.Choice, "Choose", "Carry on with the copy that is there, or start again. " + CopyOnly),
         ["already-moved"] = new(FixKind.Choice, "Choose", "Use the copy that is there, or start a new one. " + CopyOnly),
         // Only the person can fix these.
@@ -91,7 +92,7 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["empty-text"] = new(FixKind.Info, null, null),
         ["outside-domain"] = new(FixKind.Info, null, null),
         ["pick-list-same"] = new(FixKind.Info, null, null),
-        ["curves"] = new(FixKind.Info, null, null),
+        ["curves"] = new(FixKind.Yes, "Use straight segments", "Curves are cut into short straight segments in the copy. " + CopyOnly),
         ["chunked-upload"] = new(FixKind.Info, null, null),
         ["count"] = new(FixKind.Info, null, null),
     };
@@ -135,8 +136,8 @@ public static class LayerStatus
         if (stops.Any(s => IssueAdvice.For(s).Kind is not (FixKind.Choice or FixKind.Yes))) return LayerState.NeedsYou;
         if (stops.Count > 0) return LayerState.NeedsChoice;
         if (r.NotChecked.Any()) return LayerState.CouldNotCheck;
-        // A warning that needs a choice (a datum step) is a stop for the person in the pane, not a note.
-        if (r.Warnings.Any(w => IssueAdvice.For(w).Kind is FixKind.Choice or FixKind.Yes)) return LayerState.NeedsChoice;
+        // Any finding that needs a choice or a yes keeps the layer from being ready, whatever severity the check gave it.
+        if (r.Findings.Any(w => IssueAdvice.For(w).Kind is FixKind.Choice or FixKind.Yes)) return LayerState.NeedsChoice;
         return r.Warnings.Any() ? LayerState.ReadyWithNotes : LayerState.Ready;
     }
 
