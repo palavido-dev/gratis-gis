@@ -117,6 +117,9 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   companion object {
+    /** Whether a portal of this version sends the layer refusal codes (2.7.0 and later); the app passes the answer to the constructor. */
+    fun sendsLayerCodes(portalVersion: String?): Boolean = OfflineDownloadRules.sendsLayerCodes(portalVersion)
+
     /** A download is not a save: a rule pick list may take longer than the 2 s a save waits. */
     const val RULE_LIST_DOWNLOAD_TIMEOUT_MS = 15_000L
 

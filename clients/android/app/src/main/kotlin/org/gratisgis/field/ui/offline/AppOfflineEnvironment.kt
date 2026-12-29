@@ -42,7 +42,7 @@ class AppOfflineEnvironment(private val app: FieldApplication) : OfflineEnvironm
       ?.version
     return OfflineDownloader(
       client, app.db, app.engine.await(), app.packageDir, app.pictures.keeper,
-      portalSendsLayerCodes = org.gratisgis.field.feature.sync.OfflineDownloadRules.sendsLayerCodes(version),
+      portalSendsLayerCodes = OfflineDownloader.sendsLayerCodes(version),
     )
   }
 
