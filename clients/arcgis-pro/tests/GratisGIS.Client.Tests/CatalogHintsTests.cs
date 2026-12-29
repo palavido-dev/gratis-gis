@@ -35,6 +35,7 @@ public class CatalogHintsTests
         Assert.Contains("matt-operator", text);
         Assert.Contains("personal API key", text);
         Assert.DoesNotContain("401", text);
+        Assert.Contains("still needs it", text);   // an organization-shared layer is not anonymous either
     }
 
     [Fact]

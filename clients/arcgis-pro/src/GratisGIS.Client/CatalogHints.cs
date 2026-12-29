@@ -31,6 +31,6 @@ public static class CatalogHints
         if (!denied) return null;
         var who = string.IsNullOrWhiteSpace(username) ? "your user name" : $"your user name ({username.Trim()})";
         return $"Pro could not sign in to this layer. It is not shared with everyone, so Pro asks for {who} and a personal API key as the password. "
-             + "Try again and fill in that box, or ask the owner to share the layer with your organization.";
+             + "Try again and fill in that box. (A layer shared with everyone loads without it; one shared only with your organization still needs it.)";
     }
 }
