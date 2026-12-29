@@ -546,6 +546,33 @@ class UserProfileFilterTests(unittest.TestCase):
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
         self.assertEqual(names, ["username", "org", "org_role", "idp_groups", "idp_groups_overage"])
 
+    def test_email_is_not_required(self):
+        result = self.run_filter({"attributes": [{"name": "email", "required": {"roles": ["user"]}, "validations": {"email": {}}}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        email = next(a for a in json.loads(result.stdout)["attributes"] if a["name"] == "email")
+        self.assertNotIn("required", email)
+        self.assertEqual(email["validations"], {"email": {}})  # a given address is still checked
+
+    def test_email_already_optional_is_left_alone(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
+        schema = {
+            "attributes": [
+                {"name": "email", "validations": {"email": {}}},
+                {"name": "org", "displayName": "Organization", "permissions": admin_only, "multivalued": False},
+                {"name": "org_role", "displayName": "Org role", "permissions": admin_only, "multivalued": False},
+                {"name": "idp_groups", "displayName": "Provider groups", "permissions": admin_only, "multivalued": True},
+                {"name": "idp_groups_overage", "displayName": "Provider groups, too many to list", "permissions": admin_only, "multivalued": False},
+            ]
+        }
+        self.assertEqual(self.run_filter(schema).returncode, 3)
+
+    def test_nas_init_makes_email_optional_too(self):
+        mod = load()
+        schema = {"attributes": [{"name": "email", "required": {"roles": ["user"]}}]}
+        self.assertTrue(mod.ensure_org_attributes(schema))
+        self.assertNotIn("required", schema["attributes"][0])
+        self.assertFalse(mod.ensure_org_attributes(schema))
+
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})
         attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
