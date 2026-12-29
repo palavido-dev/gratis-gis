@@ -451,9 +451,11 @@ fun FieldApp(viewModel: HomeViewModel) {
         val homeState by viewModel.state.collectAsStateWithLifecycle()
         // With the session gone there is no account scope, so the badge reads 0: count the last person's waiting work for the warning.
         val unsent by remember(app) {
-          app.outboxEnvironment.observeBadge().combine(app.db.queue().observeAll()) { badge, queue ->
+          kotlinx.coroutines.flow.combine(app.outboxEnvironment.observeBadge(), app.db.queue().observeAll(), app.db.blobs().observeEvery()) { badge, queue, blobs ->
             val gone = if (app.accountScope() == null) viewModel.lastScope else null
-            if (gone == null) badge else queue.count { gone.ownsQueueRow(it) && it.syncStatus != "synced" }
+            if (gone == null) badge
+            else queue.count { gone.ownsQueueRow(it) && it.syncStatus != "synced" } +
+              org.gratisgis.field.core.database.PhotosWaiting.items(gone, queue, blobs)
           }
         }.collectAsStateWithLifecycle(initialValue = 0)
         // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.

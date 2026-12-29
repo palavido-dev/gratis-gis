@@ -2,6 +2,9 @@
 package org.gratisgis.field
 
 import android.content.Intent
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
@@ -30,6 +33,14 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     handleRedirect(intent)
+    // A different person signed in over the first person's open screens: start again so none of their screens or view models carry on.
+    androidx.lifecycle.lifecycleScope.launch {
+      repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+        viewModel.state.first { it.restartForNewPerson }
+        finish()
+        startActivity(Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+      }
+    }
     setContent {
       val app = application as FieldApplication
       val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()

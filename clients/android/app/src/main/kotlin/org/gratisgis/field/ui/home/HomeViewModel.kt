@@ -57,6 +57,8 @@ data class HomeState(
   val portal: PortalInfo? = null,
   val busy: Boolean = false,
   val signedInAs: String? = null,
+  /** A different person signed in over open screens: the activity starts again so none of their view models carry on. */
+  val restartForNewPerson: Boolean = false,
   val collections: List<ItemSummary> = emptyList(),
   /** The sharing groups the person is in that hold collections, for the group chips. */
   val groups: List<org.gratisgis.field.core.network.CollectionGroup> = emptyList(),
@@ -441,7 +443,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   val lastScope: org.gratisgis.field.core.database.AccountScope? get() = shownFor
 
   fun signIn(local: Boolean = false) {
-    signingInOver = if (!app.auth.isSignedIn && _state.value.signedInAs != null) shownFor?.userId else null
+    // A second tap while the portal is still being looked up would start a second sign-in and replace the first one's state.
+    if (startingSignIn) return
+    // Started from the "please sign in again" banner, the first person's screens are still open: remember whose they are.
+    signingInOver = if (_state.value.signedInAs != null) shownFor?.userId ?: app.auth.tokens.value?.subject else null
     applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
@@ -453,6 +458,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(error = problemText(SignInProblem.HTTPS_ONLY)) }
       return
     }
+    startingSignIn = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
@@ -477,10 +483,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update { it.copy(error = message) }
       } finally {
+        startingSignIn = false
         _state.update { it.copy(busy = false) }
       }
     }
   }
+
+  /** True only while the portal is being looked up for a sign-in; it is not held while the browser is open (the person may close it). */
+  private var startingSignIn = false
 
   /** The person accepted the hosts shown by [IssuerConfirm]. Signs in with what they were shown. */
   fun confirmSignIn() {
@@ -571,17 +581,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val tokens = app.auth.completeSignIn(Url(redirect))
         val before = signingInOver
         signingInOver = null
-        if (before != null && before != tokens.subject) {
-          // A different person signed in over the first person's open screens: tear them down (the form sheet, the map) through the
-          // signed-out state. Work waiting to send stays under its owner.
+        if (PersonChange.differs(before, tokens.subject)) {
+          // A different person signed in over the first person's open screens (the form sheet, the map, their view models). Nothing of
+          // theirs may carry on: start the app afresh. Work waiting to send stays under its owner.
           app.clearSessionCaches()
           org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
           org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
           previews.clear()
-          _state.update { it.copy(signedInAs = null, collections = emptyList(), groups = emptyList(), selected = null) }
-          kotlinx.coroutines.delay(200)
+          rememberPortal(tokens.username ?: tokens.subject)
+          _state.update { it.copy(restartForNewPerson = true) }
+          return@launch
         }
-        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
