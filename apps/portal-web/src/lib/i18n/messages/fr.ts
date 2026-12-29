@@ -4622,6 +4622,7 @@ export const fr: Partial<CatalogShape> = {
     groupTab: 'Groupe',
     userTab: 'Utilisateur',
     editorItemAccess: 'Accès à l’élément éditeur',
+    collectionItemAccess: 'Accès à la carte de la collection',
     checkingDependencyAccess: 'Vérification de l’accès aux dépendances...',
     permission: {
       view: 'Lecture',

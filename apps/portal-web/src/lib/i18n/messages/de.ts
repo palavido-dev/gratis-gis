@@ -4633,6 +4633,7 @@ export const de: Partial<CatalogShape> = {
     groupTab: 'Gruppe',
     userTab: 'Benutzer',
     editorItemAccess: 'Editor-Elementzugriff',
+    collectionItemAccess: 'Zugriff auf die Karte der Sammlung',
     checkingDependencyAccess: 'Abhängigkeitszugriff wird geprüft...',
     permission: {
       view: 'Ansehen',

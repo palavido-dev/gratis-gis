@@ -4610,6 +4610,7 @@ export const ptBR: Partial<CatalogShape> = {
     groupTab: 'Grupo',
     userTab: 'Usuário',
     editorItemAccess: 'Acesso ao item do editor',
+    collectionItemAccess: 'Acesso ao mapa da coleção',
     checkingDependencyAccess: 'Verificando acesso às dependências...',
     permission: {
       view: 'Ver',
