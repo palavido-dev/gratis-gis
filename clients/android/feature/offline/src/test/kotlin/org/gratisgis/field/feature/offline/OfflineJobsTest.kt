@@ -75,4 +75,12 @@ class OfflineJobsTest {
     gate.complete(Unit)
     scope.advanceUntilIdle()
   }
+
+  @Test
+  fun onlyAJobThatEndedWellHasAFinishedSerial() {
+    val kind = OfflineJob.Kind.Collection
+    assertNull(OfflineJob(kind, running = true, serial = 4).finishedSerial())
+    assertNull(OfflineJob(kind, running = false, error = "no signal", serial = 4).finishedSerial())
+    assertEquals(4L, OfflineJob(kind, running = false, serial = 4).finishedSerial())
+  }
 }

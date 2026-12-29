@@ -381,6 +381,24 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint)
     }
 
+    /// The layer's head cursor and what this person may read of it (`access=fingerprint`).
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        struct Head: Decodable { let syncVersion: Int64; let clipFingerprint: String?; let accessFingerprint: String? }
+        let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
+                                       query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1"),
+                                               URLQueryItem(name: "access", value: "fingerprint")])
+        return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint, accessFingerprint: head.accessFingerprint)
+    }
+
+    /// A change page that also carries the access fingerprint.
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        var query = [URLQueryItem(name: "since", value: String(since)), URLQueryItem(name: "access", value: "fingerprint")]
+        if let bbox { query.append(URLQueryItem(name: "bbox", value: bbox.map { String($0) }.joined(separator: ","))) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        return try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta", query: query)
+    }
+
     /// `POST /api/items/{id}/offline-requests`: choose an area on this phone. The portal snaps the box, queues the
     /// streets map and the imagery ticked, and answers with the area as it stands (a box already built is ready at once).
     func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
