@@ -568,10 +568,20 @@ class UserProfileFilterTests(unittest.TestCase):
 
     def test_nas_init_makes_email_optional_too(self):
         mod = load()
-        schema = {"attributes": [{"name": "email", "required": {"roles": ["user"]}}]}
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("email", "firstName", "lastName", "username")]}
         self.assertTrue(mod.ensure_org_attributes(schema))
-        self.assertNotIn("required", schema["attributes"][0])
+        by_name = {a["name"]: a for a in schema["attributes"]}
+        for name in ("email", "firstName", "lastName"):
+            self.assertNotIn("required", by_name[name], name)
+        self.assertIn("required", by_name["username"])  # only the three are relaxed
         self.assertFalse(mod.ensure_org_attributes(schema))
+
+    def test_names_are_not_required(self):
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("firstName", "lastName")]}
+        result = self.run_filter(schema)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for attr in json.loads(result.stdout)["attributes"][:2]:
+            self.assertNotIn("required", attr, attr["name"])
 
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})

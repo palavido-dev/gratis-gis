@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isPlaceholderEmail, placeholderEmail } from '../auth/placeholder-email.js';
 import { readIdpGroupMappings } from '../auth/idp-group-roles.js';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { OrgRole } from '@prisma/client';
@@ -328,7 +329,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         // matters for the rename / temporary-disable flow.
         // auth-sync's placeholder for an account with no email, so the
         // two writers do not overwrite each other on every pass.
-        const email = kcUser.email ?? `${kcUser.username}@local.gratisgis`;
+        const email = (isPlaceholderEmail(kcUser.email) ? undefined : kcUser.email) ?? placeholderEmail(kcUser.username);
         // Counted as seen before the write: a user whose row fails to
         // write below must not be tombstoned by the soft-delete pass.
         seenByOrg.get(orgId)?.add(kcUser.username.toLowerCase());
