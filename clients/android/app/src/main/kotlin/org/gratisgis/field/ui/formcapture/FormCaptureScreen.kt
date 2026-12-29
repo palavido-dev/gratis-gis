@@ -200,6 +200,10 @@ fun FormCaptureScreen(
       voice = voice,
     )
     val open = overlay
+    // A screen over the form (scanner, recorder, map) takes the keyboard down: the field behind it keeps its focus
+    // otherwise, and the keyboard would sit over the new screen's buttons.
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(open != null) { if (open != null) focus.clearFocus() }
     if (open != null) {
       Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
         when (open) {

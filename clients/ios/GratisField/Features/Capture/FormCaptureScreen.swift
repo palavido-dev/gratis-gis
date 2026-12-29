@@ -84,6 +84,7 @@ struct FormCaptureScreen: View {
         }
         .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
+        .resignKeyboard(whenTrue: pickingKey != nil || drawingKey != nil)
         // A map to place the point on: opens on the answer or the receiver's fix; "Use this spot" takes the middle of the map.
         .fullScreenCover(isPresented: Binding(get: { pickingKey != nil }, set: { if !$0 { pickingKey = nil } })) {
             if let key = pickingKey {

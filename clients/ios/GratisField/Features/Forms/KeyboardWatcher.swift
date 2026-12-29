@@ -25,3 +25,13 @@ final class KeyboardWatcher: ObservableObject {
         tokens.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }
+
+extension View {
+    /// Takes the keyboard down the moment [flag] turns true: a screen opened over a form (scanner, recorder, camera,
+    /// a map) must not have the keyboard of the field behind it sitting over its buttons.
+    func resignKeyboard(whenTrue flag: Bool) -> some View {
+        onChange(of: flag) { now in
+            if now { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        }
+    }
+}
