@@ -145,3 +145,53 @@ export async function assertMicrosoftSecretAccepted(tokenUrl: string, clientId: 
     throw new BadRequestException('That application (client) ID was not found in this tenant. Check the ID and the tenant.');
   }
 }
+
+/** A client secret ID looks like this. The secret itself (the "Value" column) never does. */
+export function looksLikeSecretId(secret: string): boolean {
+  return GUID.test(secret.trim());
+}
+
+/**
+ * Check a new Microsoft method before it is saved: the two IDs are not the
+ * same value or swapped, the tenant exists, and the tenant accepts the client
+ * ID with the secret. Anything wrong is refused with the plain reason, so the
+ * first sign-in does not fail with a Microsoft error code. Nothing is saved
+ * when this throws. The answer carries the tenant's own addresses.
+ */
+export async function checkNewMicrosoftMethod(
+  input: { tenant: string; clientId: string; secret: string },
+  deps: {
+    readEndpoints: (tenant: string) => Promise<MicrosoftEndpoints>;
+    assertSecret: (tokenUrl: string, clientId: string, secret: string) => Promise<void>;
+  },
+): Promise<MicrosoftEndpoints> {
+  const tenant = input.tenant.trim();
+  const clientId = input.clientId.trim();
+  if (tenant.toLowerCase() === clientId.toLowerCase()) {
+    throw new BadRequestException(
+      'The directory (tenant) ID and the application (client) ID are the same value. They are two different IDs, both on the Overview page of the app registration.',
+    );
+  }
+  if (looksLikeSecretId(input.secret)) {
+    throw new BadRequestException(
+      'That looks like the secret ID. Copy the secret value from the Value column, not the ID next to it. If you did not copy the value when you made the secret, make a new one.',
+    );
+  }
+  let found: MicrosoftEndpoints;
+  try {
+    found = await deps.readEndpoints(tenant);
+  } catch (e) {
+    if (e instanceof BadRequestException && GUID.test(clientId)) {
+      // Two IDs typed into each other's boxes: the "tenant" is not one, but the client ID is.
+      const other = await deps.readEndpoints(clientId).catch(() => null);
+      if (other !== null) {
+        throw new BadRequestException(
+          'The two IDs look swapped. The value in the application (client) ID box is your directory (tenant) ID. Put it in the directory box, and the other value in the application box.',
+        );
+      }
+    }
+    throw e;
+  }
+  await deps.assertSecret(found.tokenUrl, clientId, input.secret);
+  return found;
+}

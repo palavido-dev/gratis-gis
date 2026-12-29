@@ -135,9 +135,14 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Limit the claim to groups
-  assigned to the application. Entra sends no groups at all for a person in
-  more than about 200 (and points to them instead). GratisGIS notices that:
+  setting, so enter the IDs in the mapping. Choose which groups the claim
+  carries: **Security groups** needs no group assignment and is the choice
+  on a free Entra plan. **Groups assigned to the application** keeps the
+  list short, but it only sends groups that are assigned to the app, and
+  Microsoft says assigning groups to an app needs Entra ID P1 or P2 (see
+  "Assign users and groups to an application" on Microsoft Learn). Entra
+  sends no groups at all for a person in more than about 200 (and points to
+  them instead). GratisGIS notices that:
   the person keeps the role they already have, someone new gets the default
   role, and administrators see a note in the audit log (once a day per
   person). The upgrade adds this notice to every method that has a group
@@ -145,8 +150,8 @@ Where to set up the groups entry:
   administrator with too many groups to list, who is then removed from
   the admin group at the provider, keeps admin until someone lowers them
   by hand in **Admin -> Users**, because the portal cannot see the
-  groups. The real fix is Entra's "Groups assigned to the application"
-  setting, which keeps the list short enough to be sent. The group
+  groups. On a plan that has it, the fix is Entra's "Groups assigned to the
+  application" setting, which keeps the list short enough to be sent. The group
   mapping preview shows such a person as "groups unknown (too many),
   role kept".
 - **Okta:** add a **Groups claim** to the application (filter by name),
@@ -198,6 +203,11 @@ registration**.
 - Under **Certificates & secrets**, create a client secret and copy its
   **value** straight away. It is shown once.
 - The client ID is the **Application (client) ID**.
+  The tenant ID in the addresses below is the **Directory (tenant) ID**, a
+  different value on the same Overview page. When you add Microsoft Entra
+  in Admin > Sign-in, the portal checks both with Microsoft before saving
+  and says if they are the same, swapped, or if the secret is a secret ID
+  (copy the **Value**, not the ID) or is not accepted.
 - Discovery address:
   `https://login.microsoftonline.com/<tenant-id>/v2.0`
 - Authorize URL:
