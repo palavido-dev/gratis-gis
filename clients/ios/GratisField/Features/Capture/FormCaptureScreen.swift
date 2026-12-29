@@ -31,6 +31,8 @@ struct FormCaptureScreen: View {
     @StateObject private var net = ConnectivityMonitor()
     /// The screen closes once, however many paths (a second Back, a discard during a slow save) ask for it.
     @State private var finished = false
+    /// The warning and the related-record banner fold away while the keyboard is up, so the question keeps the room.
+    @StateObject private var keyboard = KeyboardWatcher()
 
     /// A sublayer of a data layer item: the one named, else the first drawn one (as the web picks it).
     private static func sublayer(_ client: PortalClient, _ itemId: String, _ wanted: String?) async -> JSONValue? {
@@ -74,7 +76,7 @@ struct FormCaptureScreen: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if model.driftWarning {
+                if model.driftWarning, !keyboard.up {
                     VStack(alignment: .leading, spacing: Spacing.s8) {
                         Text("form_drift_title").font(FieldFont.rowTitle)
                         Text("form_drift_body").font(FieldFont.secondary)
@@ -84,7 +86,7 @@ struct FormCaptureScreen: View {
                     .padding(Spacing.s12)
                     .background(FieldTone.warn.fill)
                 }
-                if let parent = model.setup.relatedTo {
+                if let parent = model.setup.relatedTo, !keyboard.up {
                     // Which feature this record is for, fixed at the top of the form.
                     Text(verbatim: String(format: String(localized: "related_parent_banner"), parent.title)).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
@@ -124,6 +126,7 @@ struct FormCaptureScreen: View {
         }
         .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
+        .resignKeyboard(whenTrue: pickingKey != nil || drawingKey != nil)
         // A map to place the point on: opens on the answer or the receiver's fix; "Use this spot" takes the middle of the map.
         .fullScreenCover(isPresented: Binding(get: { pickingKey != nil }, set: { if !$0 { pickingKey = nil } })) {
             if let key = pickingKey {

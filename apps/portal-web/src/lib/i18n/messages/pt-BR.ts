@@ -1565,6 +1565,7 @@ export const ptBR: Partial<CatalogShape> = {
     noteBasemapSwap:
       'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
+    noteOutOfRange: 'Estas camadas não estão nas páginas, porque o mapa as oculta nesta escala: {layers}. Escolha outra escala ou altere o intervalo de zoom delas no mapa.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
     noteOutside:
@@ -2378,6 +2379,8 @@ export const ptBR: Partial<CatalogShape> = {
     downloadPdf: 'Baixar PDF',
     incompleteNotice: 'Mapa incompleto. {layers} não pôde ser carregado, então o PDF está sem dados.',
     incompleteMore: 'Mapa incompleto. {layers} e mais {count} não puderam ser carregados, então o PDF está sem dados.',
+    outOfRangeNotice: 'Fora do PDF: {layers}. O mapa não mostra essas camadas na escala deste layout.',
+    outOfRangeMore: 'Fora do PDF: {layers} e mais {count}. O mapa não mostra essas camadas na escala deste layout.',
     incompleteGeneric: 'Este PDF pode estar incompleto. Parte do conteúdo do mapa não terminou de carregar.',
     retry: 'Tentar novamente',
     downloadIncompletePdf: 'Baixar PDF incompleto',
@@ -3037,6 +3040,7 @@ export const ptBR: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# feição em cache} other {# feições em cache}}',
       layerHttpError: '{layer} falhou com HTTP {status}',
+      layerGone: '{layer} não está mais disponível para você, então os registros foram removidos deste dispositivo',
       layerMalformed: '{layer} enviou uma resposta malformada',
       layerOutOfSpace: '{layer} ficou sem espaço de armazenamento',
       layerFailed: '{layer} falhou: {error}',
@@ -6895,6 +6899,13 @@ export const ptBR: Partial<CatalogShape> = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Distância inicial (metros)',
+      bufferDefaultHint: 'Usada ao colocar o ponto. Vazio: 100 m.',
+      bufferMax: 'Distância máxima (metros)',
+      bufferMaxHint: 'Até 100.000 m. Vazio: 100.000 m.',
+      bufferLock: 'Fixar a distância',
+      bufferLockHint: 'Todos recebem a distância inicial e não podem alterá-la.',
+      bufferStartAboveMax: 'A distância inicial é maior que a distância máxima, então será reduzida à máxima.',
       pickSource: 'Camada de origem',
       pickSourceHint: 'O seletor lê esta camada com o acesso de cada pessoa. Só uma referência ao item escolhido é salva, nunca os valores dele.',
       pickSourceNone: 'Escolher uma camada',

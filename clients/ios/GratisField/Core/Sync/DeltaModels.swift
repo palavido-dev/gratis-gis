@@ -27,8 +27,12 @@ struct LayerDeltaResponse: Decodable, Equatable {
     /// parents the reader can see. A different value from the stored one means a parent moved into or out
     /// of the area, or the share's area changed, which a delta cannot show, so the table is pulled whole.
     var clipFingerprint: String?
+    /// Only when the request asked for it (`access=fingerprint`): a hash of what this person may read of the layer now (an area
+    /// limit, own rows only, the parents of an area-limited table). A delta only reports changed rows, so a row that left the
+    /// person's reach never arrives as a delete; a different value from the stored one means read the layer whole.
+    var accessFingerprint: String?
 
-    private enum Keys: String, CodingKey { case syncVersion, since, changes, truncated, nextSince, nextAfter, clipFingerprint }
+    private enum Keys: String, CodingKey { case syncVersion, since, changes, truncated, nextSince, nextAfter, clipFingerprint, accessFingerprint }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -39,11 +43,13 @@ struct LayerDeltaResponse: Decodable, Equatable {
         nextSince = try c.decodeIfPresent(Int64.self, forKey: .nextSince)
         nextAfter = try c.decodeIfPresent(String.self, forKey: .nextAfter)
         clipFingerprint = try c.decodeIfPresent(String.self, forKey: .clipFingerprint)
+        accessFingerprint = try c.decodeIfPresent(String.self, forKey: .accessFingerprint)
     }
 
     init(syncVersion: Int64, changes: [LayerDeltaChange] = [], truncated: Bool = false, nextSince: Int64? = nil, nextAfter: String? = nil,
-         clipFingerprint: String? = nil) {
+         clipFingerprint: String? = nil, accessFingerprint: String? = nil) {
         self.clipFingerprint = clipFingerprint
+        self.accessFingerprint = accessFingerprint
         self.syncVersion = syncVersion
         self.since = nil
         self.changes = changes
@@ -57,6 +63,7 @@ struct LayerDeltaResponse: Decodable, Equatable {
 struct LayerHead: Equatable {
     var syncVersion: Int64
     var clipFingerprint: String?
+    var accessFingerprint: String?
 }
 
 /// `GET /api/items/{id}/offline-areas`.
@@ -245,6 +252,8 @@ extension DownloadRules {
     /// layer over the same bad link would only fail slower.
     static func shouldFallbackToFull(_ error: Error) -> Bool {
         if error is DeltaStalled { return true }
+        // The portal's own answer that the layer is no longer readable or gone: a whole read would only meet it again.
+        if DownloadRules.noLongerReadable(error) { return false }
         guard let e = error as? PortalError else { return false }
         switch e {
         case .auth, .rateLimit: return false

@@ -12,7 +12,7 @@ import { Loader2, Search, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type * as maplibregl from 'maplibre-gl';
 
-import { featureLabel, pickToAnswer, readPick, sourceLayerOf, type SourceLayer } from '@/lib/pick-feature';
+import { featureLabel, isFeatureId, pickLayerPath, pickToAnswer, readPick, sourceLayerOf, type SourceLayer } from '@/lib/pick-feature';
 
 export interface PickLabels {
   mapLabel: string;
@@ -65,7 +65,8 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
 };
 const SEARCH_LIMIT = 8;
 
-const layerBase = (itemId: string, key: string) => `/api/portal/items/${encodeURIComponent(itemId)}/layers/${encodeURIComponent(key)}`;
+// Null when the item id or layer key is not in the form the portal uses: then nothing is fetched.
+const layerBase = pickLayerPath;
 
 export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceItemId, sourceLayerKey }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -134,6 +135,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
   offerRef.current = (ids: string[]) => {
     if (!layer) return;
     const base = layerBase(sourceItemId, layer.key);
+    if (!base || !ids.every(isFeatureId)) return;
     setCandidates(ids.map((id) => ({ id, name: '…', point: null })));
     void (async () => {
       try {
@@ -158,7 +160,8 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
       setName(undefined);
       return;
     }
-    if (pick?.unavailable) {
+    const base = layerBase(nameItem, nameKey);
+    if (pick?.unavailable || !base || !isFeatureId(pickedId)) {
       setName(null);
       return;
     }
@@ -166,7 +169,7 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
     setName(undefined);
     void (async () => {
       try {
-        const res = await fetch(`${layerBase(nameItem, nameKey)}/features-page?entityIds=${encodeURIComponent(pickedId)}&limit=1`, { signal: controller.signal });
+        const res = await fetch(`${base}/features-page?entityIds=${encodeURIComponent(pickedId)}&limit=1`, { signal: controller.signal });
         if (!res.ok) return setName(null);
         const body = (await res.json()) as { features?: Array<{ properties?: Record<string, unknown> }> };
         const found = body.features?.[0];
@@ -201,10 +204,12 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
         setSearchFailed(false);
         void (async () => {
           try {
+            const base = layerBase(sourceItemId, layer.key);
+            if (!base) throw new Error('layer');
             const url =
               q.length === 0
-                ? `${layerBase(sourceItemId, layer.key)}/features-page?limit=${SEARCH_LIMIT}`
-                : `${layerBase(sourceItemId, layer.key)}/features-search?q=${encodeURIComponent(q)}&limit=${SEARCH_LIMIT}`;
+                ? `${base}/features-page?limit=${SEARCH_LIMIT}`
+                : `${base}/features-search?q=${encodeURIComponent(q)}&limit=${SEARCH_LIMIT}`;
             const res = await fetch(url, { signal: controller.signal });
             if (!res.ok) throw new Error(String(res.status));
             const body = (await res.json()) as {
@@ -258,9 +263,11 @@ export function PickFeaturePicker({ value, readOnly, onChange, labels, sourceIte
         mapRef.current = m;
         m.on('load', () => {
           if (cancelled) return;
+          const base = layerBase(sourceItemId, layer.key);
+          if (!base) return;
           m.addSource('source', {
             type: 'vector',
-            tiles: [`${window.location.origin}${layerBase(sourceItemId, layer.key)}/tile/{z}/{x}/{y}.mvt`],
+            tiles: [`${window.location.origin}${base}/tile/{z}/{x}/{y}.mvt`],
             minzoom: 0,
             maxzoom: 22,
           });

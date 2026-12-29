@@ -176,6 +176,8 @@ struct VoiceStoppedLine: View {
 struct VoiceBar: View {
     @ObservedObject var mic: VoiceMic
     var notice: VoiceProblem?
+    /// The keyboard is up: only Stop and the status stay, so the microphone is seen and can be stopped.
+    var compact = false
     let toggle: () -> Void
 
     var body: some View {
@@ -197,9 +199,9 @@ struct VoiceBar: View {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")
             }
-            ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
+            if !compact { ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
                 Text(verbatim: line).font(FieldFont.body).foregroundStyle(Contour.ink)
-            }
+            } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)

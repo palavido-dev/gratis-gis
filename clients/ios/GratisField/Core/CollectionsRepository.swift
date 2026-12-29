@@ -14,6 +14,8 @@ struct CollectionSummary: Identifiable, Equatable {
     var entry: CollectionEntry = .map
     /// True when the layers of this account's copy are on the device (downloaded, or only prepared for live capture).
     var hasLayers = false
+    /// False when the owner's tap board has buttons but none of them can add for this person: such a collection opens on the map.
+    var tapCanAdd = true
     /// For the search; kept on the device with the last catalogue so it works offline.
     var tags: [String] = []
     /// Which version of the collection the portal last listed; a changed one means its map picture is fetched again.
@@ -31,7 +33,7 @@ struct CollectionSummary: Identifiable, Equatable {
     func opensMap(portalReachable: Bool) -> Bool { entry == .map && hasMap && (downloaded || portalReachable) }
 
     /// True when the owner made Tap mode the default view and the layers are on the device (the buttons need only those, as on Android).
-    var opensTap: Bool { hasLayers && TapBoard.opensOnTap(dataJson: dataJson) }
+    var opensTap: Bool { hasLayers && tapCanAdd && TapBoard.opensOnTap(dataJson: dataJson) }
 
     /// How many tap buttons the owner set up; 0 hides the Tap mode button.
     var tapButtonCount: Int { TapBoard.buttons(dataJson: dataJson).count }
@@ -91,10 +93,13 @@ final class CollectionsRepository {
             var summary = Self.summary(row)
             // Whenever the account holds the collection on the device, downloaded or only prepared for live capture, its
             // layers decide how it opens (as on Android).
-            let layers = (try? await db.layers(collectionId: row.id)) ?? []
+            let layers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: row.id, scope: scope,
+                                                              layers: (try? await db.layers(collectionId: row.id)) ?? [])
             let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
             summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
             summary.hasLayers = !layers.isEmpty
+            let board = TapBoard.buttons(dataJson: row.dataJson)
+            summary.tapCanAdd = board.isEmpty || board.contains { b in layers.first { $0.dataLayerId == b.dataLayerId && $0.layerKey == b.layerKey }?.addable ?? true }
             out.append(summary)
         }
         return await previews?.withMeta(out) ?? out

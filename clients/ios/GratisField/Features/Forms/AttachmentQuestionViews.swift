@@ -75,6 +75,7 @@ struct AttachmentQuestionView: View {
                 message = error.localizedDescription
             }
         }
+        .resignKeyboard(whenTrue: run != nil)
         .sheet(item: $run) { started in
             let entryKeys = started.entryKeys
             let lineage = started.lineage
@@ -92,6 +93,7 @@ struct AttachmentQuestionView: View {
                 }
             }
         }
+        .resignKeyboard(whenTrue: filming != nil)
         .sheet(item: $filming) { started in
             let entryKeys = started.entryKeys
             let lineage = started.lineage
@@ -121,6 +123,7 @@ struct AttachmentQuestionView: View {
             }
             Button(String(localized: "video_keep"), role: .cancel) { confirmDelete = nil }
         } message: { Text("video_delete_body") }
+        .resignKeyboard(whenTrue: showPad)
         .sheet(isPresented: $showPad) {
             SignaturePadSheet { png in
                 showPad = false

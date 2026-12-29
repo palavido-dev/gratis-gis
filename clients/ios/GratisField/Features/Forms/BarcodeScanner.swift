@@ -21,6 +21,7 @@ struct BarcodeQuestionView: View {
                     .buttonStyle(.bordered)
             }
         }
+        .resignKeyboard(whenTrue: scanning)
         .fullScreenCover(isPresented: $scanning) {
             ScannerScreen(formats: BarcodeFormats.types(for: question.formats), names: question.formats) { text in
                 scanning = false

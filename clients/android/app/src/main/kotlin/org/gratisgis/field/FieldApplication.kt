@@ -219,6 +219,8 @@ class FieldApplication : Application() {
       KeystoreTokenStore(this),
       revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
       onRevoked = ::onAccountRevoked,
+      onEndSessionProblem = { android.util.Log.w("FieldApplication", "could not end the sign-in server session: $it") },
+      onProviderSignInEnded = { providerSignInEnded.value = true },
     )
     db = FieldDatabase.open(this)
     // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
@@ -295,6 +297,14 @@ class FieldApplication : Application() {
     applyFieldPolicy()
   }
 
+  /** The portal's version is read again with its policy: an upgraded or downgraded portal is noticed without a sign-in. */
+  private fun rememberPortalVersion(fresh: PortalInfo) {
+    val stored = settings.portalInfoJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() } ?: return
+    val updated = stored.withVersionOf(fresh)
+    if (updated != stored) settings.portalInfoJson = Json.encodeToString(PortalInfo.serializer(), updated)
+  }
+
   /**
    * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
    * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
@@ -304,6 +314,7 @@ class FieldApplication : Application() {
     appScope.launch {
       val url = settings.portalUrl
       val info = runCatching { discover(url) }.getOrNull() ?: return@launch
+      rememberPortalVersion(info)
       rememberFieldPolicy(info)
     }
   }
@@ -540,7 +551,12 @@ class FieldApplication : Application() {
    * without knowing about the worker.
    */
   private fun startBackgroundSync() {
-    DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    DrainHost.environment = DrainEnvironment {
+      if (!backgroundDrainEnabled) return@DrainEnvironment null
+      // A send that finishes before the start-up clean-up has looked would leave a draft of an already sent record behind.
+      kotlinx.coroutines.withTimeoutOrNull(DRAFT_RECONCILE_WAIT_MS) { draftsReconciled.await() }
+      drainContext()
+    }
     // Photos are deleted with the insert that was thrown away from the Outbox.
     discardHooks += { row ->
       if (row.op == "insert") {
@@ -598,7 +614,13 @@ class FieldApplication : Application() {
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
-    appScope.launch { runCatching { reconcileDrafts() } }
+    appScope.launch {
+      try {
+        runCatching { reconcileDrafts() }
+      } finally {
+        draftsReconciled.complete(Unit)
+      }
+    }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
@@ -627,6 +649,9 @@ class FieldApplication : Application() {
       }
     }
   }
+
+  /** Completes once the start-up clean-up of drafts has run (whether or not it found any); background sends wait for it. */
+  private val draftsReconciled = kotlinx.coroutines.CompletableDeferred<Unit>()
 
   /** Delete drafts whose record is already queued as an insert (the app was killed between the two steps of a submit). */
   suspend fun reconcileDrafts() {
@@ -733,6 +758,9 @@ class FieldApplication : Application() {
   fun endTrackRecording() {
     if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
   }
+
+  /** Set when the portal said the person's provider sign-in ended and the phone signed them out; the sign-in screen says so once. */
+  val providerSignInEnded = kotlinx.coroutines.flow.MutableStateFlow(false)
 
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
@@ -988,3 +1016,6 @@ class PortalSettings(context: Context) {
 /** Set once the launch repair of rows too big for the row window has finished (see OversizedRows); bump the number to run it again. */
 private const val OVERSIZED_ROWS_REPAIRED = "oversized_rows_repaired_v1"
 private const val OVERSIZED_ROWS_TRIES = "oversized_rows_repair_tries_v1"
+
+/** The longest a background send waits for the start-up clean-up of drafts before it goes ahead without it. */
+private const val DRAFT_RECONCILE_WAIT_MS = 15_000L

@@ -53,11 +53,13 @@ struct PhotoQuestionView: View {
             }
         }
         .task(id: ids) { await loadThumbs() }
+        .resignKeyboard(whenTrue: showCamera)
         .fullScreenCover(isPresented: $showCamera) {
             MultiShotCamera(initial: ids, maxCount: maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }, photos: photos, questionKey: questionKey,
                             onChange: { newIds, newFacts in onChange(newIds, newFacts) },
                             done: { showCamera = false })
         }
+        .resignKeyboard(whenTrue: showLibrary)
         .sheet(isPresented: $showLibrary) {
             LibraryPicker(selectionLimit: Self.pickLimit(remaining: remaining)) { results in
                 showLibrary = false

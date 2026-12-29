@@ -1352,6 +1352,7 @@ export default async function ItemDetailPage(props: Props) {
           })()}
           <FormDesigner
             itemId={item.id}
+            itemTitle={item.title}
             updatedAt={item.updatedAt}
             initial={
               item.data && typeof item.data === 'object' && 'questions' in (item.data as object)

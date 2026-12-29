@@ -25,6 +25,8 @@ interface LayerDao {
   @Query("SELECT * FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String): LayerEntity?
   @Query("DELETE FROM layer WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  @Query("DELETE FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun delete(collectionId: String, dataLayerId: String, layerKey: String)
   /** How many collections still hold this sublayer. */
   @Query("SELECT COUNT(*) FROM layer WHERE dataLayerId = :dataLayerId AND layerKey = :layerKey") suspend fun holders(dataLayerId: String, layerKey: String): Int
 }
@@ -170,6 +172,8 @@ interface FormDao {
   suspend fun keptEditIdsLongerThan(minChars: Int): List<String>
   @Query("SELECT length(schemaJson) FROM form WHERE id = :id") suspend fun jsonLength(id: String): Int?
   @Query("SELECT cachedAt FROM form WHERE id = :id") suspend fun cachedAtOf(id: String): String?
+  /** Emits when the row is written, so a screen can read again what it holds (null while there is no row). */
+  @Query("SELECT cachedAt FROM form WHERE id = :id") fun observeCachedAt(id: String): kotlinx.coroutines.flow.Flow<String?>
   @Query("SELECT substr(schemaJson, :from, :count) FROM form WHERE id = :id") suspend fun jsonSlice(id: String, from: Int, count: Int): String?
   @Query("UPDATE form SET schemaJson = :json WHERE id = :id AND cachedAt = :expectedCachedAt AND length(schemaJson) = :expectedLength")
   suspend fun replaceJson(id: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
@@ -227,6 +231,9 @@ interface QueueDao {
    *  change to the table, so the app reschedules the background drain. */
   @Query("SELECT COUNT(*) FROM queue WHERE syncStatus IN ('pending', 'failed')")
   fun observeSendableCount(): Flow<Int>
+
+  /** Rows a drain can still send (pending or failed), for every account on the phone. */
+  @Query("SELECT * FROM queue WHERE syncStatus IN ('pending', 'failed')") suspend fun sendable(): List<QueueEntity>
 
   /** The collections that have at least one queued row. */
   @Query("SELECT DISTINCT collectionId FROM queue") suspend fun queuedCollectionIds(): List<String>

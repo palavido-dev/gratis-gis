@@ -31,7 +31,7 @@ describe('PrintRenderService.loadJobByToken principal', () => {
     const authSync = { principalForUserId: jest.fn(async () => principal) };
     const svc = new PrintRenderService(
       prisma as never,
-      { get } as never,
+      { get, filterMapForViewer: async (_u: unknown, data: unknown) => data } as never,
       authSync as never,
       { mint: () => 'ggprint.x.y' } as never,
     );

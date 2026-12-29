@@ -318,7 +318,7 @@ export class PublicController {
       ...item,
       // Display name and avatar only: a login name can be an e-mail address.
       owner: publicOwner(item.owner) as typeof item.owner,
-      data: redactItemData(item.type, data, { canEdit: false }) as typeof item.data,
+      data: redactItemData(item.type, data, { canEdit: false, itemTitle: item.title }) as typeof item.data,
     };
     // A public keyed basemap carries its provider key to the viewer (#854).
     const [withKey] = this.basemapKeys

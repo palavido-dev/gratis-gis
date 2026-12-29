@@ -31,6 +31,12 @@ struct FormScreen: View {
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// With the keyboard up there is little room left, and the question being typed into must keep it: what only
+    /// informs folds away until the keyboard goes, and on a phone on its side so does the Back and Next row.
+    @StateObject private var keyboard = KeyboardWatcher()
+    private var squeezed: Bool { keyboard.up }
+    private var tight: Bool { keyboard.up && verticalSizeClass == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +46,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
+                if squeezed && !voice.mic.active { EmptyView() } else if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown, compact: squeezed) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {
@@ -92,7 +98,7 @@ struct FormScreen: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(1)
-                    if paged, controller.ready {
+                    if paged, controller.ready, !squeezed {
                         Text(verbatim: String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count)
                              + " \u{00B7} " + String(localized: "form_draft_saved"))
                             .font(FieldFont.caption).foregroundStyle(Contour.muted)
@@ -167,17 +173,19 @@ struct FormScreen: View {
     /// Submit, 56 pt tall (Android).
     private var footer: some View {
         VStack(spacing: 0) {
+            if !tight {
             // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
-            if isLastPage, !blockedNames.isEmpty { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
-            if isLastPage, !host.pickMissing.isEmpty { pickMissingNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
+            if isLastPage, !blockedNames.isEmpty, !squeezed { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
+            if isLastPage, !host.pickMissing.isEmpty, !squeezed { pickMissingNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
             footerRow
-            if let onSaveDraft {
+            if let onSaveDraft, !squeezed {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
                 Button(String(localized: "form_save_draft")) { Task { await onSaveDraft() } }
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .padding(.horizontal, Spacing.s24).padding(.bottom, Spacing.s8)
                     .disabled(controller.submitting)
                     .accessibilityIdentifier("form.save_draft")
+            }
             }
         }
     }

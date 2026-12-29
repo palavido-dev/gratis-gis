@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -141,6 +142,43 @@ fun FormCaptureScreen(
       onLeave = viewModel::leaveWithoutSaving,
     )
   }
+  // The question a capture screen was opened from, kept until that screen closes so the question can take the focus back.
+  var openedFrom by remember { mutableStateOf<String?>(null) }
+  var focusBack by remember { mutableStateOf<String?>(null) }
+  // The photo camera is a screen of its own, so the form leaves the composition while it is open and comes back new:
+  // the question it was opened from is kept across that, and takes the focus back once the form is on screen again.
+  var cameraFrom by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(Unit) {
+    cameraFrom?.let {
+      focusBack = it
+      cameraFrom = null
+    }
+  }
+  // The question takes the focus in the frame after this is set. If it is not on screen (another page, a hidden or
+  // removed question) nothing answers, and the request is dropped, not kept for when that question shows up again.
+  LaunchedEffect(focusBack) {
+    if (focusBack != null) {
+      androidx.compose.runtime.withFrameNanos { }
+      androidx.compose.runtime.withFrameNanos { }
+      focusBack = null
+    }
+  }
+  LaunchedEffect(overlay) {
+    val now = when (val o = overlay) {
+      is FormOverlay.Scan -> o.questionKey
+      is FormOverlay.Audio -> o.questionKey
+      is FormOverlay.Video -> o.questionKey
+      is FormOverlay.PickOnMap -> o.questionKey
+      is FormOverlay.DrawShape -> o.questionKey
+      null -> null
+    }
+    if (now != null) {
+      openedFrom = now
+    } else if (openedFrom != null) {
+      focusBack = openedFrom
+      openedFrom = null
+    }
+  }
   val isOnline by viewModel.online.collectAsStateWithLifecycle()
   val pickMissing by produceState(emptyList<String>(), s.model, s.snapshot, isOnline) { value = viewModel.pickMissing(s.model, s.snapshot) }
   Box(modifier.fillMaxSize()) {
@@ -151,7 +189,10 @@ fun FormCaptureScreen(
       snapshot = s.snapshot,
       callbacks = FormCallbacks(
         onAnswer = viewModel::setAnswer,
-        onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
+        onTakePhoto = { question ->
+          cameraFrom = question
+          onTakePhoto(viewModel.photoTarget(question))
+        },
         onPickPhoto = { question ->
           galleryFor = question
           gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -176,6 +217,8 @@ fun FormCaptureScreen(
         shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
         sketchDrafts = viewModel.sketchDrafts,
+        focusBack = focusBack,
+        onFocusBackDone = { focusBack = null },
       ),
       busy = s.busy,
       message = s.message,
@@ -205,6 +248,10 @@ fun FormCaptureScreen(
       voice = voice,
     )
     val open = overlay
+    // A screen over the form (scanner, recorder, map) takes the keyboard down: the field behind it keeps its focus
+    // otherwise, and the keyboard would sit over the new screen's buttons.
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(open != null) { if (open != null) focus.clearFocus() }
     if (open != null) {
       Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
         when (open) {

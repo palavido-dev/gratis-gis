@@ -1570,6 +1570,7 @@ export const de: Partial<CatalogShape> = {
     noteBasemapSwap:
       'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
+    noteOutOfRange: 'Diese Ebenen fehlen auf den Seiten, weil die Karte sie in diesem Maßstab ausblendet: {layers}. Wähle einen anderen Maßstab oder ändere ihren Zoombereich in der Karte.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
     noteOutside:
@@ -2386,6 +2387,8 @@ export const de: Partial<CatalogShape> = {
     downloadPdf: 'PDF herunterladen',
     incompleteNotice: 'Unvollständige Karte. {layers} konnte nicht geladen werden, daher fehlen im PDF Daten.',
     incompleteMore: 'Unvollständige Karte. {layers} und {count} weitere konnten nicht geladen werden, daher fehlen im PDF Daten.',
+    outOfRangeNotice: 'Nicht im PDF: {layers}. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
+    outOfRangeMore: 'Nicht im PDF: {layers} und {count} weitere. Die Karte zeigt diese Ebenen im Maßstab dieses Layouts nicht an.',
     incompleteGeneric: 'Dieses PDF ist möglicherweise unvollständig. Einige Karteninhalte wurden nicht fertig geladen.',
     retry: 'Erneut versuchen',
     downloadIncompletePdf: 'Unvollständiges PDF herunterladen',
@@ -3046,6 +3049,7 @@ export const de: Partial<CatalogShape> = {
       layerCached:
         '{layer}: {count, plural, one {# Feature} other {# Features}} zwischengespeichert',
       layerHttpError: '{layer} ist mit HTTP {status} fehlgeschlagen',
+      layerGone: '{layer} ist für Sie nicht mehr verfügbar, daher wurden die Datensätze von diesem Gerät entfernt',
       layerMalformed: '{layer} hat eine fehlerhafte Antwort gesendet',
       layerOutOfSpace: 'Für {layer} ist der Speicherplatz ausgegangen',
       layerFailed: '{layer} ist fehlgeschlagen: {error}',
@@ -6918,6 +6922,13 @@ export const de: Partial<CatalogShape> = {
       centerLabelHint: "Optional middle anchor (e.g. Neutral).",
       caption: "Caption",
       npsCaptionHint: 'e.g. "How likely are you to recommend us?"',
+      bufferDefault: 'Startentfernung (Meter)',
+      bufferDefaultHint: 'Wird beim Setzen des Punkts verwendet. Leer: 100 m.',
+      bufferMax: 'Größte Entfernung (Meter)',
+      bufferMaxHint: 'Bis 100.000 m. Leer: 100.000 m.',
+      bufferLock: 'Entfernung festlegen',
+      bufferLockHint: 'Alle erhalten die Startentfernung und können sie nicht ändern.',
+      bufferStartAboveMax: 'Die Startentfernung liegt über der größten Entfernung und wird auf diese gesenkt.',
       pickSource: 'Quellebene',
       pickSourceHint: 'Die Auswahl liest diese Ebene mit den eigenen Rechten der jeweiligen Person. Gespeichert wird nur ein Verweis auf das gewählte Objekt, nie seine Werte.',
       pickSourceNone: 'Ebene wählen',

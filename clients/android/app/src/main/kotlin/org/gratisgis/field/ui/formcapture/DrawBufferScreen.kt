@@ -43,6 +43,7 @@ import org.gratisgis.field.R
 import org.gratisgis.field.feature.capture.BufferAnswer
 import org.gratisgis.field.feature.capture.Measure
 import org.gratisgis.field.feature.capture.Reticle
+import org.gratisgis.field.feature.capture.ShapeAnswer
 import org.gratisgis.field.feature.capture.formatMetres
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.feature.map.MapController
