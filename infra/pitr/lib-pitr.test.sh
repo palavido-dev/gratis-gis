@@ -172,6 +172,14 @@ if [[ "$out" == $'item-file/b\nmap-icon/c.png' ]]; then ok "missing keys listed 
 out="$(pitr_missing_keys "$tmp/empty" "$tmp/bucket")"
 if [[ -z "$out" ]]; then ok "nothing referenced, nothing missing"; else bad "empty reference list: [$out]"; fi
 
+# Pinned networks.
+out="$(pitr_pinned_networks <<<'{"networks":{"gratis-net":{"name":"p_gratis-net","driver":"bridge"},"gg-script-net":{"name":"p_gg-script-net","ipam":{"config":[{"subnet":"172.19.0.0/16","gateway":"172.19.0.1","ip_range":"172.19.128.0/17"}]}},"x":{"name":"p_x","ipam":{"config":[{"subnet":"10.9.0.0/24"}]}}}}')"
+if [[ "$out" == $'p_gg-script-net 172.19.0.0/16 172.19.0.1 172.19.128.0/17\np_x 10.9.0.0/24 - -' ]]; then ok "only networks with a pinned subnet are listed"; else bad "pinned networks: [$out]"; fi
+
+# The key pattern must not drift from the portal's.
+ts_pat="$(grep -A1 'export const STORAGE_KEY_REF_PATTERN' "$(dirname "$0")/../../apps/portal-api/src/storage/object-keys.ts" | sed -n '2p' | sed -E "s/^ *'//; s/';\$//; s/\\\\\\\\/\\\\/g")"
+if [[ "$ts_pat" == "$PITR_STORAGE_KEY_PATTERN" ]]; then ok "key pattern matches the portal's"; else bad "key pattern drifted: [$ts_pat] vs [$PITR_STORAGE_KEY_PATTERN]"; fi
+
 if [[ "$fails" -gt 0 ]]; then
   echo "$fails failure(s)"
   exit 1

@@ -6,8 +6,6 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Added: the form designer sets an area buffer question's starting distance, its longest distance and whether the distance is fixed, in metres. These questions cannot be answered in any app yet.
-- Changed: the check that DuckDB spatial loads under the page policy now also runs in Firefox, and in WebKit (reported only). The docs list the 19 checks GitHub requires on main.
 
 ## [2.7.0] - 2026-12-28
 
