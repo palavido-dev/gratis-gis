@@ -11,8 +11,7 @@
 > The records, with the version each ran on, are in
 > [../testing/azure-tests.md](../testing/azure-tests.md).
 >
-> Not yet run on Azure: restoring after losing the whole VM (a rebuild on a
-> new VM from the backups), a connection through Bastion, alert email
+> Not yet run on Azure: a connection through Bastion, alert email
 > delivery, a full day of log volume, the optional settings in
 > [azure-hardening.md](azure-hardening.md), and the provider account check
 > with a real Entra account (see "Connect Microsoft Entra ID sign-in"). Those
@@ -496,7 +495,8 @@ admin, and you can create an app registration in your Entra tenant.
 3. Back in the portal, enter the **Directory (tenant) ID** (a long ID; the
    page refuses `common`, `organizations` and `consumers`), the **Application
    (client) ID**, the **Client secret**, the **Button name** people will see
-   and a **Short name**, which cannot be changed later. Choose **Role for new
+   and a **Short name** (the form suggests `microsoft`; use that, it is what the
+   redirect address shows), which cannot be changed later. Choose **Role for new
    people** (Viewer or Contributor) and add the method.
 4. **Test it** (step 2 of the page). Open the portal in a private window, use
    the new button, sign in, and come back to the page. The method then shows as
@@ -627,8 +627,37 @@ unless you set `patchMode`; see [azure-hardening.md](azure-hardening.md).
 | The database, on the VM (`vm` mode), to a chosen minute | [restore-runbook.md](restore-runbook.md), parts A to C |
 | The database, on a managed server | The server's point-in-time restore makes a new server with a new name; what to do next is in [external-database.md](external-database.md), "Limits" (restored server settings, Key Vault, `POSTGRES_HOST`) |
 | Photos and uploaded files | [file-backup.md](file-backup.md), "Restore" |
-| The VM itself | Rebuild from the template, restore the database as above, restore files from the copy or the VM backup. This whole sequence has not been run on Azure. |
+| The VM itself | [Rebuilding after losing the VM](#rebuilding-after-losing-the-vm), below |
 | Everything, as a portal archive | **Admin > Backup**, see [deployment.md](../deployment.md) |
+
+### Rebuilding after losing the VM
+
+Run once on a test install (see [../testing/azure-tests.md](../testing/azure-tests.md),
+A3): from the loss to a restored, backed-up portal took about an hour with
+hand workarounds that the steps below no longer need. With the images
+pulled, not built, expect 30 to 35 minutes plus the database restore.
+
+1. Redeploy the same template into the same resource group:
+   `infra/azure/gg-azure.sh deploy -g <group> -l <region> -p <parameters>`.
+   When no GratisGIS VM is left in the group, `gg-azure.sh` first removes the
+   role assignments that point at the lost VM's identity (Azure refuses to
+   update them), and lists what it removed. If the backup policy fails once
+   with a vague internal error, run the deploy again.
+2. Install Docker and clone the repository at the same release, as in
+   [restore-runbook.md](restore-runbook.md), part C. The secrets service
+   writes `infra/.env.prod` and `infra/.env.pitr` from Key Vault by itself. It is not
+   stored in Key Vault yet on installs deployed from release 2.7.0, so make
+   `infra/.env.files-backup` by hand (the storage account name is in the
+   deployment outputs) and keep a copy with your other recovery secrets.
+3. Build the database image only, restore the database, then run
+   `infra/deploy.sh`, which pulls the other images, as in
+   [restore-runbook.md](restore-runbook.md), part C and "After every restore".
+   `pitr-restore.sh` works with the metadata guard on and, from a script,
+   takes `--confirm-phrase 'RESTORE LATEST'`.
+4. Restore the stored files: [file-backup.md](file-backup.md), "Restore", and
+   check with `pitr-missing-objects.sh`. Treat "0 referenced keys" with a
+   non-empty bucket as a failed check, not a clean one (the script now warns).
+5. Take a full database backup and the file copy, and run `infra/doctor.sh`.
 
 Practise a restore before you need one: [operator-checklist.md](../operations/operator-checklist.md), section 5.
 
@@ -830,7 +859,8 @@ notes on outbound traffic, Defender and scanning are in
   If a policy requires it, the retention settings need to be designed
   together. The file copy does use a retention policy
   ([file-backup.md](file-backup.md)).
-- A measured time for rebuilding the whole VM. Restoring the database to a
+- A repeat of the whole-VM rebuild with the fixes in place (A3 was run with
+  hand workarounds). Restoring the database to a
   chosen minute was timed on Azure (69 seconds from an empty directory to an
   open database, on a small database; see
   [../testing/azure-tests.md](../testing/azure-tests.md)). The restore drill

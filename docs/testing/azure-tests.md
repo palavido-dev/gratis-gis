@@ -10,6 +10,8 @@ what they are not.
 | [A2](#a2-managed-database) | 2026-12-23 and 24 | Azure Database for PostgreSQL Flexible Server instead of the database on the VM | Images built from `c511c85c3`, then `3545305d`; isolation suite on `3dfeb1f6` |
 | [A3](sign-in-tests.md#s1-real-entra-id-on-a-fresh-azure-install-2026-12-27) | 2026-12-27 | Real Microsoft Entra ID sign-in on a fresh Azure install | `d2881361` |
 
+| [A4](#a4-rebuild-after-losing-the-vm) | 2026-12-29 | Lose the VM and both disks, rebuild from the template, restore the database and files | Release 2.7.0 |
+
 A3 is written up in [sign-in-tests.md](sign-in-tests.md). Load measurements
 taken on these installs are in [load-tests.md](load-tests.md).
 
@@ -161,6 +163,38 @@ database, high availability and failover, geo-redundant backup, a second
 organization running for any length of time on a managed server, the 20th server
 parameter's restart behaviour, and starting a brand new install on the managed
 server from the first deploy as one uninterrupted sequence.
+
+## A4. Rebuild after losing the VM
+
+**How.** A single VM install at release 2.7.0 with the metadata guard on,
+database backups to Blob by the VM's managed identity, the file copy, the VM
+backup and the secrets in Key Vault. Test data first: the sample workspace and
+one uploaded picture (39 items, 3 stored files). Then the VM and both disks
+were deleted, the template was deployed again into the same group, and the
+runbook was followed.
+
+**Passed.** Secrets came back from Key Vault by themselves. The database
+restored, with the same set of item ids as before, the Microsoft sign-in
+setting kept, admin password sign-in working and the picture item opening. The
+3 stored files came back with `files-restore.sh --all`. Certificates were
+reissued. New backups ran on the rebuilt server and `doctor.sh` showed no
+failures. About one hour from loss to a restored, backed-up portal, of which
+about 27 minutes were building every image from source and about 20 minutes
+were hand workarounds.
+
+| What showed up | What was done |
+| --- | --- |
+| Deploying the template again failed: three role assignments kept their names but named the lost VM's identity (RoleAssignmentUpdateNotPermitted). The backup policy also failed once with an internal error and passed on a second run | `gg-azure.sh deploy` removes assignments left by a lost VM when no VM is in the group; a second run for the policy error is in the guide |
+| The restore could not reach the backup storage with the metadata guard on, because it runs as a one-off container the guard does not know. It ended with "no backup set found" | `pitr-restore.sh` runs from a container that takes the database container's name, only while it runs |
+| Starting the stack failed after the restore: the one-off run had created a network on the address range another network pins | `pitr-restore.sh` creates networks with a pinned range first |
+| The restore waited for a typed confirmation and stopped when run from a script | `--confirm-phrase`, and a message that says what to type |
+| `.env.files-backup` was not in Key Vault | Not changed in this fix, because it would change the VM custom data; the guide says to recreate it by hand |
+| The runbook built every image from source (about 27 minutes) | Build the database image only; `deploy.sh` pulls the rest |
+| `pitr-missing-objects.sh` reported 0 referenced keys while the database referred to 3 stored files | Not reproduced in the same form. Its key pattern did not know the per-organisation key layout, and it did not read the attachment trash or observations as the housekeeping scan does. Fixed and tested against the portal's pattern, with a warning when it finds 0 references and the bucket is not empty |
+| First start logged several Keycloak 401 warnings for about a minute, then "bootstrap succeeded on retry 4" | Not changed. It heals by itself |
+
+**Not tested.** The fixes above have not been run on Azure yet; a repeat is
+needed. Time with the fixes is an estimate, not a measurement.
 
 ## Checks since these runs
 

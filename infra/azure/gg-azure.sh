@@ -12,7 +12,10 @@
 #
 # what-if shows what a deploy would create or change and changes nothing.
 # deploy creates the resource group if it does not exist. Both run the
-# template in main.bicep next to this script. A stopped (deallocated) VM
+# template in main.bicep next to this script. When the VM is gone (a rebuild
+# after losing it), deploy first removes the role assignments in the group
+# that point at the old VM's identity: Azure refuses to update an assignment
+# whose name is kept but whose identity is new. A stopped (deallocated) VM
 # stops billing for compute; disks, the public IP, backups and logs keep
 # billing (docs/cloud/azure.md, "Cost").
 set -euo pipefail
@@ -37,6 +40,26 @@ command -v az >/dev/null 2>&1 || die "The Azure CLI (az) is not installed. https
 az account show >/dev/null 2>&1 || die "Not signed in. Run: az login"
 echo "Subscription: $(az account show --query '[name,id]' -o tsv | tr '\t' ' ')"
 
+# After the VM is lost, three role assignments (Key Vault, backup and files
+# containers) keep their names but name the dead VM's identity, and a new
+# deployment cannot change them (RoleAssignmentUpdateNotPermitted). Their
+# principal no longer resolves, so they show no principal name. Only when
+# no GratisGIS VM exists in the group, and only assignments inside the group.
+remove_orphaned_role_assignments() {
+  az group show -n "$RG" >/dev/null 2>&1 || return 0
+  [ -z "$(vm_name)" ] || return 0
+  local scope ids id
+  scope="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG"
+  ids="$(az role assignment list --all --scope "$scope" \
+    --query "[?(principalName=='' || principalName==null) && starts_with(scope, '$scope/')].id" -o tsv)" || return 0
+  [ -n "$ids" ] || return 0
+  echo "No VM in $RG. Removing role assignments left by the old VM's identity:"
+  for id in $ids; do
+    echo "  $id"
+    az role assignment delete --ids "$id"
+  done
+}
+
 vm_name() { az vm list -g "$RG" --query "[?tags.app=='gratisgis'].name | [0]" -o tsv; }
 
 case "$cmd" in
@@ -47,6 +70,7 @@ case "$cmd" in
       az group show -n "$RG" >/dev/null 2>&1 || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
       az deployment group what-if -g "$RG" -f "$HERE/main.bicep" -p "@$PARAMS"
     else
+      remove_orphaned_role_assignments
       az group create -n "$RG" -l "$LOC" --tags app=gratisgis >/dev/null
       az deployment group create -g "$RG" -n gratisgis -f "$HERE/main.bicep" -p "@$PARAMS" \
         --query 'properties.outputs' -o json
