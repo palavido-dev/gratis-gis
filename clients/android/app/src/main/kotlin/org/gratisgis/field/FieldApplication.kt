@@ -553,8 +553,6 @@ class FieldApplication : Application() {
   private fun startBackgroundSync() {
     DrainHost.environment = DrainEnvironment {
       if (!backgroundDrainEnabled) return@DrainEnvironment null
-      // A send that finishes before the start-up clean-up has looked would leave a draft of an already sent record behind.
-      kotlinx.coroutines.withTimeoutOrNull(DRAFT_RECONCILE_WAIT_MS) { draftsReconciled.await() }
       drainContext()
     }
     // Photos are deleted with the insert that was thrown away from the Outbox.
@@ -678,6 +676,9 @@ class FieldApplication : Application() {
    * no portal is known.
    */
   suspend fun drainContext(): DrainContext? {
+    // Every send starts here (the background one, the Outbox's Sync now, a moved record): one that finishes before the
+    // start-up clean-up has looked would leave a draft of an already sent record behind.
+    kotlinx.coroutines.withTimeoutOrNull(DRAFT_RECONCILE_WAIT_MS) { draftsReconciled.await() }
     val client = connectFromCache() ?: return null
     val scope = accountScope() ?: return null
     return DrainContext(db, engine.await(), client, scope, blobStore) { accountScope() == it }
