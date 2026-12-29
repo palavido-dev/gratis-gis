@@ -892,7 +892,7 @@ class OfflineDownloader(
     scope: AccountScope? = null,
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
-    val formBindings = collection.data?.get("formBindings") as? JsonObject
+    val collectionData = collection.data
     data class Ref(val dataLayerId: String, val layerKey: String?, val mapLayerEditable: Boolean, val fromTarget: Boolean = false)
     val refs = LinkedHashMap<String, Ref>()
     // No map: the collection's own targets are its layers, each one editable as far as the layer allows.
@@ -945,7 +945,7 @@ class OfflineDownloader(
       if (!seen.add("${item.id}:$subId")) continue
       // A form's own Submissions table is frozen but takes adds through a collection that targets it (the server allows the same).
       val ownFormTable = ref.fromTarget && "form-paired" in item.tags
-      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts, rules, ownFormTable)
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, collectionData, featureCounts, rules, ownFormTable)
     }
 
     // Related records: the related tables of every layer taken above come too, whole, so a parent's
@@ -967,7 +967,7 @@ class OfflineDownloader(
           // A related table can be added to only where its parent can (as the web app reads it): a parent
           // the map shows for reference only offers no Add on its records either.
           val parentAddable = out.firstOrNull { it.dataLayerId == itemId && it.layerKey == link.parentLayerKey }?.addable ?: false
-          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts, rules)
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, collectionData, featureCounts, rules)
         }
       }
       links += kept
@@ -975,13 +975,10 @@ class OfflineDownloader(
     // An item that could not be read this time keeps the links its layers came with.
     links += priorLinks.filter { it.dataLayerId in unreachable }
     // What this account may do on each layer through the collection. An answer replaces what was kept; none leaves it.
+    // The layer rows keep the layer's own Add setting; this person's right is laid over it when the rows are read.
     val access = portal.getFieldAccess(collection.id)?.let { CollectionFieldAccess.decode(it) }
     if (access != null) {
       alongside += FormEntity(id = if (scope != null) CollectionFieldAccess.keyFor(collection.id, scope) else CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString())
-      for (i in out.indices) {
-        val a = access.entry(out[i].dataLayerId, out[i].layerKey) ?: continue
-        out[i] = out[i].copy(addable = out[i].addable && a.canAdd)
-      }
     }
     return out
   }
@@ -992,7 +989,7 @@ class OfflineDownloader(
     sub: JsonObject,
     subId: String,
     mapLayerEditable: Boolean,
-    formBindings: JsonObject?,
+    collectionData: JsonObject?,
     featureCounts: MutableMap<String, Long>,
     rules: MutableMap<String, JsonElement> = HashMap(),
     ownFormTable: Boolean = false,
@@ -1013,7 +1010,8 @@ class OfflineDownloader(
       schemaHash = engine.schemaHash(fields),
       editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
       addable = (sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false || ownFormTable) && mapLayerEditable,
-      boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
+      // The form this layer collects with: its own entry in the collection's layerForms, else the older binding by key.
+      boundFormItemId = LayerFormBinding.boundFormItemId(collectionData, dataLayerId, subId),
       // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
       attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,
     )

@@ -37,8 +37,7 @@ final class CollectionPreviews: Sendable {
     }
 
     init(directory: URL? = nil) {
-        dir = directory ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory).appendingPathComponent("collection-previews", isDirectory: true)
+        dir = directory ?? FieldDatabase.dataFolder(named: "collection-previews")
     }
 
     private func safe(_ id: String) -> String { String(id.filter { $0.isLetter || $0.isNumber || $0 == "-" }) }

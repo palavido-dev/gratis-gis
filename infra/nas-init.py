@@ -589,7 +589,7 @@ def build_realm(values: dict[str, str]) -> dict:
                 "directAccessGrantsEnabled": False,
                 "redirectUris": ["gratisgis://auth-callback"],
                 "webOrigins": [],
-                "attributes": {"pkce.code.challenge.method": "S256"},
+                "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "+"},
                 "protocolMappers": org_mappers(),
             },
             {
@@ -2031,7 +2031,8 @@ def ensure_clients(internal: str, auth: dict[str, str], values: dict[str, str]) 
     `--import-realm` only runs on a first boot, so a client added in a
     later release (esri-desktop, for ArcGIS Pro sign-in) never reached
     an install that was already set up. Runs on every start. Never
-    changes a client that exists: an operator's edits stay.
+    changes a client that exists, except to add the field app's sign-out
+    return address when it is missing: an operator's edits stay.
     """
     base = f"{internal}/admin/realms/gratis-gis/clients"
     for client in build_realm(values).get("clients", []):
@@ -2043,7 +2044,25 @@ def ensure_clients(internal: str, auth: dict[str, str], values: dict[str, str]) 
         if status != 200:
             print(f"WARN: could not look up the {cid} client (HTTP {status}).")
             continue
-        if json.loads(raw):
+        existing = json.loads(raw)
+        if existing:
+            # The one change made to a client that exists: the field app's sign-out page needs its return address allowed.
+            # Added only when the setting is missing, so an operator's own value stays.
+            if cid == "field-app":
+                current = existing[0]
+                attributes = dict(current.get("attributes") or {})
+                if "post.logout.redirect.uris" not in attributes:
+                    attributes["post.logout.redirect.uris"] = "+"
+                    status, _ = _request(
+                        f"{base}/{current['id']}",
+                        "PUT",
+                        json.dumps({**current, "attributes": attributes}).encode(),
+                        {**auth, "Content-Type": "application/json"},
+                    )
+                    if status not in (200, 204):
+                        print(f"WARN: could not update the {cid} client (HTTP {status}).")
+                    else:
+                        print(f"Keycloak client {cid} now allows its sign-out return address.", flush=True)
             continue
         status, _ = _request(
             base,

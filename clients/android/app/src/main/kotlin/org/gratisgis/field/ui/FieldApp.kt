@@ -106,6 +106,7 @@ import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.feature.capture.FilePlacementCheckpoints
 import org.gratisgis.field.ui.capture.PendingPlacement
 import org.gratisgis.field.ui.details.FeatureHost
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.ui.details.FeatureMode
@@ -415,7 +416,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               results = app.photoResults,
               onDone = pop,
               fixes = fixes,
-              gallery = { if (app.settings.saveToGallery) MediaStoreGalleryCopy(app.contentResolver) else null },
+              gallery = { if (app.settings.saveToGallery && app.managedConfig().allowGalleryCopy) MediaStoreGalleryCopy(app.contentResolver) else null },
             )
           } else {
             // Not reachable while signed in; keeps the destination's tag either way.
@@ -521,7 +522,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSendMinutesChange = { app.settings.sendMinutes = it },
             saveToGallery = saveToGallery,
             // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
-            onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,
+            // The organization can also turn gallery copies off (managed setting allow_gallery_copy): no switch then either.
+            onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && app.managedConfig().allowGalleryCopy) { { app.settings.saveToGallery = it } } else null,
           )
         }
       }
@@ -690,7 +692,7 @@ private fun MapTab(
       val row = app.db.collections().get(id)
       if (account != null && row != null && account.ownsCollection(row)) {
         // A related layer is added from its parent's details, never from + on its own.
-        val all = app.db.layers().forCollection(id)
+        val all = CollectionFieldAccess.lowerAdd(app.db, id, account, app.db.layers().forCollection(id))
         layerKeys = all.map { "${it.dataLayerId}/${it.layerKey}" }
         val rows = RelatedLinks.withoutChildren(all, RelatedLinks.load(app.db, id))
         if (rows.isNotEmpty()) {

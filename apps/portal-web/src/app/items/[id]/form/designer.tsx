@@ -7,6 +7,8 @@ import {
   withExpectedUpdatedAt,
 } from '@/lib/item-version';
 import { useFormat } from '@/lib/i18n/format';
+import { startingFormTitle } from '@/lib/form-title';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { useT } from '@/lib/i18n/locale-context';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -79,6 +81,7 @@ import {
   suggestExportFilename,
   suggestQuestionId,
   toExportEnvelope,
+  MAX_BUFFER_DISTANCE_M,
   uniqueQuestionId,
   type Choice,
   type Expression,
@@ -154,6 +157,8 @@ import {
 
 interface Props {
   itemId: string;
+  /** The item's own title: a form with none of its own starts with it, not "Untitled form". */
+  itemTitle?: string;
   /** The item's updatedAt as loaded; guards saves against a newer one. */
   updatedAt?: string;
   initial: FormSchema | null;
@@ -187,16 +192,15 @@ interface Props {
  * Field-mode runtime can map submissions back to the layer
  * automatically.
  */
-export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
+export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }: Props) {
   const patchItem = useGuardedItemPatch(itemId, updatedAt);
   const t = useT();
   const fmt = useFormat();
   const confirmDialog = useConfirm();
-  const [form, setForm] = useState<FormSchema>(
-    () =>
-      initial ??
-      emptyForm(itemId, t('formDesigner.shell.untitledDefault')),
-  );
+  const [form, setForm] = useState<FormSchema>(() => {
+    const title = startingFormTitle(initial?.title, itemTitle);
+    return initial ? { ...initial, title } : emptyForm(itemId, title);
+  });
   const [selectedId, setSelectedId] = useState<QuestionId | null>(null);
   const [tab, setTab] = useState<'design' | 'preview' | 'responses'>('design');
   const [saving, setSaving] = useState(false);
@@ -2696,6 +2700,10 @@ function Properties({
         </Field>
       ) : null}
 
+      {question.type === 'area-buffer' ? (
+        <BufferSettings question={question} canEdit={canEdit} onChange={(patch) => onChange(patch as Partial<Question>)} />
+      ) : null}
+
       {question.type === 'name' ? (
         <ComponentToggleEditor
           label={t('formDesigner.properties.components')}
@@ -3438,6 +3446,72 @@ function Field({
       {children}
       {hint ? <p className="mt-0.5 text-2xs text-muted">{hint}</p> : null}
     </label>
+  );
+}
+
+/** An area buffer question's distances. Authors type metres; where the browser's region uses feet, the feet are shown beside them. */
+function BufferSettings({
+  question,
+  canEdit,
+  onChange,
+}: {
+  question: Extract<Question, { type: 'area-buffer' }>;
+  canEdit: boolean;
+  onChange: (patch: { defaultDistanceMeters?: number | undefined; maxDistanceMeters?: number | undefined; lockDistance?: boolean | undefined }) => void;
+}) {
+  const t = useT();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const feet = (m: number | undefined) => (system === 'imperial' && m !== undefined ? `${Math.round(m * 3.28084).toLocaleString()} ft` : null);
+  const start = question.defaultDistanceMeters;
+  const max = question.maxDistanceMeters;
+  const read = (raw: string, floor: number): number | undefined => {
+    const n = Number(raw);
+    return raw === '' || !(n > 0) ? undefined : Math.min(Math.max(n, floor), MAX_BUFFER_DISTANCE_M);
+  };
+  return (
+    <>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <Field label={t('formDesigner.properties.bufferDefault')} hint={[t('formDesigner.properties.bufferDefaultHint'), feet(start)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={max ?? MAX_BUFFER_DISTANCE_M}
+            value={start ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ defaultDistanceMeters: read(e.target.value, 0) })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label={t('formDesigner.properties.bufferMax')} hint={[t('formDesigner.properties.bufferMaxHint'), feet(max)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={MAX_BUFFER_DISTANCE_M}
+            value={max ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ maxDistanceMeters: read(e.target.value, 1) })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+      {start !== undefined && max !== undefined && start > max ? (
+        <p role="status" className="mb-2 text-2xs text-ink-1">{t('formDesigner.properties.bufferStartAboveMax')}</p>
+      ) : null}
+      <label className="mb-2 flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={question.lockDistance === true}
+          disabled={!canEdit}
+          onChange={(e) => onChange({ lockDistance: e.target.checked ? true : undefined })}
+          className="mt-0.5 h-3.5 w-3.5 cursor-pointer"
+        />
+        <span>
+          <span className="font-medium text-ink-1">{t('formDesigner.properties.bufferLock')}</span>
+          <span className="block text-2xs text-muted">{t('formDesigner.properties.bufferLockHint')}</span>
+        </span>
+      </label>
+    </>
   );
 }
 

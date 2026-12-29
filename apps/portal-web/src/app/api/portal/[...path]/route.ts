@@ -689,6 +689,8 @@ async function forwardInner(
     'x-print-incomplete-count',
     'x-print-incomplete-unfinished',
     'x-print-incomplete-layers',
+    'x-print-out-of-range-count',
+    'x-print-out-of-range-layers',
   ]) {
     const value = upstream.headers.get(name);
     if (value) outHeaders.set(name, value);
