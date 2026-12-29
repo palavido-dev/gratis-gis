@@ -15,6 +15,7 @@ struct FormCaptureScreen: View {
     let onDone: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
     /// The Location question being placed on the map, while the sheet is open.
     @State private var pickingKey: String?
     /// The path or area question whose map is open.
@@ -97,13 +98,15 @@ struct FormCaptureScreen: View {
             }
         }
         // A map to draw a path or area on: opens on the answer, the kept drawing, or the receiver's fix.
+        // Leaving the map ends a walk (the points stay); the phone locking or another app opening does not.
+        .onChange(of: drawingKey) { if $0 == nil { model.walker?.stop(); model.flushShapeDrafts() } }
         .fullScreenCover(isPresented: Binding(get: { drawingKey != nil }, set: { if !$0 { drawingKey = nil } })) {
             if let key = drawingKey, let kind = model.shapeKind(key) {
                 let points = model.shapeDrafts[key] ?? model.storedShape(key)
                 let here: LatLon? = points.first ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
                 MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
                           picker: MapPicker(start: here, onPick: { _ in }, onCancel: { drawingKey = nil },
-                                            shape: ShapeDraw(kind: kind, start: points,
+                                            shape: ShapeDraw(kind: kind, start: points, key: key, walker: model.walker,
                                                              fix: { [location] in
                                                                  guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                                                                  return f
@@ -144,6 +147,7 @@ struct FormCaptureScreen: View {
             Text(String(localized: "draft_save_failed_body"))
         }
         // Leaving any other way than Submit or Discard keeps the draft.
+        .task { model.attachWalking(location: location, settings: settings, account: await app.accountScope().map { "\($0.userId)|\($0.portal)" }) }
         .onDisappear { Task { await model.leave() } }
         // Going to the background may end in the app being killed: write what is typed now.
         .onChange(of: scenePhase) { phase in

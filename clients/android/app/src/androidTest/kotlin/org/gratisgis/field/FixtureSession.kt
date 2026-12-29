@@ -30,6 +30,8 @@ object FixtureSession {
     // Off by default so a test that looks at the queue is not racing the
     // background worker; the Outbox tests pass true.
     app.backgroundDrainEnabled = backgroundDrain
+    // The previous test's form may still be saving its draft as it is torn down: let it land, then clear it away.
+    runBlocking(Dispatchers.IO) { org.gratisgis.field.ui.formcapture.TearDownWrites.settle() }
     runBlocking(Dispatchers.IO) { app.db.clearAllTables() }
     // The map reopens each collection at the view last left in it; the fixture collections reuse ids with
     // different data, so every test starts with no remembered view and frames its own data.

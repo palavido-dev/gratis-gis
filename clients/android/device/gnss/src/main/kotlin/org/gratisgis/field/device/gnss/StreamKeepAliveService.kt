@@ -14,10 +14,16 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
-/** Starts and stops [StreamKeepAliveService]; streaming capture calls it from the visible app. */
+/**
+ * Starts and stops [StreamKeepAliveService]; streaming capture and walking a path or area call it from the visible app.
+ * Each caller is an owner: the service runs while any owner holds it, so one stopping does not end it for the other.
+ */
 object StreamKeepAliveHost {
-  fun start(context: Context): Boolean {
+  private val owners = mutableSetOf<String>()
+
+  fun start(context: Context, owner: String = "stream"): Boolean {
     if (!TrackLogHost.canStart(context)) return false
+    synchronized(owners) { owners += owner }
     androidx.core.content.ContextCompat.startForegroundService(
       context,
       Intent(context, StreamKeepAliveService::class.java).setAction(StreamKeepAliveService.ACTION_START),
@@ -25,8 +31,12 @@ object StreamKeepAliveHost {
     return true
   }
 
-  fun stop(context: Context) {
-    context.stopService(Intent(context, StreamKeepAliveService::class.java))
+  fun stop(context: Context, owner: String = "stream") {
+    val last = synchronized(owners) {
+      owners -= owner
+      owners.isEmpty()
+    }
+    if (last) context.stopService(Intent(context, StreamKeepAliveService::class.java))
   }
 }
 

@@ -40,8 +40,8 @@
     <string name="loc_usb_denied">No se permitió el acceso USB.</string>
     <string name="loc_untested">La compatibilidad con receptores externos aún no se ha probado en hardware.</string>
     <string name="stream_channel_name">Captura continua</string>
-    <string name="stream_notification_title">Transmitiendo una línea</string>
-    <string name="stream_notification_text">Los vértices siguen añadiéndose con la pantalla apagada. Abre la app para pausar o terminar.</string>
+    <string name="stream_notification_title">Grabando una ruta o un área</string>
+    <string name="stream_notification_text">Los puntos siguen añadiéndose con la pantalla apagada. Abre la app para detener o terminar.</string>
     <string name="track_default_name">Recorrido</string>
     <string name="link_bt_permission">Permite que los dispositivos cercanos usen un receptor Bluetooth.</string>
     <string name="link_bt_none">Este dispositivo no tiene Bluetooth.</string>

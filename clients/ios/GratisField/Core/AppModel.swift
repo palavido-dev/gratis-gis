@@ -1598,6 +1598,9 @@ final class AppModel: ObservableObject {
             clearSessionCaches()
             // Saved utility network copies are downloaded data of the account too.
             await networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
+            // Paths and areas drawn or walked for the account are its data too.
+            ShapeDraftFile.removeOwned(dir: dir.appendingPathComponent("shape-drafts", isDirectory: true),
+                                       owner: "\(marker.scope.userId)|\(marker.scope.portal)")
             var list = HeldWork.removing(heldWorks, scope: marker.scope)
             if let found { list = HeldWork.replacing(list, with: found) }
             saveHeld(list)
@@ -1820,6 +1823,8 @@ final class AppModel: ObservableObject {
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
+            // A walk belongs to the person who started it: someone else signing in ends it (the same person coming back does not).
+            ShapeWalker.stopIfNotFor(tokens.subject)
             signedInAs = tokens.username ?? tokens.subject
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
@@ -1848,6 +1853,8 @@ final class AppModel: ObservableObject {
         // A recording belongs to the person who started it: it ends and is saved under them, so the next person's
         // movements are never added to it.
         trackLog.stop()
+        // A walk of a path or area ends too, even with the phone locked: nothing more is recorded for the person who left.
+        ShapeWalker.stopAll()
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
         downloadModels = [:]
