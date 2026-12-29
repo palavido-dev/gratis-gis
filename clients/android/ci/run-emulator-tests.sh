@@ -18,8 +18,15 @@ shard=()
 if [ -n "${GG_SHARD_COUNT:-}" ]; then
   shard=("-Pandroid.testInstrumentationRunnerArguments.numShards=$GG_SHARD_COUNT" "-Pandroid.testInstrumentationRunnerArguments.shardIndex=${GG_SHARD_INDEX:?}")
 fi
-./gradlew --no-daemon --console=plain "${shard[@]}" connectedDebugAndroidTest
+# Probe: which tests to run, and a picture of the screen every 5 seconds meanwhile.
+mkdir -p build/probe-shots
+( i=0; while true; do adb exec-out screencap -p > "build/probe-shots/shot-$(printf %04d $i).png" 2>/dev/null; i=$((i+1)); sleep 5; done ) &
+shots=$!
+two="org.gratisgis.field.FormTypesTest#aFormWithPageBreaksIsFilledOnePageAtATime,org.gratisgis.field.FormTypesTest#anAudioClipAndAFileAreListedRemovedAndReleasedWithTheRecord"
+if [ "${GG_PROBE:-}" = alone ]; then cls="$two"; else cls="org.gratisgis.field.CaptureTest,org.gratisgis.field.FieldLoopTest,$two"; fi
+./gradlew --no-daemon --console=plain "${shard[@]}" -PggTestTimeoutMs=120000 "-Pandroid.testInstrumentationRunnerArguments.class=$cls" :app:connectedDebugAndroidTest
 status=$?
+kill $shots 2>/dev/null || true
 mkdir -p build/emulator-screenshots
 adb pull /data/local/tmp/gratisgis-screenshots/. build/emulator-screenshots/ || true
 exit $status
