@@ -40,6 +40,9 @@ object FixtureSession {
     // would offer to resume it, and that prompt blocks placing a new point.
     java.io.File(app.filesDir, "placing-checkpoint.json").delete()
     java.io.File(app.filesDir, "placing-checkpoint.json.tmp").delete()
+    // A test that sets the font size puts it back itself, but not if the process died first: every test starts at normal size.
+    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+      .executeShellCommand("settings put system font_scale 1.0").close()
     portal.reset()
     val store = InMemoryTokenStore()
     if (signedIn) {
