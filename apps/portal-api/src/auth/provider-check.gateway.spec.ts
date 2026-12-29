@@ -2,6 +2,7 @@
 
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { classifyRefresh } from './provider-check.js';
 import { HttpProviderCheckGateway } from './provider-check.gateway.js';
 
 describe('HttpProviderCheckGateway.refresh', () => {
@@ -65,6 +66,48 @@ describe('HttpProviderCheckGateway.refresh over a real connection', () => {
         refresh_token: 'the-refresh-token',
         scope: 'openid offline_access',
       });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
+describe('HttpProviderCheckGateway.refresh reads an Entra-style error answer', () => {
+  afterEach(() => {
+    delete process.env.OIDC_ALLOWED_HOSTS;
+  });
+
+  it('keeps the status and the JSON body of a 400 answer, as Entra sends it', async () => {
+    const server = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.statusCode = 400;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.end(
+          JSON.stringify({
+            error: 'invalid_grant',
+            error_description: 'AADSTS50057: The user account is disabled.\r\nTrace ID: x\r\nCorrelation ID: y\r\nTimestamp: 2026-12-29 19:24:50Z',
+            error_codes: [50057],
+            timestamp: '2026-12-29 19:24:50Z',
+            trace_id: 'x',
+            correlation_id: 'y',
+            error_uri: 'https://login.microsoftonline.com/error?code=50057',
+          }),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      process.env.OIDC_ALLOWED_HOSTS = '127.0.0.1';
+      const port = (server.address() as AddressInfo).port;
+      const gw = new HttpProviderCheckGateway();
+      const res = await gw.refresh(
+        { clientId: 'app', tokenUrl: `http://127.0.0.1:${port}/token`, scope: 'openid email profile offline_access' },
+        's',
+        'r',
+      );
+      expect(res.status).toBe(400);
+      expect(classifyRefresh(res.status, res.body)).toEqual({ kind: 'off', code: '50057' });
     } finally {
       await new Promise((r) => server.close(r));
     }
