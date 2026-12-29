@@ -15,7 +15,7 @@ echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
   "account show") [[ "$*" == *"--query id"* ]] && echo sub1 || echo "n id"; exit 0 ;;
   "group exists") [ "${FAKE_GROUP:-ok}" = "ok" ] && echo true || echo false; exit 0 ;;
-  "resource list") printf '%s\n' "$FAKE_RES_KV" "$FAKE_RES_ST"; exit 0 ;;
+  "resource list") printf '%s\n' "$FAKE_RES_KV" "$FAKE_RES_ST" "$FAKE_RES_ACR"; exit 0 ;;
   "vm list") [ "${FAKE_VMLIST:-}" = "fail" ] && exit 1; echo "${FAKE_VM:-}"; exit 0 ;;
   "role assignment")
     if [ "$3" = "list" ]; then
@@ -42,6 +42,7 @@ FAKE
 chmod +x "$T/bin/az"
 export PATH="$T/bin:$PATH" FAKE_LOG="$T/log" FAKE_ROWS="$T/rows"
 export FAKE_RES_KV="$S/providers/Microsoft.KeyVault/vaults/kv" FAKE_RES_ST="$S/providers/Microsoft.Storage/storageAccounts/st"
+export FAKE_RES_ACR="$S/providers/Microsoft.ContainerRegistry/registries/acr1"
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >>"$FAKE_ROWS"; }
 : >"$FAKE_ROWS"
 KV="$S/providers/Microsoft.KeyVault/vaults/kv"
@@ -52,14 +53,17 @@ row /a4 p4 "gg files copy writer (u1)" "$ST/portalfiles" ServicePrincipal ""
 # Must stay: the person who deployed (a User), a live principal's name shown, other roles.
 row /a5 p5 "Key Vault Secrets Officer" "$KV" User ""
 row /a6 p6 "Key Vault Secrets User" "$KV" ServicePrincipal "some-app"
+row /a7 p7 "AcrPull" "$S/providers/Microsoft.ContainerRegistry/registries/acr1" ServicePrincipal ""
 row /a2 p2 "Owner" "$S" ServicePrincipal ""
-run() { : >"$T/log"; bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" "$@" 2>&1 </dev/null || true; }
+RGNAME=rg1
+run() { : >"$T/log"; bash "$HERE/gg-azure.sh" deploy -g "$RGNAME" -l eastus2 -p "$HERE/main.parameters.example.json" "$@" 2>&1 </dev/null || true; }
 deleted() { grep -c 'role assignment delete' "$T/log" || true; }
 
 FAKE_SP=gone FAKE_VM='' run >/dev/null
 [ "$(deleted)" = 0 ] || fail "deleted without being able to ask"
 FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
-[ "$(deleted)" = 3 ] || fail "expected the three template assignments to go, got $(deleted)"
+[ "$(deleted)" = 4 ] || fail "expected the four template assignments to go, got $(deleted)"
+grep -q -- '--ids /a7' "$T/log" || fail "registry pull assignment kept"
 grep -q -- '--ids /a4' "$T/log" || fail "files container assignment kept"
 grep -q -- '--ids /a1' "$T/log" || fail "first assignment kept"
 grep -q -- '--ids /a3' "$T/log" || fail "third assignment kept"
@@ -83,6 +87,12 @@ echo "  ok  a live principal, or one that cannot be checked, is left alone"
 FAKE_GROUP=none FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
 [ "$(deleted)" = 0 ] || fail "acted on a group that does not exist"
 echo "  ok  a wrong group name removes nothing"
+
+# A group typed in another case than Azure stores it still gets cleaned.
+RGNAME=RG1 FAKE_SP=gone FAKE_VM='' run --yes >/dev/null
+[ "$(deleted)" = 4 ] || fail "a different case of the group name skipped the clean-up (got $(deleted))"
+echo "  ok  the group name's case does not matter"
+RGNAME=rg1
 
 # A failed listing stops the deploy with az's own message; it is not "nothing to do".
 out="$(FAKE_LIST=fail FAKE_SP=gone FAKE_VM='' run --yes)"

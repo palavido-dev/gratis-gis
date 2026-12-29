@@ -33,9 +33,10 @@ CREATE TABLE item_data_snapshot(data jsonb);
 CREATE TABLE analysis_job(params jsonb);
 CREATE TABLE form_submission(response jsonb);
 CREATE TABLE observation(attrs jsonb);
-CREATE TABLE storage_object(key text, deleted_at timestamptz);
+CREATE TABLE storage_object(key text, kind text, deleted_at timestamptz);
 INSERT INTO item VALUES (NULL, '{"tiles":"item-tile-layer/o/$O/$A"}');
-INSERT INTO storage_object VALUES ('item-tile-layer/o/$O/$A', NULL), ('item-file/o/$O/$B', NULL), ('item-file/o/$O/$C', now());
+INSERT INTO storage_object VALUES ('item-tile-layer/o/$O/$A', 'item-tile-layer', NULL), ('item-file/o/$O/$B', 'item-file', NULL), ('item-file/o/$O/$C', 'item-file', now()),
+  ('ingest-upload/o/$O/$C', 'ingest-upload', NULL), ('org-export/o/$O/$C', 'org-export', NULL), ('sam-embed/o/$O/$C/1.bin', 'sam-embed', NULL);
 SQL
 mkdir "$T/bin"
 cat >"$T/bin/docker" <<FAKE
@@ -50,7 +51,7 @@ printf 'item-tile-layer/o/%s/%s\n' "$O" "$A" >"$T/bucket"   # only the first one
 out="$("$HERE/pitr-missing-objects.sh" --bucket-list "$T/bucket" 2>"$T/err")"
 [ "$out" = "item-file/o/$O/$B" ] || { cat "$T/err"; fail "expected only the live, missing key, got: $out"; }
 grep -q '2 referenced keys, 1 missing' "$T/err" || { cat "$T/err"; fail "wrong counts"; }
-echo "  ok  per-organisation keys from data_json and storage_object are found; a deleted ledger row is not"
+echo "  ok  per-organisation keys from data_json and storage_object are found; a deleted ledger row and the short-lived kinds are not"
 : >"$T/empty"
 printf 'unrelated/x\n' >"$T/b2"
 db -c "TRUNCATE item, storage_object"
