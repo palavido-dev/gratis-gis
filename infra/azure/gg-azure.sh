@@ -12,7 +12,11 @@
 #
 # what-if shows what a deploy would create or change and changes nothing.
 # deploy creates the resource group if it does not exist. Both run the
-# template in main.bicep next to this script. A stopped (deallocated) VM
+# template in main.bicep next to this script. When the VM is gone (a rebuild
+# after losing it), deploy first removes the role assignments in the group
+# that point at the old VM's identity: Azure refuses to update an assignment
+# whose name is kept but whose identity is new. It lists them and asks first
+# (-y / --yes skips the question). A stopped (deallocated) VM
 # stops billing for compute; disks, the public IP, backups and logs keep
 # billing (docs/cloud/azure.md, "Cost").
 set -euo pipefail
@@ -20,13 +24,14 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
-RG="" LOC="" PARAMS=""
+RG="" LOC="" PARAMS="" ASSUME_YES=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -g | --resource-group) RG="$2"; shift 2 ;;
     -l | --location) LOC="$2"; shift 2 ;;
     -p | --parameters) PARAMS="$2"; shift 2 ;;
-    -h | --help) sed -n '4,17p' "$0"; exit 0 ;;
+    -y | --yes) ASSUME_YES=1; shift ;;
+    -h | --help) sed -n '4,21p' "$0"; exit 0 ;;
     *) echo "gg-azure: unknown argument $1" >&2; exit 1 ;;
   esac
 done
@@ -36,6 +41,57 @@ command -v az >/dev/null 2>&1 || die "The Azure CLI (az) is not installed. https
 [ -n "$RG" ] || die "Pass -g <resource group>."
 az account show >/dev/null 2>&1 || die "Not signed in. Run: az login"
 echo "Subscription: $(az account show --query '[name,id]' -o tsv | tr '\t' ' ')"
+
+# After the VM is lost, three role assignments (Key Vault, backup and files
+# containers) keep their names but name the dead VM's identity, and a new
+# deployment cannot change them (RoleAssignmentUpdateNotPermitted). This
+# removes only those, and only when all of these hold:
+#   - the VM lookup succeeded and found no GratisGIS VM in the group;
+#   - the assignment is for a ServicePrincipal, sits on a Key Vault or a
+#     storage resource inside this group, and shows no principal name;
+#   - Entra confirms that service principal no longer exists ("az ad sp
+#     show" says so; any other error leaves the assignment alone);
+#   - the person says yes (or passed --yes).
+# An unreadable directory also shows no principal names, which is why the
+# last check is made one by one and not on the listing.
+remove_orphaned_role_assignments() {
+  az group show -n "$RG" >/dev/null 2>&1 || return 0
+  local vm
+  vm="$(vm_name)" || die "Could not list the VMs in $RG, so not touching role assignments."
+  [ -z "$vm" ] || return 0
+  local scope rows id pid role found=() err
+  scope="/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RG"
+  rows="$(az role assignment list --all --scope "$scope" \
+    --query "[?principalType=='ServicePrincipal' && (principalName=='' || principalName==null)].[id,principalId,roleDefinitionName,scope]" -o tsv)" || return 0
+  [ -n "$rows" ] || return 0
+  while IFS=$'\t' read -r id pid role ascope; do
+    [ -n "$id" ] && [ -n "$pid" ] || continue
+    # Only what this template creates: the VM's three roles, on the vault
+    # and the two storage containers inside this group.
+    case "$ascope" in
+      "$scope/providers/Microsoft.KeyVault/"* | "$scope/providers/Microsoft.Storage/"*) ;;
+      *) continue ;;
+    esac
+    case "$role" in
+      "Key Vault Secrets User" | *"backup writer"* | *"files copy writer"*) ;;
+      *) continue ;;
+    esac
+    if err="$(az ad sp show --id "$pid" 2>&1 >/dev/null)"; then continue; fi
+    case "$err" in
+      *"does not exist"* | *"ResourceNotFound"*) found+=("$id|$role") ;;
+      *) echo "gg-azure: could not confirm that $pid is gone; leaving $role alone." >&2 ;;
+    esac
+  done <<<"$rows"
+  [ "${#found[@]}" -gt 0 ] || return 0
+  echo "No VM in $RG. These role assignments name an identity that no longer exists:"
+  printf '  %s\n' "${found[@]//|/  (}" | sed 's/$/)/'
+  if [ "$ASSUME_YES" -ne 1 ]; then
+    [ -t 0 ] || die "Run with --yes to remove them, or remove them by hand, then deploy again."
+    read -r -p "Remove them? [y/N] " ans
+    [ "$ans" = "y" ] || die "Not removed. The deploy would fail on them."
+  fi
+  for id in "${found[@]%%|*}"; do az role assignment delete --ids "$id"; done
+}
 
 vm_name() { az vm list -g "$RG" --query "[?tags.app=='gratisgis'].name | [0]" -o tsv; }
 
@@ -47,6 +103,7 @@ case "$cmd" in
       az group show -n "$RG" >/dev/null 2>&1 || die "Resource group $RG does not exist yet; what-if needs it. Create it with: az group create -n $RG -l $LOC"
       az deployment group what-if -g "$RG" -f "$HERE/main.bicep" -p "@$PARAMS"
     else
+      remove_orphaned_role_assignments
       az group create -n "$RG" -l "$LOC" --tags app=gratisgis >/dev/null
       az deployment group create -g "$RG" -n gratisgis -f "$HERE/main.bicep" -p "@$PARAMS" \
         --query 'properties.outputs' -o json
@@ -74,5 +131,5 @@ MSG
   status)
     az vm list -g "$RG" -d --query "[].{name:name, power:powerState, ip:publicIps}" -o table
     ;;
-  *) sed -n '4,17p' "$0"; exit 1 ;;
+  *) sed -n '4,21p' "$0"; exit 1 ;;
 esac

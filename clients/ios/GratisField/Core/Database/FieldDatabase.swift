@@ -552,6 +552,13 @@ final class FieldDatabase {
         try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
     }
 
+    func deleteLayer(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                       && Column("layerKey") == layerKey).deleteAll(db)
+        }
+    }
+
     func insertFeatures(_ rows: [FeatureRecord]) async throws {
         try await queue.write { db in for row in rows { try row.save(db) } }
     }

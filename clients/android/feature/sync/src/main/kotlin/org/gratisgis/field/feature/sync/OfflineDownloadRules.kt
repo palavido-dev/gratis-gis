@@ -150,6 +150,24 @@ internal object OfflineDownloadRules {
   fun noLongerReadable(t: Throwable): Boolean =
     (t is PortalError.Auth && t.code == "layer_not_readable") || (t is PortalError.NotFound && t.code == "layer_not_found")
 
+  /**
+   * Whether this portal's layer reads carry the refusal codes above (portal 2.7.0 and later). Against an older one, or
+   * a version the phone cannot read, the codes can never come, so nothing is judged by them.
+   */
+  fun sendsLayerCodes(portalVersion: String?): Boolean {
+    val m = Regex("""^\s*v?(\d+)\.(\d+)\.(\d+)""").find(portalVersion ?: return false) ?: return false
+    val (major, minor) = m.groupValues[1].toInt() to m.groupValues[2].toInt()
+    return major > 2 || (major == 2 && minor >= 7)
+  }
+
+  /**
+   * Whether a failed lookup of a data layer's item drops the layer. A portal that sends the codes drops it only on its
+   * own coded answer (a plain 404 can come from a proxy); the layer's read answers it again, with the code, if it is
+   * really gone. A portal that does not send them never will, so a 404 there still drops it, as it always did.
+   */
+  fun itemLookupDropsLayer(t: Throwable, portalSendsLayerCodes: Boolean): Boolean =
+    noLongerReadable(t) || (!portalSendsLayerCodes && t is PortalError.NotFound)
+
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }
 

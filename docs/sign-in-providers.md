@@ -40,7 +40,7 @@ and most others. SAML is not offered in the admin page.
 ## The five steps, for any provider
 
 1. **Pick an alias.** A short lowercase name that starts with a letter, such as `authentik` or
-   `entra`. It becomes part of the redirect address below, so choose it
+   `microsoft` (the name Admin > Sign-in uses for Microsoft Entra ID). It becomes part of the redirect address below, so choose it
    before you register anything.
 2. **Register GratisGIS in your provider** as a new confidential web
    application (sometimes called a client, an app registration or a

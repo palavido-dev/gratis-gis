@@ -25,6 +25,8 @@ interface LayerDao {
   @Query("SELECT * FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String): LayerEntity?
   @Query("DELETE FROM layer WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  @Query("DELETE FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun delete(collectionId: String, dataLayerId: String, layerKey: String)
   /** How many collections still hold this sublayer. */
   @Query("SELECT COUNT(*) FROM layer WHERE dataLayerId = :dataLayerId AND layerKey = :layerKey") suspend fun holders(dataLayerId: String, layerKey: String): Int
 }
