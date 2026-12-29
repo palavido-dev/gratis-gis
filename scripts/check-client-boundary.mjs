@@ -38,7 +38,7 @@ const ts = createRequire(join(root, 'apps/portal-web/package.json'))('typescript
 /** Components render fine through a client reference; a hook never runs outside a component. */
 function isComponentOrHook(n) {
   // ALL_CAPS (LIMIT, STATUS_LABELS) is a constant, not a component.
-  if (/^[A-Z][A-Z0-9_]*$/.test(n)) return false;
+  if (/^[A-Z][A-Z0-9_]+$/.test(n)) return false;
   return /^[A-Z]/.test(n) || /^use[A-Z]/.test(n);
 }
 
@@ -76,6 +76,12 @@ function resolveSpec(spec, from, srcDir) {
   return null;
 }
 
+/** Entry names only count under app/, and middleware and instrumentation at the src root. */
+function isEntryLocationIn(srcDir, f) {
+  const rel = relative(srcDir, f).split('\\').join('/');
+  return rel.startsWith('app/') || /^(middleware|instrumentation)\.tsx?$/.test(rel);
+}
+
 /** Findings for the files under srcDir. */
 export function check(srcDir) {
   const files = walk(srcDir);
@@ -94,7 +100,7 @@ export function check(srcDir) {
     return out;
   };
   const server = new Set();
-  const queue = files.filter((f) => ENTRY.test(f) && !info.get(f).client);
+  const queue = files.filter((f) => ENTRY.test(f) && isEntryLocationIn(srcDir, f) && !info.get(f).client);
   while (queue.length) {
     const f = queue.pop();
     if (server.has(f)) continue;
@@ -148,7 +154,7 @@ function selfTest() {
     mkdirSync(join(dir, 'app'), { recursive: true });
     const put = (n, s) => writeFileSync(join(dir, n), s);
     put('app/client.tsx', "'use client';\nexport function Widget() { return null; }\nexport function helperOf(x: number) { return x; }\nexport const LIMIT = 3;\nexport type Shape = { a: number };\n");
-    put('app/page.tsx', "import './ok-server';\nimport './bad-call';\nimport './bad-ns';\nimport './bad-reexport';\nimport './bad-const';\nimport './bad-js';\nimport './lazy-parent';\nexport default function P() { return null; }\n");
+    put('app/page.tsx', "import './ok-server';\nimport './bad-call';\nimport './bad-ns';\nimport './bad-reexport';\nimport './bad-const';\nimport './bad-js';\nimport './lazy-parent';\nimport './one-letter';\nexport default function P() { return null; }\n");
     put('app/only-client-uses.ts', "import { helperOf } from './client';\nexport const q = helperOf(3);\n");
     put('app/ok-server.tsx', "import { Widget, type Shape } from './client';\nimport type { helperOf } from './client';\nexport const x: Shape | null = null; void Widget; void (null as unknown as typeof helperOf);\n");
     put('app/ok-client.tsx', "'use client';\nimport { helperOf } from './client';\nimport './only-client-uses';\nexport const y = helperOf(1);\n");
@@ -159,6 +165,10 @@ function selfTest() {
     put('app/lazy-parent.ts', "export const load = () => import('./bad-dynamic');\n");
     put('app/bad-dynamic.ts', "import { helperOf } from './client';\nexport const d = helperOf(5);\n");
     put('app/sitemap.ts', "import { helperOf } from './client';\nexport default () => helperOf(6);\n");
+    mkdirSync(join(dir, 'lib'), { recursive: true });
+    put('lib/icon.ts', "import { helperOf } from '../app/client';\nexport const i = helperOf(7);\n");
+    put('app/one-letter.tsx', "import { X } from './client-x';\nexport const o = X;\n");
+    put('app/client-x.tsx', "'use client';\nexport function X() { return null; }\n");
     put('app/bad-reexport.ts', "export { helperOf } from './client';\n");
     const got = check(dir).map((s) => s.split('  ')[0].replace(/:\d+$/, '')).sort();
     // the '@/' alias resolves against srcDir, so bad-call uses dir/app/client
