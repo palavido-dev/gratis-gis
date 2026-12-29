@@ -342,6 +342,16 @@
     <string name="shape_undo">Undo</string>
     <string name="shape_clear_all">Clear</string>
     <string name="shape_done">Done</string>
+    <string name="shape_walk">Walk it</string>
+    <string name="shape_walk_stop">Stop walking</string>
+    <string name="shape_walking">Walking: a point is added as you move. You can lock the phone; the walk goes on.</string>
+    <string name="shape_walk_waiting">Waiting for a better GPS position (%1$s m or better is needed). Nothing is being recorded.</string>
+    <plurals name="shape_walk_skipped">
+        <item quantity="one">%1$d position skipped, looser than %2$s m.</item>
+        <item quantity="other">%1$d positions skipped, looser than %2$s m.</item>
+    </plurals>
+    <string name="shape_walk_no_gps">No GPS position. Nothing is being recorded.</string>
+    <string name="shape_walk_not_kept">This phone could not keep the walk going with the screen off. Keep the screen on while you walk.</string>
     <string name="shape_crosses">The area crosses itself. Undo back to the wrong corner, or clear it and draw it again.</string>
     <string name="shape_no_area">The corners must enclose some area. Undo back to the wrong corner, or clear it and draw it again.</string>
     <plurals name="shape_fix_crossing">

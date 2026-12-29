@@ -10,6 +10,8 @@ set -u
 apk="${1:?usage: release-smoke.sh <apk>}"
 pkg=org.gratisgis.field
 
+# Whatever an earlier run left on the device (another signing key makes the install fail) goes first.
+adb uninstall "$pkg" >/dev/null 2>&1 || true
 adb install -r "$apk" || { echo "install failed"; exit 1; }
 adb logcat -c
 adb shell am start -n "$pkg/.MainActivity" || exit 1

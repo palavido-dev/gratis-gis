@@ -191,7 +191,11 @@ fun FeatureHost(
         // A path or area is drawn on a map over the form; Back from the map keeps the points.
         var shapeFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         val shapeKept by vm.shapeDrafts.keys.collectAsStateWithLifecycle()
-        BackHandler(enabled = shapeFor != null) { shapeFor = null }
+        BackHandler(enabled = shapeFor != null) {
+          vm.shapeWalker.stop()
+          vm.shapeDrafts.flush()
+          shapeFor = null
+        }
         BackHandler(enabled = audioFor == null && videoFor == null && shapeFor == null) { back() }
         Surface(
           Modifier

@@ -14,7 +14,19 @@ cat >"$T/bin/az" <<'FAKE'
 echo "$*" >>"$FAKE_LOG"
 case "$1 $2" in
   "account show") [[ "$*" == *"--query id"* ]] && echo sub1 || echo "n id"; exit 0 ;;
-  "group exists") [ "${FAKE_GROUP:-ok}" = "ok" ] && echo true || echo false; exit 0 ;;
+  "group exists") [ -n "${FAKE_EXISTS_OUT:-}" ] && { printf '%b\n' "$FAKE_EXISTS_OUT"; exit 0; }
+    [ "${FAKE_GROUP:-ok}" = "ok" ] && echo true || echo false; exit 0 ;;
+  "rest --method")
+    [ "${FAKE_BUDGET:-}" = "fail" ] && { echo "ERROR: AuthorizationFailed budgets" >&2; exit 1; }
+    printf '%s\n' "${FAKE_BUDGET:-}"; exit 0 ;;
+  "deployment group") echo "ARGCONV=${MSYS2_ARG_CONV_EXCL:-}" >>"$FAKE_LOG"
+    case "${FAKE_DEPLOY:-ok}" in
+      ok) echo '{"publicIp":{"type":"String","value":"1.2.3.4"}}'; exit 0 ;;
+      banner) echo "Welcome to the wrapper"; exit 0 ;;
+      empty) echo '{}'; exit 0 ;;
+      none) exit 0 ;;
+      fail) echo "ERROR: CloudInternalError" >&2; exit 1 ;;
+    esac ;;
   "resource list") printf '%s\n' "$FAKE_RES_KV" "$FAKE_RES_ST" "$FAKE_RES_ACR"; exit 0 ;;
   "vm list") [ "${FAKE_VMLIST:-}" = "fail" ] && exit 1; echo "${FAKE_VM:-}"; exit 0 ;;
   "role assignment")
@@ -102,4 +114,67 @@ grep -q 'group create\|deployment group create' "$T/log" && fail "went on to dep
 echo "  ok  a failed listing stops with az's error and does not deploy"
 grep -q -- ' --all' "$T/log" && fail "used --all"
 echo "  ok  the fake az would refuse --all with --scope, and the script does not use it"
-echo "gg-azure checks passed (2)"
+
+
+# The deploy prints and succeeds only when az returned outputs.
+out="$(FAKE_VM=x FAKE_DEPLOY=ok run)"
+grep -q '"publicIp"' <<<"$out" || fail "outputs were not printed"
+grep -q 'Next (docs/cloud/azure.md' <<<"$out" || fail "no next steps after a good deploy"
+for bad in banner empty none; do
+  out="$(FAKE_VM=x FAKE_DEPLOY=$bad run)"
+  grep -q 'Next (docs/cloud/azure.md' <<<"$out" && fail "$bad: said next steps after a deploy that returned nothing"
+  grep -q 'nothing is known to be deployed' <<<"$out" || fail "$bad: no clear error"
+done
+out="$(FAKE_VM=x FAKE_DEPLOY=fail run)"
+grep -q 'same deploy again is safe' <<<"$out" || fail "no hint after a failed deployment"
+echo "  ok  deploy succeeds only when az returned outputs, and a failure says it is safe to run again"
+# Reaching the script's own exit code, not only its text.
+FAKE_VM=x FAKE_DEPLOY=banner bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" >/dev/null 2>&1 </dev/null && fail "exit 0 without outputs"
+echo "  ok  and the exit status is not 0 when it did not"
+
+# az group exists must answer true or false.
+out="$(FAKE_EXISTS_OUT='Welcome banner' run)"
+grep -q "answered 'Welcomebanner' instead of true or false" <<<"$out" || fail "a banner was read as an answer: $out"
+out="$(FAKE_EXISTS_OUT='true\r' FAKE_VM=x run)"
+grep -q 'answered' <<<"$out" && fail "a Windows line ending broke the answer"
+echo "  ok  group exists must say true or false (a trailing carriage return is fine)"
+
+# Git Bash on Windows must not rewrite /subscriptions arguments.
+FAKE_VM=x run >/dev/null
+grep -q '^ARGCONV=/subscriptions$' "$T/log" || fail "MSYS2_ARG_CONV_EXCL not set: $(grep ARGCONV "$T/log")"
+MSYS2_ARG_CONV_EXCL='--foo' FAKE_VM=x run >/dev/null
+grep -q '^ARGCONV=--foo;/subscriptions$' "$T/log" || fail "an existing exclusion was not kept"
+MSYS2_ARG_CONV_EXCL='--foo;' FAKE_VM=x run >/dev/null
+grep -q '^ARGCONV=--foo;/subscriptions$' "$T/log" || fail "a value ending in ; was doubled"
+MSYS2_ARG_CONV_EXCL='*' FAKE_VM=x run >/dev/null
+grep -q '^ARGCONV=\*$' "$T/log" || fail "an exclude-all setting was changed"
+echo "  ok  /subscriptions arguments are excluded from Windows path conversion, other settings kept"
+
+# An existing budget keeps its start date (Azure cannot change it).
+FAKE_VM=x FAKE_BUDGET='2026-11-01T00:00:00Z' run >/dev/null
+grep -q 'deployment group create .* budgetStartDate=2026-11-01' "$T/log" || fail "the existing start date was not passed to deploy"
+: >"$T/log"
+FAKE_VM=x FAKE_BUDGET='2026-11-01T00:00:00Z' bash "$HERE/gg-azure.sh" what-if -g rg1 -l eastus2 -p "$HERE/main.parameters.example.json" >/dev/null 2>&1 </dev/null || true
+grep -q 'deployment group what-if .*budgetStartDate=2026-11-01' "$T/log" || fail "what-if did not get the existing start date"
+echo "  ok  an existing budget's start date (time part dropped) is passed to deploy"
+FAKE_VM=x FAKE_BUDGET='' run >/dev/null
+grep -q 'budgetStartDate' "$T/log" && fail "passed a date although there is no budget"
+FAKE_GROUP=none FAKE_BUDGET='2026-11-01' run >/dev/null
+grep -q 'budgetStartDate' "$T/log" && fail "passed a date for a group that does not exist"
+echo "  ok  no budget, or no group: nothing is added"
+FAKE_VM=x FAKE_BUDGET=fail run >"$T/o" 2>&1
+grep -q 'could not look up an existing budget' "$T/o" || fail "no warning when the lookup failed"
+grep -q 'deployment group create' "$T/log" || fail "the deploy stopped on a failed budget lookup"
+echo "  ok  a failed budget lookup warns and the deploy goes on"
+cat >"$T/dated.json" <<'JSON'
+{ "parameters": { "namePrefix": { "value": "gratisgis" }, "budgetStartDate": { "value": "2026-12-01" } } }
+JSON
+: >"$T/log"
+out="$(FAKE_VM=x FAKE_BUDGET='2026-11-01T00:00:00Z' bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$T/dated.json" 2>&1 </dev/null || true)"
+grep -q 'already starts 2026-11-01' <<<"$out" || fail "a different date in the file was not refused: $out"
+grep -q 'deployment group create' "$T/log" && fail "deployed with a conflicting date"
+: >"$T/log"
+FAKE_VM=x FAKE_BUDGET='2026-12-01T00:00:00Z' bash "$HERE/gg-azure.sh" deploy -g rg1 -l eastus2 -p "$T/dated.json" >/dev/null 2>&1 </dev/null || true
+grep -q 'deployment group create' "$T/log" || fail "the same date in the file was refused"
+echo "  ok  a date in the file must match the existing budget"
+echo "gg-azure checks passed"

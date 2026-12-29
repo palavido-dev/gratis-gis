@@ -8,6 +8,10 @@
 set -u
 cd "$(dirname "$0")/.."
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
+# The app and every test package left on the device by an earlier run go first, so each run starts clean.
+for p in $(adb shell pm list packages org.gratisgis | tr -d '\r' | sed 's/^package://'); do
+  adb uninstall "$p" >/dev/null 2>&1 || true
+done
 # GG_SHARD_COUNT and GG_SHARD_INDEX (set by CI) run one slice of the tests: AndroidJUnitRunner's numShards and
 # shardIndex. Without them every test runs, as on a developer's machine.
 shard=()
