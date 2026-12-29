@@ -142,14 +142,14 @@ describe('measures on a shapefile', () => {
       ds.close();
       return p;
     };
-    const pm = make('pm.shp', gdal.wkbPointM, ['POINT M (1 2 9.5)', 'POINT M (3 4 11)']);
+    const pm = make('pm.shp', 2001 /* wkbPointM */, ['POINT M (1 2 9.5)', 'POINT M (3 4 11)']);
     expect(await probeFields(pm)).toContain('measure_m');
     const a = await read(pm);
     expect(a.rows.map((r) => r.properties.measure_m)).toEqual([9.5, 11]);
     expect(a.rows[0]!.geometry).toEqual({ type: 'Point', coordinates: [1, 2] });
     expect(a.meta.warning).toContain('measures (kept in the "measure_m" field)');
 
-    const lm = make('lm.shp', gdal.wkbLineStringM, ['LINESTRING M (0 0 1,1 1 2)']);
+    const lm = make('lm.shp', 2002 /* wkbLineStringM */, ['LINESTRING M (0 0 1,1 1 2)']);
     const b = await read(lm);
     expect(b.rows[0]!.geometry).toEqual({ type: 'LineString', coordinates: [[0, 0], [1, 1]] });
     expect(b.meta.warning).toContain('1 feature had measures (M)');
