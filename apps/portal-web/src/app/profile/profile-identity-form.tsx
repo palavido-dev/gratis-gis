@@ -43,7 +43,9 @@ export function ProfileIdentityForm({ initial }: Props) {
   async function save() {
     setError(null);
 
-    if (!email.includes('@')) {
+    // An empty box that was empty to begin with is no change, so a name can
+    // still be saved by a person who has no email.
+    if (email.trim() !== initial.email && !email.includes('@')) {
       setError(t('profile.form.invalidEmail'));
       return;
     }

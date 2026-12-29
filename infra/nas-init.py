@@ -1721,6 +1721,14 @@ def ensure_org_attributes(schema: dict) -> bool:
             if item.get("permissions") != {"view": ["admin"], "edit": ["admin"]}:
                 item["permissions"] = {"view": ["admin"], "edit": ["admin"]}
                 changed = True
+    # Email and the two names are not required (same as
+    # infra/keycloak/patch-user-profile-via-docker.py): a person whose provider
+    # sends no email or only one name would otherwise stop on "Update Account
+    # Information" at the first sign-in.
+    for item in attributes:
+        if isinstance(item, dict) and item.get("name") in ("email", "firstName", "lastName") and item.get("required"):
+            del item["required"]
+            changed = True
     specs = [
         ("org", "Organization"),
         ("org_role", "Org role"),

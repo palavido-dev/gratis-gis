@@ -32,19 +32,26 @@ struct PickSource {
     func search(itemId: String, layerKey wanted: String?, query: String, near: LatLon?, online: Bool) async -> Search {
         let layers = ((try? await db.layers(collectionId: collectionId)) ?? []).filter { $0.dataLayerId == itemId }
         let layer = (wanted ?? "").isEmpty ? layers.first : layers.first { $0.layerKey == wanted }
+        var local: Search?
         if let layer {
             let order = PickAnswer.fieldNames(json: layer.fieldsJson)
             let index = await PickIndexCache.shared.index(db: db, account: account, collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey, order: order)
-            if index.count > 0 { return .found(layerKey: layer.layerKey, items: index.query(query, near: near), kept: true) }
+            if index.count > 0 {
+                let items = index.query(query, near: near)
+                local = .found(layerKey: layer.layerKey, items: items, kept: true)
+                // A kept layer can be clipped to the downloaded area, so a feature outside it is not here: with nothing found on
+                // the phone and a signal, the portal is asked too (with the person's own access).
+                if !items.isEmpty || !online { return .found(layerKey: layer.layerKey, items: items, kept: true) }
+            }
         }
-        guard online, let live else { return .notAvailable }
+        guard online, let live else { return local ?? .notAvailable }
         // A first list (no search typed) asks for the features around the person, so it can be nearest first; if there are
         // none there, the layer's first page is used instead.
         let around = query.trimmingCharacters(in: .whitespaces).isEmpty ? near.map(Self.aroundBox) : nil
         var found: LiveAnswer?
         if let around, let a = await live(itemId, wanted, query, around), !Self.parseOnline(a.body, order: a.order).isEmpty { found = a }
         if found == nil { found = await live(itemId, wanted, query, nil) }
-        guard let answer = found else { return .notAvailable }
+        guard let answer = found else { return local ?? .notAvailable }
         return .found(layerKey: answer.layerKey, items: PickAnswer.rank(Self.parseOnline(answer.body, order: answer.order), query: "", near: near), kept: false)
     }
 

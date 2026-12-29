@@ -108,7 +108,7 @@ struct FormCaptureScreen: View {
                        pickMissing: pickMissing,
                        describePick: { answer in
                            guard let pick = PickAnswer.read(answer) else { return nil }
-                           return await pickSource().name(of: pick, online: true)
+                           return await pickSource().name(of: pick, online: net.online)
                        },
                        shapeDraftKept: { model.shapeDrafts[$0] != nil }, photos: model.photos, attachments: model.attachments),
                     title: model.setup.editing == nil ? title : String(format: String(localized: "edit_title"), title),

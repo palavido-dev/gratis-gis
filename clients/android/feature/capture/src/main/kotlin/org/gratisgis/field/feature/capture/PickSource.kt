@@ -42,15 +42,21 @@ object PickSource {
     online: Boolean,
   ): Search {
     val kept = maps.pickLayer(collectionId, itemId, wantedKey)
+    var local: Search.Found? = null
     if (kept != null && kept.hasRows) {
-      return Search.Found(kept.layerKey, indexOf(maps, collectionId, itemId, kept).query(query, near), kept = true)
+      val items = indexOf(maps, collectionId, itemId, kept).query(query, near)
+      val here = Search.Found(kept.layerKey, items, kept = true)
+      local = here
+      // A kept layer can be clipped to the downloaded area, so a feature outside it is not here: with nothing found on the
+      // phone and a signal, the portal is asked too (with the person's own access).
+      if (items.isNotEmpty() || !online) return here
     }
     if (!online) return Search.NotAvailable
     // A first list (no search typed) asks for the features around the person, so it can be nearest first; if there are none
     // there, the layer's first page is used instead.
     val around = if (query.isBlank() && near != null) aroundBox(near) else null
     var answer = (if (around != null) maps.pickOnline(itemId, wantedKey, query, around) else null)?.takeIf { parseOnline(it.body, it.order).isNotEmpty() }
-    answer = answer ?: maps.pickOnline(itemId, wantedKey, query) ?: return Search.NotAvailable
+    answer = answer ?: maps.pickOnline(itemId, wantedKey, query) ?: return local ?: Search.NotAvailable
     val all = parseOnline(answer.body, answer.order)
     return Search.Found(answer.layerKey, PickAnswer.rank(all, "", near), kept = false)
   }
@@ -65,7 +71,7 @@ object PickSource {
   suspend fun reachable(maps: MapRepository, collectionId: String, itemId: String, wantedKey: String?, online: Boolean): Boolean =
     online || maps.pickLayer(collectionId, itemId, wantedKey)?.hasRows == true
 
-  private class Built(val writes: Long, val index: kotlinx.coroutines.Deferred<PickIndex>, var used: Long)
+  private class Built(val writes: Long, val order: List<String>, val index: kotlinx.coroutines.Deferred<PickIndex>, var used: Long)
 
   /** At most this many layers' indexes are kept (the ones used last); a big layer's index is megabytes. */
   private const val KEEP = 2
@@ -91,10 +97,11 @@ object PickSource {
     val current = synchronized(built) {
       var have = built[key]
       // Out of date, and nothing is being built for it now: start one build, and only one.
-      if (have == null || (have.writes != writes && have.index.isCompleted)) {
+      if (have == null || ((have.writes != writes || have.order != layer.order) && have.index.isCompleted)) {
         have?.index?.cancel()
         have = Built(
           writes,
+          layer.order,
           startBuild(maps, collectionId, itemId, layer),
           0,
         )

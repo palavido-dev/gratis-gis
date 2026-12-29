@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { deliverableEmail } from '../auth/placeholder-email.js';
 import { UuidPathPipe } from '../common/uuid-shape.js';
 import {
   BadRequestException,
@@ -472,7 +473,7 @@ export class NotificationsAdminController {
     const to = me.email;
     // Accounts provisioned without an email get a placeholder address
     // (auth-sync.service.ts) that no server will deliver to.
-    if (!to || !to.includes('@') || to.endsWith('@local.gratisgis')) {
+    if (!deliverableEmail(to)) {
       return {
         ok: false,
         error: 'Your account has no email address. Add one to your profile, then send the test.',
