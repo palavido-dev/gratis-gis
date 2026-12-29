@@ -6,9 +6,9 @@ mean it is known to fail.
 
 ## Azure
 
-- Restoring after losing the whole VM or its data disk (a rebuild on a new VM from
-  the backups and the template). Each part was tested separately; the whole
-  sequence was not.
+- Restoring after losing the whole VM or its data disk with the fixes made after
+  the first run ([azure-tests.md](azure-tests.md), A4). The first run needed
+  hand workarounds; a repeat has not been done.
 - Connecting through Azure Bastion.
 - Alert email delivery (the alert rules exist; no mail was confirmed to arrive).
 - The log volume and cost over a full day and week. Figures in the guide are
