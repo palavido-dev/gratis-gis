@@ -782,6 +782,40 @@ class FormTypesTest {
     assertEquals("gravel", props["b"]!!.jsonPrimitive.content)
   }
 
+  /** True while the on-screen keyboard is shown over the app. */
+  private fun keyboardUp(): Boolean {
+    var up = false
+    scenario!!.onActivity { a ->
+      up = androidx.core.view.ViewCompat.getRootWindowInsets(a.window.decorView)
+        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+    }
+    return up
+  }
+
+  @Test
+  fun aQuestionOnPageTwoStaysInViewWhileTheKeyboardIsUp() {
+    // A small phone: the keyboard leaves little of the form, and the field being typed into must keep it.
+    openForm(pagedForm)
+    flow.waitForTag("form.page.status")
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    flow.tap("form.page.next")
+    flow.waitForTag("form.input.b")
+    // Nothing from an earlier run may be offering to resume a shape over the form.
+    assertTrue("no resume offer over the form", absent("capture.resume"))
+    // Straight to the node, not through node(): that scrolls the field into view, which is what is being checked.
+    compose.onNodeWithTag("form.input.b").performClick()
+    flow.waitFor(what = "the keyboard to open") { keyboardUp() }
+    flow.settle()
+    compose.onNodeWithTag("form.input.b").assertIsDisplayed()
+    val box = compose.onNodeWithTag("form.input.b").getBoundsInRoot()
+    assertTrue("the field has room, was ${box.bottom - box.top}", box.bottom - box.top >= 40.dp)
+    compose.onNodeWithTag("form.input.b").performTextInput("gravel")
+    flow.settle()
+    compose.onNodeWithTag("form.input.b").assertIsDisplayed()
+    assertTrue("the keyboard is still up", keyboardUp())
+    Screenshots.captureScreen("form-mode-page-2-keyboard")
+  }
+
   @Test
   fun aRequiredAnswerInAPlainGroupOnAnEarlierPageSendsThePersonThere() {
     openForm(

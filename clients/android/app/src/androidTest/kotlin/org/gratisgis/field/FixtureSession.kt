@@ -36,6 +36,9 @@ object FixtureSession {
     // The map reopens each collection at the view last left in it; the fixture collections reuse ids with
     // different data, so every test starts with no remembered view and frames its own data.
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+    // A line or polygon left half placed by an earlier test is kept in a file, not in the database. The next test's launch
+    // would offer to resume it, and that prompt blocks placing a new point.
+    java.io.File(app.filesDir, "placing-checkpoint.json").delete()
     portal.reset()
     val store = InMemoryTokenStore()
     if (signedIn) {

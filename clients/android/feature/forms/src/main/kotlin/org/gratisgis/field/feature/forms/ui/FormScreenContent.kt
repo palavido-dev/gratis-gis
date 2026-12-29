@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.forms.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,12 +130,19 @@ fun FormScreenContent(
     if (model == null) emptyList() else WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snapshot))
   }
   val frame = if (embedded) modifier else modifier.fillMaxSize().safeDrawingPadding().imePadding()
-  Column(modifier = frame.testTag("screen.form")) {
+  // With the keyboard up there is little room left, and the question being typed into must keep it. The strips that
+  // only inform (where the record is, the page bars, the voice row, the saved note, Save draft) fold away until the
+  // keyboard goes; and when what is left is under KEYBOARD_TIGHT_DP (a phone on its side), the Back and Next row folds too (the keyboard's
+  // own Done key closes it). Nothing changes with the keyboard down.
+  BoxWithConstraints(modifier = frame) {
+  val squeezed = typing
+  val tight = typing && maxHeight < KEYBOARD_TIGHT_DP.dp
+  Column(modifier = Modifier.fillMaxSize().testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
       Column(Modifier.padding(start = 8.dp).weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
-        if (paged && !drainOnly) {
+        if (paged && !drainOnly && !squeezed) {
           Text(
             stringResource(R.string.form_page_of, index + 1, pages.size) + " · " + stringResource(R.string.form_draft_saved),
             style = MaterialTheme.typography.bodySmall,
@@ -146,11 +154,11 @@ fun FormScreenContent(
         TextButton(onClick = onDiscard, modifier = Modifier.testTag("form.discard")) { Text(stringResource(R.string.form_discard)) }
       }
     }
-    locationBar?.invoke()
-    if (paged && !drainOnly) PagePills(pages.size, index)
+    if (!squeezed) locationBar?.invoke()
+    if (paged && !drainOnly && !squeezed) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
-    if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
+    if (driftWarning && !drainOnly && !squeezed) DriftNote(onDismissDrift)
+    if (voice != null && !drainOnly && !squeezed) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
     Column(
       modifier = Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -174,7 +182,7 @@ fun FormScreenContent(
         }
       }
     }
-    if (!drainOnly) {
+    if (!drainOnly && !tight) {
       if (message != null) {
         Text(
           message,
@@ -185,7 +193,7 @@ fun FormScreenContent(
       }
       val last = !paged || index == pages.size - 1
       // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
-      if (last && blocking.isNotEmpty()) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
+      if (last && blocking.isNotEmpty() && !squeezed) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
       // One thumb-sized action row: Back (paged forms) beside a primary button that takes the rest of
       // the width, Next or Submit. A third button here squeezed Next into a tall narrow pill.
       Row(
@@ -213,7 +221,7 @@ fun FormScreenContent(
           ) { Text(stringResource(R.string.form_next), style = MaterialTheme.typography.titleMedium) }
         }
       }
-      if (showSaveDraft) {
+      if (showSaveDraft && !squeezed) {
         // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
         TextButton(
           onClick = onSaveDraft,
@@ -223,7 +231,11 @@ fun FormScreenContent(
       }
     }
   }
+  }
 }
+
+/** Below this height (dp) left for the form, with the keyboard up, the Back and Next row folds away too. */
+private const val KEYBOARD_TIGHT_DP = 240
 
 /** The pages worth showing now: one whose questions the engine hid all of is skipped. */
 @Composable
