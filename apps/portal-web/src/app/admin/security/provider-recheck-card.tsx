@@ -228,7 +228,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           {t('adminSecurity.rcLastAnswer', { answer: state.lastProblem })}
         </p>
       ) : null}
-      {(state.people.misconfigured ?? 0) > 0 ? (
+      {(state.people.misconfigured ?? 0) + (state.people.held ?? 0) > 0 ? (
         <p className="mt-1 text-sm text-danger" role="alert">
           {t('adminSecurity.rcMisconfigured')}
         </p>

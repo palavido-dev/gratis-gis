@@ -193,9 +193,9 @@ export class ProviderCheckService {
     return this.store.recordResult(userId, 'reauth', this.now(), false, expectedCiphertext);
   }
 
-  /** Hold an answer that asked for a new sign-in as "could not tell" (the sessions stay), with a note for the card. */
+  /** Hold an answer that asked for a new sign-in (the sessions stay, the provider is asked again only every 15 minutes), with a note for the card. */
   markUnclear(userId: string, expectedCiphertext: string | null, note: string): Promise<void> {
-    return this.store.recordResult(userId, 'misconfigured', this.now(), false, expectedCiphertext, note);
+    return this.store.recordResult(userId, 'held', this.now(), false, expectedCiphertext, note);
   }
 
   endSessions(keycloakUserId: string): Promise<void> {

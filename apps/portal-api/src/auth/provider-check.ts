@@ -203,9 +203,16 @@ export const RETRY_AFTER_FAILURE_MS = 60_000;
 /** Answers that mean "could not tell", for which a back-off applies. */
 const UNCLEAR_STATES = new Set(['unreachable', 'misconfigured', 'expired']);
 
+/** A "sign in again" answer held because no good answer ever followed this sign-in (see ProviderEnforcementService). */
+export const HELD_STATE = 'held';
+/** While an answer is held, the provider is asked about the same person at most this often. */
+export const RETRY_AFTER_HELD_MS = 15 * 60_000;
+
 /** True when the last try for a person failed to tell and was less than a minute ago. */
 export function inBackoff(lastState: string, lastTryAt: Date | null, now: Date): boolean {
-  if (lastTryAt === null || !UNCLEAR_STATES.has(lastState)) return false;
+  if (lastTryAt === null) return false;
+  if (lastState === HELD_STATE) return now.getTime() - lastTryAt.getTime() < RETRY_AFTER_HELD_MS;
+  if (!UNCLEAR_STATES.has(lastState)) return false;
   return now.getTime() - lastTryAt.getTime() < RETRY_AFTER_FAILURE_MS;
 }
 

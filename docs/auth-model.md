@@ -261,12 +261,16 @@ secret) on the fixed release before relying on it.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
-- **"Sign in again" right after a sign-in** (within 10 minutes of the person's
-  real sign-in): the sessions are not ended again. The refresh comes from the
-  server's address with no device, so a conditional access rule (trusted
-  locations, compliant device) can refuse it while the person's own sign-in
-  passes; ending sessions would then sign everyone out in a loop. The state is
-  held until the limit, a warning is logged and the card shows the answer.
+- **"Sign in again" when no good answer has followed the person's sign-in**:
+  the sessions are not ended. The refresh comes from the server's address with
+  no device, so a conditional access rule (trusted locations, compliant
+  device) can refuse it while the person's own sign-in passes; ending sessions
+  would then sign everyone out again and again. The answer is held (state
+  "held", the provider is asked about that person at most every 15 minutes)
+  until the time limit, a warning is logged and the card shows the answer. A
+  "sign in again" after a good answer (sign-in frequency, MFA asked again)
+  still ends the sessions. A disabled account answers "off", which is never
+  held.
 - **A check that is switched on but never works** (the provider answers
   something the portal does not understand, or the client secret or address
   is wrong): the person keeps access only until the same limit, then signs in
@@ -274,7 +278,8 @@ secret) on the fixed release before relying on it.
   sooner, because a wrong setting would then lock out everyone. Instead it is
   loud. The card is red from the first try that gets no good answer, it shows
   the provider's last answer (status, error word and AADSTS number, never a
-  token, a secret or the description text), admins are emailed, and the
+  token, a secret or the description text), admins are emailed with the same
+  reason (the client secret is named only when the answer is about it), and the
   server log has a warning naming the reason. If the portal cannot read the method from Keycloak at all
   (the admin call fails), that counts as the provider being unreachable, is
   not remembered, and is tried again after a minute. Until it works, a disabled

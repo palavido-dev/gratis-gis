@@ -82,6 +82,17 @@ describe('classifyRefresh', () => {
   });
 });
 
+describe('inBackoff for a held answer', () => {
+  it('waits 15 minutes after a held answer and 1 minute after an unclear one', () => {
+    const t = new Date('2026-12-29T12:00:00Z');
+    const at = (min: number) => new Date(t.getTime() + min * 60_000);
+    expect(inBackoff('held', t, at(14))).toBe(true);
+    expect(inBackoff('held', t, at(16))).toBe(false);
+    expect(inBackoff('misconfigured', t, at(2))).toBe(false);
+    expect(inBackoff('misconfigured', t, at(0.5))).toBe(true);
+  });
+});
+
 describe('describeAnswer', () => {
   it('keeps the status, the error word and the AADSTS number, and nothing else', () => {
     expect(describeAnswer(400, { error: 'invalid_grant', error_description: 'AADSTS70008: expired. Trace ID: abc' })).toBe('HTTP 400 invalid_grant AADSTS70008');
