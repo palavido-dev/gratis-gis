@@ -603,6 +603,18 @@ export function pinnedRequest(
   // node:http does not decode bodies. Ask for none unless the caller
   // chose an encoding; the proxy forwards any it still gets.
   if (!headers.has('accept-encoding')) headers.set('accept-encoding', 'identity');
+  // Work out what is sent before anything is dialed. A body type this function cannot send is refused with an error,
+  // never dropped: a request that silently loses its body reaches the other side empty (a token request without
+  // its grant_type) and looks like a problem over there.
+  let payload: string | Uint8Array | Readable | null;
+  try {
+    payload = bodyPayload(init?.body);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  if (init?.body instanceof URLSearchParams && !headers.has('content-type')) {
+    headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+  }
   const path = `${url.pathname}${url.search}`;
   const timeoutMs = Number(process.env.GRATIS_SAFE_FETCH_TIMEOUT_MS ?? '');
   const signals: AbortSignal[] = [];
@@ -668,21 +680,32 @@ export function pinnedRequest(
       req.on('close', () => signal.removeEventListener('abort', onAbort));
     }
     req.on('error', fail);
-    const body = init?.body;
-    if (body == null || body === '') {
+    if (payload === null) {
       req.end();
       return;
     }
-    if (typeof body === 'string' || Buffer.isBuffer(body) || body instanceof Uint8Array) {
-      req.end(body);
+    if (typeof payload === 'string' || payload instanceof Uint8Array) {
+      req.end(payload);
       return;
     }
-    if (typeof (body as { pipe?: unknown }).pipe === 'function') {
-      (body as Readable).pipe(req);
-      return;
-    }
-    req.end();
+    payload.pipe(req);
   });
+}
+
+/**
+ * The bytes (or stream) to send for a request body. Strings, URL-encoded form bodies (`URLSearchParams`), buffers and
+ * array buffers are sent as they are, Node streams are piped. Anything else (a web stream, a `Blob`, `FormData`) is
+ * refused, because dropping it would send an empty request without a word.
+ */
+export function bodyPayload(body: RequestInit['body']): string | Uint8Array | Readable | null {
+  if (body === undefined || body === null || body === '') return null;
+  if (typeof body === 'string') return body;
+  if (body instanceof URLSearchParams) return body.toString();
+  if (Buffer.isBuffer(body) || body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  if (typeof (body as { pipe?: unknown }).pipe === 'function') return body as unknown as Readable;
+  throw new TypeError(`safeFetch cannot send a request body of this type (${Object.prototype.toString.call(body)})`);
 }
 
 function nodePinnedRequest(

@@ -76,6 +76,7 @@ import {
   fromImportEnvelope,
   importXlsForm,
   parseExportEnvelope,
+  routeProfileOf,
   QUESTION_TYPES,
   isUncapturable,
   suggestExportFilename,
@@ -2714,6 +2715,10 @@ function Properties({
         />
       ) : null}
 
+      {question.type === 'route' ? (
+        <RouteSettings question={question} canEdit={canEdit} onChange={(patch) => onChange(patch as Partial<Question>)} />
+      ) : null}
+
       {question.type === 'name' ? (
         <ComponentToggleEditor
           label={t('formDesigner.properties.components')}
@@ -3670,6 +3675,99 @@ function PickFeatureSettings({
             {sublayers.map((l) => (
               <option key={l.key} value={l.key}>
                 {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
+/** A route question's stops and ways of travelling. The portal draws the line when a record is saved. */
+const ROUTE_WAYS = ['auto', 'pedestrian', 'bicycle'] as const;
+
+function RouteSettings({
+  question,
+  canEdit,
+  onChange,
+}: {
+  question: Extract<Question, { type: 'route' }>;
+  canEdit: boolean;
+  onChange: (patch: {
+    minWaypoints?: number | undefined;
+    maxWaypoints?: number | undefined;
+    profile?: 'auto' | 'pedestrian' | 'bicycle' | undefined;
+    profiles?: Array<'auto' | 'pedestrian' | 'bicycle'> | undefined;
+  }) => void;
+}) {
+  const t = useT();
+  const offered = (question.profiles ?? []).length > 0 ? (question.profiles ?? []) : [...ROUTE_WAYS];
+  const read = (raw: string): number | undefined => {
+    const n = Math.floor(Number(raw));
+    return raw === '' || !Number.isFinite(n) ? undefined : Math.min(Math.max(n, 2), 10);
+  };
+  const toggle = (way: (typeof ROUTE_WAYS)[number], on: boolean) => {
+    const next = ROUTE_WAYS.filter((w) => (w === way ? on : offered.includes(w)));
+    if (next.length === 0) return;
+    onChange({ profiles: next.length === ROUTE_WAYS.length ? undefined : next });
+  };
+  const start = routeProfileOf(question.profile) ?? offered[0] ?? 'auto';
+  return (
+    <>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <Field label={t('formDesigner.properties.routeMinStops')} hint={t('formDesigner.properties.routeStopsHint')}>
+          <input
+            type="number"
+            min={2}
+            max={10}
+            value={question.minWaypoints ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ minWaypoints: read(e.target.value) })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label={t('formDesigner.properties.routeMaxStops')} hint={t('formDesigner.properties.routeStopsHint')}>
+          <input
+            type="number"
+            min={2}
+            max={10}
+            value={question.maxWaypoints ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ maxWaypoints: read(e.target.value) })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+      <fieldset className="mb-2">
+        <legend className="mb-0.5 text-xs uppercase tracking-wide text-muted">{t('formDesigner.properties.routeProfiles')}</legend>
+        <div className="flex flex-wrap gap-3">
+          {ROUTE_WAYS.map((way) => (
+            <label key={way} className="flex items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={offered.includes(way)}
+                disabled={!canEdit}
+                onChange={(e) => toggle(way, e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer"
+              />
+              {t(`formDesigner.properties.route${way === 'auto' ? 'Auto' : way === 'pedestrian' ? 'Pedestrian' : 'Bicycle'}`)}
+            </label>
+          ))}
+        </div>
+        <p className="mt-0.5 text-2xs text-muted">{t('formDesigner.properties.routeProfilesHint')}</p>
+      </fieldset>
+      {offered.length > 1 ? (
+        <Field label={t('formDesigner.properties.routeStart')}>
+          <select
+            value={offered.includes(start) ? start : offered[0]}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ profile: e.target.value as 'auto' | 'pedestrian' | 'bicycle' })}
+            className={inputCls}
+          >
+            {offered.map((way) => (
+              <option key={way} value={way}>
+                {t(`formDesigner.properties.route${way === 'auto' ? 'Auto' : way === 'pedestrian' ? 'Pedestrian' : 'Bicycle'}`)}
               </option>
             ))}
           </select>

@@ -271,7 +271,7 @@ export class ImportJobsWorker implements OnModuleInit {
       const info = job.commitInfo as CommitInfo | null;
       // The copy is in the layer, so the job always ends as succeeded. If the steps after it do not finish, the job
       // says so in a warning instead of being called failed.
-      let warning: string | undefined;
+      let warning: string | undefined = info?.flatten ?? undefined;
       try {
         if (!info) throw new Error('The record of what the copy did was not saved.');
         await this.afterCommit(job, info);
@@ -508,7 +508,11 @@ export class ImportJobsWorker implements OnModuleInit {
             // file. Both paths have to agree or a related-records
             // import silently succeeds on one and inserts nothing on
             // the other.
-            { isTable: layer.geometryType == null },
+            {
+              isTable: layer.geometryType == null,
+              // A point's height and measure are kept only where the layer has a field for them.
+              targetFields: fieldNames,
+            },
           );
         } catch (err) {
           // A reader may wrap the sentinel in its own error type, so
@@ -613,6 +617,7 @@ export class ImportJobsWorker implements OnModuleInit {
               sizeBytes: staged.sizeBytes,
               copiedAt: new Date().toISOString(),
               skippedDuplicates,
+              flatten: meta.warning ?? null,
             };
             const marked = await writer.query(
               'UPDATE import_job SET copy_committed_at = now(), commit_info = $2::jsonb, inserted_features = $3 WHERE id = $1::uuid',
@@ -648,7 +653,7 @@ export class ImportJobsWorker implements OnModuleInit {
       }
 
       await this.afterCommit(job, commitInfo!);
-      await this.jobs.markSucceeded(job.id, totalInserted);
+      await this.jobs.markSucceeded(job.id, totalInserted, meta.warning ?? undefined);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -690,6 +695,8 @@ export interface CommitInfo {
   sizeBytes: number;
   copiedAt: string;
   skippedDuplicates: number;
+  /** What the import did to heights and measures, shown on the finished job. Absent on jobs from before. */
+  flatten?: string | null;
 }
 
 /** The shape of the layer read inside the copy transaction for the edit guard. */

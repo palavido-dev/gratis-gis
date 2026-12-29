@@ -105,3 +105,27 @@ describe('style readers on a layer with no style', () => {
     expect(effectiveStyleAtZoom(layer, 5).line).toEqual(DEFAULT_LAYER_STYLE.line);
   });
 });
+
+describe('withMapDataDefaults camera', () => {
+  it('copies a camera kept in a view block to the top level', () => {
+    const out = withMapDataDefaults({ version: 1, view: { center: [-78.1, 35.2], zoom: 11.5 }, layers: [] }) as any;
+    expect(out.center).toEqual([-78.1, 35.2]);
+    expect(out.zoom).toBeCloseTo(11.5 - 0.9183, 3);
+    expect(out.view).toEqual({ center: [-78.1, 35.2], zoom: 11.5 });
+  });
+
+  it('does not take the zoom below zero', () => {
+    const out = withMapDataDefaults({ version: 1, view: { center: [0, 0], zoom: 0.3 } }) as any;
+    expect(out.zoom).toBe(0);
+  });
+
+  it('keeps a valid top level camera', () => {
+    const out = withMapDataDefaults({ version: 1, center: [1, 2], zoom: 3, view: { center: [9, 9], zoom: 9 } }) as any;
+    expect(out.center).toEqual([1, 2]);
+    expect(out.zoom).toBe(3);
+  });
+
+  it('ignores a view block that is not a camera', () => {
+    expect(withMapDataDefaults({ version: 1, view: { center: ['a', 'b'] } })).toEqual({ version: 1, view: { center: ['a', 'b'] } });
+  });
+});
