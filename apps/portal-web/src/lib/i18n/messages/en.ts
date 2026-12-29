@@ -32,6 +32,23 @@ export const en = {
     feature: 'A feature on the map',
     featureGone: 'Feature (not available)',
   },
+  // The path and area questions on the web form (the drawing controls and the live readout).
+  shapeInput: {
+    mapPath: 'Map for drawing a path',
+    mapArea: 'Map for drawing an area',
+    hint: 'Tap the map to add a point, or use Add point at centre. Drag a point to move it. On a touch screen, use two fingers to move the map.',
+    undo: 'Undo last point',
+    clear: 'Clear',
+    addCenter: 'Add point at centre',
+    offline: 'The map background is not available offline. You can still draw: use Add my location or Add point at centre.',
+    useLocation: 'Add my location',
+    points: '{n, plural, one {# point} other {# points}}',
+    noPoints: 'No points yet',
+    needPath: 'Add at least 2 points',
+    needArea: 'Add at least 3 points',
+    full: 'This shape holds the most points it can.',
+    mapFailed: 'The map could not be loaded. You can still add points with your location.',
+  },
   common: {
     itemChangedElsewhere:
       'Someone else saved this item after you opened it, so your save was not applied. Your changes are still on screen. Reload to see the latest version, then make your changes again.',

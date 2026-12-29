@@ -83,8 +83,15 @@ import type {
  *      it though the layer does not declare it. Every app passes it
  *      whenever the layer has a parent link. A v8 engine fails closed on
  *      such a rule ("could not be checked"), so the app gates on it.
+ *  10: a required map question is enforced (path and area left the
+ *      UNCAPTURABLE set; the rest follow). A v9 engine skips a required
+ *      path or area, so the form is accepted on the device and then
+ *      refused by the server. Only forms with a required map question
+ *      are stamped (`required-map-capture`). The stricter shape checks
+ *      (`map-answers.ts`) need no registration: an older engine never
+ *      produces these answers.
  */
-export const ENGINE_VERSION = 9;
+export const ENGINE_VERSION = 10;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -99,13 +106,14 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'depends-on-hidden': 3,
   /** A repeating group with `repeat.min` above zero. */
   'repeat-minimum': 4,
+  /** A path, area, area buffer, pick a feature or route question with `required` set, once its type can be captured. */
+  'required-map-capture': 10,
 } as const;
 
 /**
- * The version that enforces a required map question (path, area, area buffer, pick a feature, route). It is NOT in the
- * table above yet: it joins `BEHAVIOUR_ENGINE_VERSION` as `'required-map-capture'`, and `ENGINE_VERSION` goes to it, in
- * the PR that first lets the web capture one of these types (the type then leaves `UNCAPTURABLE_QUESTION_TYPES`). Until a
- * type has left the set the engine never asks for it, so the walker rule below stamps nothing.
+ * The version that enforces a required map question (path, area, area buffer, pick a feature, route). It is in the table
+ * above as `'required-map-capture'`: path and area left `UNCAPTURABLE_QUESTION_TYPES` with it. A type still in the set is
+ * never asked for by the engine, so the walker rule below stamps nothing for it until it leaves.
  *
  * The rule, once live: a form with a required map question at any depth (groups and repeats too) needs this version, so
  * only those forms are refused by an older app ("update the app"). A form whose map questions are optional is untouched:
