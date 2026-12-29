@@ -8,7 +8,13 @@
 set -u
 cd "$(dirname "$0")/.."
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
-./gradlew --no-daemon --console=plain connectedDebugAndroidTest
+# GG_SHARD_COUNT and GG_SHARD_INDEX (set by CI) run one slice of the tests: AndroidJUnitRunner's numShards and
+# shardIndex. Without them every test runs, as on a developer's machine.
+shard=()
+if [ -n "${GG_SHARD_COUNT:-}" ]; then
+  shard=("-Pandroid.testInstrumentationRunnerArguments.numShards=$GG_SHARD_COUNT" "-Pandroid.testInstrumentationRunnerArguments.shardIndex=${GG_SHARD_INDEX:?}")
+fi
+./gradlew --no-daemon --console=plain "${shard[@]}" connectedDebugAndroidTest
 status=$?
 mkdir -p build/emulator-screenshots
 adb pull /data/local/tmp/gratisgis-screenshots/. build/emulator-screenshots/ || true

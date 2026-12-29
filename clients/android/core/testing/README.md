@@ -12,7 +12,7 @@ ships in the APK.
   test can start signed in.
 - `Screenshots.captureScreen(name)`: saves the emulator screen as a PNG in
   `/data/local/tmp/gratisgis-screenshots`; the CI `Android emulator` job pulls
-  that folder and uploads it as the `android-emulator-screenshots` artifact.
+  that folder and uploads it as the `android-emulator-screenshots-0` and `-1` artifacts (one per shard).
 - `src/main/resources/fixtures/`: the recorded JSON and the PMTiles basemap.
 
 ## What the portal serves
