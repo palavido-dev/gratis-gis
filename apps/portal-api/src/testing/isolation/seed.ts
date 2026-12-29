@@ -768,6 +768,10 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     ],
     [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
     [
+      `INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key) VALUES ($1, $2, $3, gen_random_uuid(), 'seed')`,
+      [id, layer, LAYER_ID],
+    ],
+    [
       `INSERT INTO notification_template (org_id, type, channel, subject, body_text, body_html)
        VALUES ($1, 'share-created', 'email', 'seed', 'seed', '<p>seed</p>')`,
       [id],

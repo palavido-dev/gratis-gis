@@ -8,6 +8,10 @@ export {
   MAX_BUFFER_DISTANCE_M,
   MAX_GEOMETRY_VERTICES,
   MAX_RECORD_GEOMETRY_CHARS,
+  MAX_ROUTE_STOPS,
+  MIN_ROUTE_STOPS,
+  MIN_ROUTE_STOP_GAP_M,
+  ROUTE_PROFILES,
   SERVER_OWNED_ANSWER_KEYS,
   bufferDistanceProblem,
   bufferDrawProblem,
@@ -29,11 +33,14 @@ export {
   polygonProblem,
   ringAreaSquareMeters,
   roundCoord,
+  routeProblem,
+  routeProfileOf,
   withoutServerOwnedKeys,
   type MapMeasureSystem,
   type MapPhraseLabels,
   type MapPhraseOptions,
   type MapQuestionType,
+  type RouteProfile,
 } from './map-answers';
 /**
  * Form schema for the Data Collection workflow (#131).

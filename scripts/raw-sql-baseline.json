@@ -141,6 +141,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/map-rules-load.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/move-exposure-warning.service.ts": {
       "prisma": 1,
       "pg": 0,
@@ -181,6 +186,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/route-fill.service.ts": {
+      "prisma": 5,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/search-index-jobs.service.ts": {
       "prisma": 1,
       "pg": 0,
@@ -217,12 +227,12 @@
       "raw": 0
     },
     "apps/portal-api/src/engine/data-layer.ts": {
-      "prisma": 32,
+      "prisma": 34,
       "pg": 12,
       "raw": 17
     },
     "apps/portal-api/src/engine/engine.service.ts": {
-      "prisma": 4,
+      "prisma": 6,
       "pg": 0,
       "raw": 0
     },

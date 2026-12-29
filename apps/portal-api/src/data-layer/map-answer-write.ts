@@ -12,9 +12,11 @@ import {
   lineStringProblem,
   normalizeMapAnswer,
   polygonProblem,
+  routeProblem,
   type MapQuestionType,
 } from '@gratis-gis/form-schema';
 import { bufferGeometry } from './map-answer-derive';
+import { pendingRoute, routeStateOf, sameRouteInput } from './route-answer';
 
 /**
  * The one place the answers to the map questions (path, area, area buffer, pick a feature, route) are cleaned on their
@@ -196,6 +198,23 @@ function bufferRefusal(id: string, answer: unknown, limit: number | undefined, l
   return null;
 }
 
+/**
+ * A route answer. The stops and the way of travelling are the person's; the line, its length and its time, and whether
+ * they are drawn yet, are the server's (see route-answer.ts). Stops and mode the same as the stored answer's keep the
+ * stored answer exactly as it is, line included (a phone sends back only the stops, and a drawn line is never lost or
+ * redrawn by an edit of another question). Stops or mode that changed are checked and start over as 'pending'.
+ */
+function cleanRoute(id: string, value: unknown, stored: unknown): unknown {
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new MapAnswerError(`"${id}" holds a route and cannot be set to plain text, a number or a yes/no.`);
+  }
+  if (stored !== undefined && stored !== null && routeStateOf(stored) !== null && sameRouteInput(value, stored)) return stored;
+  const normalized = normalizeMapAnswer('route', value);
+  const why = routeProblem(normalized);
+  if (why !== null) throw new MapAnswerError(`"${id}": ${why}`);
+  return pendingRoute(normalized);
+}
+
 function cleanOne(
   id: string,
   type: MapQuestionType,
@@ -206,6 +225,8 @@ function cleanOne(
   lock?: number,
 ): unknown {
   if (value === null || value === undefined) return value;
+  // A route is settled by its own rules below: the stops decide, never what a client says about the line.
+  if (type === 'route') return cleanRoute(id, value, stored);
   // Unchanged from what the record holds: leave it be (a missing derived value is still filled in).
   if (stored !== undefined && stored !== null && same(value, stored)) return withDerived(type, value, true);
   if (isLegacyPointList(value)) {
