@@ -26,9 +26,12 @@ if (!/[\\/]common[\\/]net-guards(\.live)?\.spec\.ts$/.test(testPath)) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('../common/net-guards.js') as Guards;
   beforeEach(() => {
-    guards()._setSafeFetchTransportForTests((url, init) =>
-      globalThis.fetch(url.toString(), init),
-    );
+    guards()._setSafeFetchTransportForTests(async (url, init) => {
+      // The real dial refuses a body type it cannot send; the stand-in does too, so a caller that sends one fails in
+      // its own test instead of only in production.
+      guards().bodyPayload(init?.body);
+      return globalThis.fetch(url.toString(), init);
+    });
   });
   afterEach(() => {
     guards()._setSafeFetchTransportForTests(null);

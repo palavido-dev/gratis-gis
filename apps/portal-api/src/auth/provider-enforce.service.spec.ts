@@ -198,6 +198,41 @@ describe('ProviderEnforcementService', () => {
     expect(s.gw.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it('does not end sessions for a sign-in-again answer right after a real sign-in, and holds the state', async () => {
+    let answer: RefreshResult = ok();
+    const s = await setup(async () => answer);
+    await s.call();
+    s.advance(20 * 60_000);
+    answer = bad('53003');
+    const authTime = Math.floor((s.clockMs() - 2 * 60_000) / 1000);
+    expect(await code(s.call({ authTime }))).toBe('served');
+    expect(s.gw.endSessions).not.toHaveBeenCalled();
+    const rec = await s.check.state(USER);
+    expect(rec?.lastState).toBe('held');
+    expect(rec?.lastAnswer).toContain('conditional access');
+    // An old sign-in with the same answer ends the sessions, because this person has had a good answer before.
+    s.advance(20 * 60_000);
+    expect(await code(s.call({ authTime: Math.floor((s.clockMs() - 3600_000) / 1000) }))).toBe('provider_signin_required');
+    expect(s.gw.endSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sessions at minutes 1, 11, 30 and 120 after a sign-in the check never got through, asking rarely', async () => {
+    const s = await setup(async () => bad('53003'));
+    const signedIn = Math.floor(s.clockMs() / 1000);
+    for (const minute of [1, 11, 30, 120]) {
+      s.advance((minute === 1 ? 1 : minute - [1, 11, 30, 120][[1, 11, 30, 120].indexOf(minute) - 1]!) * 60_000);
+      // Many requests in between, as a phone makes them.
+      for (let i = 0; i < 5; i++) {
+        expect(await code(s.call({ authTime: signedIn, iat: signedIn }))).toBe('served');
+        s.advance(30_000);
+      }
+    }
+    expect(s.gw.endSessions).not.toHaveBeenCalled();
+    expect((await s.check.state(USER))?.lastState).toBe('held');
+    // One try per 15 minutes at most over about two hours (plus the first).
+    expect(s.gw.refresh.mock.calls.length).toBeLessThanOrEqual(10);
+  });
+
   it('turns a disabled account off, revokes its keys and refuses with account_disabled', async () => {
     let answer: RefreshResult = ok();
     const s = await setup(async () => answer);
