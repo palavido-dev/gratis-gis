@@ -8,6 +8,7 @@ import { MoreSettings } from './more-settings';
 import { ProviderAdd, type NewProvider, type ProviderKind } from './provider-add';
 import { ProviderDetail } from './provider-detail';
 import { ProviderOnlyPanel, type ProviderOnlyState } from './provider-only-panel';
+import { expiryBadge, type SecretExpiry } from './secret-expiry-ui';
 import { Badge, CopyField, Notice, PRIMARY, SECONDARY, StepCard } from './sign-in-ui';
 
 /** The step number badge in each state. */
@@ -34,6 +35,8 @@ export interface SecurityState {
     anyTenant?: string | null;
     /** Its addresses are Microsoft Entra's. */
     microsoft?: boolean;
+    /** When the sign-in client secret ends, as an admin entered it, or null. */
+    secretExpiry?: SecretExpiry | null;
   }>;
   mfaRequired: boolean;
   providerOnly?: ProviderOnlyState;
@@ -190,6 +193,10 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                 </div>
               </div>
               {required === p.alias ? <Badge tone="ok">{t('adminSignIn.badgeRequired')}</Badge> : null}
+              {(() => {
+                const b = p.microsoft === true ? expiryBadge(t, p.secretExpiry) : null;
+                return b ? <Badge tone={b.tone}>{b.text}</Badge> : null;
+              })()}
               <Badge tone={tested[p.alias] && !p.anyTenant ? 'ok' : 'warn'}>
                 {p.anyTenant
                   ? t('adminSignIn.badgeNeedsChange')

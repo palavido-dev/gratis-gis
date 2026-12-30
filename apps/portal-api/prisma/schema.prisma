@@ -3550,6 +3550,24 @@ model ProviderCheckSecret {
   @@map("provider_check_secret")
 }
 
+/// When a sign-in app's client secret ends, as the admin entered it (the portal cannot read it from the
+/// provider). `kind` is "signin" for the secret the sign-in itself uses and "check" for the copy the provider
+/// check keeps. The warned_* columns hold the end date a notice was last sent for, so each notice goes once per
+/// date and starts again when the date changes.
+model ProviderSecretExpiry {
+  orgId            String    @map("org_id") @db.Uuid
+  alias            String
+  kind             String
+  expiresOn        DateTime  @map("expires_on") @db.Date
+  warned30For      DateTime? @map("warned_30_for") @db.Date
+  warned7For       DateTime? @map("warned_7_for") @db.Date
+  warnedExpiredFor DateTime? @map("warned_expired_for") @db.Date
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias, kind], map: "provider_secret_expiry_pkey")
+  @@map("provider_secret_expiry")
+}
+
 /// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in
 /// claims so Admin > Sign-in can offer a pick list; `label` is the friendly name an admin gave
 /// the group id. Provider group ids are the key because names change and Microsoft sends ids.

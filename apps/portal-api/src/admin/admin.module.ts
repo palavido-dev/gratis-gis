@@ -18,6 +18,8 @@ import { ImportedInviteService } from './imported-invite.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { ProviderAddressCheckService } from './provider-address-check.service.js';
 import { ProviderCheckHealthService } from './provider-check-health.service.js';
+import { SecretExpiryService } from './secret-expiry.service.js';
+import { SecretExpiryStore } from './secret-expiry.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AdminAuditController } from './admin-audit.controller.js';
@@ -106,6 +108,8 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     ProviderAddressCheckService,
     ProviderCheckHealthService,
     DirectoryGroupsService,
+    SecretExpiryService,
+    SecretExpiryStore,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

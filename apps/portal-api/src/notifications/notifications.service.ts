@@ -80,13 +80,18 @@ export class NotificationsService {
    * enabled for the given type. Phase 1 has only `email` so we
    * always end up with at most one row per call; the loop shape is
    * future-proofing for webhooks / in-app.
+   *
+   * Returns how many rows were queued (0 when notifications are off, the
+   * person has no address or turned the type off, or the enqueue failed), so
+   * a caller that must not lose a notice can tell nothing went out.
    */
   async notify(
     userId: string,
     type: NotificationType,
     payload: Prisma.InputJsonValue,
-  ): Promise<void> {
-    if (!this.enabled) return;
+  ): Promise<number> {
+    if (!this.enabled) return 0;
+    let queued = 0;
     try {
       const user = await this.prisma.user.findFirst({
         where: { id: userId },
@@ -94,7 +99,7 @@ export class NotificationsService {
       });
       if (!user) {
         this.log.warn(`notify: user ${userId} not found, dropping ${type}`);
-        return;
+        return 0;
       }
       // Resolve the per-(user, type, channel) preference and the
       // org-wide override in parallel. Precedence chain at dispatch
@@ -144,6 +149,7 @@ export class NotificationsService {
             status: NotificationStatus.queued,
           },
         });
+        queued += 1;
       }
     } catch (err) {
       // Never let a notification enqueue error roll back the
@@ -156,6 +162,7 @@ export class NotificationsService {
         }`,
       );
     }
+    return queued;
   }
 
   /** Convenience wrapper for fan-out cases (e.g. notifying every
@@ -167,10 +174,12 @@ export class NotificationsService {
     userIds: string[],
     type: NotificationType,
     payload: Prisma.InputJsonValue,
-  ): Promise<void> {
+  ): Promise<number> {
+    let queued = 0;
     for (const id of userIds) {
-      await this.notify(id, type, payload);
+      queued += await this.notify(id, type, payload);
     }
+    return queued;
   }
 
   /**
