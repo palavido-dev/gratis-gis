@@ -245,7 +245,7 @@ jobs:
     name: Documented version matches package.json
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # README.md, CONTRIBUTING.md and CITATION.cff must name the version
+    # CONTRIBUTING.md and CITATION.cff must name the version
     # in package.json. The script has no dependencies, so the runner's
     # own Node is enough. CI runs the fixture self-test first.
     steps:
