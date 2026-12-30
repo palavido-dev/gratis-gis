@@ -216,10 +216,11 @@ the missing reference.
 
 So you don't go hunting for them:
 
-- A full ArcGIS Online replacement, including drop-in ports of
-  Experience Builder, Survey123, Field Maps, and enterprise
-  identity depth. The web app builder, forms, and field PWA
-  cover the nearby jobs. They are their own surfaces.
+- A full ArcGIS Online replacement. Nothing moves over as is. The
+  web app builder is smaller than Experience Builder, and an
+  imported XLSForm survey keeps its questions but not its logic.
+  The web app builder, forms, and field PWA cover the nearby jobs.
+  They are their own surfaces.
 - Dedicated document report templates (`report_template`)
 - A `dashboard` item type. Use a web app and the KPI Dashboard
   or Operations Board template.

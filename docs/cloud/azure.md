@@ -491,19 +491,24 @@ admin, and you can create an app registration in your Entra tenant.
    `https://<auth name>/realms/gratis-gis/broker/<short name>/endpoint`.
 2. In the Entra admin center, create an app registration for it (single
    tenant, platform **Web**, that redirect address) and a client secret. Copy
-   the secret value at once, Entra shows it once.
+   the secret value at once, Entra shows it once, and note its end date: you
+   enter that date in the next step so GratisGIS can warn you before it ends.
 3. Back in the portal, enter the **Directory (tenant) ID** (a long ID; the
    page refuses `common`, `organizations` and `consumers`), the **Application
    (client) ID**, the **Client secret**, the **Button name** people will see
    and a **Short name** (the form suggests `microsoft`; use that, it is what the
    redirect address shows), which cannot be changed later. Choose **Role for new
-   people** (Viewer or Contributor) and add the method.
+   people** (Viewer or Contributor), the secret's end date (**Client secret
+   ends**) and add the method.
 4. **Test it** (step 2 of the page). Open the portal in a private window, use
    the new button, sign in, and come back to the page. The method then shows as
    tested. Nobody is locked out by adding a method.
 5. Optional, **set roles** (step 3): match Entra groups to roles. Entra sends
    group IDs, not names, so add a **Groups claim** under Token configuration in
-   the app registration, and enter the IDs. Entra sends no groups at all for a
+   the app registration, and enter the IDs, or pick the groups by name with
+   **Look up groups from Microsoft**, which needs the Graph permission
+   **Group.ReadBasic.All** with admin consent and the client secret saved on the
+   method's page (see docs/sign-in-providers.md). Entra sends no groups at all for a
    person in more than about 200; that person keeps the role they have and a
    new person gets the default role.
 6. Optional, **require it** (step 4): then nobody can sign in with a portal
