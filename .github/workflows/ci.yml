@@ -577,8 +577,16 @@ jobs:
       - name: Build portal-web's workspace dependencies
         run: pnpm --filter "@gratis-gis/portal-web^..." run build
 
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-webkit-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-webkit-
+
       - name: Install Playwright chromium and webkit
-        run: pnpm -C e2e exec playwright install --with-deps chromium webkit
+        run: infra/ci/playwright-install.sh chromium webkit
 
       - name: Start portal-web with the UX fixture
         env:
@@ -672,8 +680,16 @@ jobs:
       - name: Build portal-web
         run: pnpm --filter @gratis-gis/portal-web run build
 
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-firefox-webkit-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-firefox-webkit-
+
       - name: Install Playwright browsers
-        run: pnpm -C e2e exec playwright install --with-deps chromium firefox webkit
+        run: infra/ci/playwright-install.sh chromium firefox webkit
 
       - name: Start the production server
         env:
@@ -785,8 +801,16 @@ jobs:
       - name: Generate the Prisma client
         run: pnpm --filter @gratis-gis/portal-api exec prisma generate
 
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-
+
       - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+        run: infra/ci/playwright-install.sh chromium
 
       - name: Run the journeys
         env:
