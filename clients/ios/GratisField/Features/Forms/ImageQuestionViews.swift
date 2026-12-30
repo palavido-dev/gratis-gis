@@ -184,9 +184,9 @@ struct ImageHotspotView: View {
                     .accessibilityIdentifier("form.hotspot.count.\(path)")
                 Spacer()
                 if enabled && !points.isEmpty {
-                    Button("form_hotspot_undo") { set(HotspotPoints.undo(points)) }
+                    Button("form_hotspot_undo") { letGo(); set(HotspotPoints.undo(points)) }
                         .accessibilityIdentifier("form.hotspot.undo.\(path)")
-                    Button("form_hotspot_clear") { set([]) }
+                    Button("form_hotspot_clear") { letGo(); set([]) }
                         .accessibilityIdentifier("form.hotspot.clear.\(path)")
                 }
             }
@@ -197,7 +197,7 @@ struct ImageHotspotView: View {
         // The lock is released from the question itself, which outlives its points: a point that goes while a finger is on it
         // (Clear, Undo, a reloaded picture) cannot leave the form stuck.
         .onChange(of: touching) { now in
-            if let now { scrollLock?.hold(lockKey(now)) } else { scrollLock?.releaseAll(prefix: lockPrefix) }
+            if let now { scrollLock?.hold(lockKey(now)) } else { dragging = nil; scrollLock?.releaseAll(prefix: lockPrefix) }
         }
         .onDisappear { scrollLock?.releaseAll(prefix: lockPrefix) }
         .task(id: question.imageUrl ?? "") {
