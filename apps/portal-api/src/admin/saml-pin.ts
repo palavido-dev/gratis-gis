@@ -24,16 +24,22 @@ export interface SamlWatch {
   pendingSeenAt: Date | null;
   pendingMailedAt: Date | null;
   pendingRemindedAt: Date | null;
+  /** Why the last metadata read was refused by the checks (a weak key, no valid certificate), or null. */
+  refusedReason: string | null;
+  refusedSeenAt: Date | null;
+  refusedMailedAt: Date | null;
 }
 
 function toWatch(r: {
   orgId: string; alias: string; entityId: string; metadataUrl: string | null; fetchOkAt: Date | null; unreachableSince: Date | null;
   unreachableMailedAt: Date | null; pendingCerts: unknown; pendingSeenAt: Date | null; pendingMailedAt: Date | null; pendingRemindedAt: Date | null;
+  refusedReason: string | null; refusedSeenAt: Date | null; refusedMailedAt: Date | null;
 }): SamlWatch {
   return {
     orgId: r.orgId, alias: r.alias, entityId: r.entityId, metadataUrl: r.metadataUrl, fetchOkAt: r.fetchOkAt, unreachableSince: r.unreachableSince,
     unreachableMailedAt: r.unreachableMailedAt, pending: (r.pendingCerts as PendingCerts | null) ?? null, pendingSeenAt: r.pendingSeenAt,
     pendingMailedAt: r.pendingMailedAt, pendingRemindedAt: r.pendingRemindedAt,
+    refusedReason: r.refusedReason, refusedSeenAt: r.refusedSeenAt, refusedMailedAt: r.refusedMailedAt,
   };
 }
 
@@ -64,17 +70,18 @@ export class SamlPinStore {
   }
 
   /**
-   * Run `fn` holding a lock on the method's row, so two writers of its certificates (a click and the daily pass, or two
-   * admins) cannot both pass a check and then both write. `fn` must not write this row itself (that would wait for the
-   * lock it is inside); do those writes after it returns. A method with no row simply runs `fn`.
+   * Run `fn` holding a lock on the method's name, so two writers of its certificates (a click and the daily pass, or two
+   * admins) cannot both pass a check and then both write. The lock is on the name, not on a row, so it also holds for a
+   * method that has no row. `fn` may call Keycloak: each call stops after 15 seconds and a pass makes a handful, well
+   * inside the 120 seconds the transaction is given.
    */
   async withLock<T>(orgId: string, alias: string, fn: () => Promise<T>): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
-        await tx.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { alias } });
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`saml-method:${orgId}:${alias}`}, 0))`;
         return fn();
       },
-      { maxWait: 10_000, timeout: 60_000 },
+      { maxWait: 10_000, timeout: 120_000 },
     );
   }
 
@@ -113,6 +120,9 @@ export class SamlPinStore {
         ...(data.pendingSeenAt !== undefined ? { pendingSeenAt: data.pendingSeenAt } : {}),
         ...(data.pendingMailedAt !== undefined ? { pendingMailedAt: data.pendingMailedAt } : {}),
         ...(data.pendingRemindedAt !== undefined ? { pendingRemindedAt: data.pendingRemindedAt } : {}),
+        ...(data.refusedReason !== undefined ? { refusedReason: data.refusedReason } : {}),
+        ...(data.refusedSeenAt !== undefined ? { refusedSeenAt: data.refusedSeenAt } : {}),
+        ...(data.refusedMailedAt !== undefined ? { refusedMailedAt: data.refusedMailedAt } : {}),
       },
     });
   }

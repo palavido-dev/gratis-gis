@@ -3611,6 +3611,11 @@ model ProviderSamlPin {
   pendingSeenAt       DateTime? @map("pending_seen_at") @db.Timestamptz(6)
   pendingMailedAt     DateTime? @map("pending_mailed_at") @db.Timestamptz(6)
   pendingRemindedAt   DateTime? @map("pending_reminded_at") @db.Timestamptz(6)
+  /// Metadata the address answered with that the checks refuse (a weak key, no valid certificate): why, since when, and
+  /// whether the one notice about it went.
+  refusedReason       String?   @map("refused_reason")
+  refusedSeenAt       DateTime? @map("refused_seen_at") @db.Timestamptz(6)
+  refusedMailedAt     DateTime? @map("refused_mailed_at") @db.Timestamptz(6)
   /// When an admin last signed everyone out of this method. A token of the method issued before it is refused, whether or
   /// not the person has a portal row yet.
   signedOutAt         DateTime? @map("signed_out_at") @db.Timestamptz(6)

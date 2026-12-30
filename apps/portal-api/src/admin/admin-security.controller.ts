@@ -860,6 +860,8 @@ export class AdminSecurityController {
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
     // A name already in use is refused before anything is touched, so the method that works under it keeps its
     // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
+    // Two admins adding at once, or an add and a replace of the same name, wait for each other.
+    return this.lockSaml(user.orgId, newAlias, async () => {
     if (
       (await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias) ||
       (this.pins ? await this.pins.usedNames(user.orgId) : []).includes(newAlias)
@@ -914,6 +916,7 @@ export class AdminSecurityController {
     await this.keycloak.ensureAliasClaim().catch(() => undefined);
     record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
+    });
   }
 
   /**
@@ -1023,13 +1026,16 @@ export class AdminSecurityController {
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
-    const method = await this.keycloak.readSamlMethod(target);
-    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    // The slow network read happens before the lock is taken, as when a method is added.
     const metadataXml =
       dto.metadataUrl !== undefined && dto.metadataUrl !== ''
         ? await fetchSamlMetadata(dto.metadataUrl)
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    // Held for the whole look, check and write, so a Trust it or the daily pass cannot land in between.
+    const result = await this.lockSaml(user.orgId, target, async () => {
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
     const found = await this.keycloak.inspectSamlMetadata(metadataXml);
     // The ID this method was held to: the one kept when it was added or confirmed, else what Keycloak holds now.
     const current = pin?.entityId ?? method.config.idpEntityId ?? '';
@@ -1106,18 +1112,47 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    let signedOut: { total: number; failed: number } | null = null;
-    if (dto.signOutEveryone === true) {
-      signedOut = await this.signOutMethod(user.orgId, target);
-    }
-    void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
+    // Signing everyone out can take long with many people, so it runs after the lock is released (below).
+    void record('succeeded', { phase: 'finished' });
     return {
       ok: true as const,
       entityIdChanged: changed,
       warnings: found.warnings,
       certificates: found.certificates,
-      ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
+      detail,
     };
+    });
+    if (result.ok !== true) return result;
+    const { detail, ...reply } = result;
+    if (dto.signOutEveryone !== true) return reply;
+    // The replace has happened. A failure here must not look like the replace failed, so it is reported beside it.
+    let signedOut: { total: number; failed: number } | null = null;
+    try {
+      signedOut = await this.signOutMethod(user.orgId, target);
+    } catch (e) {
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: target,
+        outcome: 'failed',
+        detail: { ...detail, phase: 'sign-out', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' },
+      });
+      return { ...reply, signOutError: true as const };
+    }
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
+    });
+    // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
+    if (signedOut === null) return { ...reply, signOutError: true as const };
+    return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
   }
 
   /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
@@ -1138,6 +1173,7 @@ export class AdminSecurityController {
         hasAddress: watch?.metadataUrl != null,
         lastFetchOkAt: watch?.fetchOkAt?.toISOString() ?? null,
         unreachableSince: watch?.unreachableSince?.toISOString() ?? null,
+        refused: watch?.refusedReason ? { reason: watch.refusedReason, seenAt: watch.refusedSeenAt?.toISOString() ?? null } : null,
         pending:
           pending === null
             ? null
@@ -1625,7 +1661,9 @@ export class AdminSecurityController {
       );
     }
     // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
-    const wasSaml = (await this.pins?.get(user.orgId, target)) != null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
+    return this.lockSaml(user.orgId, target, async () => {
+    const pinBefore = (await this.pins?.get(user.orgId, target)) ?? null;
+    const wasSaml = pinBefore !== null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
@@ -1639,9 +1677,11 @@ export class AdminSecurityController {
       targetType: wasSaml ? 'saml' : 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'delete' },
+      // How people were recognised is written down, so a remove and add again with another choice can be read later.
+      detail: { op: 'delete', ...(wasSaml ? { identifyAttribute: pinBefore?.identifyAttribute ?? null } : {}) },
     });
     return { ok: true };
+    });
   }
 
   /**

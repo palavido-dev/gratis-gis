@@ -46,8 +46,12 @@ describe('SAML page helpers', () => {
 describe('replace metadata answers', () => {
   const facts = (id: string, fp: string) => ({ entityId: id, signOnUrl: 'https://idp/sso', certificates: [{ fingerprint: fp, notAfter: '2030-01-01T00:00:00.000Z' }] });
   it('reads a finished replacement, with its warnings and how many were signed out', () => {
-    expect(samlReplaceOutcome(true, { ok: true, warnings: ['a', 3] })).toEqual({ kind: 'done', warnings: ['a'], signedOut: null });
-    expect(samlReplaceOutcome(true, { ok: true, warnings: [], signedOut: 4, signOutFailed: 1 })).toEqual({ kind: 'done', warnings: [], signedOut: { total: 4, failed: 1 } });
+    expect(samlReplaceOutcome(true, { ok: true, warnings: ['a', 3] })).toEqual({ kind: 'done', warnings: ['a'], signedOut: null, signOutError: false });
+    expect(samlReplaceOutcome(true, { ok: true, warnings: [], signedOut: 4, signOutFailed: 1 })).toEqual({ kind: 'done', warnings: [], signedOut: { total: 4, failed: 1 }, signOutError: true });
+  });
+  it('flags a sign-out that failed, or is not available, after the replace went through', () => {
+    expect(samlReplaceOutcome(true, { ok: true, warnings: [], signOutError: true })).toEqual({ kind: 'done', warnings: [], signedOut: null, signOutError: true });
+    expect(samlReplaceOutcome(true, { ok: true, warnings: [], signedOut: 3, signOutFailed: 0 })).toEqual({ kind: 'done', warnings: [], signedOut: { total: 3, failed: 0 }, signOutError: false });
   });
   it('reads the preview to compare, which changes nothing until the digest is sent back', () => {
     const body = { ok: false, needsConfirm: true, digest: 'abc', entityIdChanged: false, required: true, current: facts('x', 'f1'), next: facts('x', 'f2'), warnings: [] };
