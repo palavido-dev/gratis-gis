@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import type { MapLayerLabels } from '@gratis-gis/shared-types';
 import type { LayerMetadata } from './layer-metadata';
 import { useT } from '@/lib/i18n/locale-context';
+import { FieldChipInput } from '@/components/field-chip-input';
 
 interface Props {
   value: MapLayerLabels;
@@ -27,7 +28,6 @@ interface Props {
  */
 export function LabelsEditor({ value, metadata, onChange }: Props) {
   const t = useT();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // "Along line" only makes sense for layers that actually contain line
   // geometry. Hide it otherwise, and self-heal the saved state if an
@@ -54,23 +54,6 @@ export function LabelsEditor({ value, metadata, onChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geometryKnown, hasLine, value.placement]);
 
-  function insert(text: string) {
-    const el = textareaRef.current;
-    if (!el) {
-      patch({ template: value.template + text });
-      return;
-    }
-    const start = el.selectionStart ?? value.template.length;
-    const end = el.selectionEnd ?? value.template.length;
-    const next = value.template.slice(0, start) + text + value.template.slice(end);
-    patch({ template: next });
-    requestAnimationFrame(() => {
-      el.focus();
-      const caret = start + text.length;
-      el.setSelectionRange(caret, caret);
-    });
-  }
-
   return (
     <div className="space-y-3">
       <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -86,50 +69,15 @@ export function LabelsEditor({ value, metadata, onChange }: Props) {
       {value.enabled ? (
         <div className="space-y-3 rounded-md border border-border bg-surface-1 p-3">
           <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="block text-2xs uppercase tracking-wide text-muted">
-                {t('mapLabelsEditor.labelText')}
-              </label>
-              <div className="flex gap-1">
-                {metadata.fields.length > 0 ? (
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) insert(`{{${e.target.value}}}`);
-                      e.target.value = '';
-                    }}
-                    className="h-6 rounded border border-border bg-surface-1 px-1 text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-                  >
-                    <option value="">{t('mapLabelsEditor.insertField')}</option>
-                    {metadata.fields.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
-                ) : null}
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) insert(e.target.value);
-                    e.target.value = '';
-                  }}
-                  className="h-6 rounded border border-border bg-surface-1 px-1 text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-                >
-                  <option value="">{t('mapLabelsEditor.insertFormat')}</option>
-                  <option value="| upper">| upper</option>
-                  <option value="| lower">| lower</option>
-                  <option value="| number">| number</option>
-                </select>
-              </div>
-            </div>
-            <textarea
-              ref={textareaRef}
+            <label className="mb-1 block text-2xs uppercase tracking-wide text-muted">
+              {t('mapLabelsEditor.labelText')}
+            </label>
+            <FieldChipInput
               value={value.template}
-              onChange={(e) => patch({ template: e.target.value })}
-              placeholder={t('mapLabelsEditor.templatePlaceholder')}
-              rows={2}
-              className="w-full rounded border border-border bg-surface-1 px-2 py-1 font-mono text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+              onChange={(next) => patch({ template: next })}
+              fields={metadata.fields}
+              ariaLabel={t('mapLabelsEditor.labelText')}
+              placeholder={t('fieldChips.placeholder')}
             />
             <p className="mt-1 text-2xs text-muted">
               {t('mapLabelsEditor.templateHint')}

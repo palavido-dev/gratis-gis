@@ -26,7 +26,8 @@
 import { useMemo, useRef } from 'react';
 import { sanitizePopupHtml } from '@gratis-gis/shared-types';
 import { renderLabelTemplate } from '@/lib/label-template';
-import { useLocale } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { FieldChipInput } from '@/components/field-chip-input';
 
 interface ExtraInsert {
   /** Button label, e.g. "+line break". */
@@ -84,6 +85,7 @@ export function TemplateInput({
   inputId,
 }: Props) {
   const locale = useLocale();
+  const t = useT();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -124,6 +126,31 @@ export function TemplateInput({
     });
     return previewAsHtml ? sanitizePopupHtml(rendered) : rendered;
   }, [value, sampleProperties, locale, previewAsHtml]);
+
+  // One-line templates (popup title, search result label) are built with chips: nobody types a placeholder.
+  if (!multiline) {
+    return (
+      <div className="space-y-2">
+        <FieldChipInput
+          id={inputId}
+          value={value}
+          onChange={onChange}
+          fields={fields}
+          formats={showFormatters}
+          placeholder={placeholder}
+          ariaLabel={inputId ? undefined : t('fieldChips.placeholder')}
+        />
+        {preview !== null ? (
+          <div>
+            <p className="mb-1 text-2xs uppercase tracking-wide text-muted">Preview</p>
+            <p className="truncate rounded border border-dashed border-border bg-surface-1 p-2 text-xs text-ink-1">
+              {preview || <span className="italic text-muted">(empty)</span>}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
