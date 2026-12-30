@@ -23,6 +23,8 @@ import { ProviderOnlyService } from './provider-only.service.js';
 /** The answer a person gets when they must sign in again with the provider. Phones read it as "signed out", never as "removed". */
 /** The sign-in age for SAML people, in hours: the default, and what an admin may set it to. */
 export const SAML_DEFAULT_LIMIT_HOURS = 24;
+/** People's own keys and other stored credentials stop this long after the last real sign-in (its own window, not the sign-in age). */
+export const SAML_KEYS_DEFAULT_HOURS = 168;
 export const SAML_MIN_LIMIT_HOURS = 4;
 export const SAML_MAX_LIMIT_HOURS = 336;
 
@@ -159,7 +161,7 @@ export class ProviderEnforcementService {
   /**
    * A SAML person must have signed in at the provider within the limit (24 hours unless set, 4 hours to 14 days).
    * The limit counts from their last real sign-in: Keycloak's auth_time, stored whenever a request carries a newer
-   * one, so keys, Esri tokens and assistant credentials (which carry no auth_time) count from it too. Single
+   * one, so keys, Esri tokens and assistant credentials (which carry no auth_time) count from it too, but for their own longer window (7 days). Single
    * sign-on with an old session keeps its old auth_time and moves nothing. No token is ever asked for.
    */
   private async decideSaml(input: EnforceInput, owner: boolean, now: Date, alias: string): Promise<boolean> {
@@ -181,7 +183,9 @@ export class ProviderEnforcementService {
       await this.check.resetPending(input.userId, input.orgId, alias);
       rec = await this.check.state(input.userId);
     }
-    if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, limit)) {
+    // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
+    const window = owner ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, window)) {
       throw await this.limitRefusal(ids, rec, owner);
     }
     return true;

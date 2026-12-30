@@ -93,9 +93,10 @@ describe('SAML sign-in age', () => {
   it('keys and other owner credentials count from the stored last sign-in', async () => {
     const s = setup();
     await s.call({ authTime: s.nowSec() });
-    s.advance(10 * H);
+    s.advance(30 * H);
+    // Past the 24 hour sign-in age, but keys have their own 7 day window.
     expect(await code(s.callOwner())).toBe('served');
-    s.advance(15 * H);
+    s.advance(6 * 24 * H);
     expect(await code(s.callOwner())).toBe('provider_signin_required');
     // The person signs in again: the key works again.
     await s.call({ authTime: s.nowSec() });
@@ -119,7 +120,7 @@ describe('SAML sign-in age', () => {
     const s = setup();
     s.store.providerAliases.set(USER, 'campus');
     expect(await code(s.callOwner())).toBe('served');
-    s.advance(25 * H);
+    s.advance(8 * 24 * H);
     expect(await code(s.callOwner())).toBe('provider_signin_required');
   });
 
