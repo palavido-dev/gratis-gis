@@ -429,9 +429,56 @@ function SimpleBody({
       sel?.removeAllRanges();
       sel?.addRange(all);
     }
+    // Chips inside the selection: the browser links the words around a chip and skips the chip itself.
+    const root = rootRef.current;
+    const chips =
+      root && !a && r && !r.collapsed
+        ? Array.from(root.querySelectorAll<HTMLElement>('span[data-name]')).filter((c) => r.intersectsNode(c))
+        : [];
     document.execCommand('createLink', false, url);
+    if (root) for (const c of chips) linkChip(c, root, url);
     setLinkForm(null);
     emit();
+  }
+  /** Put a chip inside the link beside it (joining two links around it), or in a link of its own. */
+  function linkChip(chip: HTMLElement, root: HTMLElement, url: string) {
+    if (chip.closest('a')) return;
+    const beside = (n: Node | null, step: 'previousSibling' | 'nextSibling'): HTMLAnchorElement | null => {
+      let cur = n;
+      while (cur && cur.nodeType === Node.TEXT_NODE && (cur.textContent ?? '') === '') cur = cur[step];
+      return cur instanceof HTMLAnchorElement ? cur : null;
+    };
+    const prev = beside(chip.previousSibling, 'previousSibling');
+    const next = beside(chip.nextSibling, 'nextSibling');
+    const href = (prev ?? next)?.getAttribute('href');
+    if (!root.contains(chip)) return;
+    if (!prev && !next) {
+      // Only the chip was selected, and the browser will not link it. Let it make a link on a stand-in text, then
+      // move the chip into that link (so the address is still only ever written by the browser).
+      const stand = document.createTextNode(url);
+      chip.before(stand);
+      const one = document.createRange();
+      one.selectNodeContents(stand);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(one);
+      document.execCommand('createLink', false, url);
+      const made = stand.parentElement?.closest('a');
+      if (made && root.contains(made)) {
+        made.replaceChildren(chip);
+      } else {
+        stand.remove();
+      }
+      return;
+    }
+    if (prev && next && next.getAttribute('href') === href) {
+      prev.append(chip, ...Array.from(next.childNodes));
+      next.remove();
+    } else if (prev) {
+      prev.append(chip);
+    } else if (next) {
+      next.prepend(chip);
+    }
   }
   function removeLink() {
     restoreRange();

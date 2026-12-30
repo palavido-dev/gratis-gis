@@ -141,3 +141,43 @@ test('links: a typed address links the selected text, an empty selection adds th
   expect(saved).not.toContain('example.com/a');
   expect((saved.match(/<a /g) ?? []).length).toBe(2);
 });
+
+test('links: one can wrap a field chip, and an address with & is kept and reopens unchanged', async ({ page }) => {
+  await open(page);
+  await bodyBox(page).click();
+  await page.keyboard.type('Owner: ');
+  await addField(page, 'body', 'own');
+  await page.keyboard.type(' end');
+  // Select the chip and the word after it, then link them.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  const url = page.getByRole('textbox', { name: 'Web address (https://...)' });
+  await url.fill('https://example.com/find?a=1&b=2');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  const saved = (await stored(page, 'body').textContent()) ?? '';
+  // The field stays a {{field}} inside the link, and the address keeps its & (written as &amp; in the markup).
+  expect(saved).toMatch(/<a href="https:\/\/example\.com\/find\?a=1&(amp;)?b=2">[^<]*\{\{[a-z_]+\}\}[^<]*<\/a>/);
+  expect(saved).not.toContain('&amp;amp;');
+  // Reopen from what was stored: same text, still a link, nothing rewritten.
+  await open(page, { body: saved });
+  await expect(bodyBox(page).locator('a')).toHaveAttribute('href', 'https://example.com/find?a=1&b=2');
+  await expect(stored(page, 'body')).toHaveText(saved);
+  await expect(page.getByTestId('body-writes')).toHaveText('0');
+});
+
+test('links: a field chip on its own can be linked, and the link reopens as stored', async ({ page }) => {
+  await open(page);
+  await bodyBox(page).click();
+  await page.keyboard.type('Owner: ');
+  await addField(page, 'body', 'own');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Web address (https://...)' }).fill('example.com/o');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(stored(page, 'body')).toHaveText('Owner: <a href="https://example.com/o">{{owner}}</a>');
+  const saved = (await stored(page, 'body').textContent()) ?? '';
+  await open(page, { body: saved });
+  await expect(bodyBox(page).locator('a')).toHaveAttribute('href', 'https://example.com/o');
+  await expect(stored(page, 'body')).toHaveText(saved);
+  await expect(page.getByTestId('body-writes')).toHaveText('0');
+});
