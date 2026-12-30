@@ -62,6 +62,8 @@ function setup(rows: Row[]) {
           const [f, cond] = Object.entries(c)[0]!;
           return String((r as unknown as Record<string, unknown>)[f]).toLowerCase().includes(cond.contains.toLowerCase());
         })) return false;
+      } else if (k === 'kind') {
+        if (((r as unknown as Record<string, unknown>).kind ?? 'person') !== v) return false;
       } else if ((r as unknown as Record<string, unknown>)[k] !== v) return false;
     }
     return true;

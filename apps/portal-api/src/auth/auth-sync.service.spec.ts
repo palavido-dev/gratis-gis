@@ -1020,3 +1020,24 @@ describe('AuthSyncService.upsertFromClaims unknown role', () => {
     }
   });
 });
+
+describe('AuthSyncService: a service account has no sign-in', () => {
+  const service = () =>
+    makeUserRow({ username: 'svc.nightly.3f2b8a', subject: null, kind: 'service', orgRole: 'viewer', email: 'service-3f2b8a1e9c4d@local.gratisgis' });
+
+  it('refuses a password login that carries the name of a service account, and writes nothing', async () => {
+    const prisma = makePrisma({ user: service() });
+    await expect(svc(prisma).upsertFromClaims(makeClaims({ preferred_username: 'svc.nightly.3f2b8a', sub: 'sub-new', org_role: 'admin' }))).rejects.toThrow();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a provider login with the name and a verified address of a service account', async () => {
+    const prisma = makePrisma({ user: service() });
+    await expect(
+      svc(prisma).upsertFromClaims(
+        makeClaims({ preferred_username: 'svc.nightly.3f2b8a', sub: 'sub-new', idp_alias: 'corp', email: 'service-3f2b8a1e9c4d@local.gratisgis', email_verified: true }),
+      ),
+    ).rejects.toThrow();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+});

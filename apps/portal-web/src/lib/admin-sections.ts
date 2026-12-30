@@ -28,6 +28,7 @@ export const ADMIN_GROUPS: readonly AdminGroupId[] = ['people', 'portal', 'data'
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'users', href: '/admin/users', group: 'people', keywords: 'invite role password disable account member people' },
+  { id: 'serviceAccounts', href: '/admin/service-accounts', group: 'people', keywords: 'service account script integration key api automation bot robot' },
   { id: 'sharing', href: '/admin/permissions', group: 'people', keywords: 'permissions access share public organization orphaned' },
   { id: 'audit', href: '/admin/audit', group: 'people', keywords: 'history log events changes who' },
   { id: 'signIn', href: '/admin/security', group: 'people', operatorOnly: true, keywords: 'security sso identity provider authenticator mfa 2fa login microsoft entra emergency admin' },

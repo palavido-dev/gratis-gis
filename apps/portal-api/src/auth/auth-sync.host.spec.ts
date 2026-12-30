@@ -31,6 +31,7 @@ type Row = {
   disabledAt: Date | null;
   autoDisableAt: Date | null;
   lastSeenAt: Date | null;
+  kind?: 'person' | 'service';
 };
 
 function row(over: Partial<Row>): Row {
@@ -56,13 +57,14 @@ function build(rows: Row[]) {
     organization: { findFirst: jest.fn(async (a: { where: { id: string } }) => orgs.find((o) => o.id === a.where.id) ?? null) },
     user: {
       findFirst: jest.fn(
-        async (a: { where: { orgId: string; subject?: string | null; id?: string; username?: string } }) =>
+        async (a: { where: { orgId: string; subject?: string | null; id?: string; username?: string; kind?: string } }) =>
           rows.find(
             (r) =>
               r.orgId === a.where.orgId &&
               (a.where.subject === undefined || r.subject === a.where.subject) &&
               (a.where.id === undefined || r.id === a.where.id) &&
-              (a.where.username === undefined || r.username === a.where.username),
+              (a.where.username === undefined || r.username === a.where.username) &&
+              (a.where.kind === undefined || (r.kind ?? 'person') === a.where.kind),
           ) ?? null,
       ),
       updateMany: jest.fn(async (a: { where: { id: string; subject: null }; data: Partial<Row> }) => {
@@ -279,5 +281,37 @@ describe('principal by address', () => {
   it('without an address the claims decide, as before', async () => {
     const { svc } = build([]);
     await expect(svc.upsertFromClaims(claims({ org: undefined as unknown as string }))).rejects.toThrow(/org/);
+  });
+});
+
+describe('a service account is never handed to a login', () => {
+  const SAVED = process.env.GRATIS_TENANCY;
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+  });
+  afterEach(() => {
+    if (SAVED === undefined) delete process.env.GRATIS_TENANCY;
+    else process.env.GRATIS_TENANCY = SAVED;
+    resetTenancyModeForTests();
+  });
+  const service = () =>
+    row({ id: UUID, kind: 'service', subject: null, username: 'svc.nightly.3f2b8a', email: 'service-3f2b8a1e9c4d@local.gratisgis', fullName: 'Nightly refresh' });
+
+  it('does not take the row by id', async () => {
+    const { svc, rows } = build([service()]);
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims({ sub: UUID, preferred_username: 'someone@else.org', email: 'someone@else.org' })))).rejects.toBeInstanceOf(NotAMemberHereException);
+    expect(rows[0]!.subject).toBeNull();
+  });
+
+  it('does not take the row by its name and a verified address', async () => {
+    const { svc, rows } = build([service()]);
+    await expect(
+      runWithHost(HOST_A, () =>
+        svc.upsertFromClaims(claims({ sub: 'sub-x', preferred_username: 'svc.nightly.3f2b8a', email: 'service-3f2b8a1e9c4d@local.gratisgis', email_verified: true })),
+      ),
+    ).rejects.toBeInstanceOf(NotAMemberHereException);
+    expect(rows[0]!.subject).toBeNull();
+    expect(rows[0]!.orgRole).toBe('viewer');
   });
 });

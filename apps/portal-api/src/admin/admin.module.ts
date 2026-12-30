@@ -5,6 +5,8 @@ import { Module } from '@nestjs/common';
 import { AdminAppTemplatesController } from './admin-app-templates.controller.js';
 import { AdminThemesController } from './admin-themes.controller.js';
 import { AdminUsersController } from './admin-users.controller.js';
+import { ServiceAccountsController } from './service-accounts.controller.js';
+import { ServiceAccountsService } from './service-accounts.service.js';
 import { AdminBasemapProbeController } from './admin-basemap-probe.controller.js';
 import { AdminBrandingController } from './admin-branding.controller.js';
 import { AdminCapabilitiesController } from './admin-capabilities.controller.js';
@@ -79,6 +81,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     AdminAppTemplatesController,
     AdminThemesController,
     AdminUsersController,
+    ServiceAccountsController,
     AdminBasemapProbeController,
     AdminBrandingController,
     AdminCapabilitiesController,
@@ -102,6 +105,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     KeycloakAdminService,
     KeycloakSyncService,
     ImportedInviteService,
+    ServiceAccountsService,
     AdminGuard,
     OperatorOrgGuard,
     HousekeepingService,
