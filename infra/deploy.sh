@@ -217,7 +217,7 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
   # A pull that runs out of disk half way is the worst time to find out.
   if declare -F gg_check_pull_room >/dev/null; then
     echo "=== Checking free disk for the new images ==="
-    gg_check_pull_room "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || gg_abort_before_pull
+    gg_check_pull_room "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" "$GG_DEPLOY_COMMIT" || gg_abort_before_pull
   fi
 fi
 

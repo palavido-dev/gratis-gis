@@ -263,14 +263,14 @@ gg_target_pull_need_kb() {
   (
     # shellcheck disable=SC1090
     . "$lib"
-    declare -F gg_pull_need_kb >/dev/null || exit 1
+    declare -F gg_pull_total_kb >/dev/null || exit 1
     registry="${GG_IMAGE_REGISTRY:-ghcr.io/palavido-dev/gratis-gis}"
     tag="$(gg_image_tag "$ref" "$commit")"
     web="$(gg_web_image infra/.env.prod)" || exit 1
     profiles="$(gg_env_value infra/.env.prod COMPOSE_PROFILES)"
     [[ ",${profiles}," == *",scripts,"* ]] && scripts=1
     [[ ",${profiles}," == *",routing,"* ]] && routing=1
-    gg_pull_need_kb "$registry" "$tag" "$web" "$scripts" "$routing"
+    gg_pull_total_kb "$registry" "$tag" "$web" "$scripts" "$routing" "$commit"
   )
 }
 
@@ -1009,18 +1009,23 @@ EOF
   [[ -d "$docker_root" ]] || docker_root="$GG_SNAPSHOT_ROOT"
   build_kb="${GG_MIN_BUILD_KB:-$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))}"  # _KB is for tests
   # A normal install pulls the images instead of building them, so work
-  # out what the pull really needs: the unpacked size of the new images,
-  # read from the registry, plus 1 GB. The fixed figure is for building
-  # on this server (GG_BUILD_ON_BOX=1), for a figure you set yourself,
-  # and for when the sizes cannot be read.
+  # out what the pull really needs: the unpacked size of the new images
+  # (read from the registry), other images that change, the database
+  # image if it is rebuilt here, and a margin. The result is never under
+  # the fixed figure below, which is also the figure when the sizes
+  # cannot be read, and for building on this server (GG_BUILD_ON_BOX=1).
   if [[ -z "${GG_MIN_BUILD_KB:-}" && -z "${GG_MIN_BUILD_GB:-}" && "${GG_BUILD_ON_BOX:-0}" != "1" ]]; then
     local pull_kb=""
     pull_kb="$(gg_target_pull_need_kb "$to_ref" "$TARGET_COMMIT" 2>/dev/null)" || pull_kb=""
     if [[ "$pull_kb" =~ ^[0-9]+$ && "$pull_kb" -gt 0 ]]; then
-      build_kb=$(( pull_kb + 1024 * 1024 ))
-      say "  The new images need about $((build_kb / 1024)) MB of disk once unpacked (sizes read from the registry)."
+      say "  The new version needs about $((pull_kb / 1024)) MB of disk (images unpacked, sizes read from the registry, plus a margin)."
+      if (( pull_kb > build_kb )); then
+        build_kb="$pull_kb"
+      else
+        say "  The standard $((build_kb / 1024 / 1024)) GB is the minimum, so that is what is wanted."
+      fi
     else
-      say "  Could not read the image sizes from the registry, so the standard $((build_kb / 1024 / 1024)) GB is wanted."
+      say "  WARNING: could not read the image sizes from the registry, so the standard $((build_kb / 1024 / 1024)) GB is wanted."
     fi
   fi
   if ! gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
