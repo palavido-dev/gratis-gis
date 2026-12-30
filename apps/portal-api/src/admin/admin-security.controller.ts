@@ -1019,15 +1019,16 @@ export class AdminSecurityController {
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
-    // Held for the whole look, check and write, so a Trust it or the daily pass cannot land in between.
-    return this.lockSaml(user.orgId, target, async () => {
-    const method = await this.keycloak.readSamlMethod(target);
-    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    // The slow network read happens before the lock is taken, as when a method is added.
     const metadataXml =
       dto.metadataUrl !== undefined && dto.metadataUrl !== ''
         ? await fetchSamlMetadata(dto.metadataUrl)
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    // Held for the whole look, check and write, so a Trust it or the daily pass cannot land in between.
+    const result = await this.lockSaml(user.orgId, target, async () => {
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
     const found = await this.keycloak.inspectSamlMetadata(metadataXml);
     // The ID this method was held to: the one kept when it was added or confirmed, else what Keycloak holds now.
     const current = pin?.entityId ?? method.config.idpEntityId ?? '';
@@ -1104,19 +1105,45 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    let signedOut: { total: number; failed: number } | null = null;
-    if (dto.signOutEveryone === true) {
-      signedOut = await this.signOutMethod(user.orgId, target);
-    }
-    void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
+    // Signing everyone out can take long with many people, so it runs after the lock is released (below).
+    void record('succeeded', { phase: 'finished' });
     return {
       ok: true as const,
       entityIdChanged: changed,
       warnings: found.warnings,
       certificates: found.certificates,
-      ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
+      detail,
     };
     });
+    if (result.ok !== true) return result;
+    const { detail, ...reply } = result;
+    if (dto.signOutEveryone !== true) return reply;
+    // The replace has happened. A failure here must not look like the replace failed, so it is reported beside it.
+    let signedOut: { total: number; failed: number } | null = null;
+    try {
+      signedOut = await this.signOutMethod(user.orgId, target);
+    } catch (e) {
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: target,
+        outcome: 'failed',
+        detail: { ...detail, phase: 'sign-out', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' },
+      });
+      return { ...reply, signOutFailed: -1 };
+    }
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
+    });
+    return signedOut ? { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed } : reply;
   }
 
   /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
