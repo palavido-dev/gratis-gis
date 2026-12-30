@@ -27,6 +27,7 @@ Existing Microsoft and Google sign-in methods get the official button when the u
 - Changed: the hono and tar packages are updated to patched versions. (#2413)
 - Added: Admin > Sign-in warns before a Microsoft client secret ends. Enter the secret's end date (the portal cannot read it from Microsoft) when adding the method, replacing the secret, or later on the method's page. From 30 days before, the method shows a badge in the list, red once it has ended, and its page shows the date and the days left. Every admin is emailed 30 days before, 7 days before, and once when it has ended, once per end date. Replacing a secret without a new date removes the old date. A method with no date behaves as before. A new table and migration add this. (#2420)
 - Fixed: a sign-in through an identity provider no longer attaches itself to an administrator account that has never signed in. Such an account is only used by signing in to it. (#2428)
+- Added: for a Microsoft Entra sign-in method, the roles step can look up the directory's security groups by name ("Look up groups from Microsoft") with a search box and paging, instead of pasting group IDs. Pasting still works. It needs the Microsoft Graph application permission Group.ReadBasic.All with admin consent and the method's client secret saved under "Keep checking with the provider". The lookup runs on the server; the browser never receives the secret or a token. When the permission or the secret is missing, the page says so. (#2422)
 
 ## [2.7.2] - 2026-12-29
 
