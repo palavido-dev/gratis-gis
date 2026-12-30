@@ -5521,7 +5521,7 @@ export const fr: Partial<CatalogShape> = {
     samlLimitsIntro: "Les personnes qui se connectent par cette méthode doivent se reconnecter chez leur fournisseur après le nombre d'heures ci-dessous. Leurs propres clés, jetons Esri et approbations de l'assistant continuent de fonctionner pendant le nombre de jours ci-dessous après leur dernière connexion, et jamais moins que les heures de connexion.",
     samlLimitHours: "Se reconnecter après (heures, {min} à {max})",
     samlKeyDays: "Les clés fonctionnent pendant (jours, {min} à {max})",
-    samlKeyDaysHelp: "Les valeurs habituelles sont {hours} heures et {days} jours. Les comptes de service ne sont soumis à aucune des deux.",
+    samlKeyDaysHelp: "Les valeurs habituelles sont {hours} heures et {days} jours. Les comptes de service ne sont soumis à aucune des deux. Un changement s'applique tout de suite aux clés existantes. Une durée plus longue refait fonctionner les clés arrêtées faute de connexion, si elles s'y trouvent encore.",
     samlLimitsSave: "Enregistrer",
     samlLimitsSaving: "Enregistrement...",
     samlLimitsSaved: "Enregistré.",

@@ -5896,7 +5896,7 @@ export const en = {
     samlLimitsIntro: "People who sign in through this method must sign in again at their provider after the hours below. Their own keys, Esri tokens and assistant approvals keep working for the days below after their last sign-in, and never for less than the sign-in hours.",
     samlLimitHours: "Sign in again after (hours, {min} to {max})",
     samlKeyDays: "Keys keep working for (days, {min} to {max})",
-    samlKeyDaysHelp: "Usual settings are {hours} hours and {days} days. Service accounts are not held to either.",
+    samlKeyDaysHelp: "Usual settings are {hours} hours and {days} days. Service accounts are not held to either. A change applies to existing keys at once. A longer window brings keys that stopped for lack of a sign-in back to work, if they are still within it.",
     samlLimitsSave: "Save",
     samlLimitsSaving: "Saving...",
     samlLimitsSaved: "Saved.",

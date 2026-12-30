@@ -5506,7 +5506,7 @@ export const es: Partial<CatalogShape> = {
     samlLimitsIntro: "Las personas que inician sesión con este método deben volver a hacerlo en su proveedor pasadas las horas indicadas. Sus propias claves, tokens de Esri y aprobaciones del asistente siguen funcionando durante los días indicados tras su último inicio de sesión, y nunca menos que las horas de sesión.",
     samlLimitHours: "Volver a iniciar sesión después de (horas, {min} a {max})",
     samlKeyDays: "Las claves funcionan durante (días, {min} a {max})",
-    samlKeyDaysHelp: "Lo habitual son {hours} horas y {days} días. Las cuentas de servicio no están sujetas a ninguno de los dos.",
+    samlKeyDaysHelp: "Lo habitual son {hours} horas y {days} días. Las cuentas de servicio no están sujetas a ninguno de los dos. Un cambio se aplica de inmediato a las claves existentes. Una ventana más larga hace que vuelvan a funcionar las claves que se habían detenido por falta de inicio de sesión, si siguen dentro de ella.",
     samlLimitsSave: "Guardar",
     samlLimitsSaving: "Guardando...",
     samlLimitsSaved: "Guardado.",

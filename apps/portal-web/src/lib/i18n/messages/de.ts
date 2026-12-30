@@ -5532,7 +5532,7 @@ export const de: Partial<CatalogShape> = {
     samlLimitsIntro: "Personen, die sich über diese Methode anmelden, müssen sich nach den unten genannten Stunden erneut bei ihrem Anbieter anmelden. Ihre eigenen Schlüssel, Esri-Token und Assistenten-Freigaben funktionieren nach der letzten Anmeldung für die unten genannten Tage weiter, nie kürzer als die Anmeldestunden.",
     samlLimitHours: "Erneut anmelden nach (Stunden, {min} bis {max})",
     samlKeyDays: "Schlüssel funktionieren für (Tage, {min} bis {max})",
-    samlKeyDaysHelp: "Üblich sind {hours} Stunden und {days} Tage. Dienstkonten unterliegen keiner der beiden Grenzen.",
+    samlKeyDaysHelp: "Üblich sind {hours} Stunden und {days} Tage. Dienstkonten unterliegen keiner der beiden Grenzen. Eine Änderung gilt sofort auch für bestehende Schlüssel. Ein längerer Zeitraum lässt Schlüssel, die mangels Anmeldung ausgefallen waren, wieder funktionieren, sofern sie noch darin liegen.",
     samlLimitsSave: "Speichern",
     samlLimitsSaving: "Wird gespeichert...",
     samlLimitsSaved: "Gespeichert.",

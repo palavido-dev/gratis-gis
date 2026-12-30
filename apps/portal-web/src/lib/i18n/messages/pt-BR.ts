@@ -5509,7 +5509,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlLimitsIntro: "Quem entra por este método precisa entrar de novo no provedor depois das horas abaixo. As chaves próprias, tokens da Esri e aprovações do assistente continuam funcionando pelos dias abaixo após o último login, e nunca por menos que as horas de login.",
     samlLimitHours: "Entrar de novo após (horas, {min} a {max})",
     samlKeyDays: "As chaves funcionam por (dias, {min} a {max})",
-    samlKeyDaysHelp: "O comum são {hours} horas e {days} dias. Contas de serviço não ficam sujeitas a nenhum dos dois.",
+    samlKeyDaysHelp: "O comum são {hours} horas e {days} dias. Contas de serviço não ficam sujeitas a nenhum dos dois. Uma mudança vale de imediato para as chaves existentes. Uma janela maior faz voltar a funcionar as chaves que pararam por falta de login, se ainda estiverem dentro dela.",
     samlLimitsSave: "Salvar",
     samlLimitsSaving: "Salvando...",
     samlLimitsSaved: "Salvo.",
