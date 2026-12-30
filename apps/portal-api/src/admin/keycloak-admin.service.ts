@@ -1716,10 +1716,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * signed in through the method and never opened the portal.
    */
   async linkedUserIds(alias: string, onPage?: () => Promise<void>): Promise<string[]> {
-    const token = await this.getAccessToken();
     const ids: string[] = [];
     const PAGE = 100;
     for (let first = 0; first < 100_000; first += PAGE) {
+      // The token is asked for on every page (from its cache while it lives), so a long read outlives one token.
+      const token = await this.getAccessToken();
       const res = await keycloakFetch(
         this.adminUrl(`/users?idpAlias=${encodeURIComponent(alias)}&first=${first}&max=${PAGE}&briefRepresentation=true`),
         { headers: { authorization: `Bearer ${token}` } },
