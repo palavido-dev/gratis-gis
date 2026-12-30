@@ -9,8 +9,10 @@
  * finished its requests and before the bbox drain, which was the order
  * until PrismaService moved its disconnect to the shutdown hook.
  *
- * Runs in its own throwaway schema with a minimal copy of the item
- * columns the refresh touches. Skipped unless TEST_DATABASE_URL is set.
+ * Runs in its own throwaway database with a minimal copy of the item
+ * columns the refresh touches. (A schema would not do: Prisma's model
+ * queries name the schema themselves, so they would not see it.)
+ * Skipped unless TEST_DATABASE_URL is set.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -59,22 +61,27 @@ class SlowWriteController {
 }
 
 d('shutdown order against Postgres', () => {
-  const schema = `gg_shutdown_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const dbName = `gg_shutdown_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  let server: PgClient;
   let admin: PgClient;
   const savedUrl = process.env.DATABASE_URL;
 
   beforeAll(async () => {
-    admin = new PgClient({ connectionString: TEST_URL });
+    server = new PgClient({ connectionString: TEST_URL });
+    await server.connect();
+    await server.query(`CREATE DATABASE ${dbName}`);
+    const url = new URL(TEST_URL!);
+    url.pathname = `/${dbName}`;
+    admin = new PgClient({ connectionString: url.toString() });
     await admin.connect();
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    await admin.query(`CREATE TYPE ${schema}."ItemType" AS ENUM ('map', 'data-layer', 'web-app', 'editor')`);
-    await admin.query(`CREATE TYPE ${schema}."ItemAccess" AS ENUM ('private', 'org', 'public')`);
+    await admin.query(`CREATE TYPE "ItemType" AS ENUM ('map', 'data-layer', 'web-app', 'editor')`);
+    await admin.query(`CREATE TYPE "ItemAccess" AS ENUM ('private', 'org', 'public')`);
     await admin.query(`
-      CREATE TABLE ${schema}.item (
+      CREATE TABLE item (
         id uuid PRIMARY KEY,
         org_id uuid NOT NULL,
-        type ${schema}."ItemType" NOT NULL,
-        access ${schema}."ItemAccess" NOT NULL DEFAULT 'private',
+        type "ItemType" NOT NULL,
+        access "ItemAccess" NOT NULL DEFAULT 'private',
         data_json jsonb NOT NULL DEFAULT '{}',
         bbox double precision[] NOT NULL DEFAULT '{}',
         deleted_at timestamptz,
@@ -82,20 +89,19 @@ d('shutdown order against Postgres', () => {
       )
     `);
     await admin.query(
-      `INSERT INTO ${schema}.item (id, org_id, type, bbox, updated_at)
+      `INSERT INTO item (id, org_id, type, bbox, updated_at)
        VALUES ($1, $2, 'data-layer', '{0,0,10,10}', '2026-07-01 12:00:00')`,
       [ITEM, randomUUID()],
     );
-    const url = new URL(TEST_URL!);
-    url.searchParams.set('options', `-c search_path=${schema}`);
     process.env.DATABASE_URL = url.toString();
   });
 
   afterAll(async () => {
     if (savedUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedUrl;
-    await admin?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
     await admin?.end();
+    await server?.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+    await server?.end();
   });
 
   it('finishes a running request and saves the queued bbox before the database closes', async () => {
@@ -110,7 +116,7 @@ d('shutdown order against Postgres', () => {
         },
       ],
     }).compile();
-    const app = moduleRef.createNestApplication({ logger: ['error'] });
+    const app = moduleRef.createNestApplication({ logger: ['warn', 'error'] });
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as { port: number };
 
@@ -129,7 +135,7 @@ d('shutdown order against Postgres', () => {
     // Docker's 10 second stop limit.
     expect(closeMs).toBeLessThan(8000);
 
-    const saved = await admin.query(`SELECT bbox FROM ${schema}.item WHERE id = $1`, [ITEM]);
+    const saved = await admin.query(`SELECT bbox FROM item WHERE id = $1`, [ITEM]);
     expect(saved.rows[0].bbox).toEqual([0, 0, 30, 10]);
   });
 });
