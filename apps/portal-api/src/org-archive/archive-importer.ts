@@ -53,6 +53,7 @@ import {
 import { readLayerParquet } from './layer-parquet.js';
 import { keyKind, rewriteJson, rewriteString, withLayerFormKeysRewritten, type Rewriter } from './object-refs.js';
 import { ZipReader } from './zip-reader.js';
+import { serviceEmail } from '../auth/service-account.js';
 
 /**
  * Imports an organization archive (RB-20, #863).
@@ -1160,7 +1161,8 @@ export class ArchiveImportService {
                 id,
                 orgId,
                 username,
-                email: u.email,
+                // A service account never keeps an address from the archive (outside input): it gets one that cannot receive mail.
+                email: u.kind === 'service' ? serviceEmail(id) : u.email,
                 fullName: u.fullName,
                 // An archive is outside input: a service account never comes in as an admin.
                 orgRole: u.kind === 'service' && u.orgRole !== 'contributor' ? 'viewer' : u.orgRole,
@@ -1179,6 +1181,11 @@ export class ArchiveImportService {
               })),
             });
             created.userIds.push(...chunk.map((c) => c.id));
+          }
+          // A service account keeps its contact when that person came in too (set after all rows exist).
+          for (const { user: u, id } of maps.newUsers) {
+            const contact = u.kind === 'service' && u.serviceContactId !== null ? maps.userTarget.get(u.serviceContactId) : undefined;
+            if (contact !== undefined && contact !== id) await tx.user.update({ where: { id }, data: { serviceContactId: contact } });
           }
           counts.users = maps.newUsers.length;
           const overrides = maps.newUsers.flatMap(({ user: u, id }) =>

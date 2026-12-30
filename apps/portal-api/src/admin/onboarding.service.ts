@@ -76,7 +76,7 @@ export class OnboardingService {
     const [stored, smtp, memberCount, admins, firstMapItem] = await Promise.all([
       this.readStored(orgId),
       this.settings.getSmtpConfig(),
-      this.prisma.user.count({ where: { orgId, deletedAt: null } }),
+      this.prisma.user.count({ where: { orgId, deletedAt: null, kind: 'person' } }),
       this.enabledAdminCount(orgId),
       this.prisma.item.findFirst({
         where: {

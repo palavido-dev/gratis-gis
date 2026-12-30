@@ -134,7 +134,19 @@ export class ServiceAccountsController {
   async remove(@CurrentUser() me: AuthUser, @Param('id') id: string, @Body() dto: DeleteDto) {
     const r = await this.accounts.remove(me.orgId, id, dto.newOwnerId);
     await this.note(me, 'service.delete', id, { ...(dto.newOwnerId ? { newOwnerId: dto.newOwnerId } : {}), movedItems: r.movedItems, movedGroups: r.movedGroups });
-    return r;
+    // One owner-change row per item, the same as a normal owner change writes.
+    for (const itemId of r.movedItemIds) {
+      await this.audit.record({
+        orgId: me.orgId,
+        actorUserId: me.id,
+        action: 'item.owner',
+        targetType: 'item',
+        targetId: itemId,
+        outcome: 'succeeded',
+        detail: { previousOwnerId: id, ownerId: dto.newOwnerId },
+      });
+    }
+    return { movedItems: r.movedItems, movedGroups: r.movedGroups };
   }
 
   @Post(':id/restore')
