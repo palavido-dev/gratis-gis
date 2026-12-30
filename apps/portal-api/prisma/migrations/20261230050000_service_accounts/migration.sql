@@ -11,7 +11,7 @@ ALTER TABLE "user" ADD CONSTRAINT "user_service_kind_check"
 ALTER TABLE "user" ADD CONSTRAINT "user_service_no_login_check"
   CHECK ("kind" <> 'service' OR ("subject" IS NULL AND "org_role" IN ('viewer', 'contributor') AND NOT "is_protected"));
 
-ALTER TABLE "user" ADD CONSTRAINT "user_service_contact_fkey"
+ALTER TABLE "user" ADD CONSTRAINT "user_service_contact_id_fkey"
   FOREIGN KEY ("service_contact_id") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 CREATE INDEX "user_service_contact_id_idx" ON "user"("service_contact_id");
 ALTER TABLE "api_key" ADD COLUMN "created_by_id" UUID;
