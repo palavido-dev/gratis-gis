@@ -13,7 +13,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [2.7.4] - 2026-12-30
 
-Patch release. Fixes the redirect address on Admin > Sign-in, which since 2.7.0 was shown without its host (for example "/broker/microsoft/endpoint"), so a new Microsoft or Google sign-in method could not be set up by copying it. Nothing else in 2.7.3 changes.
+Patch release. Fixes the redirect address on Admin > Sign-in, which since 2.7.0 was shown without its host (for example "/broker/microsoft/endpoint"), so a new Microsoft or Google sign-in method could not be set up by copying it. The rest of the release is small fixes to the same page.
 
 Upgrading: there are no database changes, so the upgrade is quick. Anyone who already typed the right address by hand, in the Microsoft or Google setup, has nothing to change.
 
