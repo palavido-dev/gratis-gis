@@ -11,22 +11,26 @@ struct BarcodeQuestionView: View {
     let raw: String?
     let enabled: Bool
     let onText: (String) -> Void
-    @State private var scanning = false
+    @Environment(\.formPresenter) private var presenter
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             TextQuestionViewField(label: label, text: raw ?? stored, enabled: enabled, onText: onText)
             if enabled && AVCaptureDevice.default(for: .video) != nil {
-                Button { scanning = true } label: { Label(String(localized: "form_scan"), systemImage: "barcode.viewfinder") }
+                Button { openScanner() } label: { Label(String(localized: "form_scan"), systemImage: "barcode.viewfinder") }
                     .buttonStyle(.bordered)
             }
         }
-        .resignKeyboard(whenTrue: scanning)
-        .fullScreenCover(isPresented: $scanning) {
-            ScannerScreen(formats: BarcodeFormats.types(for: question.formats), names: question.formats) { text in
-                scanning = false
+    }
+
+    /// The scanner is the form's to show (see `FormPresenter`).
+    private func openScanner() {
+        let formats = BarcodeFormats.types(for: question.formats), names = question.formats, onText = onText
+        presenter?.present(fullScreen: true) { close in
+            AnyView(ScannerScreen(formats: formats, names: names) { text in
+                close()
                 if let text { onText(text) }
-            }
+            })
         }
     }
 }

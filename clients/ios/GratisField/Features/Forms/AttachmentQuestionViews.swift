@@ -31,12 +31,9 @@ struct AttachmentQuestionView: View {
     @State private var showPicker = false
     /// The recording in progress: what the form looked like when it started, kept as a plain value that the recorder's
     /// completion closes over (this view's own state is gone once the form has been left).
-    @State private var run: RecorderRun?
-    @State private var showPad = false
+    @Environment(\.formPresenter) private var presenter
     @State private var confirmClear = false
     /// A video recording is open, and a stored clip is being played.
-    @State private var filming: RecorderRun?
-    @State private var playing: URL?
     @State private var confirmRetake = false
     /// The clips the question holds now, kept up to date as clips are added (the recorder outlives the view's own copy of `ids`).
     @State private var latest: [String] = []
@@ -75,44 +72,6 @@ struct AttachmentQuestionView: View {
                 message = error.localizedDescription
             }
         }
-        .resignKeyboard(whenTrue: run != nil)
-        .sheet(item: $run) { started in
-            let entryKeys = started.entryKeys
-            let lineage = started.lineage
-            let support = photos
-            AudioRecorderSheet(maxSeconds: question.maxDurationSec) { data, name in
-                run = nil
-                // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
-                if let data, let name {
-                    let key = support.recordKey
-                    OpenRecords.shared.clipStarted(key)
-                    Task {
-                        await add(data, name, "audio/mp4", entryKeys: entryKeys, lineage: lineage)
-                        OpenRecords.shared.clipEnded(key)
-                    }
-                }
-            }
-        }
-        .resignKeyboard(whenTrue: filming != nil)
-        .sheet(item: $filming) { started in
-            let entryKeys = started.entryKeys
-            let lineage = started.lineage
-            let support = photos
-            VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, mime, original in
-                // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
-                let key = support.recordKey
-                OpenRecords.shared.clipStarted(key)
-                Task {
-                    await addClip(url, name, mime: mime, original: original, entryKeys: entryKeys, lineage: lineage)
-                    OpenRecords.shared.clipEnded(key)
-                }
-            }, sidecar: {
-                support.videoSidecar(questionKey: fileKey ?? question.id, path: path, entryKeys: entryKeys, lineage: lineage, maxBytes: question.maxBytes)
-            }, close: { filming = nil })
-        }
-        .sheet(item: Binding(get: { playing.map { PlayedClip(url: $0) } }, set: { if $0 == nil { playing = nil } })) { clip in
-            VideoPlayerSheet(source: clip.url)
-        }
         .alert(Text("video_retake_title"), isPresented: $confirmRetake) {
             Button(String(localized: "video_retake")) { startFilming() }
             Button(String(localized: "video_keep"), role: .cancel) {}
@@ -123,13 +82,6 @@ struct AttachmentQuestionView: View {
             }
             Button(String(localized: "video_keep"), role: .cancel) { confirmDelete = nil }
         } message: { Text("video_delete_body") }
-        .resignKeyboard(whenTrue: showPad)
-        .sheet(isPresented: $showPad) {
-            SignaturePadSheet { png in
-                showPad = false
-                if let png { Task { await replaceSignature(png) } }
-            }
-        }
         .confirmationDialog(String(localized: "form_signature_clear_title"), isPresented: $confirmClear, titleVisibility: .visible) {
             Button(String(localized: "form_clear"), role: .destructive) { Task { await clearAll() } }
             Button(String(localized: "camera_done"), role: .cancel) {}
@@ -140,7 +92,58 @@ struct AttachmentQuestionView: View {
     private var videoRoom: Int { max(question.maxCount ?? 1, 1) - storedCount }
 
     private func startFilming() {
-        filming = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path), lineage: entryLineage().isEmpty ? nil : entryLineage())
+        let started = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path), lineage: entryLineage().isEmpty ? nil : entryLineage())
+        let entryKeys = started.entryKeys
+        let lineage = started.lineage
+        let support = photos
+        presenter?.present(fullScreen: false) { close in
+            AnyView(VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, mime, original in
+                // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
+                let key = support.recordKey
+                OpenRecords.shared.clipStarted(key)
+                Task {
+                    await addClip(url, name, mime: mime, original: original, entryKeys: entryKeys, lineage: lineage)
+                    OpenRecords.shared.clipEnded(key)
+                }
+            }, sidecar: {
+                support.videoSidecar(questionKey: fileKey ?? question.id, path: path, entryKeys: entryKeys, lineage: lineage, maxBytes: question.maxBytes)
+            }, close: { close() }))
+        }
+    }
+
+    /// The audio recorder, shown by the form (see `FormPresenter`).
+    private func startRecording() {
+        let started = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path), lineage: entryLineage().isEmpty ? nil : entryLineage())
+        let entryKeys = started.entryKeys
+        let lineage = started.lineage
+        let support = photos
+        presenter?.present(fullScreen: false) { close in
+            AnyView(AudioRecorderSheet(maxSeconds: question.maxDurationSec) { data, name in
+                close()
+                // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
+                if let data, let name {
+                    let key = support.recordKey
+                    OpenRecords.shared.clipStarted(key)
+                    Task {
+                        await add(data, name, "audio/mp4", entryKeys: entryKeys, lineage: lineage)
+                        OpenRecords.shared.clipEnded(key)
+                    }
+                }
+            })
+        }
+    }
+
+    private func openSignaturePad() {
+        presenter?.present(fullScreen: false) { close in
+            AnyView(SignaturePadSheet { png in
+                close()
+                if let png { Task { await replaceSignature(png) } }
+            })
+        }
+    }
+
+    private func play(_ url: URL) {
+        presenter?.present(fullScreen: false) { _ in AnyView(VideoPlayerSheet(source: url)) }
     }
 
     private var countKey: String {
@@ -175,13 +178,12 @@ struct AttachmentQuestionView: View {
     @ViewBuilder private var controls: some View {
         switch question.kind {
         case .signature:
-            Button { if ids.isEmpty { showPad = true } else { confirmClear = true } } label: {
+            Button { if ids.isEmpty { openSignaturePad() } else { confirmClear = true } } label: {
                 Label(String(localized: ids.isEmpty ? "form_sign_save" : "form_clear"), systemImage: ids.isEmpty ? "signature" : "xmark")
             }
             .buttonStyle(.bordered)
         case .audio:
-            Button { run = RecorderRun(entryKeys: LateClips.entryKeys(entryIds(), path: path),
-                                                lineage: entryLineage().isEmpty ? nil : entryLineage()) } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }
+            Button { startRecording() } label: { Label(String(localized: "form_record_audio"), systemImage: "mic") }
                 .buttonStyle(.bordered).disabled(full)
             if full { Text("audio_limit_reached").font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("audio.full") }
         case .video:
@@ -221,7 +223,7 @@ struct AttachmentQuestionView: View {
             }
             Spacer()
             if question.kind == .video {
-                Button { playing = photos.store.url(id) } label: { Image(systemName: "play.circle") }
+                Button { play(photos.store.url(id)) } label: { Image(systemName: "play.circle") }
                     .accessibilityLabel(Text("video_play"))
                     .accessibilityIdentifier("video.play.\(id)")
             }

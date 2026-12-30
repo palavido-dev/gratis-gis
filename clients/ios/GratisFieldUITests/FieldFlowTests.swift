@@ -556,12 +556,35 @@ final class FieldFlowTests: FieldUITestCase {
         let top = picture.frame.minY
         // Drag the marker a little up and to the left, staying inside the part of the picture that is on screen.
         let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -40, dy: -20)))
+        // Held a moment first, as a finger is: the form's scroll view waits a short time before it hands a touch on, and a
+        // press that starts to move at once is a race the marker can lose (an iPad run, Dec 30, saw it lose).
+        start.press(forDuration: 0.4, thenDragTo: start.withOffset(CGVector(dx: -40, dy: -20)), withVelocity: 150, thenHoldForDuration: 0.1)
         let moved = NSPredicate(format: "label != %@", before)
         wait(for: [XCTNSPredicateExpectation(predicate: moved, object: marker)], timeout: 10)
         XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the marker was dragged")
         shot("hotspot-dragged")
+    }
+
+    /// The Draw button must never go dead: a tap opens the drawing screen, every time, with no second try. (A Dec 30 run
+    /// saw Draw take its tap and open nothing, and stay dead until the form was reopened.) Open and leave five times in a
+    /// row, tapping at once each time; a tap that opens nothing fails the test.
+    func testDrawAlwaysOpensTheDrawingScreenOnTheFirstTap() {
+        FixtureHooks.call("set", query: "sketch=1")
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let open = element("form.sketch.open.plan")
+        for _ in 0..<8 where !open.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(open, 10, "the form has no sketch question"))
+        let canvas = element("form.sketch.canvas.plan")
+        for round in 1...5 {
+            open.tap()
+            XCTAssertTrue(canvas.waitForExistence(timeout: 10), "round \(round): Draw took the tap and the drawing screen did not open")
+            element("form.sketch.back.plan").tap()
+            wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: canvas)], timeout: 10)
+            XCTAssertTrue(open.waitForExistence(timeout: 10), "round \(round): the form lost its Draw button")
+        }
     }
 
     /// Draw, Done, reopen for Edit, add a stroke: the first drawing is still there afterwards (Edit draws on top of it, it does

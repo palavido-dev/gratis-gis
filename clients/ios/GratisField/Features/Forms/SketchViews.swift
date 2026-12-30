@@ -86,7 +86,7 @@ struct SketchQuestionView: View {
 
     @State private var picture: UIImage?
     @State private var settled = false
-    @State private var drawing = false
+    @Environment(\.formPresenter) private var presenter
     @State private var askClear = false
 
     private var answer: String? {
@@ -127,7 +127,7 @@ struct SketchQuestionView: View {
             if enabled {
                 HStack(spacing: Spacing.s8) {
                     if !unreadable && (answer == nil || settled) {
-                        Button { drawing = true } label: { Text(answer == nil ? "form_sketch_draw" : "form_sketch_edit") }
+                        Button { openDrawing() } label: { Text(answer == nil ? "form_sketch_draw" : "form_sketch_edit") }
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("form.sketch.open.\(path)")
                     }
@@ -157,13 +157,19 @@ struct SketchQuestionView: View {
         } message: {
             Text("form_sketch_clear_body")
         }
-        .resignKeyboard(whenTrue: drawing)
-        .fullScreenCover(isPresented: $drawing) {
-            SketchDrawingView(question: question, path: path, aspect: aspect, answer: answer,
-                              otherChars: max(0, recordChars - (answer?.count ?? 0)),
-                              oneMax: SketchBudget.oneMaxFor(question.maxBytes),
-                              onSave: { url in onChange(.string(url)); drawing = false },
-                              onClose: { drawing = false })
+    }
+
+    /// The drawing screen is the form's to show (see `FormPresenter`), so asking again always presents again.
+    private func openDrawing() {
+        let aspect = SketchBudget.aspect(question.aspectRatio)
+        let question = question, path = path, answer = answer, otherChars = max(0, recordChars - (answer?.count ?? 0))
+        let onChange = onChange
+        presenter?.present(fullScreen: true) { close in
+            AnyView(SketchDrawingView(question: question, path: path, aspect: aspect, answer: answer,
+                                      otherChars: otherChars,
+                                      oneMax: SketchBudget.oneMaxFor(question.maxBytes),
+                                      onSave: { url in onChange(.string(url)); close() },
+                                      onClose: { close() }))
         }
     }
 }

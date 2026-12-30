@@ -23,8 +23,7 @@ struct PhotoQuestionView: View {
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var thumbs: [String: UIImage] = [:]
-    @State private var showCamera = false
-    @State private var showLibrary = false
+    @Environment(\.formPresenter) private var presenter
     @State private var message: String?
 
     var body: some View {
@@ -44,27 +43,35 @@ struct PhotoQuestionView: View {
             if enabled && remaining != 0 {
                 HStack(spacing: Spacing.s12) {
                     if AVCaptureDevice.default(for: .video) != nil {
-                        Button { showCamera = true } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
+                        Button { openCamera() } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
                             .buttonStyle(.bordered)
                     }
-                    Button { showLibrary = true } label: { Label(String(localized: "form_add_photo_gallery"), systemImage: "photo.on.rectangle") }
+                    Button { openLibrary() } label: { Label(String(localized: "form_add_photo_gallery"), systemImage: "photo.on.rectangle") }
                         .buttonStyle(.bordered)
                 }
             }
         }
         .task(id: ids) { await loadThumbs() }
-        .resignKeyboard(whenTrue: showCamera)
-        .fullScreenCover(isPresented: $showCamera) {
-            MultiShotCamera(initial: ids, maxCount: maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }, photos: photos, questionKey: questionKey,
-                            onChange: { newIds, newFacts in onChange(newIds, newFacts) },
-                            done: { showCamera = false })
+    }
+
+    /// The camera and the gallery are the form's to show (see `FormPresenter`).
+    private func openCamera() {
+        let initial = ids, cap = maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }
+        let photos = photos, key = questionKey, onChange = onChange
+        presenter?.present(fullScreen: true) { close in
+            AnyView(MultiShotCamera(initial: initial, maxCount: cap, photos: photos, questionKey: key,
+                                    onChange: { newIds, newFacts in onChange(newIds, newFacts) },
+                                    done: { close() }))
         }
-        .resignKeyboard(whenTrue: showLibrary)
-        .sheet(isPresented: $showLibrary) {
-            LibraryPicker(selectionLimit: Self.pickLimit(remaining: remaining)) { results in
-                showLibrary = false
+    }
+
+    private func openLibrary() {
+        let limit = Self.pickLimit(remaining: remaining)
+        presenter?.present(fullScreen: false) { close in
+            AnyView(LibraryPicker(selectionLimit: limit) { results in
+                close()
                 if !results.isEmpty { Task { await addPicked(results) } }
-            }
+            })
         }
     }
 
