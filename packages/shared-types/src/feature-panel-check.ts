@@ -143,20 +143,20 @@ export function factFormatOf(k: PanelKeyFact): PanelFactFormat {
   if (!FORMAT_KEYS.some(has)) return 'asStored';
   if (k.compact === true && !has('decimals') && !has('grouping') && !has('prefix') && !has('suffix')) return 'short';
   if (k.suffix === '%' && !has('prefix') && !has('grouping') && !has('compact')) return 'percent';
-  if (k.prefix === '$' && k.grouping === true && !has('suffix') && !has('compact')) return 'currency';
+  if (k.prefix !== undefined && k.prefix !== '' && k.grouping === true && k.decimals === 0 && !has('suffix') && !has('compact')) return 'currency';
   if (k.grouping === true && !has('decimals') && !has('prefix') && !has('suffix') && !has('compact')) return 'number';
   return 'custom';
 }
 
 /** The key fact with a preset applied; the field and caption stay, the detailed settings are replaced. */
-export function applyFactFormat(k: PanelKeyFact, format: Exclude<PanelFactFormat, 'custom'>): PanelKeyFact {
+export function applyFactFormat(k: PanelKeyFact, format: Exclude<PanelFactFormat, 'custom'>, currencySymbol = '$'): PanelKeyFact {
   const base: PanelKeyFact = { field: k.field };
   if (k.label !== undefined) base.label = k.label;
   switch (format) {
     case 'number':
       return { ...base, grouping: true };
     case 'currency':
-      return { ...base, prefix: '$', grouping: true, decimals: 0 };
+      return { ...base, prefix: currencySymbol, grouping: true, decimals: 0 };
     case 'percent':
       return { ...base, suffix: '%' };
     case 'short':
@@ -172,15 +172,32 @@ export function humanizeFieldName(name: string): string {
   return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase() : name;
 }
 
+const MEASURE = /(length|area|acre|depth|width|height|diameter|distance|volume|weight|size|elevation|slope|count|capacity|flow)/i;
 const MONEY = /(value|assessed|price|cost|amount|total|tax|fee|rent|salary|revenue|budget|payment|fine)/i;
-const PERCENT = /(pct|percent|ratio|share)/i;
+const PERCENT = /(^|_)(pct|percent|percentage)($|_)/i;
 const AS_STORED = /(^|_)(year|yr|id|code|zip|number|num|no|date|phone)($|_)|(year|yr)$/i;
 
-/** The preset that suits a number field, judged by its name: money, a percent, a year or code, or a plain count. */
-export function suggestFactFormat(name: string): Exclude<PanelFactFormat, 'custom'> {
+export interface SuggestFormatOptions {
+  /** The organization's currency symbol, when the portal knows it. Without one, money stays a plain number. */
+  currencySymbol?: string | undefined;
+  /** One real value of the field, to check a percent suggestion against. */
+  sample?: unknown;
+}
+
+/**
+ * The preset that suits a number field, judged by its name: a year or code stays as stored, money gets a
+ * currency only when the symbol is known (never an assumed `$`), a percent only when the name says percent and
+ * the sample value reads as one (a 0 to 1 ratio would show as "0.25%"), and anything else a plain number with
+ * separators. A measure (total_length, area) is never money.
+ */
+export function suggestFactFormat(name: string, opts: SuggestFormatOptions = {}): Exclude<PanelFactFormat, 'custom'> {
   if (AS_STORED.test(name)) return 'asStored';
-  if (PERCENT.test(name)) return 'percent';
-  if (MONEY.test(name)) return 'currency';
+  if (PERCENT.test(name)) {
+    const v = typeof opts.sample === 'number' ? opts.sample : Number(opts.sample);
+    return opts.sample !== undefined && opts.sample !== null && Number.isFinite(v) && Math.abs(v) > 1 && Math.abs(v) <= 100 ? 'percent' : 'number';
+  }
+  if (MEASURE.test(name)) return 'number';
+  if (MONEY.test(name)) return opts.currencySymbol ? 'currency' : 'number';
   return 'number';
 }
 
@@ -224,6 +241,7 @@ const SUGGEST_TAB_SIZE = 8;
 export function suggestPanel(
   fields: readonly Pick<FeatureField, 'name' | 'type' | 'label' | 'domain'>[],
   tabNames: SuggestTabNames = DEFAULT_TAB_NAMES,
+  opts: { currencySymbol?: string | undefined; sample?: Record<string, unknown> | null | undefined } = {},
 ): PanelSuggestion {
   const usable = fields.filter((f) => !f.name.startsWith('_') && /^[A-Za-z0-9_.-]+$/.test(f.name));
   const strings = usable.filter((f) => f.type === 'string');
@@ -247,7 +265,13 @@ export function suggestPanel(
     .slice(0, PANEL_MAX_KEY_FACTS)
     .map(({ f }): PanelKeyFact => {
       let fact: PanelKeyFact = { field: f.name };
-      if (f.type === 'number') fact = applyFactFormat(fact, suggestFactFormat(f.name));
+      if (f.type === 'number') {
+        fact = applyFactFormat(
+          fact,
+          suggestFactFormat(f.name, { currencySymbol: opts.currencySymbol, sample: opts.sample?.[f.name] }),
+          opts.currencySymbol,
+        );
+      }
       // A field with no friendly label of its own gets a readable caption instead of its raw name.
       if (!f.label?.trim() || f.label.trim() === f.name) fact.label = humanizeFieldName(f.name);
       return fact;

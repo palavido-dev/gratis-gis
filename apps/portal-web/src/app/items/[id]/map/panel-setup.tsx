@@ -84,6 +84,8 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
     return out;
   }, [fields, metadata.fieldLabels]);
   const typeOf = (name: string) => fields.find((f) => f.name === name)?.type;
+  /** A chosen field the layer no longer has (a deleted or renamed-away field). Only judged once the schema is known. */
+  const isMissing = (name: string | undefined) => !!name && names.length > 0 && !names.includes(name);
 
   const setPanel = (p: Partial<PopupPanelConfig>) => onChange({ ...value, mode: 'panel', panel: { ...panel, ...p } });
 
@@ -99,7 +101,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
   /** A key fact for a field, with the format and caption a "Suggest" would give it. */
   const newFact = (name: string): PanelKeyFact => {
     let k: PanelKeyFact = { field: name };
-    if (typeOf(name) === 'number') k = applyFactFormat(k, suggestFactFormat(name));
+    if (typeOf(name) === 'number') k = applyFactFormat(k, suggestFactFormat(name, { sample: metadata.sampleProperties?.[name] }));
     if (!labels[name]) k.label = humanizeFieldName(name);
     return k;
   };
@@ -147,11 +149,11 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
 
   function suggest() {
     setBefore(value);
-    const s = suggestPanel(fields, {
-      overview: t('panelSetup.tabOverview'),
-      details: t('panelSetup.tabDetails'),
-      more: t('panelSetup.tabMore'),
-    });
+    const s = suggestPanel(
+      fields,
+      { overview: t('panelSetup.tabOverview'), details: t('panelSetup.tabDetails'), more: t('panelSetup.tabMore') },
+      { sample: metadata.sampleProperties },
+    );
     onChange({ ...value, mode: 'panel', titleTemplate: s.titleTemplate, panel: s.panel });
   }
 
@@ -243,6 +245,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                     <FieldSelect
                       ariaLabel={t('panelSetup.factField', { n: i + 1 })}
                       value={k.field}
+                      missing={isMissing(k.field)}
                       fields={names.includes(k.field) || !k.field ? names : [k.field, ...names]}
                       labels={labels}
                       onChange={(name) => setFact(i, newFact(name))}
@@ -367,7 +370,11 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                 </div>
                 <ul className="flex flex-wrap items-center gap-1">
                   {tab.fields.map((f) => (
-                    <li key={f} className="inline-flex items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-2xs text-ink-1" title={f}>
+                    <li
+                      key={f}
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs text-ink-1 ${isMissing(f) ? 'border-warn bg-warn/10 line-through decoration-warn' : 'border-accent/40 bg-accent/10'}`}
+                      title={isMissing(f) ? t('fieldChips.missingHint', { name: f }) : f}
+                    >
                       {labels[f] ?? f}
                       <button
                         type="button"
@@ -424,6 +431,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                   <FieldSelect
                     ariaLabel={t('panelSetup.sourceTextField')}
                     value={src.textField ?? ''}
+                    missing={isMissing(src.textField)}
                     fields={names}
                     labels={labels}
                     onChange={(name) => patchSource({ textField: name })}
@@ -433,6 +441,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                   <FieldSelect
                     ariaLabel={t('panelSetup.sourceDateField')}
                     value={src.dateField ?? ''}
+                    missing={isMissing(src.dateField)}
                     fields={dateNames}
                     labels={labels}
                     onChange={(name) => patchSource({ dateField: name })}
@@ -479,10 +488,16 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
 function PanelPreview({ model, photo, locale }: { model: PanelModel | null; photo: PanelHeaderPhoto; locale: string }) {
   const t = useT();
   const [tab, setTab] = useState(0);
+  const [allRows, setAllRows] = useState(false);
   if (!model) return <p className="text-2xs text-muted">{t('panelSetup.previewNone')}</p>;
   const at = Math.min(tab, model.tabs.length - 1);
   const cur = model.tabs[at];
   const src = model.source;
+  const rowText = (r: PanelModel['tabs'][number]['rows'][number]): string => {
+    if (r.kind === 'date') return fmtDate(r.value, r.value.split('-').length > 2 ? 'day' : 'month', locale);
+    if (r.kind === 'bool') return r.value === 'true' ? t('featurePanel.yes') : t('featurePanel.no');
+    return r.value;
+  };
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface-1 text-xs" data-testid="panel-preview">
       {photo !== 'none' ? (
@@ -522,14 +537,19 @@ function PanelPreview({ model, photo, locale }: { model: PanelModel | null; phot
         ) : null}
         {cur ? (
           <div className="mt-1">
-            {!model.showTabBar && cur.labelIsKey ? null : null}
-            {cur.rows.slice(0, 6).map((r) => (
+            {(allRows ? cur.rows : cur.rows.slice(0, 6)).map((r) => (
               <div key={r.key} className="grid grid-cols-[96px_1fr] gap-2 border-b border-border py-1 last:border-b-0">
                 <span className="truncate text-muted">{r.label}</span>
-                <span className="truncate">{r.value}</span>
+                <span className="truncate">{rowText(r)}</span>
               </div>
             ))}
-            {cur.rows.length > 6 ? <p className="py-1 text-2xs text-muted">+{cur.rows.length - 6}</p> : null}
+            {cur.rows.length > 6 ? (
+              <button type="button" onClick={() => setAllRows((a) => !a)} className="py-1 text-2xs font-medium text-accent hover:underline">
+                {allRows
+                  ? t('panelSetup.previewFewer')
+                  : t(cur.rows.length - 6 === 1 ? 'panelSetup.previewMoreOne' : 'panelSetup.previewMoreMany', { n: cur.rows.length - 6 })}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -58,12 +58,17 @@ describe('suggestPanel', () => {
 describe('suggested formats, captions and tabs', () => {
   const f = (name: string, type: 'string' | 'number' | 'date' | 'boolean' = 'string', label = name) => ({ name, type, label }) as never;
   it('formats money, percents and years sensibly and gives raw names a readable caption', () => {
-    const s = suggestPanel([f('name'), f('assessed_total', 'number'), f('year_built', 'number'), f('pct_cover', 'number', 'Cover %')]);
-    expect(s.panel.keyFacts).toEqual([
-      { field: 'assessed_total', prefix: '$', grouping: true, decimals: 0, label: 'Assessed total' },
+    const fields = [f('name'), f('assessed_total', 'number'), f('year_built', 'number'), f('pct_cover', 'number', 'Cover %')];
+    // No currency known: money is a plain number with separators, never an assumed symbol.
+    expect(suggestPanel(fields, undefined, { sample: { pct_cover: 42 } }).panel.keyFacts).toEqual([
+      { field: 'assessed_total', grouping: true, label: 'Assessed total' },
       { field: 'year_built', label: 'Year built' },
       { field: 'pct_cover', suffix: '%' },
     ]);
+    expect(suggestPanel(fields, undefined, { currencySymbol: '\u20ac' }).panel.keyFacts[0]).toEqual({ field: 'assessed_total', prefix: '\u20ac', grouping: true, decimals: 0, label: 'Assessed total' });
+    // A percent field stored as 0 to 1, or with no sample, is not shown as a percent.
+    expect(suggestPanel(fields, undefined, { sample: { pct_cover: 0.25 } }).panel.keyFacts[2]).toEqual({ field: 'pct_cover', grouping: true });
+    expect(suggestPanel(fields).panel.keyFacts[2]).toEqual({ field: 'pct_cover', grouping: true });
   });
   it('groups the rest into tabs only when there are many fields', () => {
     const few = suggestPanel([f('name'), ...Array.from({ length: 6 }, (_, i) => f(`a${i}`))]);
@@ -87,7 +92,11 @@ describe('suggested formats, captions and tabs', () => {
   it('judges a format by the field name and writes captions', () => {
     expect(suggestFactFormat('year_built')).toBe('asStored');
     expect(suggestFactFormat('parcel_id')).toBe('asStored');
-    expect(suggestFactFormat('sale_price')).toBe('currency');
+    expect(suggestFactFormat('sale_price')).toBe('number');
+    expect(suggestFactFormat('sale_price', { currencySymbol: '$' })).toBe('currency');
+    expect(suggestFactFormat('total_length', { currencySymbol: '$' })).toBe('number');
+    expect(suggestFactFormat('ratio', { sample: 50 })).toBe('number');
+    expect(suggestFactFormat('pct', { sample: 50 })).toBe('percent');
     expect(suggestFactFormat('diameter')).toBe('number');
     expect(humanizeFieldName('assessed_total')).toBe('Assessed total');
     expect(humanizeFieldName('yearBuilt')).toBe('Year built');

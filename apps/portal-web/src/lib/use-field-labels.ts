@@ -3,14 +3,43 @@
 
 import { useEffect, useState } from 'react';
 import type { MapLayerSource } from '@gratis-gis/shared-types';
-import { loadPanelLayerInfo } from '@/lib/feature-panel-data';
 
 const NONE: Record<string, string> = {};
 
+/** The friendly names a layer schema gives its fields, by field name. Fields with no label of their own are left out. */
+export function fieldLabelMap(fields: ReadonlyArray<{ name?: unknown; label?: unknown }> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fields ?? []) {
+    if (typeof f.name !== 'string' || typeof f.label !== 'string') continue;
+    const label = f.label.trim();
+    if (label && label !== f.name) out[f.name] = label;
+  }
+  return out;
+}
+
+const cache = new Map<string, Promise<Record<string, string>>>();
+
+function load(itemId: string, layerKey: string | undefined): Promise<Record<string, string>> {
+  const key = `${itemId}:${layerKey ?? ''}`;
+  let p = cache.get(key);
+  if (!p) {
+    p = fetch(`/api/portal/items/${encodeURIComponent(itemId)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((doc: { data?: { layers?: Array<{ id?: string; fields?: Array<{ name?: unknown; label?: unknown }> }> } } | null) => {
+        const layers = doc?.data?.layers ?? [];
+        const sub = layerKey ? layers.find((l) => l.id === layerKey) : layers[0];
+        return fieldLabelMap(sub?.fields);
+      })
+      .catch(() => NONE);
+    cache.set(key, p);
+  }
+  return p;
+}
+
 /**
- * The friendly names (labels) a data layer's schema gives its fields, by field name. Empty until the schema
- * has loaded, and for sources with no schema. Editors show these on field chips and in field lists, with
- * the raw name kept as small secondary text.
+ * The friendly names (labels) a data layer's schema gives its fields. Empty until the schema has loaded, and
+ * for sources with no schema. Editors show these on field chips and in field lists, with the raw name kept
+ * as small secondary text.
  */
 export function useFieldLabels(source: MapLayerSource | undefined): Record<string, string> {
   const [labels, setLabels] = useState<Record<string, string>>(NONE);
@@ -22,12 +51,7 @@ export function useFieldLabels(source: MapLayerSource | undefined): Record<strin
       setLabels(NONE);
       return;
     }
-    void loadPanelLayerInfo(itemId, layerKey).then((info) => {
-      if (!live) return;
-      const out: Record<string, string> = {};
-      for (const f of info.fields) if (f.label && f.label.trim() && f.label.trim() !== f.name) out[f.name] = f.label.trim();
-      setLabels(Object.keys(out).length ? out : NONE);
-    });
+    void load(itemId, layerKey).then((l) => live && setLabels(Object.keys(l).length ? l : NONE));
     return () => {
       live = false;
     };

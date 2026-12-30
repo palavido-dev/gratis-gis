@@ -24,9 +24,11 @@ interface Props {
   exclude?: readonly string[] | undefined;
   /** A compact dashed "add" button instead of a field display. */
   variant?: 'field' | 'add';
+  /** The chosen field is not in the layer any more: mark it the way a chip for a missing field is marked. */
+  missing?: boolean | undefined;
 }
 
-export function FieldSelect({ value, onChange, fields, labels, placeholder, ariaLabel, exclude, variant = 'field' }: Props) {
+export function FieldSelect({ value, onChange, fields, labels, placeholder, ariaLabel, exclude, variant = 'field', missing = false }: Props) {
   const t = useT();
   const uid = useId();
   const [open, setOpen] = useState(false);
@@ -36,22 +38,23 @@ export function FieldSelect({ value, onChange, fields, labels, placeholder, aria
   const cls =
     variant === 'add'
       ? 'h-7 rounded border border-dashed border-accent px-2 text-2xs font-medium text-accent hover:bg-accent/10'
-      : 'flex h-8 w-full min-w-0 items-baseline gap-2 rounded border border-border bg-surface-1 px-2 text-left text-xs text-ink-1 hover:bg-surface-2';
+      : `flex h-8 w-full min-w-0 items-baseline gap-2 rounded border px-2 text-left text-xs text-ink-1 hover:bg-surface-2 ${missing ? 'border-warn bg-warn/10' : 'border-border bg-surface-1'}`;
   return (
     <div className={`relative ${variant === 'add' ? 'inline-block' : 'min-w-0 flex-1'}`}>
       <button
         ref={btn}
         type="button"
-        aria-label={`${ariaLabel}: ${value ? (labels?.[value] ? `${labels[value]} (${value})` : value) : (placeholder ?? t('panelSetup.chooseField'))}`}
+        aria-label={`${ariaLabel}: ${value ? (labels?.[value] ? `${labels[value]} (${value})` : value) : (placeholder ?? t('panelSetup.chooseField'))}${missing ? `, ${t('fieldChips.missing')}` : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${uid}-list`}
         onClick={() => setOpen((o) => !o)}
         className={`${cls} items-center`}
       >
-        <span className={`truncate ${variant === 'field' && !value ? 'text-muted' : ''}`}>{variant === 'add' ? `+ ${shown}` : shown}</span>
+        <span className={`truncate ${variant === 'field' && !value ? 'text-muted' : ''} ${missing ? 'line-through decoration-warn' : ''}`}>{variant === 'add' ? `+ ${shown}` : shown}</span>
         {variant === 'field' && value && labels?.[value] ? <span className="shrink-0 text-2xs text-muted">{value}</span> : null}
       </button>
+      {missing && value ? <p className="mt-0.5 text-2xs text-warn">{t('fieldChips.missingHint', { name: value })}</p> : null}
       {open ? (
         <FieldPicker
           id={`${uid}-list`}
