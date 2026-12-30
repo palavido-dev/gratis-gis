@@ -8,7 +8,7 @@ const att = (id: string, mime: string, createdAt: string): FeatureAttachment => 
   mime,
   sizeBytes: 1,
   storageUrl: '',
-  createdAt,
+  createdAt: createdAt as FeatureAttachment['createdAt'],
   createdBy: 'u',
 });
 

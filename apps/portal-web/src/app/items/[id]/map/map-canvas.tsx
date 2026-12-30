@@ -4,6 +4,7 @@
 import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
+import { FeaturePanel, type FeaturePanelTarget } from './feature-panel';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   forwardRef,
@@ -26,6 +27,7 @@ import {
   timeBinsColorExpression,
 } from '@/lib/map-layer-expressions';
 import {
+  buildPanelModel,
   ZOOM_MAX,
   ZOOM_MIN,
   dashArrayFor,
@@ -460,6 +462,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   attributionPositionRef.current = attributionPosition;
   const hoveredRef = useRef<{ sourceId: string; featureId: string | number } | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  // The feature panel (popup layout `panel`): docked beside the map instead of a floating popup.
+  const [panelTarget, setPanelTarget] = useState<(FeaturePanelTarget & { lngLat: [number, number] }) | null>(null);
   // Hover popup (#74 follow-up). Separate from popupRef so a
   // hover preview doesn't fight with a pinned click popup. The
   // hover popup renders tile-side properties only (no per-cursor-
@@ -1868,6 +1872,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       if (suppressPopup || !hit) {
         popupRef.current?.remove();
         popupRef.current = null;
+        setPanelTarget(null);
         return;
       }
       // Honour server-computed permissions when present: viewers
@@ -1876,6 +1881,27 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       if (!layer || !layer.popup.enabled) return;
       if (layer.effective && layer.effective.query === false) return;
       popupRef.current?.remove();
+      // Popup layout `panel`: open the docked feature panel instead of a floating popup.
+      if (
+        layer.popup.mode === 'panel' &&
+        layer.source.kind === 'data-layer' &&
+        !layer.id.startsWith('editor-target:')
+      ) {
+        const panelFeatureId =
+          (hit.id as string | number | undefined) ??
+          (hit.properties as Record<string, unknown> | undefined)?._global_id;
+        if (typeof panelFeatureId === 'string' || typeof panelFeatureId === 'number') {
+          popupRef.current = null;
+          setPanelTarget({
+            layer,
+            featureId: String(panelFeatureId),
+            fallbackProps: (hit.properties as Record<string, unknown>) ?? {},
+            lngLat: [e.lngLat.lng, e.lngLat.lat],
+          });
+          return;
+        }
+      }
+      setPanelTarget(null);
 
       // #115 P12: data-layer features now render from MVT, so the
       // tile only carries `_global_id`. Render the popup with a
@@ -2303,6 +2329,26 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         ref={containerRef}
         className="h-full w-full overflow-hidden rounded-lg border border-border shadow-card"
       />
+      {panelTarget ? (
+        <FeaturePanel
+          target={panelTarget}
+          canEdit={
+            !!popupEditLayerIds?.has(panelTarget.layer.id) &&
+            panelTarget.layer.source.kind === 'data-layer' &&
+            !!panelTarget.layer.source.layerKey
+          }
+          onEdit={() => {
+            const target = panelTarget;
+            setPanelTarget(null);
+            onPopupEdit?.({ layerId: target.layer.id, featureId: target.featureId });
+          }}
+          onZoom={() => {
+            const m = mapRef.current;
+            if (m) m.easeTo({ center: panelTarget.lngLat, zoom: Math.max(m.getZoom(), 17) });
+          }}
+          onClose={() => setPanelTarget(null)}
+        />
+      ) : null}
       {tilesCapped ? (
         <div
           role="status"
@@ -4828,6 +4874,29 @@ export function renderPopupHtml(
   // path filters out underscore-prefixed properties (system metadata
   // like _created_by, _edited_at) so they don't pollute the body --
   // the dedicated metadata footer renders them explicitly.
+  // Popup layout `panel`: the small hover preview shows the title and the key facts only.
+  // The click opens the docked panel instead (see FeaturePanel).
+  if (layer.popup.mode === 'panel') {
+    const fields = Object.entries(fieldInfo ?? {}).map(([name, f]) => ({
+      name,
+      type: f.type,
+      label: f.label,
+      nullable: true,
+      ...(f.display ? { display: f.display } : {}),
+    }));
+    const model = buildPanelModel({
+      popup: layer.popup,
+      fields,
+      props: rawProps,
+      layerTitle: layer.title || layer.id,
+      locale,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    const facts = model.keyFacts
+      .map((k) => `<div class="gg-popup-row"><dt>${escapeHtml(k.label)}</dt><dd>${escapeHtml(k.value)}</dd></div>`)
+      .join('');
+    return `<div class="gg-popup"><div class="gg-popup-title">${escapeHtml(model.title)}</div>${facts ? `<dl>${facts}</dl>` : ''}</div>`;
+  }
   let body: string;
   if (layer.popup.mode === 'template' && layer.popup.bodyTemplate) {
     body = `<div class="gg-popup-body">${sanitizePopupHtml(

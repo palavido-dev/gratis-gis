@@ -137,7 +137,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
       live = false;
     };
     // The feature identifies the load; the rest are stable for it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [layer.id, featureId]);
 
   useEffect(() => {
@@ -161,7 +161,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
         userName: (id) => peekCachedUserName(id) ?? undefined,
       }),
     // nameTick re-runs this once the editor's name has loaded.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     [layer.popup, layer.title, layer.id, info, props, locale, nameTick],
   );
 
@@ -223,7 +223,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
       <div className="flex-1 overflow-y-auto">
         {headerPhoto ? (
           <div className="relative h-[132px] w-full bg-surface-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src={attUrl(headerPhoto.id)} alt="" className="h-full w-full object-cover" />
             {images.length > 1 ? (
               <span className="absolute bottom-2 right-2 rounded-full bg-black/75 px-2 py-0.5 text-xs font-semibold text-white">
@@ -352,7 +352,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
               {atts.map((a) =>
                 a.mime.startsWith('image/') && a.mime !== 'image/svg+xml' ? (
                   <a key={a.id} href={attUrl(a.id)} target="_blank" rel="noopener noreferrer" className="block aspect-square overflow-hidden rounded-lg bg-surface-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    { }
                     <img src={attUrl(a.id)} alt={a.fileName} loading="lazy" className="h-full w-full object-cover" />
                   </a>
                 ) : (
