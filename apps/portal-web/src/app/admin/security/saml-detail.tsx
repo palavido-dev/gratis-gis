@@ -6,6 +6,7 @@ import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
 import { SamlReplace } from './saml-replace';
 import { SamlLimitsCard } from './saml-limits';
+import { SamlCertificatesCard } from './saml-certificates';
 import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
@@ -135,6 +136,7 @@ export function SamlDetail({
         {displayName} <Badge>{t('adminSignIn.samlBadge')}</Badge>
       </h3>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlDetailIntro')}</p>
+      <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlTransientHelp')}</p>
 
       {check === undefined ? <p className="mt-3 text-sm text-ink-1">{t('adminSignIn.samlChecking')}</p> : null}
       {check === null ? <Notice tone="warn">{t('adminSignIn.samlCheckFailed')}</Notice> : null}
@@ -164,6 +166,9 @@ export function SamlDetail({
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      {check?.certificates && check.state !== 'missing_method' ? (
+        <SamlCertificatesCard alias={alias} certificates={check.certificates} watch={check.certWatch} onTrusted={() => { setCheck(undefined); void load(); }} />
+      ) : null}
       {check?.limits && check.state !== 'missing_method' ? (
         <SamlLimitsCard alias={alias} limits={check.limits} onSaved={(limits) => setCheck({ ...check, limits })} />
       ) : null}

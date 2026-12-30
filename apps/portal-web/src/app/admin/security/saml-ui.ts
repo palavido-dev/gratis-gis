@@ -15,6 +15,51 @@ export interface SamlCheck {
   authTimeMissing?: boolean;
   /** What people of this method are held to. */
   limits?: SamlLimits;
+  /** The signing certificates the method holds. */
+  certificates?: Array<{ fingerprint: string; notAfter: string }>;
+  /** What the daily look at the provider's metadata address found. */
+  certWatch?: SamlCertWatch;
+}
+
+export interface SamlCertWatch {
+  hasAddress: boolean;
+  lastFetchOkAt: string | null;
+  unreachableSince: string | null;
+  pending: {
+    fresh: Array<{ fingerprint: string; notAfter: string }>;
+    gone: string[];
+    entityChanged: boolean;
+    seenAt: string | null;
+    digest: string;
+  } | null;
+}
+
+export type SamlCertState = 'ok' | 'soon' | 'week' | 'ended';
+
+/** Where a certificate stands today: valid, ends within 30 days, within 7 days, or ended. */
+export function samlCertState(notAfterIso: string, now: Date = new Date()): { state: SamlCertState; days: number } {
+  const ms = Date.parse(notAfterIso) - now.getTime();
+  const days = Math.floor(ms / 86_400_000);
+  if (ms < 0) return { state: 'ended', days };
+  return { state: days <= 7 ? 'week' : days <= 30 ? 'soon' : 'ok', days };
+}
+
+/** The certificates sorted by the day they end, the last one first (the one that keeps sign-in working longest). */
+export function samlCertsByEnd(list: Array<{ fingerprint: string; notAfter: string }>): Array<{ fingerprint: string; notAfter: string }> {
+  return [...list].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter));
+}
+
+/** A certificate fingerprint as a short, readable start (the first 8 pairs). */
+export function samlFingerprintShort(fp: string): string {
+  return fp.split(':').slice(0, 8).join(':');
+}
+
+/** The tone for the worst certificate state of a method: whether sign-in is about to stop. Looks at the last one to end. */
+export function samlCertsTone(list: Array<{ notAfter: string }>, now: Date = new Date()): 'ok' | 'warn' | 'bad' {
+  if (list.length === 0) return 'ok';
+  const last = [...list].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0]!;
+  const { state } = samlCertState(last.notAfter, now);
+  return state === 'ended' ? 'bad' : state === 'ok' ? 'ok' : 'warn';
 }
 
 /** How long people stay signed in, and how long their own keys outlast a sign-in. */
@@ -78,6 +123,11 @@ export function samlNextKey(state: SamlCheck['state']): string | null {
     default:
       return null;
   }
+}
+
+/** A certificate change waits for the admin, or the last certificate is about to end or has ended. */
+export function samlCertsNeedAttention(c: Pick<SamlCheck, 'certificates' | 'certWatch'>, now: Date = new Date()): boolean {
+  return c.certWatch?.pending != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
 }
 
 /** The aliases whose check needs the admin's attention: anything but ok. */

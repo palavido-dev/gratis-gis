@@ -45,7 +45,8 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, type SamlPreset } from './saml-metadata.js';
+import { certDelta, lastValidDay, trustDigest, withTrusted } from './saml-certificates.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -109,6 +110,11 @@ class ReplaceSamlMetadataDto {
   @IsOptional() @IsString() @MaxLength(128) acceptDigest?: string;
   /** Also end the sessions of everyone who signed in through this method. */
   @IsOptional() @IsBoolean() signOutEveryone?: boolean;
+}
+
+class TrustSamlCertificatesDto {
+  /** The digest of the new certificates the admin was shown (from the method's certificate list). */
+  @IsString() @MinLength(1) @MaxLength(128) digest!: string;
 }
 
 class SamlLimitsDto {
@@ -878,7 +884,8 @@ export class AdminSecurityController {
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset);
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null);
+      await this.noteCertDate(user.orgId, newAlias, made.certificates);
       await this.signIns?.markChanged(user.orgId, newAlias);
     } catch (e) {
       // A method the portal cannot keep track of is removed again, so none is left half known.
@@ -948,6 +955,7 @@ export class AdminSecurityController {
         // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
         authTimeMissing: this.checks?.authTimeMissing(alias) === true,
         limits: await this.samlLimits(user.orgId, alias),
+        ...(await this.samlCertView(user.orgId, alias, method?.config ?? null)),
       });
     }
     return { methods };
@@ -1067,7 +1075,8 @@ export class AdminSecurityController {
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, target, found.entityId, preset);
+      await this.pins?.set(user.orgId, target, found.entityId, preset, dto.metadataUrl ? dto.metadataUrl.trim() : null);
+      await this.noteCertDate(user.orgId, target, found.certificates);
     } catch (e) {
       // The portal could not keep the new ID, so the old settings go back and the pin and the provider agree.
       const back = await replaced.undo().catch(() => false);
@@ -1089,6 +1098,85 @@ export class AdminSecurityController {
       certificates: found.certificates,
       ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
     };
+  }
+
+  /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
+  private async noteCertDate(orgId: string, alias: string, certs: Array<{ notAfter: string }>): Promise<void> {
+    let latest = '';
+    for (const c of certs) if (c.notAfter > latest) latest = c.notAfter;
+    if (latest === '') return;
+    await this.expiries?.set(orgId, alias, 'cert', latest.slice(0, 10)).catch(() => undefined);
+  }
+
+  /** The certificates a method holds, and what the daily look at its metadata address found. */
+  private async samlCertView(orgId: string, alias: string, config: Record<string, string> | null) {
+    const watch = this.pins ? await this.pins.watch(orgId, alias) : null;
+    const pending = watch?.pending ?? null;
+    return {
+      certificates: config === null ? [] : samlFactsOf(config).certificates,
+      certWatch: {
+        hasAddress: watch?.metadataUrl != null,
+        lastFetchOkAt: watch?.fetchOkAt?.toISOString() ?? null,
+        unreachableSince: watch?.unreachableSince?.toISOString() ?? null,
+        pending:
+          pending === null
+            ? null
+            : {
+                fresh: pending.fresh,
+                gone: pending.gone,
+                entityChanged: pending.entityChanged,
+                seenAt: watch?.pendingSeenAt?.toISOString() ?? null,
+                digest: trustDigest(pending.fresh),
+              },
+      },
+    };
+  }
+
+  /**
+   * Trust the new signing certificate the daily look found in the provider's metadata, alongside the ones already
+   * held. The metadata is fetched again now and the new certificates must be exactly the ones the admin was shown
+   * (their digest), so a change in between is never trusted blind. Nothing but the signing certificates changes, and a
+   * provider with a different ID is refused here (that is a replace, with its own confirmation).
+   */
+  @Put('saml/:alias/trust-certificates')
+  async trustSamlCertificates(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: TrustSamlCertificatesDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    const watch = this.pins ? await this.pins.watch(user.orgId, target) : null;
+    if (watch?.metadataUrl == null) {
+      throw new BadRequestException('This method was added from a file, so there is no address to look at. Replace the metadata instead.');
+    }
+    const found = await this.keycloak.inspectSamlMetadata(await fetchSamlMetadata(watch.metadataUrl));
+    if (found.entityId !== (pin?.entityId ?? method.config.idpEntityId ?? '')) {
+      throw new ConflictException('The provider now names a different ID. That needs the replace form, which shows both IDs.');
+    }
+    const stored = splitCertificates(method.config.signingCertificate);
+    const delta = certDelta(stored, splitCertificates(found.imported.signingCertificate));
+    if (delta.fresh.length === 0) throw new ConflictException('There is no new certificate to trust any more.');
+    if (trustDigest(delta.fresh) !== dto.digest) {
+      throw new ConflictException('The provider\'s certificates changed since you looked. Check the new ones again.');
+    }
+    const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    const merged = withTrusted(stored, delta.fresh, new Date());
+    const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
+    await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+    try {
+      await this.keycloak.replaceSamlMetadata({ alias: target, imported: { ...method.config, signingCertificate: merged.join(',') }, preset });
+    } catch (e) {
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+      throw e;
+    }
+    await this.pins?.setWatch(user.orgId, target, { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null });
+    const next = { ...method.config, signingCertificate: merged.join(',') };
+    const day = lastValidDay(next);
+    if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
+    void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+    return { ok: true as const, certificates: samlFactsOf(next).certificates };
   }
 
   /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
