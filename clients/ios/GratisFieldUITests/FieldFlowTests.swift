@@ -552,6 +552,21 @@ final class FieldFlowTests: FieldUITestCase {
         // The swipes above leave the form coasting and bouncing back from the end for a moment; a touch then lands on a
         // picture that is still moving.
         XCTAssertTrue(waitUntilStill(picture), "the picture never stopped moving")
+        // The flicks above can leave the spot for the first point under the footer or at the screen's edge. Bring that spot to
+        // the middle of the screen with slow drags that start beside the picture (not on it), before placing the point.
+        let screen = app.frame
+        let bandMid = (screen.minY + 150 + screen.maxY - 200) / 2
+        let side = picture.frame.maxX + 10 < screen.maxX - 4 ? picture.frame.maxX + 10 : picture.frame.minX - 10
+        for _ in 0..<4 {
+            let spotY = picture.frame.minY + picture.frame.height * 0.6
+            let want = bandMid - spotY
+            if abs(want) < 80 { break }
+            let dy = min(250, max(-250, want))
+            let start = screenPoint(CGPoint(x: side, y: bandMid))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 200, thenHoldForDuration: 0.3)
+            _ = waitUntilStill(picture)
+        }
+        note("hotspot ready: picture \(picture.frame), spot at y \(picture.frame.minY + picture.frame.height * 0.6), screen \(screen)")
         // A tap in the middle places the first point.
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         let marker = element("form.hotspot.point.spot.1")
