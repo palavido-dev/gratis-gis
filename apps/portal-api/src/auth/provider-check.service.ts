@@ -41,6 +41,8 @@ export interface StoredToken {
   capturedSignInAt?: Date | null;
   /** Sessions that began before this time were ended (the provider revoked them); null when none were. */
   sessionsCutBefore?: Date | null;
+  /** The person's last sign-in that was not through the SAML method (a password sign-in); counts for their keys only. */
+  otherSignInAt?: Date | null;
 }
 
 export interface ProviderCheckStore {
@@ -78,6 +80,8 @@ export interface ProviderCheckStore {
    * or moves it to this method with no token. Never moves a later time back.
    */
   recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
+  /** A sign-in by another way (a password) of someone governed by a SAML method: counted for their keys only. */
+  recordOtherSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Drop the stored token (after the provider revoked it). Only if it is still the one given. */
   clearToken(userId: string, expectedCiphertext: string): Promise<void>;
   /**
@@ -213,6 +217,10 @@ export class ProviderCheckService {
 
   recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
     return this.store.recordSignIn(userId, orgId, alias, at);
+  }
+
+  recordOtherSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    return this.store.recordOtherSignIn(userId, orgId, alias, at);
   }
 
   /** Forget a token the provider no longer honors. */
@@ -506,6 +514,14 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
       where: { userId },
       create: { userId, orgId, alias, lastState: 'ok', lastOkAt: at },
       update: { orgId, alias, ciphertext: null, iv: null, lastOkAt: at, lastState: 'ok', checkingUntil: null },
+    });
+  }
+
+  async recordOtherSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    await this.prisma.providerToken.upsert({
+      where: { userId },
+      create: { userId, orgId, alias, lastState: 'none', otherSignInAt: at },
+      update: { otherSignInAt: at },
     });
   }
 

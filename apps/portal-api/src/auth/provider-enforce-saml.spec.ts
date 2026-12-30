@@ -49,7 +49,7 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
       issuedAt: Math.floor(clock / 1000),
       authTime: over.authTime,
     });
-  const callOwner = (person = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person });
+  const callOwner = (person = false, viaPassword = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person, viaPassword });
   return { store, gw, check, call, callOwner, breakGlass, policy, seen, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
 }
 
@@ -151,6 +151,45 @@ describe('SAML sign-in age', () => {
     expect(await code(s.call({ alias: null }))).toBe('provider_signin_required');
     s.policy.alias = 'other-method';
     expect(await code(s.call({ alias: null }))).toBe('served');
+  });
+
+  it('holds a live connection to the same rule as a request: a password socket is not limited, a SAML socket is', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(100 * H);
+    expect(await code(s.callOwner(true, true))).toBe('served');
+    s.advance(10_000);
+    expect(await code(s.callOwner(true, false))).toBe('provider_signin_required');
+    // With "require this provider" naming the method, the password socket follows the sign-in age too.
+    s.policy.alias = 'campus';
+    s.advance(10_000);
+    expect(await code(s.callOwner(true, true))).toBe('provider_signin_required');
+  });
+
+  it('counts keys from the last sign-in of any kind, a password included, unless the method is required', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    // 6 days later the admin signs in with a password in a browser: their keys keep working.
+    s.advance(6 * 24 * H);
+    expect(await code(s.call({ alias: null, authTime: s.nowSec() }))).toBe('served');
+    s.advance(3 * 24 * H);
+    expect(await code(s.callOwner())).toBe('served');
+    // The password sign-in never moves the SAML sign-in age.
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    // Past 7 days from that password sign-in, keys stop.
+    s.advance(5 * 24 * H);
+    expect(await code(s.callOwner())).toBe('provider_signin_required');
+  });
+
+  it('counts only the provider sign-in for keys when the method is required', async () => {
+    const s = setup();
+    s.policy.alias = 'campus';
+    await s.call({ authTime: s.nowSec() });
+    s.advance(6 * 24 * H);
+    // The password sign-in is itself refused (passwords are revoked here), and counts for nothing.
+    expect(await code(s.call({ alias: null, authTime: s.nowSec() }))).toBe('provider_signin_required');
+    s.advance(3 * 24 * H);
+    expect(await code(s.callOwner())).toBe('provider_signin_required');
   });
 
   it('serves a SAML token with no sign-in time instead of locking the person out for good', async () => {

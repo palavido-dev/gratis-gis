@@ -71,6 +71,8 @@ export interface EnforceInput {
   authTime?: number | undefined;
   /** A socket opened by someone signed in (not by a key): SAML holds it to the sign-in age, not a key's window. */
   person?: boolean | undefined;
+  /** For such a socket: it was opened by someone signed in with a password (no provider method). */
+  viaPassword?: boolean | undefined;
 }
 
 /**
@@ -128,9 +130,9 @@ export class ProviderEnforcementService {
   }
 
   /** A request made with something that belongs to a person but carries no provider token: a key, an Esri token, an assistant credential, a custom-address session. */
-  async enforceOwner(input: { userId: string; orgId: string; person?: boolean }): Promise<void> {
+  async enforceOwner(input: { userId: string; orgId: string; person?: boolean; viaPassword?: boolean }): Promise<void> {
     // `person`: a socket opened by someone signed in (not by a key). SAML holds it to the sign-in age.
-    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true }, true);
+    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true, viaPassword: input.viaPassword === true }, true);
   }
 
   private async run(input: EnforceInput, owner: boolean): Promise<void> {
@@ -207,8 +209,14 @@ export class ProviderEnforcementService {
       rec = await this.check.state(input.userId);
     }
     // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
-    const window = owner && input.person !== true ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
-    if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, window)) {
+    const keys = owner && input.person !== true;
+    const window = keys ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    let since = rec === null ? null : (rec.lastOkAt ?? rec.createdAt);
+    // Keys count from the last sign-in of any kind, a password included, unless "require this provider" names this method.
+    if (keys && rec !== null && rec.otherSignInAt != null && since !== null && rec.otherSignInAt.getTime() > since.getTime()) {
+      if ((await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) since = rec.otherSignInAt;
+    }
+    if (rec !== null && since !== null && limitExceeded(since, now, window)) {
       throw await this.limitRefusal(ids, rec, owner);
     }
     return true;
@@ -227,7 +235,18 @@ export class ProviderEnforcementService {
       // A password session is not a SAML session. Someone who tried the method once must not be locked out of their
       // own password: it is limited only when "require this provider" names this SAML method (passwords are then
       // revoked anyway). Their keys keep the longer window either way.
-      if (!owner && input.alias === null && (await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) return true;
+      // One rule for requests and live connections: a password session (a request with no method, or a socket opened by one).
+      const passwordSession = (!owner && input.alias === null) || (input.person === true && input.viaPassword === true);
+      if (passwordSession && (await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) {
+        // Their keys count this sign-in too, so an admin who works by password keeps their QGIS and ArcGIS Pro keys.
+        if (!owner && input.authTime !== undefined && Number.isFinite(input.authTime)) {
+          const at = new Date(Math.min(input.authTime * 1000, now.getTime() + 5 * 60_000));
+          if (rec === null || rec.otherSignInAt == null || at.getTime() > rec.otherSignInAt.getTime()) {
+            await this.check.recordOtherSignIn(input.userId, input.orgId, alias, at).catch(() => undefined);
+          }
+        }
+        return true;
+      }
       return this.decideSaml(input, owner, now, alias);
     }
     const setting = await this.settings.forAlias(input.orgId, alias);
