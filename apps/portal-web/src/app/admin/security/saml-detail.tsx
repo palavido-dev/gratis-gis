@@ -61,12 +61,18 @@ export function SamlDetail({
     if (!removing) return;
     typedRef.current?.focus();
     let live = true;
-    void fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/removal-impact`)
+    // A slow or stalled count must never hold removal back: after about 10 seconds the count is "unknown".
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10_000);
+    void fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/removal-impact`, { signal: ctl.signal })
       .then((r) => (r.ok ? (r.json() as Promise<SamlRemovalImpact>) : null))
       .then((j) => live && setImpact(j))
-      .catch(() => live && setImpact(null));
+      .catch(() => live && setImpact(null))
+      .finally(() => clearTimeout(timer));
     return () => {
       live = false;
+      clearTimeout(timer);
+      ctl.abort();
     };
   }, [removing, alias]);
   const stuck = impact?.stuck ?? null;

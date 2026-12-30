@@ -73,6 +73,8 @@ interface TicketRecord {
   user: AuthUser;
   mapId: string;
   connectionId: string;
+  /** True when the ticket was minted by a person signed in with a provider token, not by a key or other credential. */
+  person: boolean;
   expiresAt: number;
 }
 
@@ -107,6 +109,7 @@ export class RealtimeService {
     user: AuthUser,
     mapId: string,
     connectionId?: string,
+    person = false,
   ): Promise<PresenceTicketIssue> {
     await this.assertCanRead(user, mapId);
     this.pruneTickets();
@@ -119,6 +122,7 @@ export class RealtimeService {
       user,
       mapId,
       connectionId: id,
+      person,
       expiresAt: Date.now() + TICKET_TTL_MS,
     });
     return {
@@ -136,7 +140,7 @@ export class RealtimeService {
   consumeTicket(
     ticket: string,
     mapId: string,
-  ): { user: AuthUser; connectionId: string } {
+  ): { user: AuthUser; connectionId: string; person: boolean } {
     this.pruneTickets();
     const row = this.tickets.get(ticket);
     if (!row || row.mapId !== mapId || row.expiresAt < Date.now()) {
@@ -144,7 +148,7 @@ export class RealtimeService {
       throw new UnauthorizedException('Presence ticket expired or invalid.');
     }
     this.tickets.delete(ticket);
-    return { user: row.user, connectionId: row.connectionId };
+    return { user: row.user, connectionId: row.connectionId, person: row.person };
   }
 
   /**
