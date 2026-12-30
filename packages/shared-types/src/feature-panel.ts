@@ -153,9 +153,49 @@ export function panelFieldRefs(popup: Pick<MapLayerPopup, 'titleTemplate' | 'pan
 }
 
 function templateRefs(t: string | undefined): string[] {
-  if (!t) return [];
-  const out: string[] = [];
-  for (const m of t.matchAll(/\{\{\s*([^}|\s]+)\s*(?:\|[^}]*)?\}\}/g)) out.push(m[1]!);
+  return parseTemplate(t).flatMap((seg) => (seg.ref === undefined ? [] : [seg.ref]));
+}
+
+/** A piece of a template: typed text, or a `{{field}}` placeholder (`ref` is the field name). */
+interface TemplateSegment {
+  text: string;
+  ref?: string;
+}
+
+const isSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+
+/**
+ * Splits a template into typed text and `{{field}}` placeholders. A placeholder is `{{`, a field name with no
+ * spaces, braces or bars, an optional `| formatter` part, then `}}`. One linear pass, so no input can make it slow.
+ */
+function parseTemplate(t: string | undefined): TemplateSegment[] {
+  const out: TemplateSegment[] = [];
+  if (!t) return out;
+  let lit = '';
+  let i = 0;
+  while (i < t.length) {
+    if (t[i] === '{' && t[i + 1] === '{') {
+      let j = i + 2;
+      while (j < t.length && isSpace(t[j]!)) j++;
+      const start = j;
+      while (j < t.length && !isSpace(t[j]!) && t[j] !== '}' && t[j] !== '|' && t[j] !== '{') j++;
+      const name = t.slice(start, j);
+      while (j < t.length && isSpace(t[j]!)) j++;
+      if (t[j] === '|') {
+        while (j < t.length && t[j] !== '}' && t[j] !== '{') j++;
+      }
+      if (name !== '' && t[j] === '}' && t[j + 1] === '}') {
+        if (lit) out.push({ text: lit });
+        lit = '';
+        out.push({ text: '', ref: name });
+        i = j + 2;
+        continue;
+      }
+    }
+    lit += t[i];
+    i++;
+  }
+  if (lit) out.push({ text: lit });
   return out;
 }
 
@@ -402,7 +442,7 @@ function isEmpty(v: unknown): boolean {
 
 function asNumber(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && v.trim() !== '' && /^[-+]?\d*\.?\d+(e[-+]?\d+)?$/i.test(v.trim())) {
+  if (typeof v === 'string' && v.trim() !== '' && /^[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?$/i.test(v.trim())) {
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
   }
@@ -443,10 +483,41 @@ function firstText(fields: FeatureField[], valueOf: (k: string) => Cell | null):
   return '';
 }
 
-/** `{{field}}` placeholders, plain text out. A `| formatter` part is ignored; the apps escape the text themselves. */
+/** Characters that only join one part of a line to the next ("A · B", "A - B", "A, B"). */
+const JOINERS = new Set([' ', '\t', '\n', '\r', '\u00a0', '\u00b7', '\u2022', '|', '/', ',', ';', '-', '\u2013', '\u2014', ':']);
+
+function stripLeadingJoiners(s: string): string {
+  let i = 0;
+  while (i < s.length && JOINERS.has(s[i]!)) i++;
+  return s.slice(i);
+}
+
+function stripTrailingJoiners(s: string): string {
+  let i = s.length;
+  while (i > 0 && JOINERS.has(s[i - 1]!)) i--;
+  return s.slice(0, i);
+}
+
+/**
+ * `{{field}}` placeholders, plain text out. A `| formatter` part is ignored; the apps escape the text themselves.
+ * When a field comes out empty, the joining characters next to it go too, so "{{owner}} · Parcel {{id}}" with no
+ * owner reads "Parcel 12", not "· Parcel 12". Text typed on purpose, away from an empty field, is kept as typed.
+ */
 function interpolate(template: string | undefined, textOf: (k: string) => string): string {
-  if (!template) return '';
-  return template.replace(/\{\{\s*([^}|\s]+)\s*(?:\|[^}]*)?\}\}/g, (_m, name: string) => textOf(name));
+  const segs = parseTemplate(template).map((seg) => ({
+    text: seg.ref === undefined ? seg.text : textOf(seg.ref),
+    isRef: seg.ref !== undefined,
+  }));
+  for (let k = 0; k < segs.length; k++) {
+    const seg = segs[k]!;
+    if (!seg.isRef || seg.text.trim() !== '') continue;
+    const next = segs[k + 1];
+    if (next && !next.isRef) next.text = stripLeadingJoiners(next.text);
+    const anythingAfter = segs.slice(k + 1).some((x) => x.text.trim() !== '');
+    const prev = segs[k - 1];
+    if (!anythingAfter && prev && !prev.isRef) prev.text = stripTrailingJoiners(prev.text);
+  }
+  return segs.map((x) => x.text).join('');
 }
 
 /* ---------- numbers ---------- */

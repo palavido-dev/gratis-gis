@@ -1038,5 +1038,207 @@
     "bad": "false"
    }
   }
+ },
+ {
+  "name": "template: empty first field drops the joiner",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{a}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 Parcel {{b}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "",
+    "b": "R-12"
+   }
+  }
+ },
+ {
+  "name": "template: empty last field drops the joiner",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{a}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 {{b}} - {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "Oak St",
+    "b": "Maple",
+    "c": ""
+   }
+  }
+ },
+ {
+  "name": "template: empty middle field keeps one joiner",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{a}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 {{b}} \u00b7 {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "X",
+    "b": "",
+    "c": "Z"
+   }
+  }
+ },
+ {
+  "name": "template: typed text away from an empty field stays",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{a}}",
+    "panel": {
+     "subtitleTemplate": "Parcel: {{ b }} (est.) {{a|upper}} {{ c b }} {{",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "",
+    "b": "R-12"
+   }
+  }
+ },
+ {
+  "name": "template: nothing but joiners reads as no subtitle",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{a}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 {{b}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "",
+    "b": ""
+   }
+  }
  }
 ]

@@ -125,3 +125,39 @@ describe('defaults', () => {
     expect(tileFieldRefs(layer)).toEqual(['acres', 'owner', 'situs']);
   });
 });
+
+describe('templates and numbers stay fast on hostile text', () => {
+  const fields = [{ name: 'a', type: 'string', label: 'A', nullable: true }] as BuildPanelInput['fields'];
+  const build = (subtitleTemplate: string, props: Record<string, unknown>, keyField = 'a') =>
+    buildPanelModel({
+      popup: { enabled: true, mode: 'panel', fields: [], titleTemplate: subtitleTemplate, bodyTemplate: '', panel: { subtitleTemplate, keyFacts: [{ field: keyField }], tabs: [] } },
+      fields,
+      props,
+      layerTitle: 'L',
+      locale: 'en',
+      timeZone: 'UTC',
+    } as BuildPanelInput);
+
+  it('reads a very long run of open braces in linear time', () => {
+    const t = '{{'.repeat(60000) + '!|'.repeat(60000);
+    const start = Date.now();
+    const m = build(t, { a: 'x' });
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(m.subtitle).toBe(t);
+    const start2 = Date.now();
+    build('{{ ' + ' '.repeat(100000) + 'a', { a: 'x' });
+    build('{{a|'.repeat(50000), { a: 'x' });
+    expect(Date.now() - start2).toBeLessThan(1000);
+  });
+
+  it('reads a very long digit string in linear time', () => {
+    const start = Date.now();
+    build('{{a}}', { a: '0'.repeat(200000) + 'x' });
+    build('{{a}}', { a: '0'.repeat(200000) });
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
+  it('still finds placeholders with spaces and a formatter', () => {
+    expect(build('{{ a | upper }}!', { a: 'hi' }).subtitle).toBe('hi!');
+  });
+});
