@@ -1859,6 +1859,8 @@ final class AppModel: ObservableObject {
     private func clearSessionCaches() {
         // The pick list's search indexes are built from this account's copy of a layer.
         Task { await PickIndexCache.shared.forget() }
+        // The names kept for features picked from the portal are this account's.
+        PickNames.shared.clear()
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()

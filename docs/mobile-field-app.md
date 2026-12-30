@@ -727,14 +727,15 @@ bundle, hashed with each platform's SHA-256; see
 `packages/shared-types/src/layer-schema-canonical.ts` for why the text
 and not the hash is what is shared.
 
-Three question types parse but have no capture control on a phone or the web
-today (`UNCAPTURABLE_QUESTION_TYPES` in `packages/form-schema/src/index.ts`):
-`pick-feature`, `route`, `area-buffer`. Path (`geotrace`) and area
-(`geoshape`) can be drawn on the web form and on both phones: tap or move the
-map to add points, add the device location, or walk the line (the walk goes on with the phone locked and keeps to the
-collection's required GPS accuracy). The phone's own copy
-of the not-yet-capturable list (`WebOnlyQuestions`) is checked against the
-schema's set by a test.
+Every question type can be answered on the web form and on both phones: the list of types that cannot
+(`UNCAPTURABLE_QUESTION_TYPES` in `packages/form-schema/src/index.ts`) is empty. Path (`geotrace`) and area
+(`geoshape`) are drawn on the map: tap or move the map to add points, add the device location, or walk the line (the
+walk goes on with the phone locked and keeps to the collection's required GPS accuracy). An area buffer takes a point
+and a distance. A pick a feature takes one feature of another layer. A route takes two to ten stops and a way of
+travelling (car, on foot or bike); the phone shows a dotted straight line between the stops, and the portal draws the
+road line, distance and time after the record is sent (a background worker fills it within about half a minute, and a
+phone gets it with the next sync). The phone's own copy of the not-yet-capturable list (`WebOnlyQuestions`) is checked
+against the schema's set by a test.
 
 ## Play Store timeline
 

@@ -26,7 +26,7 @@ final class WebOnlyQuestionsTests: XCTestCase {
         XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)), ["Clip"])
     }
 
-    func testARequiredPathIsNotAWebRowNowThatThePhoneCanDrawOne() {
+    func testARequiredPathOrRouteIsNotAWebRowNowThatThePhoneCanDrawThem() {
         guard case .object(let schema)? = JSONValue.parse("""
         {"title":"T","questions":[
           {"id":"w","type":"geotrace","label":"Path walked"},
@@ -35,9 +35,9 @@ final class WebOnlyQuestionsTests: XCTestCase {
         """) else { fatalError("bad schema") }
         var snap = FormSnapshot()
         snap.states = states([("w", true, true), ("t", true, true)])
-        // The path has its own control; only the route (which no runtime can answer yet) is listed, and it never blocks.
+        // Both have their own control, so neither is listed as something left for the web.
         XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), [])
-        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), ["Route walked"])
+        XCTAssertTrue(WebOnlyQuestions.of(FormModelParser.parse(schema), snap).isEmpty)
     }
 
     func testARequiredPickAFeatureIsNotAWebRowNowThatThePhoneCanChooseOne() {
@@ -53,7 +53,7 @@ final class WebOnlyQuestionsTests: XCTestCase {
     func testAnOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
         var snap = FormSnapshot()
         snap.states = states([("v", true, true), ("m", false, true), ("t", true, true), ("h", true, false)])
-        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model(), snap)), ["Grid", "Route walked"])
+        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model(), snap)), ["Grid"])
     }
 
     func testAHiddenQuestionIsNotListed() {

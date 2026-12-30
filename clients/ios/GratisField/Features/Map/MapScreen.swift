@@ -324,6 +324,10 @@ struct MapScreen: View {
     @State private var shapePoints: [LatLon]
     /// The point and distance of the area buffer being placed over a form's map (see `MapPicker.buffer`).
     @State private var bufferPlaced: BufferAnswer.Buffer?
+    /// The stops, way of travelling and ringed stop of the route being planned over a form's map (see `MapPicker.route`).
+    @State private var routeStops: [LatLon]
+    @State private var routeProfile: String
+    @State private var routeSelected: Int?
     private let collectionId: String
     /// What the title menu lists; read once when the map opens.
     @State private var switchable: [CollectionSummary] = []
@@ -339,6 +343,8 @@ struct MapScreen: View {
         self.picker = picker
         _shapePoints = State(initialValue: picker?.shape?.start ?? [])
         _bufferPlaced = State(initialValue: picker?.buffer?.start)
+        _routeStops = State(initialValue: picker?.route?.start?.stops ?? [])
+        _routeProfile = State(initialValue: picker?.route?.start?.profile ?? picker?.route?.startProfile ?? "auto")
         self.collectionId = collectionId
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
@@ -398,6 +404,10 @@ struct MapScreen: View {
                             BufferDrawPanel(draw: buffer, placed: $bufferPlaced, center: model.center,
                                             snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
                                             snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
+                        } else if let route = picker.route {
+                            RouteDrawPanel(draw: route, stops: $routeStops, profile: $routeProfile, selected: $routeSelected, center: model.center,
+                                           snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                           snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
                         } else if let shape = picker.shape {
                             ShapeDrawPanel(draw: shape, vertices: $shapePoints, center: model.center,
                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
@@ -1360,6 +1370,11 @@ struct MapScreen: View {
     private var sketchJSON: String {
         // A path or area being drawn over a form is the only thing on the map's sketch.
         if picker?.buffer != nil { return BufferAnswer.sketchJSON(bufferPlaced) }
+        if let route = picker?.route {
+            // The road the portal drew shows only while the stops and way of travelling are the ones it was drawn for.
+            let drawn = RouteAnswer.sameAs(route.start, stops: routeStops, profile: routeProfile) ? route.start?.line : nil
+            return RouteAnswer.sketchJSON(routeStops, road: drawn, selected: routeSelected)
+        }
         if let shape = picker?.shape { return CaptureSketch.geoJSON(shape.kind, shapePoints) }
         if let shape = previewDraft?.geometry {
             let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
@@ -1654,6 +1669,8 @@ struct MapPicker {
     var shape: ShapeDraw?
     /// Set for an area buffer question: the map is then for placing a point and a distance (see `BufferDraw`).
     var buffer: BufferDraw?
+    /// Set for a route question: the map is then for planning stops and a way of travelling (see `RouteDraw`).
+    var route: RouteDraw?
 }
 
 struct MapLibreView: UIViewRepresentable {

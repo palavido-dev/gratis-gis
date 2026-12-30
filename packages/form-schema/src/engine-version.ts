@@ -100,8 +100,13 @@ import type {
  *      required pick, so the form is accepted on the device and then
  *      refused by the server. Only forms with a required pick a feature
  *      are stamped 12; the restamp pass runs again at this version.
+ *  13: a required route is enforced (it left the UNCAPTURABLE set once
+ *      the web and both phones could plan one, and the set is now empty).
+ *      A v12 engine skips a required route, so the form is accepted on the
+ *      device and then refused by the server. Only forms with a required
+ *      route are stamped 13; the restamp pass runs again at this version.
  */
-export const ENGINE_VERSION = 12;
+export const ENGINE_VERSION = 13;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -138,6 +143,7 @@ export const REQUIRED_MAP_CAPTURE_BY_TYPE: Readonly<Record<string, number>> = {
   geoshape: 10,
   'area-buffer': 11,
   'pick-feature': 12,
+  route: 13,
 };
 
 const MAP_QUESTION_TYPES: ReadonlySet<string> = new Set(['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature']);

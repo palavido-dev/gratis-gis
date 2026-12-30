@@ -33,7 +33,7 @@ class WebOnlyQuestionsTest {
   }
 
   @Test
-  fun aRequiredPathIsNotAWebRowNowThatThePhoneCanDrawOne() {
+  fun aRequiredPathOrRouteIsNotAWebRowNowThatThePhoneCanDrawThem() {
     val withPath = FormModelParser.parse(
       Json.parseToJsonElement(
         """{"title":"T","questions":[
@@ -43,15 +43,15 @@ class WebOnlyQuestionsTest {
       ).jsonObject,
     )
     val snap = FormSnapshot(states = mapOf(state("w", true), state("t", true)))
-    // The path has its own control; only the route (which no runtime can answer yet) is listed, and it never blocks.
+    // Both have their own control, so neither is listed as something left for the web.
     assertEquals(emptyList<String>(), WebOnlyQuestions.blocking(WebOnlyQuestions.of(withPath, snap)))
-    assertEquals(listOf("Route walked"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(withPath, snap)))
+    assertTrue(WebOnlyQuestions.of(withPath, snap).isEmpty())
   }
 
   @Test
-  fun anOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
+  fun anOptionalWebOnlyOneIsLeftBlankNotBlocking() {
     val snap = FormSnapshot(states = mapOf(state("v", true), state("m", false), state("t", true), state("h", true, visible = false)))
-    assertEquals(listOf("Grid", "Route walked"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model, snap)))
+    assertEquals(listOf("Grid"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model, snap)))
   }
 
   @Test

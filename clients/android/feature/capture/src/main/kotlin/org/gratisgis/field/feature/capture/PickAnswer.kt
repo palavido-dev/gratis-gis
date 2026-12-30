@@ -69,6 +69,36 @@ object PickAnswer {
     return null
   }
 
+  /** The most characters of a feature's values a search looks at, so one huge field cannot fill memory. */
+  const val SEARCH_TEXT_CHARS = 300
+
+  /**
+   * What a search looks at besides the name, the same on both phones and for a feature read from the phone or from the
+   * portal (fixtures/pick-search-text-cases.json): the values of the fields in the layer's own order ([order]; any other
+   * field follows by name), joined with a space, lower case, cut at [SEARCH_TEXT_CHARS]. Only text and numbers count
+   * (a whole number has no decimals); system keys (leading _), yes/no, empty text and nothing at all are left out.
+   */
+  fun searchText(properties: JsonObject?, order: List<String> = emptyList()): String {
+    if (properties == null) return ""
+    val sb = StringBuilder()
+    for (k in order + properties.keys.filter { it !in order }.sorted()) {
+      if (k.startsWith("_")) continue
+      val p = properties[k] as? JsonPrimitive ?: continue
+      if (p is JsonNull) continue
+      val text = if (p.isString) {
+        p.content
+      } else {
+        val n = p.doubleOrNull ?: continue
+        if (n.isFinite() && n == Math.rint(n) && Math.abs(n) < 1e15) n.toLong().toString() else p.content
+      }
+      if (text.isEmpty()) continue
+      if (sb.isNotEmpty()) sb.append(' ')
+      sb.append(text)
+      if (sb.length > SEARCH_TEXT_CHARS) break
+    }
+    return sb.toString().lowercase().take(SEARCH_TEXT_CHARS)
+  }
+
   /** One feature offered in the list. [at] is a representative point, when the feature has a place. */
   data class Candidate(val id: String, val name: String, val at: LatLon?, val haystack: String = "")
 

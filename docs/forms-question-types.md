@@ -297,7 +297,8 @@ These are wins where we will out-feature any general-purpose product.
      question whose `bindTo` references that feature's columns.
  34. `route` — between two pinned endpoints, capture a routed path
      (when a routing service is wired in). Otherwise falls back to
-     `geotrace`.
+     `geotrace`. Built: two to ten stops and a way of travelling on the
+     web and both phones; the portal draws the road afterwards.
  35. `area-buffer` — captures a center point + radius and stores the
      resulting circle as a polygon. Easier on field users than
      drawing a freehand polygon.
