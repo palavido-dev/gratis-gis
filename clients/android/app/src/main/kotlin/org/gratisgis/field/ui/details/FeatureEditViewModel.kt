@@ -167,6 +167,9 @@ class FeatureEditViewModel(
    * database so it is still there after the app is closed.
    */
   private fun persist(text: String?) {
+    // The form holds the kept edit's answers only once it has opened. Before that a save (or a clear: a form with nothing
+    // changed clears the kept edit) would act on an empty form and replace or remove the edit that is being brought back.
+    if (!opened) return
     persistState(text)
     // Once the save is queued the kept edit is on its way out: a late change must not write it back.
     if (saving && text != null) return
@@ -196,6 +199,9 @@ class FeatureEditViewModel(
 
   /** The form's version when the kept edit began, so a form that changed since can be said. */
   private var draftHash: String? = null
+
+  /** The form has its answers (the record's, or the kept edit's over them): from here the kept edit may be written. */
+  @Volatile private var opened = false
 
   /** The save has started: nothing writes the kept edit again. */
   @Volatile private var saving = false
@@ -369,6 +375,7 @@ class FeatureEditViewModel(
       // they were stored gets them as it opens.
       val snap = if (answers != null) s.open(answers, EntryIds.fromJson(back.get("entryIds")), EntryIds.lineageOf(back.get("entryIdsLineage"))) else first
       _state.update { it.copy(model = s.model, snapshot = snap, lockedRepeats = lockedRepeats) }
+      opened = true
       val heldPhotos = back?.get("photos") as? JsonObject
       for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
       // The files held for the entries of a repeating group, each under its answer's path. The ones a waiting write of
