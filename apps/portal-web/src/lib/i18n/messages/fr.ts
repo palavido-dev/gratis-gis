@@ -2281,6 +2281,7 @@ export const fr: Partial<CatalogShape> = {
     editedBy: 'Dernière modification par {name}, {date}',
     created: 'Créé {date}',
     createdBy: 'Créé par {name}, {date}',
+  },
   fieldChips: {
     badName: 'Inutilisable dans un modèle : le nom contient une espace ou un symbole',
     keyboardHint: 'Le curseur à côté d’un champ, appuyez sur {keys} pour changer son format ou le retirer.',

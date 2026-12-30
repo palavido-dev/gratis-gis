@@ -2284,6 +2284,7 @@ export const de: Partial<CatalogShape> = {
     editedBy: 'Zuletzt bearbeitet von {name}, {date}',
     created: 'Erstellt {date}',
     createdBy: 'Erstellt von {name}, {date}',
+  },
   fieldChips: {
     badName: 'In einer Vorlage nicht nutzbar: Der Name enthält ein Leerzeichen oder Sonderzeichen',
     keyboardHint: 'Steht der Cursor neben einem Feld, ändern Sie mit {keys} sein Format oder entfernen es.',

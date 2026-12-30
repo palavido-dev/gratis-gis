@@ -2277,6 +2277,7 @@ export const es: Partial<CatalogShape> = {
     editedBy: 'Última edición de {name}, {date}',
     created: 'Creado {date}',
     createdBy: 'Creado por {name}, {date}',
+  },
   fieldChips: {
     badName: 'No se puede usar en una plantilla: el nombre tiene un espacio o un símbolo',
     keyboardHint: 'Con el cursor junto a un campo, pulse {keys} para cambiar su formato o quitarlo.',

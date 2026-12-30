@@ -2277,6 +2277,7 @@ export const ptBR: Partial<CatalogShape> = {
     editedBy: 'Última edição por {name}, {date}',
     created: 'Criado {date}',
     createdBy: 'Criado por {name}, {date}',
+  },
   fieldChips: {
     badName: 'Não pode ser usado em um modelo: o nome tem espaço ou símbolo',
     keyboardHint: 'Com o cursor ao lado de um campo, pressione {keys} para mudar o formato ou remover.',

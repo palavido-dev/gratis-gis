@@ -2442,6 +2442,7 @@ export const en = {
     editedBy: 'Last edited by {name}, {date}',
     created: 'Created {date}',
     createdBy: 'Created by {name}, {date}',
+  },
   fieldChips: {
     badName: 'Can\'t be used in a template: the name has a space or symbol',
     keyboardHint: 'With the cursor next to a field, press {keys} to change its format or remove it.',
