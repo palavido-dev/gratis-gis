@@ -6,7 +6,8 @@ import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
 import { SamlReplace } from './saml-replace';
 import { SamlLimitsCard } from './saml-limits';
-import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
+import { SamlCertificatesCard } from './saml-certificates';
+import { samlIdentifyLabelKey, samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -43,13 +44,22 @@ export function SamlDetail({
   const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
   const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  // The replace went through but signing people out failed, stopped partway or is not available.
+  const [signOutError, setSignOutError] = useState(false);
+  // Signing people out is not offered on this install, so trying again cannot help.
+  const [signOutUnavailable, setSignOutUnavailable] = useState(false);
 
   async function signOutAgain() {
     setSigningOut(true);
     const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out-all`, { method: 'PUT' }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { signedOut?: number; signOutFailed?: number } | null;
     setSigningOut(false);
-    if (typeof body?.signedOut === 'number') setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+    if (typeof body?.signedOut === 'number') {
+      setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+      setSignOutError((body.signOutFailed ?? 0) > 0);
+    } else {
+      setSignOutError(true);
+    }
   }
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
@@ -135,6 +145,7 @@ export function SamlDetail({
         {displayName} <Badge>{t('adminSignIn.samlBadge')}</Badge>
       </h3>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlDetailIntro')}</p>
+      <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlTransientHelp')}</p>
 
       {check === undefined ? <p className="mt-3 text-sm text-ink-1">{t('adminSignIn.samlChecking')}</p> : null}
       {check === null ? <Notice tone="warn">{t('adminSignIn.samlCheckFailed')}</Notice> : null}
@@ -163,18 +174,36 @@ export function SamlDetail({
         </Notice>
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
+      {check?.aliasClaimMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAliasClaim')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      {check && check.state !== 'missing_method' ? (
+        <section className="mt-4 rounded-md border border-border p-4">
+          <h3 className="text-sm font-medium text-ink-0">{t('adminSignIn.samlIdentifyTitle')}</h3>
+          <p className="mt-1 text-sm text-ink-0">
+            {check.identifyAttribute
+              ? t('adminSignIn.samlIdentifyBy', { name: samlIdentifyLabelKey(check.identifyAttribute) ? t(samlIdentifyLabelKey(check.identifyAttribute)!) : check.identifyAttribute })
+              : t('adminSignIn.samlIdentifyByNameId')}
+          </p>
+          <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlIdentifyLocked')}</p>
+        </section>
+      ) : null}
+      {check?.certificates && check.state !== 'missing_method' ? (
+        <SamlCertificatesCard alias={alias} certificates={check.certificates} watch={check.certWatch} onTrusted={() => { setCheck(undefined); void load(); }} />
+      ) : null}
       {check?.limits && check.state !== 'missing_method' ? (
         <SamlLimitsCard alias={alias} limits={check.limits} onSaved={(limits) => setCheck({ ...check, limits })} />
       ) : null}
 
       {replacedWarnings !== null ? (
-        <Notice tone={replacedWarnings.length > 0 || (signedOut?.failed ?? 0) > 0 ? 'warn' : 'ok'}>
+        <Notice tone={signOutError ? 'bad' : replacedWarnings.length > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
           {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
-          {signedOut && signedOut.failed > 0 ? (
+          {signOutError && signOutUnavailable ? (
+            <p className="mt-1 font-medium">{t('adminSignIn.samlReplaceSignOutUnavailable')}</p>
+          ) : null}
+          {signOutError && !signOutUnavailable ? (
             <p className="mt-1 font-medium">
-              {t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}{' '}
+              {t('adminSignIn.samlReplaceSignOutError')}{' '}
               <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
                 {signingOut ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceTryAgain')}
               </button>
@@ -192,7 +221,9 @@ export function SamlDetail({
           <SamlReplace
             alias={alias}
             onCancel={() => setReplacing(false)}
-            onDone={(w, out) => {
+            onDone={(w, out, err, unavailable) => {
+              setSignOutError(err);
+              setSignOutUnavailable(unavailable);
               setReplacing(false);
               setReplacedWarnings(w);
               setSignedOut(out);

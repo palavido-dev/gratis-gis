@@ -223,6 +223,12 @@ Use when the server is lost. D12: expect hours, not minutes.
      a few minutes before the loss (latest);
    - PostGIS answers;
    - Keycloak users is not 0.
+   - **Revoked service account keys.** A restore to an earlier moment
+     brings back every key revoked after that moment. Service account keys
+     never stop for lack of a sign-in, so a key revoked because it leaked
+     works again. Open Admin, Service accounts, and revoke again any key
+     revoked after the backup time (the audit log lists them under
+     "service key").
 2. **More checks**:
    ```sh
    docker exec -it gratis-gis-prod-postgres psql -U gratisgis gratisgis

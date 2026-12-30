@@ -653,6 +653,12 @@ export class AuthSyncService {
         where: { username: claims.preferred_username },
       })) ??
       (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
+    // A service account has no sign-in. No login, by password or provider, may take its row, update it or give it
+    // a role, whatever name or e-mail the login carries.
+    if (existing !== null && existing.kind === 'service') {
+      this.log.error(`Refused sign-in: ${JSON.stringify(claims.preferred_username)} is the name of a service account, which has no sign-in.`);
+      throw notAttachedError();
+    }
     // A login that came through an outside sign-in provider may not take
     // over a row by name alone. The provider decides the name and the
     // e-mail it asserts, so a row that belongs to someone else (already
@@ -986,12 +992,12 @@ export class AuthSyncService {
       member =
         (isUuid(claims.sub)
           ? await this.prisma.user.findFirst({
-              where: { orgId: org.id, subject: null, id: claims.sub },
+              where: { orgId: org.id, subject: null, id: claims.sub, kind: 'person' },
             })
           : null) ?? null;
       if (!member && claims.email_verified === true && claims.email && !isPlaceholderEmail(claims.email)) {
         const byName = await this.prisma.user.findFirst({
-          where: { orgId: org.id, subject: null, username: claims.preferred_username },
+          where: { orgId: org.id, subject: null, username: claims.preferred_username, kind: 'person' },
         });
         // An administrator row is not handed to a provider sign-in on name and e-mail alone.
         const providerOnAdmin = typeof claims.idp_alias === 'string' && byName !== null && isAdminRow(byName);

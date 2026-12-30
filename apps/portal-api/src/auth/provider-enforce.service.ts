@@ -185,6 +185,13 @@ export class ProviderEnforcementService {
     const limit = Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours));
     const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
     const authTime = !owner && input.alias === alias ? input.authTime : undefined;
+    // After an admin signed everyone out of the method, a token of the method from before that moment is refused, also for
+    // a person the portal had no row for. The sign-in time counts, else the time the token was issued.
+    if (!owner && input.alias === alias) {
+      const cut = await this.settings.samlSignedOutAt?.(input.orgId, alias);
+      const stamp = authTime !== undefined && Number.isFinite(authTime) ? authTime : input.issuedAt;
+      if (cut != null && stamp !== undefined && stamp * 1000 < cut.getTime()) throw providerSigninRequired();
+    }
     if (!owner && input.alias === alias && (authTime === undefined || !Number.isFinite(authTime))) {
       // A token through this method with no sign-in time cannot be counted, and nothing could ever move the limit,
       // so refusing would lock the person out for good. Serve it, and say once that the sign-in setup is incomplete.

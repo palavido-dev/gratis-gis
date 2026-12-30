@@ -13,8 +13,62 @@ export interface SamlCheck {
   spEntityId?: string | null;
   /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
   authTimeMissing?: boolean;
+  /** A sign-in client's tokens do not carry the sign-in method, so SAML sessions are not limited. */
+  aliasClaimMissing?: boolean;
+  /** The attribute people are identified by instead of the ID sent with the sign-in; null for that ID. */
+  identifyAttribute?: string | null;
   /** What people of this method are held to. */
   limits?: SamlLimits;
+  /** The signing certificates the method holds. */
+  certificates?: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
+  /** What the daily look at the provider's metadata address found. */
+  certWatch?: SamlCertWatch;
+}
+
+export interface SamlCertWatch {
+  hasAddress: boolean;
+  lastFetchOkAt: string | null;
+  unreachableSince: string | null;
+  /** Metadata the portal's own checks refuse, and why (shown as written by the server, in English). */
+  refused?: { reason: string; seenAt: string | null } | null;
+  pending: {
+    fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
+    gone: string[];
+    entityChanged: boolean;
+    seenAt: string | null;
+    digest: string;
+  } | null;
+}
+
+export type SamlCertState = 'ok' | 'soon' | 'week' | 'ended' | 'later';
+
+/** Where a certificate stands today: valid, ends within 30 days, within 7 days, or ended. */
+export function samlCertState(notAfterIso: string, now: Date = new Date(), notBeforeIso?: string): { state: SamlCertState; days: number } {
+  if (notBeforeIso !== undefined && Date.parse(notBeforeIso) > now.getTime()) return { state: 'later', days: 0 };
+  const ms = Date.parse(notAfterIso) - now.getTime();
+  const days = Math.floor(ms / 86_400_000);
+  if (ms < 0) return { state: 'ended', days };
+  return { state: days <= 7 ? 'week' : days <= 30 ? 'soon' : 'ok', days };
+}
+
+/** The certificates sorted by the day they end, the last one first (the one that keeps sign-in working longest). */
+export function samlCertsByEnd<T extends { fingerprint: string; notAfter: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter));
+}
+
+/** A certificate fingerprint as a short, readable start (the first 8 pairs). */
+export function samlFingerprintShort(fp: string): string {
+  return fp.split(':').slice(0, 8).join(':');
+}
+
+/** The tone for the worst certificate state of a method: whether sign-in is about to stop. Looks at the last one to end. */
+export function samlCertsTone(list: Array<{ notAfter: string; notBefore?: string }>, now: Date = new Date()): 'ok' | 'warn' | 'bad' {
+  // Only certificates valid now keep sign-in working; one that starts later does not count.
+  const current = list.filter((c) => c.notBefore === undefined || Date.parse(c.notBefore) <= now.getTime());
+  if (current.length === 0) return list.length === 0 ? 'ok' : 'bad';
+  const last = [...current].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0]!;
+  const { state } = samlCertState(last.notAfter, now);
+  return state === 'ended' ? 'bad' : state === 'ok' ? 'ok' : 'warn';
 }
 
 /** How long people stay signed in, and how long their own keys outlast a sign-in. */
@@ -80,9 +134,14 @@ export function samlNextKey(state: SamlCheck['state']): string | null {
   }
 }
 
+/** A certificate change waits for the admin, or the last certificate is about to end or has ended. */
+export function samlCertsNeedAttention(c: Pick<SamlCheck, 'certificates' | 'certWatch'>, now: Date = new Date()): boolean {
+  return c.certWatch?.pending != null || c.certWatch?.refused != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
+}
+
 /** The aliases whose check needs the admin's attention: anything but ok. */
 export function samlNeedsAttention(checks: SamlCheck[]): Set<string> {
-  return new Set(checks.filter((c) => c.state !== 'ok' || c.authTimeMissing === true).map((c) => c.alias));
+  return new Set(checks.filter((c) => c.state !== 'ok' || c.authTimeMissing === true || c.aliasClaimMissing === true).map((c) => c.alias));
 }
 
 /** Pins whose method is gone from the sign-in server, which have no row in the list. */
@@ -113,7 +172,7 @@ export interface SamlFactsView {
 
 /** What the server answered to a replace-metadata request: done, a preview to compare and send back, or an error. */
 export type SamlReplaceOutcome =
-  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null }
+  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null; signOutError: boolean; signOutUnavailable: boolean }
   | {
       kind: 'confirm';
       digest: string;
@@ -149,7 +208,7 @@ export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutco
   }
   if (b.ok === true) {
     const signedOut = typeof b.signedOut === 'number' ? { total: b.signedOut, failed: typeof b.signOutFailed === 'number' ? b.signOutFailed : 0 } : null;
-    return { kind: 'done', warnings, signedOut };
+    return { kind: 'done', warnings, signedOut, signOutError: b.signOutError === true || (signedOut?.failed ?? 0) > 0, signOutUnavailable: b.signOutUnavailable === true };
   }
   return { kind: 'error', message: null };
 }
@@ -165,4 +224,40 @@ export function samlCertDiff(
     next: next.map((c) => ({ ...c, isNew: !had.has(c.fingerprint) })),
     removed: current.filter((c) => !has.has(c.fingerprint)),
   };
+}
+
+/** The ways to recognise a person, by plain name. The names are what the provider sends; nobody has to know them. */
+export const SAML_IDENTIFY_CHOICES = [
+  { key: 'nameid', name: null, reusable: false, label: 'adminSignIn.samlIdentifyNameId' },
+  { key: 'pairwise-id', name: 'urn:oasis:names:tc:SAML:attribute:pairwise-id', reusable: false, label: 'adminSignIn.samlIdentifyPairwise' },
+  { key: 'subject-id', name: 'urn:oasis:names:tc:SAML:attribute:subject-id', reusable: false, label: 'adminSignIn.samlIdentifySubject' },
+  { key: 'eduPersonUniqueId', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.13', reusable: false, label: 'adminSignIn.samlIdentifyUnique' },
+  { key: 'eduPersonPrincipalName', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', reusable: true, label: 'adminSignIn.samlIdentifyEppn' },
+  { key: 'other', name: null, reusable: false, label: 'adminSignIn.samlIdentifyOther' },
+] as const;
+
+export type SamlIdentifyKey = (typeof SAML_IDENTIFY_CHOICES)[number]['key'];
+
+/** True for an attribute name that looks like an email address: those can be given to someone else later. */
+export function samlLooksLikeEmail(name: string): boolean {
+  return /mail/i.test(name) || name.trim() === 'urn:oid:0.9.2342.19200300.100.1.3';
+}
+
+/**
+ * The attribute name to send for a choice: null for the ID sent with the sign-in, the name for a listed attribute, or the
+ * typed name for "another attribute". Undefined while "another attribute" has no usable name yet.
+ */
+export function samlIdentifyValue(choice: SamlIdentifyKey, custom: string): string | null | undefined {
+  if (choice === 'nameid') return null;
+  if (choice === 'other') {
+    const n = custom.trim();
+    return n === '' || /\s/.test(n) || n.length > 255 || samlLooksLikeEmail(n) ? undefined : n;
+  }
+  return SAML_IDENTIFY_CHOICES.find((c) => c.key === choice)!.name;
+}
+
+/** The plain name for a stored attribute: a listed one by its label key, any other as typed. */
+export function samlIdentifyLabelKey(attribute: string | null | undefined): string | null {
+  if (!attribute) return null;
+  return SAML_IDENTIFY_CHOICES.find((c) => c.name === attribute)?.label ?? null;
 }

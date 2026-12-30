@@ -25,11 +25,13 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
   check.now = () => new Date(clock);
   const prisma = { user: { findFirst: async () => ({ subject: null }) } } as unknown as PrismaService;
   const seen = new Map<string, boolean>();
+  const cut: { at: Date | null } = { at: null };
   const settings = {
     forAlias: async () => setting,
     anyEnabled: async () => setting.enabled,
     samlAliases: async () => new Set(saml),
     noteAuthTime: (a: string, p: boolean) => void seen.set(a, p),
+    samlSignedOutAt: async (_o: string, a: string) => (a === 'campus' ? cut.at : null),
   } as unknown as ProviderCheckSettingsService;
   const breakGlass = new Set<string>();
   const policy: { alias: string | null } = { alias: null };
@@ -50,7 +52,7 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
       authTime: over.authTime,
     });
   const callOwner = (person = false, viaPassword = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person, viaPassword });
-  return { store, gw, check, call, callOwner, breakGlass, policy, seen, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
+  return { cut, store, gw, check, call, callOwner, breakGlass, policy, seen, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
 }
 
 const code = async (p: Promise<unknown>): Promise<string> => {
@@ -61,6 +63,27 @@ const code = async (p: Promise<unknown>): Promise<string> => {
     return String((e as { response?: { code?: string } }).response?.code ?? e);
   }
 };
+
+describe('SAML sign-out time', () => {
+  it('refuses a token of the method from before the sign-out, also for a person with no record, and lets a newer sign-in through', async () => {
+    const s = setup();
+    s.advance(2 * H);
+    s.cut.at = new Date(T0 + H);
+    // Signed in before the cut: refused, even though the 24 hour limit has not passed.
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000), userId: 'someone-new' }))).toBe('provider_signin_required');
+    // Signed in again after the cut: served.
+    expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+  });
+
+  it('does not apply the cut to people who signed in through another method', async () => {
+    const s = setup();
+    s.cut.at = new Date(T0 + H);
+    expect(await code(s.call({ alias: null }))).toBe('served');
+    s.cut.at = null;
+    expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+  });
+});
 
 describe('SAML sign-in age', () => {
   beforeEach(() => {

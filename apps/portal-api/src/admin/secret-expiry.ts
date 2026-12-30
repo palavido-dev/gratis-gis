@@ -4,8 +4,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** Which secret a date is for: the one the sign-in itself uses, or the copy the provider check keeps. */
-export type SecretKind = 'signin' | 'check';
+export type SecretKind = 'signin' | 'check' | 'cert';
 
+/** The kinds an admin may enter. 'cert' (the last day a SAML method's signing certificate is valid) is kept by the portal itself. */
 export const SECRET_KINDS: readonly SecretKind[] = ['signin', 'check'];
 
 /** Warnings start this many days before the end date, and again at the second step. */

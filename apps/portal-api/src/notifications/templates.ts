@@ -753,14 +753,71 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     expiresOn?: string;
     daysLeft?: number;
     step?: string;
+    certStep?: string;
+    reminder?: boolean;
+    fresh?: Array<{ fingerprint?: string; notAfter?: string; notBefore?: string }>;
+    gone?: string[];
   }) => {
     const alias = typeof payload.alias === 'string' ? payload.alias : '';
     const host = typeof payload.host === 'string' ? payload.host : '';
+    if (payload.kind === 'cert_change') {
+      const short = (f: unknown) => (typeof f === 'string' ? f.slice(0, 120) : '');
+      const fresh = (payload.fresh ?? []).map(
+        (c) =>
+          `${short(c.fingerprint)} (${typeof c.notBefore === 'string' && Date.parse(c.notBefore) > Date.now() ? `starts ${c.notBefore.slice(0, 10)}, ` : ''}ends ${typeof c.notAfter === 'string' ? c.notAfter.slice(0, 10) : '?'})`,
+      );
+      const gone = (payload.gone ?? []).map(short);
+      const open = `Open Admin, Sign-in, and the method's page.`;
+      let subject: string;
+      let line: string;
+      if (payload.certStep === 'refused') {
+        const why = typeof payload.reason === 'string' ? payload.reason.slice(0, 400) : '';
+        subject = `The provider's metadata for ${alias} was refused`;
+        line =
+          `The portal read the metadata at the address of ${alias}, and its own checks refuse it: ${why} Nothing was changed, and sign-in keeps working with the certificates already held. ` +
+          `Ask your identity team to fix the metadata. ${open}`;
+      } else if (payload.certStep === 'unreachable') {
+        subject = `The metadata address of ${alias} has not answered for 7 days`;
+        line =
+          `The portal looks daily at the metadata address of ${alias} for a new signing certificate, and it has not answered with usable metadata for 7 days. ` +
+          `Sign-in keeps working with the certificates already held. If the provider moved the address, replace the metadata. ${open}`;
+      } else if (payload.certStep === 'entity') {
+        subject = `The provider of ${alias} now identifies itself differently`;
+        line =
+          `The metadata at the address of ${alias} names a different provider ID than the one this method was added with. Nothing was changed. ` +
+          `If your identity team really did this, replace the metadata on the method's page and check the new ID; if not, treat it as suspicious. ${open}`;
+      } else if (payload.certStep === 'gone') {
+        subject = `A signing certificate of ${alias} is no longer in the provider's metadata`;
+        line =
+          `The provider's metadata no longer lists ${gone.join(', ')}, which sign-in with ${alias} still trusts, and lists no new certificate in its place. Nothing was changed. ` +
+          `Ask your identity team whether this is planned. ${open}`;
+      } else {
+        subject = payload.reminder === true
+          ? `Reminder: a new signing certificate for ${alias} still needs your approval`
+          : `A new signing certificate for ${alias} needs your approval`;
+        line =
+          `The provider's metadata now lists a signing certificate that sign-in with ${alias} does not trust yet: ${fresh.join('; ')}. ` +
+          (gone.length > 0 ? `It no longer lists ${gone.join(', ')}, which is still trusted. ` : `The certificate trusted now stays trusted too. `) +
+          `Nothing was changed. If your identity team announced a certificate change, choose "Trust it" on the method's page before the old certificate stops being used; ` +
+          `if not, do not. ${open}`;
+      }
+      return { subject, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
+    }
     if (payload.kind === 'secret_expiry') {
       const when = typeof payload.expiresOn === 'string' ? payload.expiresOn.slice(0, 10) : '';
       const days = typeof payload.daysLeft === 'number' ? payload.daysLeft : 0;
       const expired = payload.step === 'expired';
       const check = payload.secretKind === 'check';
+      if (payload.secretKind === 'cert') {
+        const subject = expired
+          ? `The signing certificate of ${alias} has ended, so sign-in with it has stopped`
+          : `The signing certificate of ${alias} ends on ${when}`;
+        const lead = expired
+          ? `The last signing certificate this method trusts ended on ${when}, so nobody can sign in through ${alias}.`
+          : `The last signing certificate this method trusts ends on ${when} (${days} ${days === 1 ? 'day' : 'days'} from now). After that, nobody can sign in through ${alias}.`;
+        const line = `${lead} Ask your identity team for the new metadata, then replace it on the method's page in Admin, Sign-in. If the provider already publishes a new certificate, you may only need to choose "Trust it" there.`;
+        return { subject, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
+      }
       // What stops, in plain words, and when.
       const stops = check
         ? `the provider check for ${alias} (a person turned off at the provider is no longer cut off quickly)`

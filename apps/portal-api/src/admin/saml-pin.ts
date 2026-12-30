@@ -1,11 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { PendingCerts } from './saml-certificates.js';
 
 export interface SamlPin {
   entityId: string;
   preset: 'entra' | 'other';
+  /** The attribute people are identified by, or null for the NameID. */
+  identifyAttribute: string | null;
+}
+
+export interface SamlWatch {
+  orgId: string;
+  alias: string;
+  entityId: string;
+  metadataUrl: string | null;
+  fetchOkAt: Date | null;
+  unreachableSince: Date | null;
+  unreachableMailedAt: Date | null;
+  pending: PendingCerts | null;
+  pendingSeenAt: Date | null;
+  pendingMailedAt: Date | null;
+  pendingRemindedAt: Date | null;
+  /** Why the last metadata read was refused by the checks (a weak key, no valid certificate), or null. */
+  refusedReason: string | null;
+  refusedSeenAt: Date | null;
+  refusedMailedAt: Date | null;
+}
+
+function toWatch(r: {
+  orgId: string; alias: string; entityId: string; metadataUrl: string | null; fetchOkAt: Date | null; unreachableSince: Date | null;
+  unreachableMailedAt: Date | null; pendingCerts: unknown; pendingSeenAt: Date | null; pendingMailedAt: Date | null; pendingRemindedAt: Date | null;
+  refusedReason: string | null; refusedSeenAt: Date | null; refusedMailedAt: Date | null;
+}): SamlWatch {
+  return {
+    orgId: r.orgId, alias: r.alias, entityId: r.entityId, metadataUrl: r.metadataUrl, fetchOkAt: r.fetchOkAt, unreachableSince: r.unreachableSince,
+    unreachableMailedAt: r.unreachableMailedAt, pending: (r.pendingCerts as PendingCerts | null) ?? null, pendingSeenAt: r.pendingSeenAt,
+    pendingMailedAt: r.pendingMailedAt, pendingRemindedAt: r.pendingRemindedAt,
+    refusedReason: r.refusedReason, refusedSeenAt: r.refusedSeenAt, refusedMailedAt: r.refusedMailedAt,
+  };
 }
 
 /** The provider's entity ID the portal expects for each SAML sign-in method, held apart from Keycloak. */
@@ -13,27 +48,109 @@ export interface SamlPin {
 export class SamlPinStore {
   constructor(private readonly prisma: PrismaService) {}
 
-  async set(orgId: string, alias: string, entityId: string, preset: SamlPin['preset'] = 'other'): Promise<void> {
+  /**
+   * `metadataUrl` is where the metadata came from (null for a file), so the daily pass can look for a new certificate.
+   * Left out, the address held now is kept (a repin changes neither the metadata nor where it came from).
+   */
+  async set(
+    orgId: string,
+    alias: string,
+    entityId: string,
+    preset: SamlPin['preset'] = 'other',
+    metadataUrl?: string | null,
+    identifyAttribute?: string | null,
+  ): Promise<void> {
+    if (metadataUrl === undefined || identifyAttribute === undefined) {
+      const was = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null }, select: { metadataUrl: true, identifyAttribute: true } });
+      if (metadataUrl === undefined) metadataUrl = was?.metadataUrl ?? null;
+      if (identifyAttribute === undefined) identifyAttribute = was?.identifyAttribute ?? null;
+    }
     await this.prisma.providerSamlPin.deleteMany({ where: { orgId, alias } });
-    await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId, preset } });
+    await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId, preset, metadataUrl, identifyAttribute } });
+  }
+
+  /**
+   * Run `fn` holding a lock on the method's name, so two writers of its certificates (a click and the daily pass, or two
+   * admins) cannot both pass a check and then both write. The lock is on the name, not on a row, so it also holds for a
+   * method that has no row. `fn` may call Keycloak: each call stops after 15 seconds and a pass makes a handful, well
+   * inside the 120 seconds the transaction is given.
+   */
+  async withLock<T>(orgId: string, alias: string, fn: () => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`saml-method:${orgId}:${alias}`}, 0))`;
+        return fn();
+      },
+      { maxWait: 10_000, timeout: 120_000 },
+    );
+  }
+
+  /**
+   * Everyone on the method was signed out at this moment: a token of the method issued before it is refused from now on.
+   * Kept in its own table, never in the trust record, so a method that was not pinned can be signed out too and nothing
+   * here makes or changes a pin.
+   */
+  async markSignedOut(orgId: string, alias: string, at: Date): Promise<void> {
+    await this.prisma.providerSamlSignOut.upsert({
+      where: { orgId_alias: { orgId, alias } },
+      create: { orgId, alias, signedOutAt: at },
+      update: { signedOutAt: at },
+    });
+  }
+
+  /** The certificate watch of one method, or null when it has no row. */
+  async watch(orgId: string, alias: string): Promise<SamlWatch | null> {
+    const row = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null } });
+    return row ? toWatch(row) : null;
+  }
+
+  /** Every live method of every organization, for the daily pass. */
+  async live(): Promise<SamlWatch[]> {
+    const rows = await this.prisma.providerSamlPin.findMany({ where: { removedAt: null } });
+    return rows.map(toWatch);
+  }
+
+  /** Every method's watch of one organization, by name. */
+  async watchesOf(orgId: string): Promise<Record<string, SamlWatch>> {
+    const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null } });
+    return Object.fromEntries(rows.map((r) => [r.alias, toWatch(r)]));
+  }
+
+  /** Change the watch columns of a live method. */
+  async setWatch(orgId: string, alias: string, data: Partial<Omit<SamlWatch, 'orgId' | 'alias' | 'entityId' | 'metadataUrl'>>): Promise<void> {
+    await this.prisma.providerSamlPin.updateMany({
+      where: { orgId, alias, removedAt: null },
+      data: {
+        ...(data.fetchOkAt !== undefined ? { fetchOkAt: data.fetchOkAt } : {}),
+        ...(data.unreachableSince !== undefined ? { unreachableSince: data.unreachableSince } : {}),
+        ...(data.unreachableMailedAt !== undefined ? { unreachableMailedAt: data.unreachableMailedAt } : {}),
+        ...(data.pending !== undefined ? { pendingCerts: data.pending === null ? Prisma.DbNull : (data.pending as unknown as Prisma.InputJsonValue) } : {}),
+        ...(data.pendingSeenAt !== undefined ? { pendingSeenAt: data.pendingSeenAt } : {}),
+        ...(data.pendingMailedAt !== undefined ? { pendingMailedAt: data.pendingMailedAt } : {}),
+        ...(data.pendingRemindedAt !== undefined ? { pendingRemindedAt: data.pendingRemindedAt } : {}),
+        ...(data.refusedReason !== undefined ? { refusedReason: data.refusedReason } : {}),
+        ...(data.refusedSeenAt !== undefined ? { refusedSeenAt: data.refusedSeenAt } : {}),
+        ...(data.refusedMailedAt !== undefined ? { refusedMailedAt: data.refusedMailedAt } : {}),
+      },
+    });
   }
 
   async get(orgId: string, alias: string): Promise<SamlPin | null> {
     const row = await this.prisma.providerSamlPin.findFirst({
       where: { orgId, alias, removedAt: null },
-      select: { entityId: true, preset: true },
+      select: { entityId: true, preset: true, identifyAttribute: true },
     });
-    return row ? { entityId: row.entityId, preset: row.preset === 'entra' ? 'entra' : 'other' } : null;
+    return row ? { entityId: row.entityId, preset: row.preset === 'entra' ? 'entra' : 'other', identifyAttribute: row.identifyAttribute } : null;
   }
 
   /** Every pin of an organization, by method name. */
   async list(orgId: string): Promise<Record<string, SamlPin>> {
     const rows = await this.prisma.providerSamlPin.findMany({
       where: { orgId, removedAt: null },
-      select: { alias: true, entityId: true, preset: true },
+      select: { alias: true, entityId: true, preset: true, identifyAttribute: true },
     });
     return Object.fromEntries(
-      rows.map((r) => [r.alias, { entityId: r.entityId, preset: r.preset === 'entra' ? 'entra' : 'other' } as SamlPin]),
+      rows.map((r) => [r.alias, { entityId: r.entityId, preset: r.preset === 'entra' ? 'entra' : 'other', identifyAttribute: r.identifyAttribute } as SamlPin]),
     );
   }
 

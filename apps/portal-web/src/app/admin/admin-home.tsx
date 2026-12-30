@@ -45,6 +45,7 @@ import { StorageUsageBar } from './storage-usage-bar';
 
 const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   users: UserCog,
+  serviceAccounts: Bot,
   sharing: ListChecks,
   audit: ScrollText,
   signIn: KeyRound,

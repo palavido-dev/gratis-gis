@@ -33,7 +33,7 @@ export class ProviderCheckSettingsService {
     }
   }
 
-  private readonly samlCache = new Map<string, { at: number; aliases: Set<string> }>();
+  private readonly samlCache = new Map<string, { at: number; aliases: Set<string>; signedOut: Map<string, Date> }>();
   private readonly authTimeSeen = new Map<string, boolean>();
 
   /** Whether the latest sign-in through a SAML method carried a sign-in time (auth_time). Without one its limit cannot work. */
@@ -106,15 +106,29 @@ export class ProviderCheckSettingsService {
     const hit = this.samlCache.get(orgId);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.aliases;
     const aliases = new Set<string>();
+    const signedOut = new Map<string, Date>();
     try {
       const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true } });
       for (const r of rows) aliases.add(r.alias);
+      const cuts = await this.prisma.providerSamlSignOut.findMany({ where: { orgId }, select: { alias: true, signedOutAt: true } });
+      for (const c of cuts) signedOut.set(c.alias, c.signedOutAt);
     } catch {
       // A failed read must never block a request: the pins are skipped for that call.
     }
     for (const a of this.fromKeycloak(aliases.size > 0)) aliases.add(a);
-    this.samlCache.set(orgId, { at: Date.now(), aliases });
+    this.samlCache.set(orgId, { at: Date.now(), aliases, signedOut });
     return aliases;
+  }
+
+  /** When everyone on a SAML method was last signed out by an admin, or null. A cached read, so other instances may be up to 15 seconds behind. */
+  async samlSignedOutAt(orgId: string, alias: string): Promise<Date | null> {
+    await this.samlAliases(orgId);
+    return this.samlCache.get(orgId)?.signedOut.get(alias) ?? null;
+  }
+
+  /** Forget what was read about the SAML methods, so a change made here shows at once on this instance. */
+  invalidateSaml(): void {
+    this.samlCache.clear();
   }
 
   /** Whether any method of the organization has the check switched on (a cached read; the environment can still force it off). */

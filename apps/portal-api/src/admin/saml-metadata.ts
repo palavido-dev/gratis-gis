@@ -184,6 +184,7 @@ export async function fetchSamlMetadata(raw: string): Promise<string> {
 
 export interface SamlCertInfo {
   fingerprint: string;
+  notBefore: Date;
   notAfter: Date;
   keyBits: number | null;
   keyKind: 'rsa' | 'ec' | 'other';
@@ -210,7 +211,7 @@ export function readCertificate(b64: string): SamlCertInfo | null {
       const curve = details?.namedCurve ?? '';
       keyBits = curve === 'prime256v1' || curve === 'P-256' ? 256 : curve === 'secp384r1' || curve === 'P-384' ? 384 : curve === 'secp521r1' || curve === 'P-521' ? 521 : null;
     }
-    return { fingerprint: cert.fingerprint256, notAfter: new Date(cert.validTo), keyBits, keyKind: kind === 'rsa' || kind === 'ec' ? kind : 'other' };
+    return { fingerprint: cert.fingerprint256, notBefore: new Date(cert.validFrom), notAfter: new Date(cert.validTo), keyBits, keyKind: kind === 'rsa' || kind === 'ec' ? kind : 'other' };
   } catch {
     return null;
   }
@@ -218,8 +219,28 @@ export function readCertificate(b64: string): SamlCertInfo | null {
 
 const DAY_MS = 86_400_000;
 
+/** True when the certificate has started and has not ended. */
+export function certValidNow(info: SamlCertInfo, now: Date = new Date()): boolean {
+  return info.notBefore.getTime() <= now.getTime() && info.notAfter.getTime() >= now.getTime();
+}
+
+/**
+ * Why a signing certificate cannot be trusted, in plain words, or null when it can: a weak key, or one that has ended.
+ * One that starts later is fine (a provider may list its next certificate early); it is shown with its start date.
+ */
+export function certProblem(info: SamlCertInfo, now: Date = new Date()): string | null {
+  if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
+    return 'A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).';
+  }
+  if (info.notAfter.getTime() < now.getTime()) return 'A signing certificate in that metadata has expired.';
+  return null;
+}
+
 export interface SamlCheckResult {
+  /** The certificates kept: valid now, or starting later. Ended ones are left out. */
   certificates: SamlCertInfo[];
+  /** The same certificates, as they were written in the metadata. */
+  keptB64: string[];
   warnings: string[];
 }
 
@@ -237,22 +258,32 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
   const certs = splitCertificates(config.signingCertificate);
   if (certs.length === 0) throw new BadRequestException('That metadata has no signing certificate.');
   const infos: SamlCertInfo[] = [];
+  const keptB64: string[] = [];
   const warnings: string[] = [];
+  // Each certificate is judged on its own. A weak key refuses the metadata; an ended certificate is left out and said so;
+  // one that starts later is kept and shown with its start date. At least one must be valid now.
   for (const b64 of certs) {
     const info = readCertificate(b64);
     if (info === null) throw new BadRequestException('A signing certificate in that metadata could not be read.');
     if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
-      throw new BadRequestException('A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).');
+      throw new BadRequestException(certProblem(info, now) ?? 'A signing certificate in that metadata has a key that is too weak.');
     }
     if (info.notAfter.getTime() < now.getTime()) {
-      throw new BadRequestException('A signing certificate in that metadata has expired. Ask the provider for current metadata.');
+      warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ended on ${info.notAfter.toISOString().slice(0, 10)} and was left out.`);
+      continue;
     }
-    if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
+    if (info.notBefore.getTime() > now.getTime()) {
+      warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} is valid from ${info.notBefore.toISOString().slice(0, 10)}.`);
+    } else if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
       warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
     }
     infos.push(info);
+    keptB64.push(b64);
   }
-  return { certificates: infos, warnings };
+  if (!infos.some((c) => certValidNow(c, now))) {
+    throw new BadRequestException('None of the signing certificates in that metadata is valid now. Ask the provider for current metadata.');
+  }
+  return { certificates: infos, keptB64, warnings };
 }
 
 /**
@@ -260,7 +291,7 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
  * depends on the provider: Microsoft Entra ID signs assertions, many universities sign only the response, and
  * Keycloak with validateSignature on accepts a valid signature on either.
  */
-export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): Record<string, string> {
+export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string, identifyAttribute: string | null = null): Record<string, string> {
   return {
     validateSignature: 'true',
     wantAssertionsSigned: preset === 'entra' ? 'true' : 'false',
@@ -269,7 +300,7 @@ export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): R
     allowedClockSkew: '60',
     postBindingResponse: 'true',
     forceAuthn: 'false',
-    principalType: 'SUBJECT',
+    ...(identifyAttribute ? { principalType: 'ATTRIBUTE', principalAttribute: identifyAttribute } : { principalType: 'SUBJECT', principalAttribute: '' }),
     nameIDPolicyFormat: PERSISTENT,
     backchannelSupported: 'false',
   };
@@ -279,7 +310,7 @@ export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): R
  * What is wrong with a SAML method's stored settings, in plain words; empty when it is as we require. Used right
  * after saving (read back from Keycloak), and by the nightly drift check.
  */
-export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset): string[] {
+export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset, identifyAttribute: string | null = null): string[] {
   const problems: string[] = [];
   const isTrue = (v: string | undefined) => String(v ?? '').toLowerCase() === 'true';
   if (!isTrue(config.validateSignature)) problems.push('signature checking is off');
@@ -290,7 +321,9 @@ export function samlSafetyProblems(config: Record<string, string>, expectedEntit
     problems.push('Keycloak is set to fetch the metadata itself');
   }
   // A missing value is a problem too: Keycloak would then use its own default, which is not what we require.
-  if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
+  if (identifyAttribute) {
+    if (config.principalType !== 'ATTRIBUTE' || config.principalAttribute !== identifyAttribute) problems.push('people are not identified by the attribute chosen when the method was added');
+  } else if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
   if (config.nameIDPolicyFormat !== PERSISTENT) problems.push('the NameID format is not persistent');
   if (isTrue(config.forceAuthn)) problems.push('a password is asked for on every sign-in');
   if (config.allowedClockSkew !== '60') problems.push('the allowed clock difference is not 60 seconds');
@@ -315,7 +348,7 @@ export interface SamlPinReport {
  * (added before the pin existed, or restored from an older database).
  */
 export function samlPinReport(
-  pin: { entityId: string; preset: SamlPreset } | null,
+  pin: { entityId: string; preset: SamlPreset; identifyAttribute?: string | null } | null,
   method: { config: Record<string, string> } | null,
 ): SamlPinReport {
   if (method === null) {
@@ -329,7 +362,7 @@ export function samlPinReport(
       problems: ['This method is not pinned yet. Open it and save to pin it.', ...samlSafetyProblems(method.config)],
     };
   }
-  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset);
+  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset, pin.identifyAttribute ?? null);
   if (problems.length === 0) return { state: 'ok', problems };
   return { state: method.config.idpEntityId !== pin.entityId ? 'changed' : 'unsafe', problems };
 }
@@ -339,7 +372,7 @@ export interface SamlFacts {
   entityId: string;
   signOnUrl: string;
   wantAuthnRequestsSigned: string;
-  certificates: Array<{ fingerprint: string; notAfter: string }>;
+  certificates: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
 }
 
 /** The facts of a stored or imported SAML configuration. A certificate that cannot be read is left out. */
@@ -347,7 +380,7 @@ export function samlFactsOf(config: Record<string, string>, entityId?: string): 
   const certificates: SamlFacts['certificates'] = [];
   for (const b64 of splitCertificates(config.signingCertificate)) {
     const info = readCertificate(b64);
-    if (info !== null) certificates.push({ fingerprint: info.fingerprint, notAfter: info.notAfter.toISOString() });
+    if (info !== null) certificates.push({ fingerprint: info.fingerprint, notAfter: info.notAfter.toISOString(), notBefore: info.notBefore.toISOString() });
   }
   return {
     entityId: entityId ?? config.idpEntityId ?? '',
@@ -365,4 +398,52 @@ export function samlFactsOf(config: Record<string, string>, entityId?: string): 
 export function samlFactsDigest(f: SamlFacts): string {
   const fps = f.certificates.map((c) => c.fingerprint).sort();
   return createHash('sha256').update(JSON.stringify([f.entityId, f.signOnUrl, fps, f.wantAuthnRequestsSigned])).digest('hex');
+}
+
+/**
+ * The attributes a provider commonly sends to name a person for good, offered by plain name. Email is never offered:
+ * an address can be given to someone else. `reusable` marks the ones a university may hand to a different person later.
+ */
+export const SAML_ID_ATTRIBUTES = [
+  { key: 'pairwise-id', name: 'urn:oasis:names:tc:SAML:attribute:pairwise-id', reusable: false },
+  { key: 'subject-id', name: 'urn:oasis:names:tc:SAML:attribute:subject-id', reusable: false },
+  { key: 'eduPersonUniqueId', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.13', reusable: false },
+  { key: 'eduPersonPrincipalName', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', reusable: true },
+] as const;
+
+/** Short names (the last part of a URI, lower case) of attributes people can edit or that are not unique to one person. */
+const EDITABLE_ATTRIBUTES = new Set([
+  'displayname', 'cn', 'commonname', 'givenname', 'sn', 'surname', 'name', 'nickname', 'title', 'department',
+  'telephonenumber', 'mobile', 'ou', 'organizationalunit', 'description', 'street', 'l', 'locality', 'st', 'postalcode',
+]);
+/** The same attributes by OID (LDAP / X.500 numbers), plus the address OID. */
+const EDITABLE_OIDS = new Set([
+  '2.16.840.1.113730.3.1.241', '2.5.4.3', '2.5.4.42', '2.5.4.4', '2.5.4.12', '2.5.4.20', '2.5.4.11', '2.5.4.13', '2.5.4.9', '2.5.4.7', '2.5.4.8', '2.5.4.17',
+  '0.9.2342.19200300.100.1.3', '0.9.2342.19200300.100.1.41', '2.16.840.1.113730.3.1.2',
+]);
+
+/**
+ * An attribute name an admin typed (or picked) to identify people by, or a BadRequestException saying what to change.
+ * The value of this attribute alone decides who signs in, so a name outside the listed ones needs the admin's explicit
+ * confirmation that people cannot change it and it is never given to someone else.
+ */
+export function assertIdentifyAttribute(value: string, confirmed = false): string {
+  const name = value.trim();
+  if (name === '' || name.length > 255 || /\s/.test(name) || [...name].some((c) => c.charCodeAt(0) < 32)) {
+    throw new BadRequestException('Enter the attribute name exactly as the provider sends it (its full name, not the friendly name), with no spaces.');
+  }
+  // An address is not a person: it can be changed, shared or given to someone else later.
+  if (/mail/i.test(name) || name === 'urn:oid:0.9.2342.19200300.100.1.3') {
+    throw new BadRequestException('An email address cannot identify people, because it can be given to someone else later. Pick an attribute that is never reused.');
+  }
+  const lower = name.toLowerCase();
+  const short = lower.split(/[/:#]/).pop() ?? lower;
+  const oid = lower.startsWith('urn:oid:') ? lower.slice('urn:oid:'.length) : /^[0-9.]+$/.test(lower) ? lower : null;
+  if (EDITABLE_ATTRIBUTES.has(short) || (oid !== null && EDITABLE_OIDS.has(oid))) {
+    throw new BadRequestException('That attribute can be changed by the person or is shared by several people, so anyone could sign in as someone else. Pick one that is unique to one person and that people cannot change.');
+  }
+  if (!SAML_ID_ATTRIBUTES.some((a) => a.name === name) && !confirmed) {
+    throw new BadRequestException('Confirm that this value is unique to one person, never given to someone else, and cannot be changed by people themselves.');
+  }
+  return name;
 }

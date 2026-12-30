@@ -1497,7 +1497,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     });
     if (!res.ok) {
       this.logger.warn(`Reading SAML metadata failed: ${res.status}`);
-      throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+      // Only a 400 says the metadata itself could not be read. A refused login, a restart or an error on the sign-in
+      // server's side is ours, never the provider's, so it must not look like refused metadata.
+      if (res.status === 400) throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+      throw new BadGatewayException(`The sign-in server could not read the metadata just now (${res.status}). Try again in a few minutes.`);
     }
     const config = (await res.json()) as Record<string, unknown>;
     const out: Record<string, string> = {};
@@ -1518,13 +1521,16 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     orgSlug: string;
     domain: string | null;
     defaultRole?: 'viewer' | 'contributor';
+    /** Identify people by this attribute instead of the NameID (chosen once, when the method is added). */
+    identifyAttribute?: string | null;
   }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }>; entityId: string }> {
     assertSafeMetadataText(input.metadataXml);
     const imported = await this.importSamlMetadata(input.metadataXml);
     const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
     const config: Record<string, string> = {
       ...imported,
-      ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
       syncMode: 'IMPORT',
     };
     delete config.metadataDescriptorUrl;
@@ -1568,7 +1574,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       const back = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), { headers });
       if (!back.ok) throw new BadGatewayException(`Could not read the sign-in method back (${back.status}).`);
       const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
+      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
       if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
       if (problems.length > 0) {
         this.logger.error(`SAML method ${input.alias} did not read back as safe: ${problems.join('; ')}`);
@@ -1604,6 +1610,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     assertSafeMetadataText(xml);
     const imported = await this.importSamlMetadata(xml);
     const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
     const facts = samlFactsOf(imported);
     return {
       imported,
@@ -1621,7 +1628,17 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * enforced settings are applied over the new metadata and read back, and the old settings are put back when
    * they do not read back as safe, so a half-safe method never stays.
    */
-  async replaceSamlMetadata(input: { alias: string; imported: Record<string, string>; preset: SamlPreset }): Promise<{ undo: () => Promise<boolean> }> {
+  async replaceSamlMetadata(input: {
+    alias: string;
+    imported?: Record<string, string>;
+    preset: SamlPreset;
+    identifyAttribute?: string | null;
+    /**
+     * Change only the signing certificates: the current settings are read here, and the change is refused when the
+     * certificates are not the ones the caller saw (another admin, or the daily pass, changed the method meanwhile).
+     */
+    certificatesOnly?: { expected: string; next: string };
+  }): Promise<{ undo: () => Promise<boolean> }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`);
@@ -1630,13 +1647,20 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
     if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
+    let imported = input.imported ?? {};
+    if (input.certificatesOnly) {
+      if ((before.config?.signingCertificate ?? '') !== input.certificatesOnly.expected) {
+        throw new ConflictException('This method was changed while you were looking. Reload the page and check it again.');
+      }
+      imported = { ...(before.config ?? {}), signingCertificate: input.certificatesOnly.next };
+    }
     // The provider's own settings are replaced as a set: only what the portal and the admin set is carried over.
     const kept: Record<string, string> = {};
     for (const k of SAML_KEPT_KEYS) if (before.config?.[k] !== undefined) kept[k] = before.config[k]!;
     const next: Record<string, string> = {
       ...kept,
-      ...input.imported,
-      ...enforcedSamlSettings(input.preset, input.imported.idpEntityId!),
+      ...imported,
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
       syncMode: before.config?.syncMode ?? 'IMPORT',
     };
     delete next.metadataDescriptorUrl;
@@ -1659,13 +1683,32 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const back = await keycloakFetch(url, { headers }).catch(() => null);
     if (back === null || !back.ok) return restore();
     const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-    const problems = samlSafetyProblems(row.config ?? {}, input.imported.idpEntityId, input.preset);
+    const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
     if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
     if (problems.length > 0) {
       this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);
       return restore();
     }
     return { undo: () => put(before) };
+  }
+
+  /**
+   * The time on Keycloak's own clock: the issue time of a token it has just issued, plus one second so a sign-in made in
+   * the same second still counts as older. Sign-in times in tokens come from this clock, so a cut made on the portal's
+   * would drift by the difference. Throws when no fresh token can be had; the caller must show that, not use its own clock.
+   */
+  async serverTime(): Promise<Date> {
+    this.tokenCache = null;
+    const token = await this.getAccessToken();
+    const part = token.split('.')[1];
+    let iat = Number.NaN;
+    try {
+      iat = Number((JSON.parse(Buffer.from(part ?? '', 'base64url').toString('utf8')) as { iat?: unknown }).iat);
+    } catch {
+      // Falls through to the error below.
+    }
+    if (!Number.isFinite(iat) || iat <= 0) throw new BadGatewayException('Keycloak\'s clock could not be read.');
+    return new Date((iat + 1) * 1000);
   }
 
   /**
@@ -2252,6 +2295,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     for (const clientId of GROUP_CLAIM_CLIENTS) {
       await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
     }
+  }
+
+  /** The sign-in clients whose tokens do not carry the sign-in method (`idp_alias`). A client the realm does not have is not listed. */
+  async aliasClaimMissingClients(): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const missing: string[] = [];
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      const found = await keycloakFetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), { headers });
+      if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
+      const client = ((await found.json()) as Array<{ protocolMappers?: Array<{ config?: Record<string, string> }>; id?: string }>)[0];
+      if (!client?.id) continue;
+      const has = (client.protocolMappers ?? []).some(
+        (m) => m.config?.['claim.name'] === 'idp_alias' && m.config?.['access.token.claim'] === 'true',
+      );
+      if (!has) missing.push(clientId);
+    }
+    return missing;
   }
 
   private async ensureClientClaim(

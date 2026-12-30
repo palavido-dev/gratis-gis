@@ -53,6 +53,7 @@ import {
 import { readLayerParquet } from './layer-parquet.js';
 import { keyKind, rewriteJson, rewriteString, withLayerFormKeysRewritten, type Rewriter } from './object-refs.js';
 import { ZipReader } from './zip-reader.js';
+import { serviceEmail } from '../auth/service-account.js';
 
 /**
  * Imports an organization archive (RB-20, #863).
@@ -140,6 +141,8 @@ export interface ImportReport {
   idClashes: { items: number; groups: number; users: number };
   renamedUsernames: number;
   usersCreatedDisabled: number;
+  /** Service accounts that came in; archives hold no keys, so each needs new ones. */
+  serviceAccountsNeedKeys: number;
   organizationSettings: { applied: boolean; reason: string };
   skipped: Array<{ what: string; count: number; why: string }>;
   warnings: string[];
@@ -445,7 +448,8 @@ export class ArchiveImportService {
       targetOrgId,
       async () =>
         await this.prisma.user.findMany({
-          where: { orgId: targetOrgId, deletedAt: null },
+          // People only: a service account has a generated address and must never be matched to someone in an archive.
+          where: { orgId: targetOrgId, deletedAt: null, kind: 'person' },
           select: { id: true, email: true },
           orderBy: { createdAt: 'asc' },
         }),
@@ -473,7 +477,8 @@ export class ArchiveImportService {
     let matchedUsers = 0;
     let renamed = 0;
     for (const u of l.users) {
-      const hit = u.deletedAt ? undefined : byEmail.get(u.email.toLowerCase());
+      // A service account is never matched to a person by address.
+      const hit = u.deletedAt || u.kind === 'service' ? undefined : byEmail.get(u.email.toLowerCase());
       if (hit) {
         userTarget.set(u.id, hit);
         ids.set(u.id, hit);
@@ -642,7 +647,9 @@ export class ArchiveImportService {
         },
         idClashes: maps.clashes,
         renamedUsernames: maps.renamed,
-        usersCreatedDisabled: maps.newUsers.filter((u) => !u.user.deletedAt).length,
+        usersCreatedDisabled: maps.newUsers.filter((u) => !u.user.deletedAt && u.user.kind !== 'service').length,
+        // Service accounts come in as they were, with no keys (keys are never in an archive): make new ones.
+        serviceAccountsNeedKeys: maps.newUsers.filter((u) => !u.user.deletedAt && u.user.kind === 'service').length,
         organizationSettings: settingsApply
           ? {
               applied: true,
@@ -1038,12 +1045,12 @@ export class ArchiveImportService {
     const mapUser = (id: string | null): string | null =>
       id === null ? null : (maps.userTarget.get(id) ?? null);
     const adminUser =
-      l.users.find((u) => u.orgRole === 'admin' && maps.userTarget.has(u.id) && !u.deletedAt) ??
-      l.users.find((u) => maps.userTarget.has(u.id));
+      l.users.find((u) => u.orgRole === 'admin' && u.kind !== 'service' && maps.userTarget.has(u.id) && !u.deletedAt) ??
+      l.users.find((u) => u.kind !== 'service' && maps.userTarget.has(u.id));
     let fallbackOwner = adminUser ? maps.userTarget.get(adminUser.id)! : null;
     if (!fallbackOwner) {
       const any = await this.prisma.user.findFirst({
-        where: { orgId, deletedAt: null },
+        where: { orgId, deletedAt: null, disabledAt: null, kind: 'person' },
         orderBy: { createdAt: 'asc' },
       });
       fallbackOwner = any?.id ?? null;
@@ -1155,20 +1162,33 @@ export class ArchiveImportService {
                 id,
                 orgId,
                 username,
-                email: u.email,
+                // A service account never keeps an address from the archive (outside input): it gets one that cannot receive mail.
+                email: u.kind === 'service' ? serviceEmail(id) : u.email,
                 fullName: u.fullName,
-                orgRole: u.orgRole,
+                // An archive is outside input: a service account never comes in as an admin.
+                orgRole: u.kind === 'service' && u.orgRole !== 'contributor' ? 'viewer' : u.orgRole,
+                kind: u.kind,
+                serviceNote: u.kind === 'service' ? u.serviceNote : null,
                 avatarUrl: rewriteStr(u.avatarUrl),
                 createdAt: new Date(u.createdAt),
                 lastSeenAt: null,
-                disabledAt: u.deletedAt ? null : now,
+                // A service account needs no invitation (it has no sign-in), so it never waits as an
+                // imported invite. It comes in as it was. Its keys are not in an archive: make new ones.
+                disabledAt: u.kind === 'service' ? (u.disabledAt ? new Date(u.disabledAt) : null) : u.deletedAt ? null : now,
                 // No sign-in account yet: waits for an invite, and the
                 // Keycloak sync must not treat the row as removed.
-                pendingInviteAt: u.deletedAt ? null : now,
+                pendingInviteAt: u.kind === 'service' || u.deletedAt ? null : now,
                 deletedAt: u.deletedAt ? new Date(u.deletedAt) : null,
               })),
             });
             created.userIds.push(...chunk.map((c) => c.id));
+          }
+          // A service account keeps its contact when that person came in too (set after all rows exist).
+          for (const { user: u, id } of maps.newUsers) {
+            // The contact must be a live person in the archive; otherwise leave it empty so the list shows no contact.
+            const named = u.kind === 'service' && u.serviceContactId !== null ? l.users.find((x) => x.id === u.serviceContactId) : undefined;
+            const contact = named && named.kind === 'person' && !named.deletedAt ? maps.userTarget.get(named.id) : undefined;
+            if (contact !== undefined && contact !== id) await tx.user.update({ where: { id }, data: { serviceContactId: contact } });
           }
           counts.users = maps.newUsers.length;
           const overrides = maps.newUsers.flatMap(({ user: u, id }) =>

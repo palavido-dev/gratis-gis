@@ -45,7 +45,8 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, assertIdentifyAttribute, type SamlPreset } from './saml-metadata.js';
+import { certDelta, lastValidDay, trustDigest, withTrusted, withoutCertificate } from './saml-certificates.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -96,6 +97,10 @@ class CreateSamlDto {
   /** The provider's metadata file, as text. */
   @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
+  /** Identify people by this attribute instead of the ID the provider sends with the sign-in. Chosen once, here. */
+  @IsOptional() @IsString() @MaxLength(255) identifyAttribute?: string;
+  /** The admin's confirmation that an attribute outside the listed ones is unique, never reused and not editable by people. */
+  @IsOptional() @IsBoolean() identifyAttributeConfirmed?: boolean;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
@@ -109,6 +114,16 @@ class ReplaceSamlMetadataDto {
   @IsOptional() @IsString() @MaxLength(128) acceptDigest?: string;
   /** Also end the sessions of everyone who signed in through this method. */
   @IsOptional() @IsBoolean() signOutEveryone?: boolean;
+}
+
+class TrustSamlCertificatesDto {
+  /** The digest of the new certificates the admin was shown (from the method's certificate list). */
+  @IsString() @MinLength(1) @MaxLength(128) digest!: string;
+}
+
+class StopTrustingDto {
+  /** The fingerprint of the certificate to stop trusting, as shown on the method's page. */
+  @IsString() @MinLength(1) @MaxLength(200) fingerprint!: string;
 }
 
 class SamlLimitsDto {
@@ -835,6 +850,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
+    const identifyAttribute = dto.identifyAttribute && dto.identifyAttribute.trim() !== '' ? assertIdentifyAttribute(dto.identifyAttribute, dto.identifyAttributeConfirmed === true) : null;
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
@@ -844,6 +860,8 @@ export class AdminSecurityController {
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
     // A name already in use is refused before anything is touched, so the method that works under it keeps its
     // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
+    // Two admins adding at once, or an add and a replace of the same name, wait for each other.
+    return this.lockSaml(user.orgId, newAlias, async () => {
     if (
       (await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias) ||
       (this.pins ? await this.pins.usedNames(user.orgId) : []).includes(newAlias)
@@ -872,13 +890,15 @@ export class AdminSecurityController {
         orgSlug: user.orgSlug,
         domain,
         defaultRole: dto.defaultRole ?? 'viewer',
+        identifyAttribute,
       });
     } catch (e) {
       record('failed', { op: 'create', preset: dto.preset, reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset);
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null, identifyAttribute);
+      await this.noteCertDate(user.orgId, newAlias, made.certificates);
       await this.signIns?.markChanged(user.orgId, newAlias);
     } catch (e) {
       // A method the portal cannot keep track of is removed again, so none is left half known.
@@ -892,8 +912,11 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
+    // Every client's token must say which method the person used, or SAML sessions look like password sessions.
+    await this.keycloak.ensureAliasClaim().catch(() => undefined);
+    record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
+    });
   }
 
   /**
@@ -934,6 +957,9 @@ export class AdminSecurityController {
     const live = mine.filter((p) => p.providerId === 'saml').map((p) => p.alias);
     const aliases = [...new Set([...live, ...Object.keys(pins)])].sort();
     const methods = [];
+    // Tokens say which method the person used only when every client carries the idp_alias claim; without it a SAML
+    // session looks like a password session and is not limited. Read once for all methods; a failed read says nothing.
+    const aliasClaimMissing = aliases.length > 0 ? await this.keycloak.aliasClaimMissingClients().then((c) => c.length > 0, () => false) : false;
     for (const alias of aliases) {
       const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
       methods.push({
@@ -941,13 +967,18 @@ export class AdminSecurityController {
         ...samlPinReport(pins[alias] ?? null, method),
         entityId: method?.config.idpEntityId ?? null,
         preset: pins[alias]?.preset ?? null,
+        // The attribute people are identified by instead of the ID sent with the sign-in; null for that ID.
+        identifyAttribute: pins[alias]?.identifyAttribute ?? null,
         // True when the method's stored settings require signed assertions (the Entra rule).
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
         spEntityId: method?.config.entityId ? method.config.entityId : null,
         // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
         authTimeMissing: this.checks?.authTimeMissing(alias) === true,
+        // True when a sign-in client does not put the sign-in method in its tokens, so SAML sessions are not limited.
+        aliasClaimMissing,
         limits: await this.samlLimits(user.orgId, alias),
+        ...(await this.samlCertView(user.orgId, alias, method?.config ?? null)),
       });
     }
     return { methods };
@@ -995,13 +1026,16 @@ export class AdminSecurityController {
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
-    const method = await this.keycloak.readSamlMethod(target);
-    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    // The slow network read happens before the lock is taken, as when a method is added.
     const metadataXml =
       dto.metadataUrl !== undefined && dto.metadataUrl !== ''
         ? await fetchSamlMetadata(dto.metadataUrl)
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    // Held for the whole look, check and write, so a Trust it or the daily pass cannot land in between.
+    const result = await this.lockSaml(user.orgId, target, async () => {
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
     const found = await this.keycloak.inspectSamlMetadata(metadataXml);
     // The ID this method was held to: the one kept when it was added or confirmed, else what Keycloak holds now.
     const current = pin?.entityId ?? method.config.idpEntityId ?? '';
@@ -1061,13 +1095,14 @@ export class AdminSecurityController {
     await record('succeeded', { phase: 'started' });
     let replaced: { undo: () => Promise<boolean> };
     try {
-      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
+      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset, identifyAttribute: pin?.identifyAttribute ?? null });
     } catch (e) {
       void record('failed', { phase: 'finished', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, target, found.entityId, preset);
+      await this.pins?.set(user.orgId, target, found.entityId, preset, dto.metadataUrl ? dto.metadataUrl.trim() : null);
+      await this.noteCertDate(user.orgId, target, found.certificates);
     } catch (e) {
       // The portal could not keep the new ID, so the old settings go back and the pin and the provider agree.
       const back = await replaced.undo().catch(() => false);
@@ -1077,18 +1112,195 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    let signedOut: { total: number; failed: number } | null = null;
-    if (dto.signOutEveryone === true) {
-      signedOut = await this.signOutMethod(user.orgId, target);
-    }
-    void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
+    // Signing everyone out can take long with many people, so it runs after the lock is released (below).
+    void record('succeeded', { phase: 'finished' });
     return {
       ok: true as const,
       entityIdChanged: changed,
       warnings: found.warnings,
       certificates: found.certificates,
-      ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
+      detail,
     };
+    });
+    if (result.ok !== true) return result;
+    const { detail, ...reply } = result;
+    if (dto.signOutEveryone !== true) return reply;
+    // The replace has happened. A failure here must not look like the replace failed, so it is reported beside it.
+    let signedOut: { total: number; failed: number } | null = null;
+    try {
+      signedOut = await this.signOutMethod(user.orgId, target);
+    } catch (e) {
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: target,
+        outcome: 'failed',
+        detail: { ...detail, phase: 'sign-out', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' },
+      });
+      return { ...reply, signOutError: true as const };
+    }
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
+    });
+    // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
+    if (signedOut === null) return { ...reply, signOutError: true as const, signOutUnavailable: true as const };
+    return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
+  }
+
+  /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
+  private async noteCertDate(orgId: string, alias: string, certs: Array<{ notAfter: string }>): Promise<void> {
+    let latest = '';
+    for (const c of certs) if (c.notAfter > latest) latest = c.notAfter;
+    if (latest === '') return;
+    await this.expiries?.set(orgId, alias, 'cert', latest.slice(0, 10)).catch(() => undefined);
+  }
+
+  /** The certificates a method holds, and what the daily look at its metadata address found. */
+  private async samlCertView(orgId: string, alias: string, config: Record<string, string> | null) {
+    const watch = this.pins ? await this.pins.watch(orgId, alias) : null;
+    const pending = watch?.pending ?? null;
+    return {
+      certificates: config === null ? [] : samlFactsOf(config).certificates,
+      certWatch: {
+        hasAddress: watch?.metadataUrl != null,
+        lastFetchOkAt: watch?.fetchOkAt?.toISOString() ?? null,
+        unreachableSince: watch?.unreachableSince?.toISOString() ?? null,
+        refused: watch?.refusedReason ? { reason: watch.refusedReason, seenAt: watch.refusedSeenAt?.toISOString() ?? null } : null,
+        pending:
+          pending === null
+            ? null
+            : {
+                fresh: pending.fresh,
+                gone: pending.gone,
+                entityChanged: pending.entityChanged,
+                seenAt: watch?.pendingSeenAt?.toISOString() ?? null,
+                digest: trustDigest(pending.fresh),
+              },
+      },
+    };
+  }
+
+  /**
+   * Trust the new signing certificate the daily look found in the provider's metadata, alongside the ones already
+   * held. The metadata is fetched again now and the new certificates must be exactly the ones the admin was shown
+   * (their digest), so a change in between is never trusted blind. Nothing but the signing certificates changes, and a
+   * provider with a different ID is refused here (that is a replace, with its own confirmation).
+   */
+  @Put('saml/:alias/trust-certificates')
+  async trustSamlCertificates(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: TrustSamlCertificatesDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    const watch = this.pins ? await this.pins.watch(user.orgId, target) : null;
+    if (watch?.metadataUrl == null) {
+      throw new BadRequestException('This method was added from a file, so there is no address to look at. Replace the metadata instead.');
+    }
+    const found = await this.keycloak.inspectSamlMetadata(await fetchSamlMetadata(watch.metadataUrl));
+    if (found.entityId !== (pin?.entityId ?? method.config.idpEntityId ?? '')) {
+      throw new ConflictException('The provider now names a different ID. That needs the replace form, which shows both IDs.');
+    }
+    const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    const listed = splitCertificates(found.imported.signingCertificate);
+    // Read, check and write while holding the method's lock, so nothing else can change the certificates in between.
+    const next = await this.lockSaml(user.orgId, target, async () => {
+      const cur = await this.keycloak.readSamlMethod(target);
+      if (cur === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+      const stored = splitCertificates(cur.config.signingCertificate);
+      const delta = certDelta(stored, listed);
+      if (delta.fresh.length === 0) throw new ConflictException('There is no new certificate to trust any more.');
+      if (trustDigest(delta.fresh) !== dto.digest) {
+        throw new ConflictException('The provider\'s certificates changed since you looked. Check the new ones again.');
+      }
+      // The same checks as when a method is added or its metadata replaced: a weak or ended certificate is never trusted.
+      // One that starts later is fine: a provider may list its next certificate early, and that is when it has to be trusted.
+      for (const c of delta.fresh) {
+        const info = readCertificate(c.b64);
+        const problem = info === null ? 'A signing certificate in that metadata could not be read.' : certProblem(info);
+        if (problem !== null) throw new BadRequestException(problem);
+      }
+      const merged = withTrusted(stored, delta.fresh, new Date());
+      if (merged === null) {
+        throw new ConflictException(
+          'This method already trusts as many certificates as it may. Stop trusting one that has been replaced (the provider no longer lists it), then trust the new one.',
+        );
+      }
+      const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
+      await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+      try {
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: merged.join(',') } });
+      } catch (e) {
+        void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+        throw e;
+      }
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+      return { ...cur.config, signingCertificate: merged.join(',') };
+    });
+    await this.pins?.setWatch(user.orgId, target, { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null });
+    const day = lastValidDay(next);
+    if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
+    return { ok: true as const, certificates: samlFactsOf(next).certificates };
+  }
+
+  /** Run `fn` holding the method's lock when the portal keeps pins (always, outside tests). */
+  private lockSaml<T>(orgId: string, alias: string, fn: () => Promise<T>): Promise<T> {
+    return this.pins ? this.pins.withLock(orgId, alias, fn) : fn();
+  }
+
+  /**
+   * Stop trusting one signing certificate, for example the old one after the provider has replaced it. Never removes the
+   * last valid one, so sign-in cannot stop by this. Changes only the certificates, and only if nobody changed the method
+   * since it was read.
+   */
+  @Put('saml/:alias/stop-trusting')
+  async stopTrustingSamlCertificate(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: StopTrustingDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    // Read, check and write while holding the method's lock, so two removals cannot both pass the "one valid stays" check.
+    const after = await this.lockSaml(user.orgId, target, async () => {
+      const method = await this.keycloak.readSamlMethod(target);
+      if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+      const stored = splitCertificates(method.config.signingCertificate);
+      const next = withoutCertificate(stored, dto.fingerprint, new Date());
+      if (next === null) {
+        throw new ConflictException('That certificate is not held, or no other one is valid now. Sign-in would stop, so it was not removed.');
+      }
+      const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+      const detail = { op: 'stop-trusting-certificate', fingerprint: dto.fingerprint, remaining: next.length };
+      await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+      try {
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: next.join(',') } });
+      } catch (e) {
+        void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+        throw e;
+      }
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+      return { ...method.config, signingCertificate: next.join(',') };
+    });
+    // The page's list of certificates the provider dropped is recomputed at the next look; clear the one just handled now.
+    const watch = this.pins ? await this.pins.watch(user.orgId, target) : null;
+    if (watch?.pending) {
+      const gone = watch.pending.gone.filter((g) => g !== dto.fingerprint);
+      const empty = gone.length === 0 && watch.pending.fresh.length === 0 && !watch.pending.entityChanged;
+      await this.pins?.setWatch(user.orgId, target, empty ? { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null } : { pending: { ...watch.pending, gone } });
+    }
+    const day = lastValidDay(after);
+    if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
+    return { ok: true as const, certificates: samlFactsOf(after).certificates };
   }
 
   /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
@@ -1101,11 +1313,23 @@ export class AdminSecurityController {
     } catch {
       lookupFailed = 1;
     }
+    // The time is written first: from then on a token of the method issued before it is refused, even for a person the
+    // portal has no row for, while the sessions are being ended below. It comes from Keycloak's clock, as sign-in times do.
+    // A time that could not be kept counts as a failure (it never makes or changes a trust record), so the page never says everyone was signed out when it was not.
+    let cutFailed = 0;
+    try {
+      // The time is Keycloak's own, from a token it just issued. Without it nothing is written and the result is red.
+      if (!this.pins) throw new Error('no store');
+      await this.pins.markSignedOut(orgId, alias, await this.keycloak.serverTime());
+    } catch {
+      cutFailed = 1;
+    }
+    this.checks?.invalidateSaml();
     try {
       const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
-      return { total: out.total + lookupFailed, failed: out.failed + lookupFailed };
+      return { total: out.total + lookupFailed + cutFailed, failed: out.failed + lookupFailed + cutFailed };
     } catch {
-      return { total: lookupFailed, failed: 1 };
+      return { total: lookupFailed + cutFailed, failed: 1 + cutFailed };
     }
   }
 
@@ -1136,7 +1360,7 @@ export class AdminSecurityController {
 
   /** What a SAML method holds people to: how long they stay signed in, and how long their own keys outlast a sign-in. */
   private async samlLimits(orgId: string, alias: string) {
-    const s = await (this.checks?.forAlias(orgId, alias) ?? Promise.resolve(null));
+    const s = this.checks ? await this.checks.forAlias(orgId, alias) : null;
     const hours = s !== null && s.limitSaved && s.limitHours !== null ? s.limitHours : SAML_DEFAULT_LIMIT_HOURS;
     return {
       limitHours: Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours)),
@@ -1162,6 +1386,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Give the sign-in hours, the key days, or both.');
     }
     const before = await this.checks.forAlias(user.orgId, target);
+    const previous = await this.samlLimits(user.orgId, target);
     await this.checks.save(user.orgId, target, {
       enabled: before.enabled,
       limitHours: dto.limitHours !== undefined ? dto.limitHours : before.limitHours,
@@ -1176,7 +1401,13 @@ export class AdminSecurityController {
       targetType: 'saml',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'saml-limits', limitHours: limits.limitHours, keyWindowDays: limits.keyWindowDays },
+      detail: {
+        op: 'saml-limits',
+        previousLimitHours: previous.limitHours,
+        previousKeyWindowDays: previous.keyWindowDays,
+        limitHours: limits.limitHours,
+        keyWindowDays: limits.keyWindowDays,
+      },
     });
     return limits;
   }
@@ -1198,7 +1429,7 @@ export class AdminSecurityController {
     // A repin keeps the preset the method was added with, so the Entra signed-assertion rule cannot be dropped.
     const before = await this.pins?.get(user.orgId, target);
     const preset = before?.preset ?? dto.preset;
-    const problems = samlSafetyProblems(method.config, undefined, preset);
+    const problems = samlSafetyProblems(method.config, undefined, preset, before?.identifyAttribute ?? null);
     if (problems.length > 0) {
       throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
     }
@@ -1438,7 +1669,9 @@ export class AdminSecurityController {
       );
     }
     // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
-    const wasSaml = (await this.pins?.get(user.orgId, target)) != null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
+    return this.lockSaml(user.orgId, target, async () => {
+    const pinBefore = (await this.pins?.get(user.orgId, target)) ?? null;
+    const wasSaml = pinBefore !== null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
@@ -1452,9 +1685,11 @@ export class AdminSecurityController {
       targetType: wasSaml ? 'saml' : 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'delete' },
+      // How people were recognised is written down, so a remove and add again with another choice can be read later.
+      detail: { op: 'delete', ...(wasSaml ? { identifyAttribute: pinBefore?.identifyAttribute ?? null } : {}) },
     });
     return { ok: true };
+    });
   }
 
   /**

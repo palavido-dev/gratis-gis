@@ -786,12 +786,24 @@ model User {
   /// PORTAL_LOCK_ADMIN_TIER which separately forbids the creation
   /// of NEW admin accounts during testing mode.
   isProtected   Boolean   @default(false) @map("is_protected")
+  /// 'person' (the default) or 'service': an account made by an admin for a script or an integration. A service
+  /// account has no sign-in at all (subject stays null, no Keycloak user), only keys an admin makes for it, and
+  /// never holds the admin role. The database refuses a service row with a subject, the admin role or the
+  /// protected flag, so a missed code path cannot turn it into a login.
+  kind          String    @default("person")
+  /// The person answerable for a service account. Metadata only: it never signs in for the account and
+  /// nothing is mailed to it as the account.
+  serviceContactId String? @map("service_contact_id") @db.Uuid
+  /// What the account is for, in the admin's words.
+  serviceNote   String?   @map("service_note")
 
   org                 Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
   ownedGroups         Group[]                  @relation("GroupOwner")
   groupMembers        GroupMember[]
   ownedItems          Item[]                   @relation("ItemOwner")
   capabilityOverrides UserCapabilityOverride[]
+  serviceContact      User?                    @relation("ServiceContact", fields: [serviceContactId], references: [id], onDelete: SetNull)
+  serviceAccounts     User[]                   @relation("ServiceContact")
   apiKeys             ApiKey[]
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
@@ -804,6 +816,7 @@ model User {
   @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
+  @@index([serviceContactId])
   customLoginCodes CustomLoginCode[]
   customSessions   CustomSession[]
   oauthGrants      OauthGrant[]
@@ -885,6 +898,8 @@ model ApiKey {
   /// so a busy script does not turn every read into a write.
   lastUsedAt DateTime? @map("last_used_at")
   createdAt  DateTime  @default(now()) @map("created_at")
+  /// The admin who made this key for a service account. Null for a person's own key.
+  createdById String?  @map("created_by_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -3570,6 +3585,18 @@ model ProviderSecretExpiry {
   @@map("provider_secret_expiry")
 }
 
+/// When an admin last signed everyone out of a SAML method. A token of the method issued before it is refused, whether
+/// or not the person has a portal row yet. Kept apart from the trust record (provider_saml_pin) on purpose: a method
+/// that was never pinned can still be signed out, and writing this never makes or changes a pin.
+model ProviderSamlSignOut {
+  orgId       String   @map("org_id") @db.Uuid
+  alias       String
+  signedOutAt DateTime @map("signed_out_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_saml_sign_out_pkey")
+  @@map("provider_saml_sign_out")
+}
+
 /// What the portal expects a SAML sign-in method to be (the provider's entity ID), kept here and not only in
 /// Keycloak so that a change made in Keycloak is noticed by the nightly check. One row per method.
 model ProviderSamlPin {
@@ -3581,6 +3608,26 @@ model ProviderSamlPin {
   /// Set when the method was removed. The row stays so the short name is never reused.
   removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Where the metadata was fetched from when it was added or replaced (https), so a daily pass can look for a new
+  /// signing certificate. Null when it came from a file.
+  /// The attribute people are identified by instead of the NameID, chosen when the method was added. Null: the NameID.
+  identifyAttribute   String?   @map("identify_attribute")
+  metadataUrl         String?   @map("metadata_url")
+  /// The last day the address answered with usable metadata.
+  fetchOkAt           DateTime? @map("fetch_ok_at") @db.Timestamptz(6)
+  /// Since when the address has not answered usable metadata, and whether the one notice about it went.
+  unreachableSince    DateTime? @map("unreachable_since") @db.Timestamptz(6)
+  unreachableMailedAt DateTime? @map("unreachable_mailed_at") @db.Timestamptz(6)
+  /// A certificate change seen in the metadata that no admin has trusted yet (see saml-certificates.ts).
+  pendingCerts        Json?     @map("pending_certs")
+  pendingSeenAt       DateTime? @map("pending_seen_at") @db.Timestamptz(6)
+  pendingMailedAt     DateTime? @map("pending_mailed_at") @db.Timestamptz(6)
+  pendingRemindedAt   DateTime? @map("pending_reminded_at") @db.Timestamptz(6)
+  /// Metadata the address answered with that the checks refuse (a weak key, no valid certificate): why, since when, and
+  /// whether the one notice about it went.
+  refusedReason       String?   @map("refused_reason")
+  refusedSeenAt       DateTime? @map("refused_seen_at") @db.Timestamptz(6)
+  refusedMailedAt     DateTime? @map("refused_mailed_at") @db.Timestamptz(6)
 
   @@id([orgId, alias], map: "provider_saml_pin_pkey")
   @@map("provider_saml_pin")
