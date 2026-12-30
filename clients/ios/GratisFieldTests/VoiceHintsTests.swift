@@ -53,4 +53,20 @@ final class VoiceHintsTests: XCTestCase {
         mic.markSaved()
         XCTAssertEqual(mic.savedNotice, 1)
     }
+
+    /// The form follows the microphone through VoiceInput: the lit question and listening come and go there, so the form
+    /// redraws when the light times out and when listening stops (the case a held 600 s light in the UI test cannot show).
+    func testTheFormSeesTheLightTimeOutAndListeningStop() async {
+        let input = VoiceInput()
+        input.mic.showForPreview(status: .listening, partial: nil, notCommand: nil, saved: nil, line: nil)
+        input.mic.markFilled("a", holdSeconds: 0.05)
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertTrue(input.listening)
+        XCTAssertEqual(input.lit, "a")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertNil(input.lit, "the light stayed on after its time")
+        input.mic.stop()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(input.listening, "the outlines stayed after listening stopped")
+    }
 }

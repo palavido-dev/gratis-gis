@@ -567,6 +567,8 @@ struct MapScreen: View {
                                   voiceStopped: handsFree.on ? nil : handsFree.freshNotice(),
                                   onStopShown: { handsFree.noticeShown() }) {
                     let queued = form.submitted
+                    // A point saved by the Submit button counts too, as one saved by voice (that also closes here).
+                    handsFree.formClosed(submitted: queued)
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
                     if queued && !connectivity.online { showQueuedNote() }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import SwiftUI
 
 /// Voice answers for the open form: the mic starts a recognizer, and what is said fills the same form on screen,
@@ -21,11 +22,24 @@ final class VoiceInput: ObservableObject {
     private var onNextPoint: (() -> Void)?
     private var saveRunning = false
     @Published private(set) var supported = false
+    /// What the form needs from the microphone to draw its voice hints: listening on or off, and the lit question. The
+    /// form follows only these two, not every word heard, so it is not redrawn several times a second.
+    @Published private(set) var listening = false
+    @Published private(set) var lit: String?
+    private var hintsWatch: AnyCancellable?
+
+    private func watchHints() {
+        hintsWatch = mic.$active.combineLatest(mic.$spotlight).receive(on: DispatchQueue.main).sink { [weak self] active, spotlight in
+            self?.listening = active
+            self?.lit = spotlight
+        }
+    }
     /// The ids of the questions voice can fill: the next one to answer is picked from these.
     var voiceIds: Set<String> { Set(vocab.fields.map(\.id)) }
 
     init() {
         mic = VoiceMic()
+        defer { watchHints() }
         ownsMic = true
         pointStartsNext = false
         controller = VoiceFormController(vocab: .empty)
@@ -87,6 +101,7 @@ final class VoiceInput: ObservableObject {
             // The form's own microphone is let go of for good: its stop, and its spoken and tone feedback.
             if ownsMic { mic.release() }
             mic = session
+            watchHints()
         }
         if session != nil { ownsMic = false }
     }
@@ -99,6 +114,7 @@ final class VoiceInput: ObservableObject {
         guard !ownsMic, mic.stopped != nil || mic.sessionOver else { return false }
         mic.clearHandler(self)
         mic = VoiceMic()
+        watchHints()
         ownsMic = true
         pointStartsNext = false
         // A plain form from here: "point" is no longer a command to save and start the next, and nothing follows a save.
@@ -158,7 +174,7 @@ final class VoiceInput: ObservableObject {
         Task { @MainActor in
             defer { saveRunning = false }
             if await submit() {
-                if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved"); mic.markSaved() }
+                if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved") }
                 if next { onNextPoint?() }
                 close?()
             } else {

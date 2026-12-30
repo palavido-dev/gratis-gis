@@ -236,7 +236,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // Without --base the release files are not compared with the table, so a green run proves nothing about a release.
   if (!base || /^0+$/.test(base)) {
     console.warn(
-      '::warning::No --base given: the table was only checked for syntax. The comparison with the release files was SKIPPED. ' +
+      '::warning::No usable --base: the table was only checked for syntax. The comparison with the release files was SKIPPED. ' +
         'Run with --base <main sha> before trusting this for a release.',
     );
   }

@@ -128,8 +128,8 @@ struct FormScreen: View {
 
     /// What voice shows on the questions: listening, the one just set, and the next one waiting for an answer.
     private var voiceHints: VoiceHints {
-        guard controller.ready, voice.mic.active else { return .none }
-        return VoiceHints(on: true, lit: voice.mic.spotlight,
+        guard controller.ready, voice.listening else { return .none }
+        return VoiceHints(on: true, lit: voice.lit,
                           next: VoiceHints.firstUnanswered(visibleQuestions, snapshot: controller.snapshot, voiceIds: voice.voiceIds))
     }
 
@@ -148,7 +148,7 @@ struct FormScreen: View {
         ScrollViewReader { proxy in
             scroller
                 .environment(\.voiceHints, voiceHints)
-                .onChange(of: voice.mic.spotlight) { path in
+                .onChange(of: voice.lit) { path in
                     showSpotlightPage(path)
                     // Not while the person types: the keyboard is up and they are on a question of their own.
                     guard let path, !keyboard.up else { return }

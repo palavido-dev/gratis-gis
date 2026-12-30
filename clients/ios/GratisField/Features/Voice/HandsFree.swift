@@ -297,6 +297,11 @@ final class HandsFreeState: ObservableObject {
     /// A form was told "point" and has saved. With the app on screen the next point is dropped once the form closes.
     /// Off screen it is refused, not postponed: a point dropped later, when the screen comes back, would be at a spot
     /// the person has walked on from, carrying values from the one before.
+    /// A point's form has closed. A saved one is counted for "Saved. Point N", however it was saved (voice or Submit).
+    func formClosed(submitted: Bool) {
+        if on && submitted { mic.markSaved() }
+    }
+
     func requestNext() {
         guard on else { return }
         if !visible {

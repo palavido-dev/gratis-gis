@@ -39,7 +39,7 @@ final class VoiceMic: ObservableObject {
     @Published private(set) var spotlight: String?
     private var spotlightToken = 0
 
-    func markFilled(_ path: String, holdSeconds: Double = 4) {
+    func markFilled(_ path: String, holdSeconds: Double = 2.5) {
         spotlightToken += 1
         let mine = spotlightToken
         spotlight = path
@@ -68,7 +68,7 @@ final class VoiceMic: ObservableObject {
         let mine = savedToken
         savedNotice = savedPoints
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             if self?.savedToken == mine { self?.savedNotice = nil }
         }
     }
