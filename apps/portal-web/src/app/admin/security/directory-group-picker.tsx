@@ -109,7 +109,7 @@ export function DirectoryGroupPicker({
     );
   }
   return (
-    <div className="space-y-2 rounded-md border border-border bg-surface-1 p-3">
+    <div className="w-full basis-full space-y-2 rounded-md border border-border bg-surface-1 p-3">
       <div className="flex items-center gap-3">
         <input
           className="min-w-0 flex-1 rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0"

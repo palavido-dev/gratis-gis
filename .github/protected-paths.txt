@@ -19,6 +19,7 @@ packages/form-schema/src/map-answers.ts
 packages/form-schema/src/pattern.ts
 packages/form-schema/src/runtime-state.ts
 packages/form-schema/src/xlsform-import.ts
+packages/form-schema/src/xpath-translate.ts
 packages/shared-types/src/data-layer.ts
 packages/shared-types/src/delta-sync.ts
 packages/shared-types/src/feature-panel.ts

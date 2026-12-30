@@ -256,6 +256,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'PUT /api/admin/security/oidc/:alias/secret-expiry': op({ params: { alias: '=none' } }),
   'GET /api/admin/security/oidc/:alias/groups-seen': op({ params: { alias: '=none' } }),
   'GET /api/admin/security/oidc/:alias/directory-groups': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias/directory-groups/names': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/groups-seen/:groupId': op({ params: { alias: '=none', groupId: '=none' } }),
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),

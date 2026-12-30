@@ -212,7 +212,9 @@ export function SamlDetail({
             <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
           </div>
         ) : (
-          <p className="mt-2 text-xs text-ink-1">{t('adminSignIn.samlNoIssuer')}</p>
+          <div className="mt-2">
+            <Notice tone="bad">{t('adminSignIn.redirectMissing')}</Notice>
+          </div>
         )}
       </div>
 

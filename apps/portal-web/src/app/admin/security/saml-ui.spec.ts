@@ -36,7 +36,10 @@ describe('SAML page helpers', () => {
     expect(samlDefaultPreset({})).toBe('other');
   });
   it('shows the ID Keycloak reports when there is one', () => {
-    expect(samlServiceProvider('https://a.example.org/realms/r', 'x', 'https://real.example.org/realms/r').entityId).toBe('https://real.example.org/realms/r');
+    expect(samlServiceProvider('https://a.example.org/realms/r', 'x', 'https://real.example.org/realms/r')?.entityId).toBe('https://real.example.org/realms/r');
+  });
+  it('gives no service provider values when the sign-in address is unknown', () => {
+    expect(samlServiceProvider('', 'campus')).toBeNull();
   });
 });
 
