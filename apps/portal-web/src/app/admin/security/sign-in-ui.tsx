@@ -3,6 +3,7 @@
 
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { isPlainHttp, redirectAddress } from './sign-in-address';
 
 /** Shared field style for this page. */
 export const FIELD =
@@ -166,7 +167,19 @@ export function Labeled({
   );
 }
 
-/** Where the provider sends people back to after they sign in there. */
-export function redirectAddress(issuer: string, alias: string): string {
-  return `${issuer.replace(/\/$/, '')}/broker/${alias}/endpoint`;
+/**
+ * The redirect address to give the provider, with a copy button. When the portal could not work out its own
+ * sign-in address it says so, in place of showing half of an address that cannot work.
+ */
+export function RedirectAddress({ issuer, alias, hint }: { issuer: string; alias: string; hint?: boolean }) {
+  const t = useT();
+  const address = redirectAddress(issuer, alias);
+  if (address === null) return <Notice tone="bad">{t('adminSignIn.redirectMissing')}</Notice>;
+  return (
+    <div>
+      <CopyField label={t('adminSignIn.redirectLabel')} value={address} />
+      {isPlainHttp(address) ? <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.redirectHttp')}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.redirectKeep')}</p> : null}
+    </div>
+  );
 }

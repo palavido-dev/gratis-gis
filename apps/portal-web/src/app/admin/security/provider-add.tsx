@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { SecretEndField } from './secret-expiry-ui';
-import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY, redirectAddress } from './sign-in-ui';
+import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY, RedirectAddress } from './sign-in-ui';
 
 export type ProviderKind = 'entra' | 'oidc';
 
@@ -155,7 +155,7 @@ export function ProviderAdd({
           <b>{t('adminSignIn.addFirst')}</b> {entra ? t('adminSignIn.addFirstEntra') : t('adminSignIn.addFirstOidc')}
         </p>
         <div className="mt-2">
-          <CopyField label={t('adminSignIn.redirectLabel')} value={redirectAddress(issuer, alias || '…')} />
+          <RedirectAddress issuer={issuer} alias={alias || '…'} />
         </div>
         {entra ? <p className="mt-2 text-xs text-ink-1">{t('adminSignIn.addEntraSteps')}</p> : null}
       </div>
