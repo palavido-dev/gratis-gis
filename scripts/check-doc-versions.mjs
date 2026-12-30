@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Fail when CONTRIBUTING.md or CITATION.cff name a GratisGIS
+// Fail when README.md, CONTRIBUTING.md or CITATION.cff name a GratisGIS
 // version that differs from the root package.json version.
 //
 //   node scripts/check-doc-versions.mjs              # this checkout
@@ -9,7 +9,7 @@
 //
 // Only the project's own version statements are read, so third-party
 // versions (the CFF spec version, Node, PostGIS, ...) never trip it:
-//   README.md        not checked: its status line is a live release badge
+//   README.md        **Status:** [vX.Y.Z](./CHANGELOG.md)
 //   CONTRIBUTING.md  GratisGIS is at **vX.Y.Z**
 //   CITATION.cff     version: X.Y.Z   (top-level key, not cff-version)
 // Each statement must be present. If you reword one, update its
@@ -29,6 +29,11 @@ const SEMVER = '(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)';
 
 /** Where each document states the project version. */
 const RULES = [
+  {
+    file: 'README.md',
+    label: '**Status:** [vX.Y.Z]',
+    pattern: new RegExp(`\\*\\*Status:\\*\\*\\s*\\[?v${SEMVER}`, 'g'),
+  },
   {
     file: 'CONTRIBUTING.md',
     label: 'GratisGIS is at **vX.Y.Z**',
@@ -78,12 +83,18 @@ function findProblems(expected, docs) {
 
 function selfTest() {
   const good = {
+    'README.md': '**Status:** [v2.3.4](./CHANGELOG.md). Needs Node 24.9.0 and PostGIS 3.5.2.',
     'CONTRIBUTING.md': 'GratisGIS is at **v2.3.4**. Uses MapLibre 5.6.0.',
     'CITATION.cff': "cff-version: 1.2.0\ntitle: GratisGIS\nversion: '2.3.4'\n",
     'apps/portal-mcp/package.json': '{\n  "name": "x",\n  "version": "2.3.4"\n}\n',
   };
   const cases = [
     { name: 'all match, third-party versions ignored', docs: good, want: 0 },
+    {
+      name: 'stale README',
+      docs: { ...good, 'README.md': '**Status:** [v2.3.3](./CHANGELOG.md).' },
+      want: 1,
+    },
     {
       name: 'stale CONTRIBUTING',
       docs: { ...good, 'CONTRIBUTING.md': 'GratisGIS is at **v1.2.0**.' },
@@ -139,7 +150,7 @@ function main() {
     for (const p of problems) console.error(`  ${p}`);
     process.exit(1);
   }
-  console.log(`CONTRIBUTING.md, CITATION.cff and the MCP server package all say ${expected}.`);
+  console.log(`README.md, CONTRIBUTING.md, CITATION.cff and the MCP server package all say ${expected}.`);
 }
 
 main();

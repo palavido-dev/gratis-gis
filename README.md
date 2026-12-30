@@ -13,8 +13,8 @@ app builder is smaller than Experience Builder, and nothing moves over as
 is: web maps, layers and Field Maps setups import, XLSForm surveys bring
 their questions but not their logic, and apps are rebuilt.
 
-**Status:** [![Latest release](https://img.shields.io/github/v/release/palavido-dev/gratis-gis)](https://github.com/palavido-dev/gratis-gis/releases/latest)
-(see the [changelog](./CHANGELOG.md)).
+**Status:** [v2.7.0](./CHANGELOG.md) (see the
+[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
 The public surface follows [semantic versioning](./docs/VERSIONING.md).
 Releases are moving to a monthly schedule on the second Tuesday of each
 month, starting in January 2027. For what ships today, see
