@@ -378,6 +378,19 @@ def run() -> int:
     if merged:
         failures.append("transient NameID merged")
 
+    # The same person through a provider that sends a transient NameID (a new one at every sign-in): the first sign-in works,
+    # every later one is refused by Keycloak with its generic "Invalid username or password" page, and no second person is
+    # made. The portal cannot tell a transient NameID from a persistent one, so this is what a provider that ignores the
+    # persistent request looks like; the admin help names the symptom.
+    req, jar = begin()
+    first = deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="_t-one-7919", email="tina@campus.test"))
+    results.append(f"{'ok  ' if first['kind'] == 'TOKEN' else 'FAIL'} transient NameID: the first sign-in works ({first['kind']})")
+    if first["kind"] != "TOKEN":
+        failures.append("transient first")
+    before = usernames()
+    req, jar = begin()
+    check("transient NameID: the same person's next sign-in (new NameID) is refused and makes no second person", False, deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="_t-two-15838", email="tina@campus.test")), before)
+
     # Reused e-mail: a different NameID that carries the address of someone already signed in must not become them.
     before = usernames()
     req, jar = begin()
