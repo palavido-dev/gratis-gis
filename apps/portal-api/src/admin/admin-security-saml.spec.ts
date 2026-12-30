@@ -25,6 +25,7 @@ describe('AdminSecurityController.createSaml', () => {
     const kc = {
       ensureAliasClaim: jest.fn(async () => undefined),
       aliasClaimMissingClients: jest.fn(async () => [] as string[]),
+      serverTime: jest.fn(async () => null as Date | null),
       listIdentityProviders: jest.fn(async () => (opts.existing ?? []).map((alias) => ({ alias }))),
       createSamlProvider: jest.fn(async () => {
         if (opts.createFails) throw new BadGatewayException('nope');
@@ -33,7 +34,7 @@ describe('AdminSecurityController.createSaml', () => {
       deleteIdentityProvider: jest.fn(async () => undefined),
     };
     const signIns = { markChanged: jest.fn(async () => { if (opts.markFails) throw new Error('db down'); }) };
-    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => undefined), set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined), usedNames: jest.fn(async () => opts.used ?? []) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => true), set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined), usedNames: jest.fn(async () => opts.used ?? []) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, signIns as never, undefined, pins as never);
     return { ctrl, kc, signIns, pins, audit };
@@ -132,12 +133,13 @@ describe('AdminSecurityController SAML check and pin', () => {
     const kc = {
       ensureAliasClaim: jest.fn(async () => undefined),
       aliasClaimMissingClients: jest.fn(async () => [] as string[]),
+      serverTime: jest.fn(async () => null as Date | null),
       listIdentityProviders: jest.fn(async () =>
         Object.entries(methods).filter(([, m]) => m !== null).map(([alias]) => ({ alias, providerId: 'saml' })),
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
     };
-    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => undefined), watch: jest.fn(async () => null), list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => true), watch: jest.fn(async () => null), list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, {} as never, undefined, pins as never);
     return { ctrl, kc, pins, audit };
@@ -215,7 +217,7 @@ describe('AdminSecurityController.nextSamlAlias', () => {
   });
   function build(existing: string[], removed: string[] = []) {
     const kc = { listIdentityProviders: jest.fn(async () => existing.map((alias) => ({ alias }))) };
-    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => undefined), list: jest.fn(async () => ({})), usedNames: jest.fn(async () => removed) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => true), list: jest.fn(async () => ({})), usedNames: jest.fn(async () => removed) };
     return new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never);
   }
 
@@ -254,6 +256,7 @@ describe('AdminSecurityController.samlRemovalImpact', () => {
     const kc = {
       ensureAliasClaim: jest.fn(async () => undefined),
       aliasClaimMissingClients: jest.fn(async () => [] as string[]),
+      serverTime: jest.fn(async () => null as Date | null),
       linkedMembers: jest.fn(opts.members ?? (async () => counts)),
       mailConfigured: jest.fn(async () => mail),
     };
@@ -297,11 +300,12 @@ describe('AdminSecurityController sign-in time notice', () => {
     const kc = {
       ensureAliasClaim: jest.fn(async () => undefined),
       aliasClaimMissingClients: jest.fn(async () => [] as string[]),
+      serverTime: jest.fn(async () => null as Date | null),
       listIdentityProviders: jest.fn(async () => [{ alias: 'campus', providerId: 'saml', enabled: true }]),
       readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
       listProviderAddresses: jest.fn(async () => []),
     };
-    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => undefined), watch: jest.fn(async () => null), list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => true), watch: jest.fn(async () => null), list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never, undefined, checks as never);
     const { methods } = await ctrl.checkSaml(user);
     expect(methods[0]).toMatchObject({ alias: 'campus', authTimeMissing: true });
@@ -339,6 +343,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     const kc = {
       ensureAliasClaim: jest.fn(async () => undefined),
       aliasClaimMissingClients: jest.fn(async () => [] as string[]),
+      serverTime: jest.fn(async () => null as Date | null),
       readSamlMethod: jest.fn(async () => ({
         config: { idpEntityId: OLD, wantAssertionsSigned: 'false', singleSignOnServiceUrl: 'https://idp.example.org/sso' },
       })),
@@ -358,7 +363,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     };
     const pinned = opts.pinned === undefined ? OLD : opts.pinned;
     const pins = {
-      withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => undefined),
+      withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), markSignedOut: jest.fn(async () => true),
       get: jest.fn(async () => (pinned === null ? null : { entityId: pinned, preset: 'entra' })),
       set: jest.fn(async () => {
         if (opts.pinFails) throw new Error('db down');
@@ -523,6 +528,32 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     const good = await clean.ctrl.replaceSamlMetadata(user, 'campus', accept(clean.digest, { signOutEveryone: true }));
     expect(good).toMatchObject({ ok: true, signedOut: 2, signOutFailed: 0 });
     expect(good).not.toHaveProperty('signOutError');
+  });
+
+  it('takes the cut from the sign-in server\'s clock, and shows a failure when the time could not be kept', async () => {
+    const t = new Date('2026-12-30T10:00:01Z');
+    const ok = build();
+    ok.kc.serverTime.mockResolvedValueOnce(t);
+    await ok.ctrl.signOutAllSaml(user, 'campus');
+    expect(ok.pins.markSignedOut).toHaveBeenCalledWith('o', 'campus', t);
+    const down = build();
+    down.pins.markSignedOut.mockRejectedValueOnce(new Error('db down'));
+    await expect(down.ctrl.signOutAllSaml(user, 'campus')).resolves.toMatchObject({ ok: false });
+    // No saved record and none could be made: red, not green.
+    const none = build();
+    none.pins.markSignedOut.mockResolvedValue(false);
+    const out = await none.ctrl.signOutAllSaml(user, 'campus');
+    expect(out).toMatchObject({ ok: false });
+    expect(out.signOutFailed).toBeGreaterThan(0);
+  });
+
+  it('makes the saved record of a method that has none, then keeps the time', async () => {
+    const { ctrl, pins, kc } = build();
+    pins.markSignedOut.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    (kc.readSamlMethod as jest.Mock).mockResolvedValue({ config: { idpEntityId: 'https://idp.example.org/saml' } });
+    const out = await ctrl.signOutAllSaml(user, 'campus');
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'other', null);
+    expect(out).toMatchObject({ ok: false, signedOut: 2, signOutFailed: 1 });
   });
 
   it('signs everyone out again on request, and says how many could not be', async () => {

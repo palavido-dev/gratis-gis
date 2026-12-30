@@ -1693,6 +1693,23 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * The time on Keycloak's own clock, read from the Date header of an admin answer (whole seconds, rounded up so a sign-in
+   * made in the same second still counts as older). Null when it cannot be read; the caller falls back to its own clock.
+   * Sign-in times in tokens are Keycloak's, so a cut made on the portal's clock would drift by the difference.
+   */
+  async serverTime(): Promise<Date | null> {
+    try {
+      const token = await this.getAccessToken();
+      const res = await keycloakFetch(this.adminUrl('/users/count'), { headers: { authorization: `Bearer ${token}` } });
+      const header = res.headers.get('date');
+      const ms = header === null ? Number.NaN : Date.parse(header);
+      return Number.isFinite(ms) ? new Date(ms + 1000) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
    * signed in through the method and never opened the portal.
    */

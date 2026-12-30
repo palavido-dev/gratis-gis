@@ -86,8 +86,9 @@ export class SamlPinStore {
   }
 
   /** Everyone on the method was signed out at this moment: a token of the method issued before it is refused from now on. */
-  async markSignedOut(orgId: string, alias: string, at: Date): Promise<void> {
-    await this.prisma.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { signedOutAt: at } });
+  async markSignedOut(orgId: string, alias: string, at: Date): Promise<boolean> {
+    const r = await this.prisma.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { signedOutAt: at } });
+    return r.count > 0;
   }
 
   /** The certificate watch of one method, or null when it has no row. */

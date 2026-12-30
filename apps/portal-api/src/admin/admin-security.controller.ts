@@ -1314,14 +1314,32 @@ export class AdminSecurityController {
       lookupFailed = 1;
     }
     // The time is written first: from then on a token of the method issued before it is refused, even for a person the
-    // portal has no row for, while the sessions are being ended below.
-    await this.pins?.markSignedOut(orgId, alias, new Date()).catch(() => undefined);
+    // portal has no row for, while the sessions are being ended below. It comes from Keycloak's clock, as sign-in times do.
+    // A time that could not be kept counts as a failure, so the page never says everyone was signed out when it was not.
+    let cutFailed = 0;
+    try {
+      const at = (await this.keycloak.serverTime()) ?? new Date();
+      let kept = (await this.pins?.markSignedOut(orgId, alias, at)) ?? false;
+      if (!kept && this.pins) {
+        // A method with no saved record (an older one) gets the record now, then the time.
+        const method = await this.keycloak.readSamlMethod(alias);
+        const entityId = method?.config.idpEntityId ?? '';
+        if (method !== null && entityId !== '') {
+          const preset: SamlPreset = String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other';
+          await this.pins.set(orgId, alias, entityId, preset, null);
+          kept = await this.pins.markSignedOut(orgId, alias, at);
+        }
+      }
+      if (!kept) cutFailed = 1;
+    } catch {
+      cutFailed = 1;
+    }
     this.checks?.invalidateSaml();
     try {
       const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
-      return { total: out.total + lookupFailed, failed: out.failed + lookupFailed };
+      return { total: out.total + lookupFailed + cutFailed, failed: out.failed + lookupFailed + cutFailed };
     } catch {
-      return { total: lookupFailed, failed: 1 };
+      return { total: lookupFailed + cutFailed, failed: 1 + cutFailed };
     }
   }
 

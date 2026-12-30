@@ -31,3 +31,21 @@ describe('KeycloakAdminService.aliasClaimMissingClients', () => {
     await expect(svc.aliasClaimMissingClients()).rejects.toBeInstanceOf(BadGatewayException);
   });
 });
+
+describe('KeycloakAdminService.serverTime', () => {
+  function build(res: () => Response | Promise<Response>) {
+    const svc = new KeycloakAdminService({} as never, {} as never);
+    (svc as never as { getAccessToken: () => Promise<string> }).getAccessToken = async () => 't';
+    (svc as never as { adminUrl: (p: string) => string }).adminUrl = (p) => `http://kc${p}`;
+    globalThis.fetch = jest.fn(async () => res()) as never;
+    return svc;
+  }
+  it('reads Keycloak\'s clock from the Date header, rounded up to the next second', async () => {
+    const svc = build(() => new Response('1', { status: 200, headers: { date: 'Wed, 30 Dec 2026 10:00:00 GMT' } }));
+    expect(await svc.serverTime()).toEqual(new Date('2026-12-30T10:00:01Z'));
+  });
+  it('is null when there is no usable header or the call fails, so the caller uses its own clock', async () => {
+    expect(await build(() => new Response('1', { status: 200 })).serverTime()).toBeNull();
+    expect(await build(() => { throw new Error('down'); }).serverTime()).toBeNull();
+  });
+});
