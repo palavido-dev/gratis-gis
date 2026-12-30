@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.7.3] - 2026-12-30
+
+## 2026-12-30 - Sign-in without an email, Z imports, and the provider check
+A person whose identity provider sends no email address can sign in without typing one. Files with heights, such as a KML from Google Earth, import again. The check that cuts off a person disabled at the sign-in provider now works (it did not in 2.7.0 to 2.7.2), and the sign-in page has official Microsoft and Google buttons. Updating is recommended.
+
 ## [2.7.2] - 2026-12-29
 
 ## 2026-12-29 - Data collection pages open again
