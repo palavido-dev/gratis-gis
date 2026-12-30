@@ -45,6 +45,7 @@ export class SecretExpiryService {
     const today = todayUtc(now);
     const rows = await this.prisma.providerSecretExpiry.findMany();
     const sent: string[] = [];
+    let held = 0;
     for (const r of rows) {
       const ymd = r.expiresOn.toISOString().slice(0, 10);
       const view = expiryView(ymd, today);
@@ -65,27 +66,35 @@ export class SecretExpiryService {
         data: { [column]: r.expiresOn },
       });
       if (claimed.count === 0) continue;
+      let queued = 0;
       try {
-        await this.send(r.orgId, r.alias, r.kind as SecretKind, ymd, view.daysLeft, step);
-        sent.push(`${r.orgId}:${r.alias}:${r.kind}:${step}`);
+        queued = await this.send(r.orgId, r.alias, r.kind as SecretKind, ymd, view.daysLeft, step);
       } catch (err) {
-        // Let the next pass try again.
+        this.log.warn(`Could not send the secret expiry notice: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (queued > 0) {
+        sent.push(`${r.orgId}:${r.alias}:${r.kind}:${step}`);
+      } else {
+        // Nothing was queued (email not set up, no admin with an address, or a failure): let a later pass try again.
+        held += 1;
         await this.prisma.providerSecretExpiry
           .updateMany({ where: { orgId: r.orgId, alias: r.alias, kind: r.kind, expiresOn: r.expiresOn }, data: { [column]: null } })
           .catch(() => undefined);
-        this.log.warn(`Could not send the secret expiry notice: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
+    // One line a day at most, however many notices are waiting, so an install without email does not fill the log.
+    if (held > 0) this.log.log(`${held} secret end notice(s) not queued (email off, or no admin with an address); will retry on the next pass.`);
     return sent;
   }
 
-  private async send(orgId: string, alias: string, kind: SecretKind, expiresOn: string, daysLeft: number, step: Which): Promise<void> {
+  /** Queue the notice for every admin. Returns how many emails were queued; 0 means nothing went out. */
+  private async send(orgId: string, alias: string, kind: SecretKind, expiresOn: string, daysLeft: number, step: Which): Promise<number> {
     const admins = await this.prisma.user.findMany({
       where: { orgId, orgRole: 'admin', deletedAt: null },
       select: { id: true },
     });
-    if (admins.length === 0) return;
-    await this.notifications.notifyMany(admins.map((a) => a.id), 'sign_in_address', {
+    if (admins.length === 0) return 0;
+    return this.notifications.notifyMany(admins.map((a) => a.id), 'sign_in_address', {
       kind: 'secret_expiry',
       alias,
       host: '',
