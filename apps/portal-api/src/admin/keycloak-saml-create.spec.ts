@@ -70,10 +70,16 @@ describe('KeycloakAdminService.createSamlProvider', () => {
     expect(body.config.metadataDescriptorUrl).toBeUndefined();
     const names = calls.filter((c) => c.url.endsWith('/mappers')).map((c) => (c.body as { name: string }).name);
     expect(names).toEqual(['org', 'org_role', 'email', 'first_name', 'last_name', 'username']);
+    // An attribute importer into the user name, not a name template: a template with no email would leave the name
+    // empty and block the sign-in, while the importer simply does nothing and the name stays the persistent id.
     const username = calls.find((c) => (c.body as { name?: string } | undefined)?.name === 'username')!.body as {
-      config: { template: string };
+      identityProviderMapper: string;
+      config: Record<string, string>;
     };
-    expect(username.config.template).toContain('emailaddress');
+    expect(username.identityProviderMapper).toBe('saml-user-attribute-idp-mapper');
+    expect(username.config['user.attribute']).toBe('username');
+    expect(username.config['attribute.name']).toContain('emailaddress');
+    expect(username.config.template).toBeUndefined();
   });
 
   it('sends the file as an upload to Keycloak, never an address for Keycloak to fetch', async () => {

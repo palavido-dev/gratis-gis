@@ -1575,7 +1575,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
   }
 
-  /** Brings the person's email and names across, and names the account by its email. */
+  /** Brings the person's email and names across, and names the account by its email when there is one. */
   private async addSamlAttributeMappers(alias: string, headers: Record<string, string>, preset: SamlPreset): Promise<void> {
     const names = SAML_PRESET_ATTRIBUTES[preset];
     const base = `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`;
@@ -1583,8 +1583,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       { name: 'email', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.email, 'user.attribute': 'email', syncMode: 'INHERIT' } },
       { name: 'first_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.firstName, 'user.attribute': 'firstName', syncMode: 'INHERIT' } },
       { name: 'last_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.lastName, 'user.attribute': 'lastName', syncMode: 'INHERIT' } },
-      // The persistent id is an opaque code; the portal's account name is the email, as for a person at an OIDC provider.
-      { name: 'username', mapper: 'saml-username-idp-mapper', config: { template: '${ATTRIBUTE.' + names.email + '}', target: 'LOCAL', syncMode: 'INHERIT' } },
+      // The account name is the email when the provider sends one. With no email the attribute importer does
+      // nothing, and the name stays the persistent id, so a missing email never blocks a sign-in. The account
+      // link is the persistent id either way.
+      { name: 'username', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.email, 'user.attribute': 'username', syncMode: 'INHERIT' } },
     ];
     for (const r of rows) {
       const res = await keycloakFetch(this.adminUrl(base), {
