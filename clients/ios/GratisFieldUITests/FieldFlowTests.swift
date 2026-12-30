@@ -557,6 +557,12 @@ final class FieldFlowTests: FieldUITestCase {
         let marker = element("form.hotspot.point.spot.1")
         XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
         XCTAssertTrue(waitUntilStill(picture), "the picture moved after the first point was placed")
+        // The point must be a marker-sized element at the place the tap was, not the whole picture: a gesture aimed at its
+        // middle would otherwise land on bare picture and a failure would look like the point ignoring the touch.
+        XCTAssertEqual(marker.frame.width, 28, accuracy: 4, "the point's frame is not marker sized: \(marker.frame)")
+        XCTAssertEqual(marker.frame.height, 28, accuracy: 4, "the point's frame is not marker sized: \(marker.frame)")
+        XCTAssertEqual(marker.frame.midX, picture.frame.minX + picture.frame.width * 0.5, accuracy: 6, "the point is not where it was placed: \(marker.frame)")
+        XCTAssertEqual(marker.frame.midY, picture.frame.minY + picture.frame.height * 0.6, accuracy: 6, "the point is not where it was placed: \(marker.frame)")
         return (picture, marker)
     }
 
@@ -612,6 +618,20 @@ final class FieldFlowTests: FieldUITestCase {
         hotspotNote("after flick", picture, marker)
         XCTAssertNotEqual(marker.label, before, "a quick flick on the point did not move it: \(hotspotLabels())")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled during a quick flick on the point")
+    }
+
+    /// A swipe that starts on bare picture, away from any point, still scrolls the form (the picture's own touch handling must
+    /// not swallow a scroll).
+    func testASwipeStartingOnTheBarePictureStillScrollsTheForm() {
+        let (picture, marker) = hotspotReady()
+        let top = picture.frame.minY
+        hotspotNote("before swipe", picture, marker)
+        let start = picture.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.15))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: 600, thenHoldForDuration: 0.05)
+        _ = waitUntilStill(picture)
+        hotspotNote("after swipe", picture, marker)
+        XCTAssertGreaterThan(picture.frame.minY, top + 40, "a swipe on bare picture did not scroll the form (top \(top), now \(picture.frame.minY))")
+        XCTAssertEqual(hotspotLabels().count, 1, "a swipe on bare picture placed or moved a point: \(hotspotLabels())")
     }
 
     /// The Draw button must never go dead: a tap opens the drawing screen, every time, with no second try. (A Dec 30 run
