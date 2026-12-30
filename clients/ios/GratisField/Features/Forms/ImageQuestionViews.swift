@@ -150,14 +150,8 @@ struct ImageHotspotView: View {
     @State private var shown: Shown = .loading
     /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
     @State private var dragging: (index: Int, at: CGPoint)?
-    /// The index of the point a finger is on, from touch down until it lifts or the touch is cancelled (the gesture resets it
-    /// itself on a cancel). While it is set the form does not scroll.
-    @GestureState private var touching: Int? = nil
-    @Environment(\.formScrollLock) private var scrollLock
-    /// A touch that starts this close to a point's centre (the circle's radius) is on that point.
-    private let grabRadius: CGFloat = 14
-    /// A touch that moves less than this is a tap.
-    private let dragSlop: CGFloat = 4
+    /// Which recognizer took the last touches, newest last. Only the UI tests read it (a debug build), through a hidden element.
+    @State private var touchLog: [String] = []
 
     /// How far a VoiceOver move action nudges a point: a twentieth of the picture.
     private let nudge = 0.05
@@ -187,9 +181,9 @@ struct ImageHotspotView: View {
                     .accessibilityIdentifier("form.hotspot.count.\(path)")
                 Spacer()
                 if enabled && !points.isEmpty {
-                    Button("form_hotspot_undo") { dragging = nil; scrollLock?.releaseAll(prefix: "\(path)#"); set(HotspotPoints.undo(points)) }
+                    Button("form_hotspot_undo") { dragging = nil; set(HotspotPoints.undo(points)) }
                         .accessibilityIdentifier("form.hotspot.undo.\(path)")
-                    Button("form_hotspot_clear") { dragging = nil; scrollLock?.releaseAll(prefix: "\(path)#"); set([]) }
+                    Button("form_hotspot_clear") { dragging = nil; set([]) }
                         .accessibilityIdentifier("form.hotspot.clear.\(path)")
                 }
             }
@@ -197,15 +191,9 @@ struct ImageHotspotView: View {
         // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
-        // The form's scrolling follows the finger being on a point, and is let go of whenever the touch ends, is cancelled,
-        // the points go (Clear, Undo, a reloaded picture) or the question leaves the screen.
-        .onChange(of: touching) { now in
-            if let now { scrollLock?.hold("\(path)#\(now)") } else { dragging = nil; scrollLock?.releaseAll(prefix: "\(path)#") }
-        }
-        .onDisappear { scrollLock?.releaseAll(prefix: "\(path)#") }
+        .onDisappear { dragging = nil }
         .task(id: question.imageUrl ?? "") {
             dragging = nil
-            scrollLock?.releaseAll(prefix: "\(path)#")
             shown = .loading
             if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
         }
@@ -222,16 +210,30 @@ struct ImageHotspotView: View {
             .overlay {
                 GeometryReader { geo in
                     ZStack(alignment: .topLeading) {
-                        Color.clear.contentShape(Rectangle())
+                        // The points: drawing and VoiceOver only. Touches are taken by the layer on top.
                         ForEach(Array(points.enumerated()), id: \.offset) { i, p in
                             marker(i, points, p, geo.size)
                         }
+                        // One owner for every touch on the picture, decided at touch down by where the touch starts: a touch
+                        // on a point moves that point and keeps the form still, a tap on a point does nothing, a tap
+                        // elsewhere places a point, and any other touch is left to scroll the form.
+                        HotspotTouchLayer(
+                            points: points.map { CGPoint(x: $0.x, y: $0.y) },
+                            enabled: enabled,
+                            onDrag: { i, at in dragging = (i, at) },
+                            onDrop: { i, at in dragging = nil; set(HotspotPoints.move(points, i, x: at.x, y: at.y)) },
+                            onTap: { at in set(HotspotPoints.place(question, points, x: at.x, y: at.y)) },
+                            onCancel: { dragging = nil },
+                            onLog: { line in noteTouch(line) }
+                        )
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        #if DEBUG
+                        // For the UI tests' notes only: which recognizer took each touch.
+                        Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                            .accessibilityLabel(Text(verbatim: touchLog.joined(separator: " | ")))
+                            .accessibilityIdentifier("form.hotspot.touchlog.\(path)")
+                        #endif
                     }
-                    // One owner for every touch on the picture, so a point and the picture behind it never share one.
-                    // The gesture only watches (it runs beside the form's own scrolling): a touch that starts on a point
-                    // moves that point and switches the form's scrolling off; a tap elsewhere places a point; a swipe
-                    // that starts elsewhere is left to scroll the form.
-                    .simultaneousGesture(touch(points, geo.size), including: enabled ? .all : .none)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -240,34 +242,10 @@ struct ImageHotspotView: View {
             .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
     }
 
-    /// The point under a touch that started at `at`: the nearest one within the circle's radius.
-    private func grabbed(_ points: [HotspotPoints.Point], at: CGPoint, _ size: CGSize) -> Int? {
-        var best: (index: Int, distance: CGFloat)?
-        for (i, p) in points.enumerated() {
-            let d = CGFloat(hypot(CGFloat(p.x) * size.width - at.x, CGFloat(p.y) * size.height - at.y))
-            if d <= grabRadius, best == nil || d < best!.distance { best = (i, d) }
-        }
-        return best?.index
-    }
-
-    private func touch(_ points: [HotspotPoints.Point], _ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($touching) { g, state, _ in state = grabbed(points, at: g.startLocation, size) }
-            .onChanged { g in
-                guard enabled, let i = grabbed(points, at: g.startLocation, size), hypot(g.translation.width, g.translation.height) >= dragSlop else { return }
-                dragging = (i, g.location)
-            }
-            .onEnded { g in
-                defer { dragging = nil }
-                guard enabled, size.width > 0, size.height > 0 else { return }
-                let moved = hypot(g.translation.width, g.translation.height) >= dragSlop
-                if let i = grabbed(points, at: g.startLocation, size) {
-                    // On a point: a drag moves it, a tap does nothing.
-                    if moved { set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height)) }
-                } else if !moved {
-                    set(HotspotPoints.place(question, points, x: g.location.x / size.width, y: g.location.y / size.height))
-                }
-            }
+    private func noteTouch(_ line: String) {
+        #if DEBUG
+        touchLog = Array((touchLog + [line]).suffix(12))
+        #endif
     }
 
     private func marker(_ i: Int, _ points: [HotspotPoints.Point], _ p: HotspotPoints.Point, _ size: CGSize) -> some View {
@@ -279,7 +257,7 @@ struct ImageHotspotView: View {
         }
         .frame(width: 28, height: 28)
         .position(shownAt)
-        // The touch is handled for the whole picture (see `touch`), not here.
+        // Touches are taken by the HotspotTouchLayer above the points, not here.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: described))
         .accessibilityIdentifier("form.hotspot.point.\(path).\(i + 1)")

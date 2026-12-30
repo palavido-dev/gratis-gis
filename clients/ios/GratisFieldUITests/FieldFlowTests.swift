@@ -573,7 +573,15 @@ final class FieldFlowTests: FieldUITestCase {
     }
 
     private func hotspotNote(_ when: String, _ picture: XCUIElement, _ marker: XCUIElement) {
-        note("hotspot \(when): picture \(picture.frame) hittable \(picture.isHittable); marker \(marker.frame) hittable \(marker.isHittable); points \(hotspotLabels())")
+        // The app (a debug build) keeps a line for every touch saying which recognizer took it.
+        let touches = element("form.hotspot.touchlog.spot")
+        let took = touches.exists ? touches.label : "(no touch log)"
+        note("hotspot \(when): picture \(picture.frame) hittable \(picture.isHittable); marker \(marker.frame) hittable \(marker.isHittable); points \(hotspotLabels()); touches: \(took)")
+    }
+
+    /// A place on the screen, in the screen's own points.
+    private func screenPoint(_ p: CGPoint) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x - app.frame.minX, dy: p.y - app.frame.minY))
     }
 
     /// A tap on a point does not move it, place another or scroll the form.
@@ -620,72 +628,97 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled during a quick flick on the point")
     }
 
-    /// A swipe that starts on bare picture, away from any point, still scrolls the form (the picture's own touch handling must
-    /// not swallow a scroll). The form may be at the top or the bottom of its scrolling, where a swipe only bounces, so a
-    /// swipe from outside the picture first shows which way the form can move; the bare-picture swipe then goes the other
-    /// way, back over that distance. If the form cannot be scrolled at this size the test is skipped, and says so in the log.
-    func testASwipeStartingOnTheBarePictureStillScrollsTheForm() throws {
+    /// Brings the point into the middle of the screen with swipes that start beside the picture, then swipes up and down
+    /// starting at `startX(picture, marker)` on the point's own row, and requires the form to move. Skipped (and said so) if the
+    /// form cannot be scrolled at this size.
+    private func swipeStartingOnThePicture(_ startX: (XCUIElement, XCUIElement) -> CGFloat) throws {
         let (picture, marker) = hotspotReady()
         let screen = app.frame
-        // A place on the form that is not the picture: just above it, or just below it, with room to drag from there.
-        var outside: [CGPoint] = []
-        if picture.frame.minY - 30 >= screen.minY + 80 { outside.append(CGPoint(x: picture.frame.midX, y: picture.frame.minY - 30)) }
-        if picture.frame.maxY + 30 <= screen.maxY - 80 { outside.append(CGPoint(x: picture.frame.midX, y: picture.frame.maxY + 30)) }
+        let bandTop = screen.minY + 150
+        let bandBottom = screen.maxY - 200
+        let bandMid = (bandTop + bandBottom) / 2
+        // Beside the picture: not on it, so these swipes do not depend on what is under test.
+        let side = picture.frame.maxX + 10 < screen.maxX - 4 ? picture.frame.maxX + 10 : picture.frame.minX - 10
         @discardableResult
         func drag(from p: CGPoint, by dy: CGFloat) -> Bool {
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-            let start = origin.withOffset(CGVector(dx: p.x - screen.minX, dy: p.y - screen.minY))
+            let start = screenPoint(p)
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 600, thenHoldForDuration: 0.05)
             // Measured only once the form has stopped moving, so a bounce at the end of the scroll is not counted as a scroll.
             return waitUntilStill(picture)
         }
-        var moved: CGFloat = 0
-        for p in outside {
-            for dy in [CGFloat(-120), CGFloat(120)] where p.y + dy > screen.minY + 40 && p.y + dy < screen.maxY - 40 {
-                let before = picture.frame.minY
-                drag(from: p, by: dy)
-                moved = picture.frame.minY - before
-                if abs(moved) > 40 { break }
-            }
-            if abs(moved) > 40 { break }
+        var control: CGFloat = 0
+        for dy in [CGFloat(-120), CGFloat(120)] {
+            let before = picture.frame.minY
+            drag(from: CGPoint(x: side, y: bandMid), by: dy)
+            control = picture.frame.minY - before
+            if abs(control) > 40 { break }
         }
-        note("hotspot swipe control: a swipe from outside the picture moved the form by \(moved) pt (screen \(screen), picture \(picture.frame))")
-        if abs(moved) <= 40 {
-            throw XCTSkip("SKIPPED: the form cannot be scrolled at this size (a swipe from outside the picture moved it \(moved) pt), so there is nothing for the picture to swallow")
+        note("hotspot swipe control: a swipe beside the picture moved the form by \(control) pt (screen \(screen), picture \(picture.frame))")
+        if abs(control) <= 40 {
+            throw XCTSkip("SKIPPED: the form cannot be scrolled at this size (a swipe beside the picture moved it \(control) pt), so there is nothing for the picture to swallow")
         }
-        // The control swipe may have left the picture mostly off screen or under the footer, where a touch is not on the
-        // picture at all. Bring it into the middle band of the screen from outside the picture before the real swipe.
-        let bandTop = screen.minY + 150
-        let bandBottom = screen.maxY - 200
+        // The control swipe may have left the point off screen or under the footer. Bring it to the middle band.
         for _ in 0..<4 {
-            let top = max(picture.frame.minY, bandTop), bottom = min(picture.frame.maxY, bandBottom)
-            if bottom - top >= 120 { break }
-            let bandMid = (bandTop + bandBottom) / 2
-            let want = min(250, max(-250, bandMid - picture.frame.midY))
-            let dy = min(bandBottom - bandMid - 20, max(bandTop - bandMid + 20, want))
-            drag(from: CGPoint(x: picture.frame.midX, y: bandMid), by: dy)
+            let want = bandMid - marker.frame.midY
+            if abs(want) < 60 { break }
+            let dy = min(bandBottom - bandMid - 20, max(bandTop - bandMid + 20, min(250, max(-250, want))))
+            drag(from: CGPoint(x: side, y: bandMid), by: dy)
         }
-        let visibleTop = max(picture.frame.minY, bandTop), visibleBottom = min(picture.frame.maxY, bandBottom)
-        guard visibleBottom - visibleTop >= 120 else {
-            XCTFail("could not bring the picture into view for the swipe: picture \(picture.frame), screen \(screen)")
-            return
-        }
-        // Swipe over the bare picture (left side, away from the point), up and then down; the form must move one of the
-        // ways, and no point may be placed or moved.
-        let bare = CGPoint(x: picture.frame.minX + picture.frame.width * 0.15, y: (visibleTop + visibleBottom) / 2)
-        hotspotNote("before swipe", picture, marker)
+        XCTAssertTrue(marker.frame.midY > bandTop && marker.frame.midY < bandBottom, "could not bring the point into view: marker \(marker.frame), screen \(screen)")
+        let from = CGPoint(x: startX(picture, marker), y: marker.frame.midY)
+        hotspotNote("before swipe from \(from)", picture, marker)
+        let labelsBefore = hotspotLabels()
         var scrolled: CGFloat = 0
         var settled = true
         for dy in [CGFloat(-150), CGFloat(150)] {
             let before = picture.frame.minY
-            settled = drag(from: bare, by: dy)
+            settled = drag(from: from, by: dy)
             scrolled = picture.frame.minY - before
             hotspotNote("after swipe \(dy)", picture, marker)
             if abs(scrolled) > 40 { break }
         }
         XCTAssertTrue(settled, "the form kept moving after the swipe, so the distance cannot be trusted")
-        XCTAssertGreaterThan(abs(scrolled), 40, "a swipe starting on bare picture did not scroll the form (control swipe from outside moved it \(moved) pt)")
-        XCTAssertEqual(hotspotLabels().count, 1, "a swipe on bare picture placed or moved a point: \(hotspotLabels())")
+        XCTAssertGreaterThan(abs(scrolled), 40, "a swipe starting on the picture at \(from) did not scroll the form (a swipe beside it moved it \(control) pt)")
+        XCTAssertEqual(hotspotLabels(), labelsBefore, "a swipe on the picture placed or moved a point: \(hotspotLabels())")
+    }
+
+    /// A swipe that starts on bare picture, far from any point, still scrolls the form.
+    func testASwipeStartingOnBarePictureStillScrollsTheForm() throws {
+        try swipeStartingOnThePicture { picture, _ in picture.frame.minX + picture.frame.width * 0.12 }
+    }
+
+    /// A swipe that starts 30 pt from a point (outside its 22 pt reach) still scrolls the form.
+    func testASwipeStartingThirtyPointsFromAPointStillScrollsTheForm() throws {
+        try swipeStartingOnThePicture { _, marker in marker.frame.midX - 30 }
+    }
+
+    /// A tap 18 pt from a point is on the point (inside its 22 pt reach): it places nothing. A tap 40 pt away places a point.
+    func testATapNearAPointPlacesNothingAndATapFurtherAwayPlacesOne() {
+        let (picture, marker) = hotspotReady()
+        hotspotNote("before taps", picture, marker)
+        screenPoint(CGPoint(x: marker.frame.midX + 18, y: marker.frame.midY)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        hotspotNote("after the tap 18 pt away", picture, marker)
+        XCTAssertEqual(hotspotLabels().count, 1, "a tap 18 pt from the point placed another; points now \(hotspotLabels())")
+        screenPoint(CGPoint(x: marker.frame.midX + 40, y: marker.frame.midY)).tap()
+        XCTAssertTrue(waitFor(element("form.hotspot.point.spot.2"), 10, "a tap 40 pt from the point placed nothing"))
+        hotspotNote("after the tap 40 pt away", picture, marker)
+        XCTAssertEqual(hotspotLabels().count, 2, "points now \(hotspotLabels())")
+    }
+
+    /// A drag that starts 18 pt from a point takes that point (it is inside the 22 pt reach) and moves it.
+    func testADragStartingEighteenPointsFromAPointMovesIt() {
+        let (picture, marker) = hotspotReady()
+        let before = marker.label
+        let top = picture.frame.minY
+        hotspotNote("before drag from 18 pt away", picture, marker)
+        let start = screenPoint(CGPoint(x: marker.frame.midX + 18, y: marker.frame.midY))
+        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: -50, dy: -20)), withVelocity: 150, thenHoldForDuration: 0.1)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: marker)], timeout: 10)
+        hotspotNote("after drag from 18 pt away", picture, marker)
+        XCTAssertNotEqual(marker.label, before, "the point did not move: \(hotspotLabels())")
+        XCTAssertEqual(hotspotLabels().count, 1, "a second point appeared: \(hotspotLabels())")
+        XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the point was dragged")
     }
 
     /// The Draw button must never go dead: a tap opens the drawing screen, every time, with no second try. (A Dec 30 run

@@ -213,6 +213,8 @@ function itemsRoute(req, res, url, body, parts) {
       if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
       if (withHotspot) form.data.questions.push({ id: 'spot', type: 'image-hotspot', label: 'Spot', imageUrl: `data:image/png;base64,${PHOTO_PNG.toString('base64')}`, maxPoints: 3 });
+      // Text questions after the picture keep the form long enough to scroll on an iPad too, so the swipe tests can run there.
+      if (withHotspot) for (let n = 1; n <= 8; n++) form.data.questions.push({ id: `spotnote${n}`, type: 'text', label: `Spot note ${n}` });
       if (withSketch) form.data.questions.push({ id: 'plan', type: 'sketch', label: 'Plan' });
       return ok(res, JSON.stringify(form));
     }
