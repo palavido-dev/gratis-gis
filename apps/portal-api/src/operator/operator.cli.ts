@@ -138,6 +138,7 @@ function formatReport(r: import('../org-archive/archive-importer.js').ImportRepo
     '',
     r.dryRun ? 'Would create:' : 'Created:',
     `  ${c.users} people (${r.usersCreatedDisabled} disabled until invited), ${c.groups} groups, ${c.groupMembers} group memberships`,
+    ...(r.serviceAccountsNeedKeys > 0 ? [`  ${r.serviceAccountsNeedKeys} service accounts came in without keys (keys are not kept in an archive): make new ones.`] : []),
     `  ${c.items} items, ${c.layers} layers, ${c.features} features`,
     `  ${c.attachments} attachments, ${c.objects} stored files (${c.objectBytes} bytes), ${c.mapIcons} map icons`,
     `  ${c.shares} shares, ${c.commentThreads} comment threads, ${c.formSubmissions} form answers`,

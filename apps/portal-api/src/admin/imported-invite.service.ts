@@ -88,7 +88,7 @@ export class ImportedInviteService {
    */
   async list(orgId: string, max = 500): Promise<ImportedPerson[]> {
     const rows = await this.prisma.user.findMany({
-      where: { orgId, pendingInviteAt: { not: null }, deletedAt: null },
+      where: { orgId, kind: 'person', pendingInviteAt: { not: null }, deletedAt: null },
       orderBy: { username: 'asc' },
       take: Math.min(Math.max(1, max), 2000),
       select: { id: true, username: true, email: true, fullName: true, orgRole: true },
@@ -113,7 +113,7 @@ export class ImportedInviteService {
     opts: { sendSetupEmail?: boolean; actorUserId: string | null },
   ): Promise<ImportedInviteResult[]> {
     const rows = await this.prisma.user.findMany({
-      where: { orgId: org.id, pendingInviteAt: { not: null }, deletedAt: null },
+      where: { orgId: org.id, kind: 'person', pendingInviteAt: { not: null }, deletedAt: null },
       orderBy: { username: 'asc' },
       select: { id: true },
     });
@@ -151,6 +151,7 @@ export class ImportedInviteService {
         : await this.prisma.user.findMany({
             where: {
               orgId: org.id,
+              kind: 'person',
               deletedAt: null,
               ...(valid ? { id: { in: valid } } : { pendingInviteAt: { not: null } }),
             },

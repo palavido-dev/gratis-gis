@@ -1136,7 +1136,7 @@ export class AdminSecurityController {
 
   /** What a SAML method holds people to: how long they stay signed in, and how long their own keys outlast a sign-in. */
   private async samlLimits(orgId: string, alias: string) {
-    const s = await (this.checks?.forAlias(orgId, alias) ?? Promise.resolve(null));
+    const s = this.checks ? await this.checks.forAlias(orgId, alias) : null;
     const hours = s !== null && s.limitSaved && s.limitHours !== null ? s.limitHours : SAML_DEFAULT_LIMIT_HOURS;
     return {
       limitHours: Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours)),
@@ -1162,6 +1162,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Give the sign-in hours, the key days, or both.');
     }
     const before = await this.checks.forAlias(user.orgId, target);
+    const previous = await this.samlLimits(user.orgId, target);
     await this.checks.save(user.orgId, target, {
       enabled: before.enabled,
       limitHours: dto.limitHours !== undefined ? dto.limitHours : before.limitHours,
@@ -1176,7 +1177,13 @@ export class AdminSecurityController {
       targetType: 'saml',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'saml-limits', limitHours: limits.limitHours, keyWindowDays: limits.keyWindowDays },
+      detail: {
+        op: 'saml-limits',
+        previousLimitHours: previous.limitHours,
+        previousKeyWindowDays: previous.keyWindowDays,
+        limitHours: limits.limitHours,
+        keyWindowDays: limits.keyWindowDays,
+      },
     });
     return limits;
   }

@@ -260,8 +260,9 @@ export class UsersController {
     const where: {
       orgId: string;
       deletedAt: null;
+      kind: 'person';
       OR?: Array<Record<string, unknown>>;
-    } = { orgId: user.orgId, deletedAt: null };
+    } = { orgId: user.orgId, deletedAt: null, kind: 'person' };
     if (trimmed.length > 0) {
       where.OR = [
         { username: { contains: trimmed, mode: 'insensitive' } },
