@@ -113,9 +113,15 @@ final class MapPillTests: XCTestCase {
         let db = try FieldDatabase()
         try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t",
                                              ownerUserId: scope.userId, portal: scope.portal))
+        // Signed in (the repository has the portal's address) but nothing answers a read, and no saved descriptor of the map
+        // sits in the cache folder (a folder of its own, so no other test's saved map can answer). Without the address the
+        // map is never live, the phone's copy loads, and there is nothing to fall back from.
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("held-live-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cache) }
         let m = MapViewModel(collectionId: "c1", repository: MapRepository(
             db: db, supportDir: FileManager.default.temporaryDirectory,
-            cacheDir: FileManager.default.temporaryDirectory, scope: { scope }, portal: { nil }),
+            cacheDir: cache, scope: { scope }, portal: { nil }, apiBase: { scope.portal }),
                              reachPortal: { _ in true })
         await m.setViewLive(true)
         XCTAssertFalse(m.viewLive, "back on the copy, not Live over a saved copy")
