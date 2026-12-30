@@ -27,9 +27,9 @@ function patterns(): RegExp[] {
   return globs.map((g) => {
     const re = g
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*\*\//g, '\u0000')
+      .replace(/\*\*\//g, '@@ANYDIR@@')
       .replace(/\*/g, '[^/]*')
-      .replace(/\u0000/g, '(?:.*/)?');
+      .replace(/@@ANYDIR@@/g, '(?:.*/)?');
     return new RegExp(`^${re}$`);
   });
 }
