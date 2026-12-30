@@ -664,6 +664,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      RETURNING alias AS id`,
     [id],
   );
+  // The end dates an admin entered for those client secrets.
+  await ins(
+    `INSERT INTO provider_secret_expiry (org_id, alias, kind, expires_on) VALUES ($1, 'seed-idp', 'signin', '2030-01-01')
+     RETURNING alias AS id`,
+    [id],
+  );
   fx.jobs.export = await ins(
     `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { ProviderRecheckCard } from './provider-recheck-card';
+import { SecretEndField, SecretEndRow, type SecretExpiry } from './secret-expiry-ui';
 import { CopyField, DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, redirectAddress, useFocusOnMount } from './sign-in-ui';
 
 const ENTRA_URL = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\/oauth2\/v2\.0\/(authorize|token)$/;
@@ -21,6 +22,8 @@ interface Detail {
   secretSet: boolean;
   /** Saved with a Microsoft tenant that lets anyone with a Microsoft account in. */
   anyTenant?: string | null;
+  /** When the client secret ends, as an admin entered it, or null. */
+  secretExpiry?: SecretExpiry | null;
 }
 
 /**
@@ -58,6 +61,7 @@ export function ProviderDetail({
   const [draft, setDraft] = useState<Detail | null>(null);
   const [editing, setEditing] = useState(false);
   const [newSecret, setNewSecret] = useState('');
+  const [newSecretEnds, setNewSecretEnds] = useState('');
   const [secretOpen, setSecretOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +145,11 @@ export function ProviderDetail({
     if (draft.tokenUrl.trim() !== saved.tokenUrl) body.tokenUrl = draft.tokenUrl.trim();
     if ((draft.domain ?? '') !== (saved.domain ?? '')) body.domain = draft.domain ? draft.domain.trim() : null;
     if (draft.defaultRole !== saved.defaultRole) body.defaultRole = draft.defaultRole;
-    if (newSecret !== '') body.clientSecret = newSecret;
+    if (newSecret !== '') {
+      body.clientSecret = newSecret;
+      // Without an end date the server removes the old one, which belonged to the old secret.
+      if (newSecretEnds !== '') body.secretExpiresOn = newSecretEnds;
+    }
     const res = await fetch(base, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -161,6 +169,7 @@ export function ProviderDetail({
     setSaved(d);
     setDraft(d);
     setNewSecret('');
+    setNewSecretEnds('');
     setSecretOpen(false);
     setEditing(false);
     setMessage(identityChanged ? t('adminSignIn.savedRetest') : t('adminSignIn.savedOne'));
@@ -208,6 +217,17 @@ export function ProviderDetail({
             value={saved.defaultRole === 'contributor' ? t('adminSignIn.roleContributorLong') : t('adminSignIn.roleViewerLong')}
           />
           <Row label={t('adminSignIn.secretLabel')} value={saved.secretSet ? t('adminSignIn.secretSet') : t('adminSignIn.secretMissing')} />
+          {entra ? (
+            <SecretEndRow
+              url={`${base}/secret-expiry`}
+              kind="signin"
+              value={saved.secretExpiry ?? null}
+              onChanged={(n) => {
+                setSaved((d) => (d ? { ...d, secretExpiry: n } : d));
+                setDraft((d) => (d ? { ...d, secretExpiry: n } : d));
+              }}
+            />
+          ) : null}
           {entra ? (
             <details className="mt-3">
               <summary className="cursor-pointer text-sm text-accent">{t('adminSignIn.advanced')}</summary>
@@ -285,6 +305,9 @@ export function ProviderDetail({
             onChange={(e) => setNewSecret(e.target.value)}
           />
         ) : null}
+        {entra && (secretOpen || needsSecret) && newSecret !== '' ? (
+          <SecretEndField value={newSecretEnds} onChange={setNewSecretEnds} hint={t('adminSignIn.expRenew')} />
+        ) : null}
         {needsSecret && newSecret === '' ? <Notice tone="warn">{t('adminSignIn.secretNeeded')}</Notice> : null}
         {movesSecret ? <Notice tone="warn">{t('adminSignIn.idChangeWarn')}</Notice> : null}
       </div>
@@ -303,6 +326,7 @@ export function ProviderDetail({
               onClick={() => {
                 setDraft(saved);
                 setNewSecret('');
+                setNewSecretEnds('');
                 setSecretOpen(false);
                 setEditing(false);
                 setError(null);
