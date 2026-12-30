@@ -631,11 +631,13 @@ final class FieldFlowTests: FieldUITestCase {
         var outside: [CGPoint] = []
         if picture.frame.minY - 30 >= screen.minY + 80 { outside.append(CGPoint(x: picture.frame.midX, y: picture.frame.minY - 30)) }
         if picture.frame.maxY + 30 <= screen.maxY - 80 { outside.append(CGPoint(x: picture.frame.midX, y: picture.frame.maxY + 30)) }
-        func drag(from p: CGPoint, by dy: CGFloat) {
+        @discardableResult
+        func drag(from p: CGPoint, by dy: CGFloat) -> Bool {
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: p.x - screen.minX, dy: p.y - screen.minY))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 600, thenHoldForDuration: 0.05)
-            _ = waitUntilStill(picture)
+            // Measured only once the form has stopped moving, so a bounce at the end of the scroll is not counted as a scroll.
+            return waitUntilStill(picture)
         }
         var moved: CGFloat = 0
         for p in outside {
@@ -673,13 +675,15 @@ final class FieldFlowTests: FieldUITestCase {
         let bare = CGPoint(x: picture.frame.minX + picture.frame.width * 0.15, y: (visibleTop + visibleBottom) / 2)
         hotspotNote("before swipe", picture, marker)
         var scrolled: CGFloat = 0
+        var settled = true
         for dy in [CGFloat(-150), CGFloat(150)] {
             let before = picture.frame.minY
-            drag(from: bare, by: dy)
+            settled = drag(from: bare, by: dy)
             scrolled = picture.frame.minY - before
             hotspotNote("after swipe \(dy)", picture, marker)
             if abs(scrolled) > 40 { break }
         }
+        XCTAssertTrue(settled, "the form kept moving after the swipe, so the distance cannot be trusted")
         XCTAssertGreaterThan(abs(scrolled), 40, "a swipe starting on bare picture did not scroll the form (control swipe from outside moved it \(moved) pt)")
         XCTAssertEqual(hotspotLabels().count, 1, "a swipe on bare picture placed or moved a point: \(hotspotLabels())")
     }
