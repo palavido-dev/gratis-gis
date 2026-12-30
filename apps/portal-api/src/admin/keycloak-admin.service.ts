@@ -23,6 +23,8 @@ import {
 import {
   assertMicrosoftSecretAccepted,
   assertSpecificMicrosoftTenant,
+  idpThemeKind,
+  THEME_KIND_KEY,
   microsoftTenantOf,
   anyTenantNamed,
   readMicrosoftEndpoints,
@@ -1410,6 +1412,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       syncMode: 'IMPORT',
     };
     if (input.domain) config.gratisDomain = input.domain;
+    // Tells the sign-in page which button to draw (see idpThemeKind).
+    const kind = idpThemeKind(input.authorizationUrl);
+    if (kind) config[THEME_KIND_KEY] = kind;
     const created = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
       method: 'POST',
       headers,
@@ -1596,6 +1601,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       config.clientId !== before.clientId ||
       config.authorizationUrl !== before.authorizationUrl ||
       config.tokenUrl !== before.tokenUrl;
+    const kind = idpThemeKind(config.authorizationUrl);
+    if (kind) config[THEME_KIND_KEY] = kind;
+    else delete config[THEME_KIND_KEY];
     if (patch.domain !== undefined) {
       if (patch.domain) config.gratisDomain = patch.domain;
       else delete config.gratisDomain;

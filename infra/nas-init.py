@@ -1991,6 +1991,27 @@ def reconcile_sign_in(internal: str, auth: dict[str, str]) -> int:
                     fail(f"could not add the read-token role to the default role (HTTP {status}).")
         elif status != 404:
             fail("could not read the read-token role or the realm's default role.")
+    # The button type of each OpenID Connect sign-in method (same step as theme_kind_on in
+    # infra/keycloak/reconcile-sign-in.py): the login page draws the Microsoft or Google
+    # button from the kcTheme-kind setting, which older methods do not have yet.
+    for method in methods or []:
+        alias = method.get("alias")
+        if not alias or method.get("providerId") != "oidc":
+            continue
+        config = dict(method.get("config") or {})
+        host = (urllib.parse.urlparse(config.get("authorizationUrl", "")).hostname or "").lower()
+        want = {"login.microsoftonline.com": "microsoft", "accounts.google.com": "google"}.get(host)
+        if config.get("kcTheme-kind") == want:
+            continue
+        if want:
+            config["kcTheme-kind"] = want
+        else:
+            config.pop("kcTheme-kind", None)
+        status, _ = call(
+            f"/identity-provider/instances/{urllib.parse.quote(alias, safe='')}", "PUT", {**method, "config": config}, jhdr
+        )
+        if status not in (200, 201, 204):
+            fail(f"could not set the button type of the sign-in method {alias} (HTTP {status}).")
     status, found = call("/clients?clientId=account")
     if status != 200:
         fail(f"could not look up the account client (HTTP {status}).")

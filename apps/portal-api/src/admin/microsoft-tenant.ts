@@ -19,6 +19,27 @@ export function microsoftTenantOf(url: string | undefined | null): string | null
   return m?.[1]?.toLowerCase() ?? null;
 }
 
+/**
+ * Which known provider a sign-in address belongs to, for the look of the
+ * sign-in button ("Sign in with Microsoft" and "Sign in with Google" follow
+ * each company's own button). Decided from the address, never from the name
+ * an admin typed. Null for any other provider. The theme reads it from the
+ * `kcTheme-kind` setting; keep the hosts in step with `idp_kind` in
+ * infra/keycloak/reconcile-sign-in.py and `idp_kind` in infra/nas-init.py.
+ */
+export const THEME_KIND_KEY = 'kcTheme-kind';
+export function idpThemeKind(authorizationUrl: string | undefined | null): 'microsoft' | 'google' | null {
+  let host = '';
+  try {
+    host = new URL(authorizationUrl ?? '').hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host === 'login.microsoftonline.com') return 'microsoft';
+  if (host === 'accounts.google.com') return 'google';
+  return null;
+}
+
 /** The any-account tenant ("common", "organizations" or "consumers") an address names, or null. */
 export function anyTenantNamed(authorizationUrl: string | undefined | null, tokenUrl: string | undefined | null): string | null {
   for (const u of [authorizationUrl, tokenUrl]) {
