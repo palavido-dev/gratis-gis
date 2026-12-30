@@ -6,6 +6,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_SETTING, readProviderCheckSetting, type ProviderCheckSetting } from './provider-check.js';
 
 const CACHE_MS = 15_000;
+const SAML_LIST_MS = 5 * 60_000;
+const SAML_LIST_RETRY_MS = 30_000;
 
 /** The saved provider check settings of an organization, read through a short cache like the provider-only setting. */
 @Injectable()
@@ -32,23 +34,51 @@ export class ProviderCheckSettingsService {
   }
 
   private readonly samlCache = new Map<string, { at: number; aliases: Set<string> }>();
+  private samlLister: (() => Promise<string[]>) | null = null;
+  private listed: { at: number; aliases: string[] } | null = null;
+
+  /** Where to ask which sign-in methods are SAML in Keycloak (set by the admin module, which owns that connection). */
+  setSamlLister(fn: (() => Promise<string[]>) | null): void {
+    this.samlLister = fn;
+    this.listed = null;
+    this.samlCache.clear();
+  }
+
+  /** SAML methods Keycloak holds, including hand-made ones with no pin. Cached for 5 minutes, and the last known list is kept when Keycloak cannot be read. */
+  private async fromKeycloak(): Promise<string[]> {
+    if (this.samlLister === null) return [];
+    const now = Date.now();
+    if (this.listed !== null && now - this.listed.at < SAML_LIST_MS) return this.listed.aliases;
+    try {
+      const aliases = await this.samlLister();
+      this.listed = { at: now, aliases };
+      return aliases;
+    } catch {
+      // Keep the last known list and try again soon, so a Keycloak blip never drops a limit.
+      const keep = this.listed?.aliases ?? [];
+      this.listed = { at: now - SAML_LIST_MS + SAML_LIST_RETRY_MS, aliases: keep };
+      return keep;
+    }
+  }
 
   /**
-   * The organization's live SAML methods, by name (a cached read of the pins kept when each was added). A SAML
+   * The organization's live SAML methods, by name: the pins kept when each was added, plus any SAML method Keycloak
+   * holds (one made by hand has no pin, and an unexpected SAML method is the one to hold to a sign-in age). A SAML
    * method has no refresh token to ask about, so it is held to a sign-in age instead, switched on for every one.
    */
   async samlAliases(orgId: string): Promise<Set<string>> {
     const hit = this.samlCache.get(orgId);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.aliases;
+    const aliases = new Set<string>();
     try {
       const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true } });
-      const aliases = new Set(rows.map((r) => r.alias));
-      this.samlCache.set(orgId, { at: Date.now(), aliases });
-      return aliases;
+      for (const r of rows) aliases.add(r.alias);
     } catch {
-      // A failed read must never block a request: no SAML limit for that call.
-      return new Set();
+      // A failed read must never block a request: the pins are skipped for that call.
     }
+    for (const a of await this.fromKeycloak()) aliases.add(a);
+    this.samlCache.set(orgId, { at: Date.now(), aliases });
+    return aliases;
   }
 
   /** Whether any method of the organization has the check switched on (a cached read; the environment can still force it off). */

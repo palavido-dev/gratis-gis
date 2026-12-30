@@ -156,6 +156,17 @@ export class ProviderEnforcementService {
     }
   }
 
+  private readonly warnedNoAuthTime = new Set<string>();
+
+  private warnNoAuthTime(alias: string): void {
+    if (this.warnedNoAuthTime.has(alias)) return;
+    this.warnedNoAuthTime.add(alias);
+    this.log.warn(
+      `A sign-in through SAML method ${alias} carries no auth_time, so its sign-in age cannot be counted and is not applied. ` +
+        'Run the sign-in reconcile step (see doctor --check) so the sign-in clients add auth_time.',
+    );
+  }
+
   /** The organization's SAML methods. A settings service without the lookup (older tests) has none. */
   private async samlAliases(orgId: string): Promise<Set<string>> {
     return (await this.settings.samlAliases?.(orgId)) ?? new Set<string>();
@@ -174,9 +185,16 @@ export class ProviderEnforcementService {
     const limit = Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours));
     const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
     const authTime = !owner && input.alias === alias ? input.authTime : undefined;
+    if (!owner && input.alias === alias && (authTime === undefined || !Number.isFinite(authTime))) {
+      // A token through this method with no sign-in time cannot be counted, and nothing could ever move the limit,
+      // so refusing would lock the person out for good. Serve it, and say once that the sign-in setup is incomplete.
+      this.warnNoAuthTime(alias);
+      return true;
+    }
     let rec = await this.check.state(input.userId);
     if (authTime !== undefined && Number.isFinite(authTime)) {
-      const at = new Date(authTime * 1000);
+      // Keycloak's clock far ahead of this one must not stretch the limit.
+      const at = new Date(Math.min(authTime * 1000, now.getTime() + 5 * 60_000));
       if (rec === null || rec.alias !== alias || rec.lastOkAt === null || at.getTime() > rec.lastOkAt.getTime()) {
         await this.check.recordSignIn(input.userId, input.orgId, alias, at);
         rec = await this.check.state(input.userId);
@@ -203,7 +221,13 @@ export class ProviderEnforcementService {
     let alias = input.alias ?? rec?.alias ?? (await this.check.lastProviderAlias(input.userId));
     if (alias === null) return true;
     // A SAML method has no refresh token to ask about: its people are held to a sign-in age instead.
-    if ((await this.samlAliases(input.orgId)).has(alias)) return this.decideSaml(input, owner, now, alias);
+    if ((await this.samlAliases(input.orgId)).has(alias)) {
+      // A password session is not a SAML session. Someone who tried the method once must not be locked out of their
+      // own password: it is limited only when "require this provider" names this SAML method (passwords are then
+      // revoked anyway). Their keys keep the longer window either way.
+      if (!owner && input.alias === null && (await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) return true;
+      return this.decideSaml(input, owner, now, alias);
+    }
     const setting = await this.settings.forAlias(input.orgId, alias);
     if (!providerCheckActive(setting)) return true;
     // The emergency admin's password sessions (and keys) are never checked: they must work when the provider cannot.

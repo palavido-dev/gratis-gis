@@ -30,7 +30,11 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
     samlAliases: async () => new Set(saml),
   } as unknown as ProviderCheckSettingsService;
   const breakGlass = new Set<string>();
-  const providerOnly = { isBreakGlass: async (_o: string, u: string) => breakGlass.has(u) } as unknown as ProviderOnlyService;
+  const policy: { alias: string | null } = { alias: null };
+  const providerOnly = {
+    isBreakGlass: async (_o: string, u: string) => breakGlass.has(u),
+    policyFor: async () => (policy.alias === null ? null : { alias: policy.alias }),
+  } as unknown as ProviderOnlyService;
   const enf = new ProviderEnforcementService(check, prisma, settings, providerOnly);
   enf.now = () => new Date(clock);
   const call = (over: { alias?: string | null; authTime?: number; userId?: string } = {}) =>
@@ -44,7 +48,7 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
       authTime: over.authTime,
     });
   const callOwner = (person = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person });
-  return { store, gw, check, call, callOwner, breakGlass, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
+  return { store, gw, check, call, callOwner, breakGlass, policy, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
 }
 
 const code = async (p: Promise<unknown>): Promise<string> => {
@@ -130,6 +134,37 @@ describe('SAML sign-in age', () => {
     expect(await code(s.callOwner())).toBe('served');
     s.advance(8 * 24 * H);
     expect(await code(s.callOwner())).toBe('provider_signin_required');
+  });
+
+  it('does not limit the password of someone who once signed in through SAML, unless that method is required', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(100 * H);
+    // A password session (no method) is served, and signing in with the password does not matter.
+    expect(await code(s.call({ alias: null }))).toBe('served');
+    // Their SAML sign-in is past the age, so that session is refused.
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    // With "require this provider" naming the method, passwords are held to the age as well.
+    s.policy.alias = 'campus';
+    expect(await code(s.call({ alias: null }))).toBe('provider_signin_required');
+    s.policy.alias = 'other-method';
+    expect(await code(s.call({ alias: null }))).toBe('served');
+  });
+
+  it('serves a SAML token with no sign-in time instead of locking the person out for good', async () => {
+    const s = setup();
+    expect(await code(s.call({}))).toBe('served');
+    s.advance(100 * H);
+    expect(await code(s.call({}))).toBe('served');
+    // Nothing was stored for it, so a real sign-in later still counts from itself.
+    expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+  });
+
+  it('does not let a clock far ahead stretch the limit', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() + 30 * 24 * 3600 });
+    s.advance(25 * H);
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
   });
 
   it('leaves local accounts, other methods and the emergency admin alone', async () => {
