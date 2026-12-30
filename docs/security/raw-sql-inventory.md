@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**476 sites** in 96 files. The guard counts the same 476.
+**477 sites** in 97 files. The guard counts the same 477.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 393 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 394 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 236 |
-| system | 141 |
+| system | 142 |
 | external | 9 |
 | org-scoped | 30 |
 | user-scoped | 0 |
@@ -721,6 +721,7 @@ the statement they set up.
 | 371r | `engine/data-layer.ts:2113` | prisma | `rewriteHeadQuietly` | observation | item id, layer id and record id of the claimed job, bound as values | **item-scoped** | Reads the head, then the caller appends the road-line fill with the head's own author and times. |
 | 371s | `data-layer/route-fill.service.ts:123` | prisma | `renew` | route_fill_job | job ids this worker claimed, bound as values | **system** | Extends the claim on jobs the worker still holds, under the job-claim stamp. |
 | 371t | `data-layer/map-rules-load.ts:16` | prisma | `loadMapRules` | item (forms linked to the layer item) | item id of the observation's scope, bound as a value | **item-scoped** | Read only. The layer's form rules, so only answers to real route questions are queued. Same statement as the features service's. |
+| 371u | `admin/saml-pin.ts:81` | prisma | `withLock` | none (advisory lock only, no table) | org id and method name of the request, bound as a value | **system** | `pg_advisory_xact_lock` on a hash of the org and method name, so two writers of one method's certificates wait for each other. Reads and writes no rows. |
 
 ## Keeping this up to date
 

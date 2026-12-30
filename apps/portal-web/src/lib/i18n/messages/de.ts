@@ -5558,6 +5558,7 @@ export const de: Partial<CatalogShape> = {
     samlCertUnreachable: "Die Metadaten-Adresse liefert seit dem {date} keine brauchbaren Metadaten. Die Anmeldung funktioniert weiter mit den oben genannten Zertifikaten.",
     samlCertLastOk: "Die Metadaten-Adresse wurde zuletzt am {date} gelesen.",
     samlCertNeverRead: "Die Metadaten-Adresse wurde noch nicht gelesen. Das Portal liest sie einmal täglich.",
+    samlCertRefused: "Die Metadaten des Anbieters wurden gelesen und von den Prüfungen des Portals abgewiesen: {reason} Es wurde nichts geändert, und die Anmeldung funktioniert weiter mit den bereits vorhandenen Zertifikaten. Bitten Sie Ihr Identitätsteam, die Metadaten zu korrigieren.",
     samlTransientHelp: "Wenn sich Personen einmal anmelden können und danach mit \"Invalid username or password\" abgewiesen werden, sendet der Anbieter wahrscheinlich bei jeder Anmeldung eine neue ID (eine transiente ID). Bitten Sie Ihr Identitätsteam um eine persistente ID.",
     samlIdentifyLabel: "Wie Personen erkannt werden",
     samlIdentifyHint: "Wählen Sie, was der Anbieter sendet, um jede Person dauerhaft zu benennen. Üblich ist die mit der Anmeldung gesendete ID. Universitäten bevorzugen oft eine der anderen. Das lässt sich später nicht ändern.",

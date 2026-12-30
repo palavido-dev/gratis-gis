@@ -26,6 +26,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/admin/saml-pin.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/analysis/analysis-bridge.worker.ts": {
       "prisma": 2,
       "pg": 0,

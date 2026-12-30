@@ -1131,6 +1131,7 @@ export class AdminSecurityController {
         hasAddress: watch?.metadataUrl != null,
         lastFetchOkAt: watch?.fetchOkAt?.toISOString() ?? null,
         unreachableSince: watch?.unreachableSince?.toISOString() ?? null,
+        refused: watch?.refusedReason ? { reason: watch.refusedReason, seenAt: watch.refusedSeenAt?.toISOString() ?? null } : null,
         pending:
           pending === null
             ? null
@@ -1614,7 +1615,8 @@ export class AdminSecurityController {
       );
     }
     // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
-    const wasSaml = (await this.pins?.get(user.orgId, target)) != null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
+    const pinBefore = (await this.pins?.get(user.orgId, target)) ?? null;
+    const wasSaml = pinBefore !== null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
@@ -1628,7 +1630,8 @@ export class AdminSecurityController {
       targetType: wasSaml ? 'saml' : 'oidc',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'delete' },
+      // How people were recognised is written down, so a remove and add again with another choice can be read later.
+      detail: { op: 'delete', ...(wasSaml ? { identifyAttribute: pinBefore?.identifyAttribute ?? null } : {}) },
     });
     return { ok: true };
   }

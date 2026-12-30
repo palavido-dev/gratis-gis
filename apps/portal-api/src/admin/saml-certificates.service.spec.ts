@@ -18,7 +18,7 @@ import { fetchSamlMetadata } from './saml-metadata.js';
 function build(opts: { stored: string[]; listed: string[] | 'outage' | 'refused' | 'unreachable'; entity?: string; url?: string | null; watch?: Partial<SamlWatch> }) {
   const w: SamlWatch = {
     orgId: 'o', alias: 'campus', entityId: ENTITY, metadataUrl: opts.url === undefined ? 'https://idp.example.org/meta' : opts.url, fetchOkAt: null,
-    unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null, ...opts.watch,
+    unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null, refusedReason: null, refusedSeenAt: null, refusedMailedAt: null, ...opts.watch,
   };
   const pins = {
     live: jest.fn(async () => [w]),
@@ -159,7 +159,25 @@ describe('SamlCertificatesService', () => {
     await svc.run(new Date(t0.getTime() + 8 * DAY));
     expect(w.unreachableSince).toBeNull();
     expect(w.fetchOkAt).not.toBeNull();
-    expect(notifications.notifyMany).not.toHaveBeenCalled();
+    // It is written down for the page and mailed once, not every day.
+    expect(w.refusedReason).toBe('weak key');
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyMany).toHaveBeenCalledWith(['admin1'], 'sign_in_address', expect.objectContaining({ certStep: 'refused', reason: 'weak key' }));
+    expect(w.refusedMailedAt).not.toBeNull();
+  });
+
+  it('mails a refused read again only when the reason changes, and clears it when the metadata is fine', async () => {
+    const t0 = new Date();
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'refused' });
+    await svc.run(t0);
+    await svc.run(new Date(t0.getTime() + DAY));
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+    w.refusedReason = 'a different reason';
+    await svc.run(new Date(t0.getTime() + 2 * DAY));
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(2);
+    const ok = build({ stored: [CERT_RSA_2048], listed: [CERT_RSA_2048], watch: { refusedReason: 'old', refusedSeenAt: t0, refusedMailedAt: t0 } });
+    await ok.svc.run(t0);
+    expect(ok.w.refusedReason).toBeNull();
   });
 
   it('skips the fetch for a method added from a file', async () => {

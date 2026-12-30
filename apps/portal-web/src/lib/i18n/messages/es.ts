@@ -5532,6 +5532,7 @@ export const es: Partial<CatalogShape> = {
     samlCertUnreachable: "La dirección de metadatos no responde con metadatos utilizables desde el {date}. El inicio de sesión sigue funcionando con los certificados de arriba.",
     samlCertLastOk: "La dirección de metadatos se leyó por última vez el {date}.",
     samlCertNeverRead: "La dirección de metadatos aún no se ha leído. El portal la lee una vez al día.",
+    samlCertRefused: "Los metadatos del proveedor se leyeron y las comprobaciones del portal los rechazaron: {reason} No se cambió nada y el inicio de sesión sigue funcionando con los certificados ya guardados. Pida a su equipo de identidad que corrija los metadatos.",
     samlTransientHelp: "Si las personas pueden iniciar sesión una vez y luego se les rechaza con \"Invalid username or password\", el proveedor probablemente envía un ID nuevo en cada inicio de sesión (un ID transitorio). Pida a su equipo de identidad un ID persistente.",
     samlIdentifyLabel: "Cómo se reconoce a las personas",
     samlIdentifyHint: "Elija lo que envía el proveedor para nombrar a cada persona de forma permanente. Lo habitual es el ID enviado con el inicio de sesión. Las universidades suelen preferir otro. No se puede cambiar después.",

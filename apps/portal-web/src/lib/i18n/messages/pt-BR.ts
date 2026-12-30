@@ -5535,6 +5535,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlCertUnreachable: "O endereço dos metadados não responde com metadados utilizáveis desde {date}. O login continua funcionando com os certificados acima.",
     samlCertLastOk: "O endereço dos metadados foi lido pela última vez em {date}.",
     samlCertNeverRead: "O endereço dos metadados ainda não foi lido. O portal o lê uma vez por dia.",
+    samlCertRefused: "Os metadados do provedor foram lidos e recusados pelas verificações do portal: {reason} Nada foi alterado e o login continua funcionando com os certificados já guardados. Peça à sua equipe de identidade que corrija os metadados.",
     samlTransientHelp: "Se as pessoas conseguem entrar uma vez e depois são recusadas com \"Invalid username or password\", o provedor provavelmente envia um ID novo a cada login (um ID transitório). Peça à sua equipe de identidade um ID persistente.",
     samlIdentifyLabel: "Como as pessoas são reconhecidas",
     samlIdentifyHint: "Escolha o que o provedor envia para nomear cada pessoa de forma permanente. O usual é o ID enviado com o login. Universidades costumam preferir outro. Isso não pode ser alterado depois.",

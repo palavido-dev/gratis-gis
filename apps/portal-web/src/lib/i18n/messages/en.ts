@@ -5922,6 +5922,7 @@ export const en = {
     samlCertUnreachable: "The metadata address has not answered with usable metadata since {date}. Sign-in keeps working with the certificates above.",
     samlCertLastOk: "The metadata address was last read on {date}.",
     samlCertNeverRead: "The metadata address has not been read yet. The portal reads it once a day.",
+    samlCertRefused: "The provider's metadata was read and refused by the portal's checks: {reason} Nothing was changed, and sign-in keeps working with the certificates already held. Ask your identity team to fix the metadata.",
     samlTransientHelp: "If people can sign in once and are then refused with \"Invalid username or password\", the provider is probably sending a new ID at every sign-in (a transient ID). Ask your identity team for a persistent ID.",
     samlIdentifyLabel: "How people are recognised",
     samlIdentifyHint: "Pick what the provider sends to name each person for good. The usual choice is the ID sent with the sign-in. Universities often prefer one of the others. This cannot be changed later.",

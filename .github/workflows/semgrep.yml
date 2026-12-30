@@ -82,7 +82,8 @@ jobs:
           import json
           for x in json.load(open("semgrep-registry.sarif"))["runs"][0]["results"]:
               loc = x["locations"][0]["physicalLocation"]
-              print("%s %s:%s %s" % (x["ruleId"], loc["artifactLocation"]["uri"], loc["region"]["startLine"], x["message"]["text"][:300].replace("\n", " ")))
+              clean = lambda v: "".join(ch if ch.isprintable() else " " for ch in str(v))
+              print("%s %s:%s %s" % (clean(x["ruleId"]), clean(loc["artifactLocation"]["uri"]), loc["region"]["startLine"], clean(x["message"]["text"])[:300]))
           PY
           exit "$rc"
       - name: Upload report

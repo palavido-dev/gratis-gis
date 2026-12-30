@@ -17,7 +17,7 @@ const DAY_MS = 86_400_000;
 /** A reminder goes this long after a change was first seen, and a warning goes when the address has been silent this long. */
 const REMIND_AFTER_DAYS = 7;
 
-export type CertNoticeStep = 'new' | 'gone' | 'entity' | 'unreachable';
+export type CertNoticeStep = 'new' | 'gone' | 'entity' | 'unreachable' | 'refused';
 
 /**
  * The certificate side of SAML methods, once a day.
@@ -125,7 +125,16 @@ export class SamlCertificatesService {
       // silence, so it never starts the "has not answered" count; nothing is trusted from it. A problem on our side (the
       // sign-in server being down) leaves the state alone, and the next look tries again.
       if (err instanceof BadRequestException) {
+        // It is shown on the method's page, and mailed once for each new reason (again tomorrow if the mail did not queue).
+        const reason = err.message.slice(0, 400);
         await this.pins.setWatch(w.orgId, w.alias, { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null });
+        if (w.refusedReason !== reason) {
+          await this.pins.setWatch(w.orgId, w.alias, { refusedReason: reason, refusedSeenAt: now, refusedMailedAt: null });
+        } else if (w.refusedMailedAt !== null) return [];
+        if ((await this.mail(w, 'refused', null, false, reason)) > 0) {
+          await this.pins.setWatch(w.orgId, w.alias, { refusedMailedAt: now });
+          return [`${w.alias}:refused`];
+        }
         return [];
       }
       throw err;
@@ -135,6 +144,7 @@ export class SamlCertificatesService {
     if (delta.fresh.length === 0 && delta.gone.length === 0 && !entityChanged) {
       await this.pins.setWatch(w.orgId, w.alias, {
         fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null,
+        refusedReason: null, refusedSeenAt: null, refusedMailedAt: null,
       });
       return [];
     }
@@ -143,7 +153,7 @@ export class SamlCertificatesService {
       gone: delta.gone,
       entityChanged,
     };
-    const base = { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null } as const;
+    const base = { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null, refusedReason: null, refusedSeenAt: null, refusedMailedAt: null } as const;
     const same = w.pending !== null && pendingKey(w.pending) === pendingKey(pending);
     // A certificate the provider dropped while another held one is still listed is a normal rotation. It shows on the
     // page, with a way to stop trusting it, and sends nothing.
@@ -185,7 +195,7 @@ export class SamlCertificatesService {
   }
 
   /** Mail every admin of the organization. Returns how many were queued. */
-  private async mail(w: SamlWatch, step: CertNoticeStep, pending: PendingCerts | null, reminder: boolean): Promise<number> {
+  private async mail(w: SamlWatch, step: CertNoticeStep, pending: PendingCerts | null, reminder: boolean, reason?: string): Promise<number> {
     try {
       const admins = await this.prisma.user.findMany({ where: { orgId: w.orgId, orgRole: 'admin', deletedAt: null, kind: 'person' }, select: { id: true } });
       if (admins.length === 0) return 0;
@@ -201,6 +211,7 @@ export class SamlCertificatesService {
           reminder,
           fresh: pending?.fresh.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter, notBefore: c.notBefore })) ?? [],
           gone: pending?.gone ?? [],
+          ...(reason !== undefined ? { reason } : {}),
         },
       );
     } catch (err) {

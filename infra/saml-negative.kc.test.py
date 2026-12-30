@@ -351,6 +351,10 @@ def setup(signer: Signer, preset: str, identify: str | None = None) -> None:
         a.pop("required", None)
     api("PUT", f"/{SP}/users/profile", prof)
     api("POST", f"/{SP}/clients", {"clientId": "web", "publicClient": True, "redirectUris": [f"{REDIRECT}*"], "standardFlowEnabled": True})
+    add_method(signer, preset, identify)
+
+
+def add_method(signer: Signer, preset: str, identify: str | None = None) -> None:
     body, ctype = multipart({"providerId": "saml"}, "m.xml", signer.metadata())
     cfg = dict(api("POST", f"/{SP}/identity-provider/import-config", raw=body, ctype=ctype)[1])
     # The settings the portal gives every method (apps/portal-api/src/admin/saml-metadata.ts, enforcedSamlSettings),
@@ -634,6 +638,17 @@ def run_attribute_suite() -> tuple[list[str], list[str]]:
     go("attribute in a response whose signature was removed", "ERROR", "invalid_signature", strip=True, name_id="nid-s1", email="s1@campus.test", extra_attrs=[(PAIRWISE, "pw-s1")])
     go("wrapping: the attribute is only in an unsigned assertion placed first", "ERROR", "invalid_signature", xsw="first", name_id="nid-x1", email="x1@campus.test", extra_attrs=[(PAIRWISE, "pw-x1")])
     go("not signed at all", "ERROR", "invalid_signature", signer=None, name_id="nid-u1", email="u1@campus.test", extra_attrs=[(PAIRWISE, "pw-u1")])
+    # Remove the method and add it again: Keycloak drops the links, and nobody gets an old account. Ann's own value with
+    # Ann's address is refused (the address already belongs to an account, and there is no mail to link it), and a value
+    # equal to Ann's old NameID with a new address is simply a new person.
+    api("DELETE", f"/{SP}/identity-provider/instances/campus", expect=(204,))
+    add_method(good, "other", PAIRWISE)
+    go("after remove and add again: Ann's own value with her address is refused, nobody gets the old account", "ERROR", None, name_id="nid-r1", email="ann@campus.test", extra_attrs=[(PAIRWISE, "pw-ann")])
+    r = go("after remove and add again: a value equal to Ann's old NameID with another address is a new person", "IN", name_id="nid-r2", email="nina@campus.test", extra_attrs=[(PAIRWISE, "nid-a1")])
+    ok_new = r["kind"] == "TOKEN" and sub_of(r) not in (None, sub_a)
+    results.append(f"{'ok  ' if ok_new else 'FAIL'} {tag}that was not Ann's account")
+    if not ok_new:
+        failures.append(tag + "after re-add")
     return results, failures
 
 

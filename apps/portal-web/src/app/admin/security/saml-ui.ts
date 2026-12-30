@@ -27,6 +27,8 @@ export interface SamlCertWatch {
   hasAddress: boolean;
   lastFetchOkAt: string | null;
   unreachableSince: string | null;
+  /** Metadata the portal's own checks refuse, and why (shown as written by the server, in English). */
+  refused?: { reason: string; seenAt: string | null } | null;
   pending: {
     fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
     gone: string[];
@@ -132,7 +134,7 @@ export function samlNextKey(state: SamlCheck['state']): string | null {
 
 /** A certificate change waits for the admin, or the last certificate is about to end or has ended. */
 export function samlCertsNeedAttention(c: Pick<SamlCheck, 'certificates' | 'certWatch'>, now: Date = new Date()): boolean {
-  return c.certWatch?.pending != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
+  return c.certWatch?.pending != null || c.certWatch?.refused != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
 }
 
 /** The aliases whose check needs the admin's attention: anything but ok. */

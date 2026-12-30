@@ -5547,6 +5547,7 @@ export const fr: Partial<CatalogShape> = {
     samlCertUnreachable: "L'adresse des métadonnées ne répond plus avec des métadonnées utilisables depuis le {date}. La connexion continue de fonctionner avec les certificats ci-dessus.",
     samlCertLastOk: "L'adresse des métadonnées a été lue pour la dernière fois le {date}.",
     samlCertNeverRead: "L'adresse des métadonnées n'a pas encore été lue. Le portail la lit une fois par jour.",
+    samlCertRefused: "Les métadonnées du fournisseur ont été lues et refusées par les contrôles du portail : {reason} Rien n'a été modifié et la connexion continue de fonctionner avec les certificats déjà conservés. Demandez à votre équipe d'identité de corriger les métadonnées.",
     samlTransientHelp: "Si des personnes peuvent se connecter une fois puis sont refusées avec \"Invalid username or password\", le fournisseur envoie probablement un nouvel ID à chaque connexion (un ID transitoire). Demandez à votre équipe d'identité un ID persistant.",
     samlIdentifyLabel: "Comment les personnes sont reconnues",
     samlIdentifyHint: "Choisissez ce que le fournisseur envoie pour nommer chaque personne durablement. Le choix habituel est l'ID envoyé avec la connexion. Les universités préfèrent souvent un autre. Cela ne peut pas être modifié ensuite.",

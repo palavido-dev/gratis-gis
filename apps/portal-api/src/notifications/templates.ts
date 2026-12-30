@@ -770,7 +770,13 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
       const open = `Open Admin, Sign-in, and the method's page.`;
       let subject: string;
       let line: string;
-      if (payload.certStep === 'unreachable') {
+      if (payload.certStep === 'refused') {
+        const why = typeof payload.reason === 'string' ? payload.reason.slice(0, 400) : '';
+        subject = `The provider's metadata for ${alias} was refused`;
+        line =
+          `The portal read the metadata at the address of ${alias}, and its own checks refuse it: ${why} Nothing was changed, and sign-in keeps working with the certificates already held. ` +
+          `Ask your identity team to fix the metadata. ${open}`;
+      } else if (payload.certStep === 'unreachable') {
         subject = `The metadata address of ${alias} has not answered for 7 days`;
         line =
           `The portal looks daily at the metadata address of ${alias} for a new signing certificate, and it has not answered with usable metadata for 7 days. ` +
