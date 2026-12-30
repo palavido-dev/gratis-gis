@@ -73,7 +73,7 @@ export function GroupMappingEditor({
     initial?.defaultRole ?? 'viewer',
   );
   const [rows, setRows] = useState<GroupMapping['mappings']>(
-    initial?.mappings ?? [{ group: '', role: 'contributor' }],
+    initial?.mappings ?? [{ group: '', role: initial?.defaultRole ?? 'viewer' }],
   );
   const [confirmAdmin, setConfirmAdmin] = useState(initial?.adminConfirmed ?? false);
   const [busy, setBusy] = useState(false);
@@ -230,7 +230,7 @@ export function GroupMappingEditor({
       setError(t('adminSecurity.gmErrSave'));
       return;
     }
-    setRows([{ group: '', role: 'contributor' }]);
+    setRows([{ group: '', role: defaultRole }]);
     setConfirmAdmin(false);
     onSaved(null);
   }
@@ -327,7 +327,7 @@ export function GroupMappingEditor({
             <button
               type="button"
               className="text-accent underline"
-              onClick={() => setRows((prev) => [...prev, { group: '', role: 'contributor' }])}
+              onClick={() => setRows((prev) => [...prev, { group: '', role: defaultRole }])}
             >
               {t('adminSecurity.gmAdd')}
             </button>

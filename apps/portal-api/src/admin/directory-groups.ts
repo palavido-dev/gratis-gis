@@ -17,6 +17,7 @@ const PAGE_SIZE = 25;
 const MAX_QUERY = 60;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const TOKEN_TTL_CAP_MS = 5 * 60_000;
+const NAMES_BUDGET_MS = 10_000;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DirectoryGroup {
@@ -263,20 +264,31 @@ export class DirectoryGroupsService {
       }
     }
     const names: Record<string, string> = {};
-    for (const id of wanted) {
-      try {
-        const a = await this.graph.get(`${GRAPH}${GROUPS_PATH}/${id}?$select=id,displayName`, accessToken);
-        if (a.status === 403) {
-          this.tokens.delete(key);
-          return { ok: false, reason: 'no_permission' };
+    let denied = false;
+    // All the lookups run together and share about 10 seconds. One that is not back in time is left without a name.
+    const work = Promise.all(
+      wanted.map(async (id) => {
+        try {
+          const a = await this.graph.get(`${GRAPH}${GROUPS_PATH}/${id}?$select=id,displayName`, accessToken);
+          if (a.status === 403) {
+            denied = true;
+            return;
+          }
+          const o = typeof a.json === 'object' && a.json !== null ? (a.json as Record<string, unknown>) : {};
+          if (a.status >= 200 && a.status < 300 && typeof o.displayName === 'string' && o.displayName.trim() !== '') {
+            names[id] = o.displayName.trim().slice(0, 120);
+          }
+        } catch {
+          /* leave this one without a name */
         }
-        const o = typeof a.json === 'object' && a.json !== null ? (a.json as Record<string, unknown>) : {};
-        if (a.status >= 200 && a.status < 300 && typeof o.displayName === 'string' && o.displayName.trim() !== '') {
-          names[id] = o.displayName.trim().slice(0, 120);
-        }
-      } catch {
-        /* leave this one without a name */
-      }
+      }),
+    );
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, NAMES_BUDGET_MS)))]);
+    if (timer) clearTimeout(timer);
+    if (denied) {
+      this.tokens.delete(key);
+      return { ok: false, reason: 'no_permission' };
     }
     return { ok: true, names };
   }
