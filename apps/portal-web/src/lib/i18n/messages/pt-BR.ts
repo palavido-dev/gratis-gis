@@ -5543,7 +5543,7 @@ export const ptBR: Partial<CatalogShape> = {
     dgLoading: 'Buscando grupos…',
     dgHelp: 'Você também pode colar um ID de grupo em uma linha.',
     dgNoSecret: 'O portal precisa do segredo do cliente deste método para buscar grupos. Informe-o em “Continuar verificando com o provedor” na página deste método e tente de novo.',
-    dgNoPermission: 'A Microsoft diz que este app não pode listar grupos. No Entra, abra o registro do aplicativo, escolha Permissões de API, adicione a permissão de aplicativo do Microsoft Graph {permission} e escolha Conceder consentimento do administrador. Até lá, você pode colar IDs de grupo.',
+    dgNoPermission: 'A Microsoft diz que este app não pode listar grupos. No Entra, abra o registro do aplicativo, escolha Permissões de API, adicione a permissão de aplicativo do Microsoft Graph {permission} e escolha Conceder consentimento do administrador. Até lá, você pode colar IDs de grupo. Uma permissão nova pode levar alguns minutos para funcionar.',
     dgSecretRejected: 'A Microsoft recusou o segredo do cliente salvo. Ele pode ter expirado ou sido copiado errado. Salve um novo em “Continuar verificando com o provedor” e tente de novo.',
     dgUnavailable: 'Não foi possível falar com a Microsoft para listar os grupos. Tente de novo em instantes ou cole IDs de grupo.',
     dgAdded: 'Adicionado',

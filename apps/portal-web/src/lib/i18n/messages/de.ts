@@ -5566,7 +5566,7 @@ export const de: Partial<CatalogShape> = {
     dgLoading: 'Gruppen werden abgefragt…',
     dgHelp: 'Sie können auch selbst eine Gruppen-ID in eine Zeile einfügen.',
     dgNoSecret: 'Das Portal braucht das Client-Secret dieser Methode, um Gruppen nachzuschlagen. Geben Sie es auf der Seite dieser Methode unter „Weiter beim Anbieter prüfen“ ein und versuchen Sie es erneut.',
-    dgNoPermission: 'Microsoft meldet, dass diese App keine Gruppen auflisten darf. Öffnen Sie in Entra die App-Registrierung, wählen Sie API-Berechtigungen, fügen Sie die Microsoft-Graph-Anwendungsberechtigung {permission} hinzu und wählen Sie dann Administratorzustimmung erteilen. Bis dahin können Sie Gruppen-IDs einfügen.',
+    dgNoPermission: 'Microsoft meldet, dass diese App keine Gruppen auflisten darf. Öffnen Sie in Entra die App-Registrierung, wählen Sie API-Berechtigungen, fügen Sie die Microsoft-Graph-Anwendungsberechtigung {permission} hinzu und wählen Sie dann Administratorzustimmung erteilen. Bis dahin können Sie Gruppen-IDs einfügen. Eine neue Berechtigung kann einige Minuten brauchen, bis sie wirkt.',
     dgSecretRejected: 'Microsoft hat das gespeicherte Client-Secret abgelehnt. Es ist möglicherweise abgelaufen oder falsch kopiert. Speichern Sie ein neues unter „Weiter beim Anbieter prüfen“ und versuchen Sie es erneut.',
     dgUnavailable: 'Microsoft war nicht erreichbar, um Gruppen aufzulisten. Versuchen Sie es gleich noch einmal oder fügen Sie Gruppen-IDs ein.',
     dgAdded: 'Hinzugefügt',

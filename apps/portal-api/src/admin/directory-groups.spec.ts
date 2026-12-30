@@ -121,6 +121,16 @@ describe('DirectoryGroupsService', () => {
     expect(graph.token).toHaveBeenCalledTimes(2);
     expect(get).toHaveBeenCalledTimes(2);
   });
+  it('drops the cached token when Microsoft says no permission, so a new grant is seen at once', async () => {
+    const get = jest
+      .fn<Promise<GetAnswer>, [string, string]>()
+      .mockResolvedValueOnce({ status: 403, json: null })
+      .mockResolvedValueOnce({ status: 200, json: { value: [] } });
+    const { svc, graph } = build({ graph: { get } });
+    expect(await svc.list('o1', 'microsoft', {})).toMatchObject({ ok: false, reason: 'no_permission' });
+    expect(await svc.list('o1', 'microsoft', {})).toMatchObject({ ok: true });
+    expect(graph.token).toHaveBeenCalledTimes(2);
+  });
   it('gives a plain reason instead of a list', async () => {
     expect(await build({ secret: null }).svc.list('o1', 'a', {})).toMatchObject({ ok: false, reason: 'no_secret' });
     expect(await build({ tokenUrl: 'https://example.org/token' }).svc.list('o1', 'a', {})).toMatchObject({ ok: false, reason: 'not_microsoft' });

@@ -5933,7 +5933,7 @@ export const en = {
     dgLoading: 'Looking up groups…',
     dgHelp: 'You can also paste a group ID into a row yourself.',
     dgNoSecret: 'The portal needs this method’s client secret to look up groups. Enter it under “Keep checking with the provider” on this method’s page, then try again.',
-    dgNoPermission: 'Microsoft says this app may not list groups. In Entra, open the app registration, choose API permissions, add the Microsoft Graph application permission {permission}, then choose Grant admin consent. You can paste group IDs until then.',
+    dgNoPermission: 'Microsoft says this app may not list groups. In Entra, open the app registration, choose API permissions, add the Microsoft Graph application permission {permission}, then choose Grant admin consent. You can paste group IDs until then. A new permission can take a few minutes to start working.',
     dgSecretRejected: 'Microsoft refused the saved client secret. It may have ended or been copied wrong. Save a new one under “Keep checking with the provider”, then try again.',
     dgUnavailable: 'Could not reach Microsoft to list groups. Try again in a moment, or paste group IDs.',
     dgAdded: 'Added',

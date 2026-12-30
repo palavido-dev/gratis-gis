@@ -5555,7 +5555,7 @@ export const fr: Partial<CatalogShape> = {
     dgLoading: 'Recherche des groupes…',
     dgHelp: 'Vous pouvez aussi coller vous-même un ID de groupe dans une ligne.',
     dgNoSecret: 'Le portail a besoin du secret client de cette méthode pour rechercher les groupes. Saisissez-le sous « Continuer à vérifier auprès du fournisseur » sur la page de cette méthode, puis réessayez.',
-    dgNoPermission: 'Microsoft indique que cette application ne peut pas lister les groupes. Dans Entra, ouvrez l’inscription de l’application, choisissez Autorisations d’API, ajoutez l’autorisation d’application Microsoft Graph {permission}, puis choisissez Accorder le consentement administrateur. En attendant, vous pouvez coller des ID de groupe.',
+    dgNoPermission: 'Microsoft indique que cette application ne peut pas lister les groupes. Dans Entra, ouvrez l’inscription de l’application, choisissez Autorisations d’API, ajoutez l’autorisation d’application Microsoft Graph {permission}, puis choisissez Accorder le consentement administrateur. En attendant, vous pouvez coller des ID de groupe. Une nouvelle autorisation peut mettre quelques minutes à fonctionner.',
     dgSecretRejected: 'Microsoft a refusé le secret client enregistré. Il a peut-être expiré ou été mal copié. Enregistrez-en un nouveau sous « Continuer à vérifier auprès du fournisseur », puis réessayez.',
     dgUnavailable: 'Impossible de joindre Microsoft pour lister les groupes. Réessayez dans un instant ou collez des ID de groupe.',
     dgAdded: 'Ajouté',

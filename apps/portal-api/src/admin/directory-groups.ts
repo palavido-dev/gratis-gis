@@ -217,7 +217,11 @@ export class DirectoryGroupsService {
         this.tokens.delete(key);
         continue;
       }
-      if (answer.status === 403) return fail('no_permission');
+      if (answer.status === 403) {
+        // A permission just granted only shows in a new token, so never keep the old one after this answer.
+        this.tokens.delete(key);
+        return fail('no_permission');
+      }
       if (answer.status < 200 || answer.status >= 300) {
         this.log.warn(`Group lookup for ${alias} got ${answer.status} from Microsoft Graph.`);
         return fail('unavailable');
