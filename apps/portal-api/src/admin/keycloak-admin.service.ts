@@ -1522,6 +1522,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     assertSafeMetadataText(input.metadataXml);
     const imported = await this.importSamlMetadata(input.metadataXml);
     const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
     const config: Record<string, string> = {
       ...imported,
       ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
@@ -1604,6 +1605,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     assertSafeMetadataText(xml);
     const imported = await this.importSamlMetadata(xml);
     const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
     const facts = samlFactsOf(imported);
     return {
       imported,

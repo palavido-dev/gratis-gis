@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
 
-import { readCertificate, splitCertificates } from './saml-metadata.js';
+import { certValidNow, readCertificate, splitCertificates } from './saml-metadata.js';
 
 /** The most signing certificates a method may hold at once (the old one and the new one, with room for a second change). */
 export const MAX_SIGNING_CERTIFICATES = 6;
@@ -9,7 +9,7 @@ export const MAX_SIGNING_CERTIFICATES = 6;
 /** A certificate change that was seen in the provider's metadata and has not been trusted yet. */
 export interface PendingCerts {
   /** Certificates in the metadata that the method does not hold. */
-  fresh: Array<{ fingerprint: string; notAfter: string }>;
+  fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
   /** Fingerprints the method holds that the metadata no longer lists. */
   gone: string[];
   /** The provider's ID in the metadata is not the one the method was added with. Never trusted here. */
@@ -17,9 +17,9 @@ export interface PendingCerts {
 }
 
 export interface CertDelta {
-  fresh: Array<{ fingerprint: string; notAfter: string; b64: string }>;
+  fresh: Array<{ fingerprint: string; notAfter: string; notBefore: string; b64: string }>;
   gone: string[];
-  /** How many of the held certificates the metadata still lists. */
+  /** How many of the held certificates that are valid now the metadata still lists. */
   kept: number;
 }
 
@@ -40,10 +40,15 @@ export function certDelta(stored: string[], found: string[]): CertDelta {
   for (const [fingerprint, b64] of seen) {
     if (have.has(fingerprint)) continue;
     const info = readCertificate(b64);
-    if (info !== null) fresh.push({ fingerprint, notAfter: info.notAfter.toISOString(), b64 });
+    if (info !== null) fresh.push({ fingerprint, notAfter: info.notAfter.toISOString(), notBefore: info.notBefore.toISOString(), b64 });
   }
   const gone = [...have.keys()].filter((f) => !seen.has(f));
-  return { fresh, gone, kept: have.size - gone.length };
+  let kept = 0;
+  for (const [fingerprint, b64] of have) {
+    const info = readCertificate(b64);
+    if (seen.has(fingerprint) && info !== null && certValidNow(info)) kept += 1;
+  }
+  return { fresh, gone, kept };
 }
 
 /** One value for "this change", so the same change is mailed once and a different one is mailed again. */
@@ -86,9 +91,10 @@ export function withoutCertificate(stored: string[], fingerprint: string, now: D
     else keep.push(b64);
   }
   if (!found) return null;
+  // What stays must include a certificate valid now (started and not ended): one that starts later does not keep sign-in working.
   const valid = keep.some((b) => {
     const i = readCertificate(b);
-    return i !== null && i.notAfter.getTime() >= now.getTime();
+    return i !== null && certValidNow(i, now);
   });
   return valid ? keep : null;
 }
@@ -105,8 +111,12 @@ export function withoutExpired(stored: string[], now: Date): string[] | null {
     if (info !== null && info.notAfter.getTime() < now.getTime()) dropped += 1;
     else keep.push(b64);
   }
-  if (dropped === 0 || keep.length === 0) return null;
-  return keep;
+  if (dropped === 0) return null;
+  const valid = keep.some((b) => {
+    const i = readCertificate(b);
+    return i !== null && certValidNow(i, now);
+  });
+  return valid ? keep : null;
 }
 
 /** The last day any held certificate is valid (the day sign-in stops working if nothing is done), or null. */

@@ -219,19 +219,28 @@ export function readCertificate(b64: string): SamlCertInfo | null {
 
 const DAY_MS = 86_400_000;
 
-/** Why a signing certificate cannot be trusted (weak key, ended, not yet valid), in plain words, or null when it can. */
+/** True when the certificate has started and has not ended. */
+export function certValidNow(info: SamlCertInfo, now: Date = new Date()): boolean {
+  return info.notBefore.getTime() <= now.getTime() && info.notAfter.getTime() >= now.getTime();
+}
+
+/**
+ * Why a signing certificate cannot be trusted, in plain words, or null when it can: a weak key, or one that has ended.
+ * One that starts later is fine (a provider may list its next certificate early); it is shown with its start date.
+ */
 export function certProblem(info: SamlCertInfo, now: Date = new Date()): string | null {
   if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
     return 'A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).';
   }
-  if (info.notAfter.getTime() < now.getTime()) return 'A signing certificate in that metadata has expired. Ask the provider for current metadata.';
-  // A day of slack for clocks that differ a little.
-  if (info.notBefore.getTime() > now.getTime() + DAY_MS) return 'A signing certificate in that metadata is not valid yet. Ask the provider for current metadata.';
+  if (info.notAfter.getTime() < now.getTime()) return 'A signing certificate in that metadata has expired.';
   return null;
 }
 
 export interface SamlCheckResult {
+  /** The certificates kept: valid now, or starting later. Ended ones are left out. */
   certificates: SamlCertInfo[];
+  /** The same certificates, as they were written in the metadata. */
+  keptB64: string[];
   warnings: string[];
 }
 
@@ -249,18 +258,32 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
   const certs = splitCertificates(config.signingCertificate);
   if (certs.length === 0) throw new BadRequestException('That metadata has no signing certificate.');
   const infos: SamlCertInfo[] = [];
+  const keptB64: string[] = [];
   const warnings: string[] = [];
+  // Each certificate is judged on its own. A weak key refuses the metadata; an ended certificate is left out and said so;
+  // one that starts later is kept and shown with its start date. At least one must be valid now.
   for (const b64 of certs) {
     const info = readCertificate(b64);
     if (info === null) throw new BadRequestException('A signing certificate in that metadata could not be read.');
-    const problem = certProblem(info, now);
-    if (problem !== null) throw new BadRequestException(problem);
-    if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
+    if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
+      throw new BadRequestException(certProblem(info, now) ?? 'A signing certificate in that metadata has a key that is too weak.');
+    }
+    if (info.notAfter.getTime() < now.getTime()) {
+      warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ended on ${info.notAfter.toISOString().slice(0, 10)} and was left out.`);
+      continue;
+    }
+    if (info.notBefore.getTime() > now.getTime()) {
+      warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} is valid from ${info.notBefore.toISOString().slice(0, 10)}.`);
+    } else if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
       warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
     }
     infos.push(info);
+    keptB64.push(b64);
   }
-  return { certificates: infos, warnings };
+  if (!infos.some((c) => certValidNow(c, now))) {
+    throw new BadRequestException('None of the signing certificates in that metadata is valid now. Ask the provider for current metadata.');
+  }
+  return { certificates: infos, keptB64, warnings };
 }
 
 /**
@@ -347,7 +370,7 @@ export interface SamlFacts {
   entityId: string;
   signOnUrl: string;
   wantAuthnRequestsSigned: string;
-  certificates: Array<{ fingerprint: string; notAfter: string }>;
+  certificates: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
 }
 
 /** The facts of a stored or imported SAML configuration. A certificate that cannot be read is left out. */
@@ -355,7 +378,7 @@ export function samlFactsOf(config: Record<string, string>, entityId?: string): 
   const certificates: SamlFacts['certificates'] = [];
   for (const b64 of splitCertificates(config.signingCertificate)) {
     const info = readCertificate(b64);
-    if (info !== null) certificates.push({ fingerprint: info.fingerprint, notAfter: info.notAfter.toISOString() });
+    if (info !== null) certificates.push({ fingerprint: info.fingerprint, notAfter: info.notAfter.toISOString(), notBefore: info.notBefore.toISOString() });
   }
   return {
     entityId: entityId ?? config.idpEntityId ?? '',

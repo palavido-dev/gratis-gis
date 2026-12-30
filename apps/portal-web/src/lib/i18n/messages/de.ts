@@ -5476,6 +5476,7 @@ export const de: Partial<CatalogShape> = {
     samlCertTrusting: "Wird vertraut ...",
     samlCertTrusted: "Dem neuen Zertifikat wird vertraut. Das alte bleibt vertraut, bis es abläuft.",
     samlCertTrustFailed: "Das Vertrauen konnte nicht gesetzt werden. Die Zertifikate des Anbieters haben sich möglicherweise geändert. Laden Sie die Seite neu und prüfen Sie erneut.",
+    samlCertStarts: "Beginnt am {date}",
     samlCertStopFailed: "Das Vertrauen konnte nicht entzogen werden. Es ist vielleicht das letzte gültige Zertifikat, oder die Methode hat sich geändert. Laden Sie die Seite neu und prüfen Sie erneut.",
     samlCertStopped: "Diesem Zertifikat wird nicht mehr vertraut.",
     samlCertStop: "Nicht mehr vertrauen",

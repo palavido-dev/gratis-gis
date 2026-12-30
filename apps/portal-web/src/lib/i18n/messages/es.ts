@@ -5450,6 +5450,7 @@ export const es: Partial<CatalogShape> = {
     samlCertTrusting: "Confiando...",
     samlCertTrusted: "Se confía en el certificado nuevo. El anterior sigue siendo de confianza hasta que termine.",
     samlCertTrustFailed: "No se pudo confiar. Los certificados del proveedor pueden haber cambiado desde que los vio. Recargue la página y revise de nuevo.",
+    samlCertStarts: "Empieza el {date}",
     samlCertStopFailed: "No se pudo dejar de confiar. Puede ser el último certificado válido, o el método cambió mientras lo veía. Recargue la página y revise de nuevo.",
     samlCertStopped: "Ya no se confía en ese certificado.",
     samlCertStop: "Dejar de confiar",

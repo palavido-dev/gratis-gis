@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { certDelta, lastValidDay, pendingKey, trustDigest, withoutCertificate, withoutExpired, withTrusted, MAX_SIGNING_CERTIFICATES } from './saml-certificates.js';
 import { readCertificate } from './saml-metadata.js';
-import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED } from './saml-test-certs.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
 const NOW = new Date();
 
@@ -70,5 +70,23 @@ describe('certificate changes in provider metadata', () => {
     const day = lastValidDay({ signingCertificate: `${CERT_RSA_2048_ENDED},${CERT_RSA_2048}` });
     expect(day).toBe(new Date(NOW.getFullYear() + 10, 11, 27).toISOString().slice(0, 4) + '-12-27');
     expect(lastValidDay({ signingCertificate: '' })).toBeNull();
+  });
+
+  it('never counts a certificate that starts later as the one that must stay', () => {
+    const fp = readCertificate(CERT_RSA_2048)!.fingerprint;
+    // Only the next certificate would be left: sign-in could stop until it starts.
+    expect(withoutCertificate([CERT_RSA_2048, CERT_RSA_2048_NEXT], fp, NOW)).toBeNull();
+    // A certificate valid now stays beside it: fine.
+    expect(withoutCertificate([CERT_RSA_2048, CERT_EC_P256, CERT_RSA_2048_NEXT], fp, NOW)).toEqual([CERT_EC_P256, CERT_RSA_2048_NEXT]);
+    // Dropping an ended one is allowed only when one valid now stays, not just an upcoming one.
+    expect(withoutExpired([CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT], NOW)).toBeNull();
+    expect(withoutExpired([CERT_RSA_2048_ENDED, CERT_RSA_2048, CERT_RSA_2048_NEXT], NOW)).toEqual([CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+  });
+
+  it('reports the start date of a new certificate and counts only held certificates valid now as still listed', () => {
+    const d = certDelta([CERT_RSA_2048], [CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+    expect(d.fresh[0]!.notBefore.slice(0, 10)).toBe('2099-01-01');
+    expect(d.kept).toBe(1);
+    expect(certDelta([CERT_RSA_2048_NEXT], [CERT_RSA_2048_NEXT]).kept).toBe(0);
   });
 });

@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 
 import { SamlCertificatesService } from './saml-certificates.service.js';
 import type { SamlWatch } from './saml-pin.js';
-import { CERT_EC_P256, CERT_RSA_2048, CERT_RSA_2048_ENDED } from './saml-test-certs.js';
+import { CERT_EC_P256, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
 const DAY = 86_400_000;
 const ENTITY = 'https://idp.example.org/saml';
@@ -15,13 +15,14 @@ jest.mock('./saml-metadata.js', () => {
 });
 import { fetchSamlMetadata } from './saml-metadata.js';
 
-function build(opts: { stored: string[]; listed: string[] | 'unreachable' | 'outage'; entity?: string; url?: string | null; watch?: Partial<SamlWatch> }) {
+function build(opts: { stored: string[]; listed: string[] | 'outage' | 'refused' | 'unreachable'; entity?: string; url?: string | null; watch?: Partial<SamlWatch> }) {
   const w: SamlWatch = {
     orgId: 'o', alias: 'campus', entityId: ENTITY, metadataUrl: opts.url === undefined ? 'https://idp.example.org/meta' : opts.url, fetchOkAt: null,
     unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null, ...opts.watch,
   };
   const pins = {
     live: jest.fn(async () => [w]),
+    withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()),
     get: jest.fn(async () => ({ entityId: ENTITY, preset: 'other' })),
     setWatch: jest.fn(async (_o: string, _a: string, d: Record<string, unknown>) => {
       Object.assign(w, d.pending !== undefined ? { ...d, pending: d.pending } : d);
@@ -32,9 +33,9 @@ function build(opts: { stored: string[]; listed: string[] | 'unreachable' | 'out
     readSamlMethod: jest.fn(async () => ({ config })),
     replaceSamlMetadata: jest.fn(async () => ({ undo: async () => true })),
     inspectSamlMetadata: jest.fn(async () => {
-      if (opts.listed === 'unreachable') throw new BadRequestException('x');
+      if (opts.listed === 'refused') throw new BadRequestException('weak key');
       if (opts.listed === 'outage') throw new Error('keycloak down');
-      return { imported: { signingCertificate: opts.listed.join(',') }, entityId: opts.entity ?? ENTITY };
+      return { imported: { signingCertificate: (opts.listed as string[]).join(',') }, entityId: opts.entity ?? ENTITY };
     }),
   };
   const expiry = { set: jest.fn(async () => undefined) };
@@ -134,6 +135,7 @@ describe('SamlCertificatesService', () => {
 
   it('warns once when the address has not answered for 7 days, and recovers quietly', async () => {
     const t0 = new Date();
+    (fetchSamlMetadata as jest.Mock).mockRejectedValue(new Error('down'));
     const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'unreachable' });
     expect(await svc.run(t0)).toEqual([]);
     expect(await svc.run(new Date(t0.getTime() + 6 * DAY))).toEqual([]);
@@ -141,6 +143,23 @@ describe('SamlCertificatesService', () => {
     expect(await svc.run(new Date(t0.getTime() + 9 * DAY))).toEqual([]);
     expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
     expect(w.unreachableSince).not.toBeNull();
+  });
+
+  it('shows the next certificate a provider lists early, with its start date, and mails it', async () => {
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: [CERT_RSA_2048, CERT_RSA_2048_NEXT] });
+    expect(await svc.run()).toEqual(['campus:new']);
+    expect(w.pending?.fresh[0]?.notBefore?.slice(0, 10)).toBe('2099-01-01');
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts metadata the checks refuse as an answer, never as silence', async () => {
+    const t0 = new Date();
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'refused' });
+    await svc.run(t0);
+    await svc.run(new Date(t0.getTime() + 8 * DAY));
+    expect(w.unreachableSince).toBeNull();
+    expect(w.fetchOkAt).not.toBeNull();
+    expect(notifications.notifyMany).not.toHaveBeenCalled();
   });
 
   it('skips the fetch for a method added from a file', async () => {

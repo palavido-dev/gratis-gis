@@ -5465,6 +5465,7 @@ export const fr: Partial<CatalogShape> = {
     samlCertTrusting: "Approbation...",
     samlCertTrusted: "Le nouveau certificat est approuvé. L'ancien reste approuvé jusqu'à son expiration.",
     samlCertTrustFailed: "Impossible de l'approuver. Les certificats du fournisseur ont peut-être changé depuis votre consultation. Rechargez la page et vérifiez de nouveau.",
+    samlCertStarts: "Commence le {date}",
     samlCertStopFailed: "Impossible de ne plus l'approuver. C'est peut-être le dernier certificat valide, ou la méthode a changé pendant votre consultation. Rechargez la page et vérifiez de nouveau.",
     samlCertStopped: "Ce certificat n'est plus approuvé.",
     samlCertStop: "Ne plus approuver",

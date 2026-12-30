@@ -6,7 +6,7 @@ import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { AdminSecurityController } from './admin-security.controller.js';
 import { trustDigest } from './saml-certificates.js';
 import { readCertificate } from './saml-metadata.js';
-import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED } from './saml-test-certs.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
 jest.mock('./saml-metadata.js', () => {
   const real = jest.requireActual('./saml-metadata.js');
@@ -39,6 +39,7 @@ describe('AdminSecurityController.trustSamlCertificates', () => {
       get: jest.fn(async () => ({ entityId: ENTITY, preset: 'entra' })),
       watch: jest.fn(async () => ({ metadataUrl: opts.url === undefined ? 'https://idp.example.org/meta' : opts.url })),
       setWatch: jest.fn(async () => undefined),
+      withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()),
     };
     const expiries = { set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
@@ -93,6 +94,20 @@ describe('AdminSecurityController.trustSamlCertificates', () => {
     await expect(ended.ctrl.trustSamlCertificates(user, 'campus', { digest: await shownFor([CERT_RSA_2048_ENDED]) })).rejects.toBeInstanceOf(BadRequestException);
     expect(weak.kc.replaceSamlMetadata).not.toHaveBeenCalled();
     expect(ended.kc.replaceSamlMetadata).not.toHaveBeenCalled();
+  });
+
+  it('trusts a certificate that starts later, so a rotation can be approved ahead of time, and does it holding the lock', async () => {
+    const a = build({ listed: [CERT_RSA_2048, CERT_RSA_2048_NEXT] });
+    await expect(a.ctrl.trustSamlCertificates(user, 'campus', { digest: await shownFor([CERT_RSA_2048_NEXT]) })).resolves.toMatchObject({ ok: true });
+    expect(a.pins.withLock).toHaveBeenCalled();
+    expect(a.kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ certificatesOnly: { expected: CERT_RSA_2048, next: `${CERT_RSA_2048},${CERT_RSA_2048_NEXT}` } }));
+  });
+
+  it('will not stop trusting the only certificate valid now when one that starts later would be left', async () => {
+    const a = build();
+    (a.kc.readSamlMethod as jest.Mock).mockResolvedValue({ config: { idpEntityId: ENTITY, signingCertificate: `${CERT_RSA_2048},${CERT_RSA_2048_NEXT}` } });
+    await expect(a.ctrl.stopTrustingSamlCertificate(user, 'campus', { fingerprint: readCertificate(CERT_RSA_2048)!.fingerprint })).rejects.toBeInstanceOf(ConflictException);
+    expect(a.kc.replaceSamlMetadata).not.toHaveBeenCalled();
   });
 
   it('stops trusting a certificate the provider dropped, but never the last valid one', async () => {

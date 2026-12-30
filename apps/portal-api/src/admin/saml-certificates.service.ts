@@ -74,23 +74,30 @@ export class SamlCertificatesService {
     const method = await this.keycloak.readSamlMethod(w.alias);
     if (method === null) return did;
     let config = method.config;
-    // Expired certificates go, but only when another valid one stays.
-    const keep = withoutExpired(splitCertificates(config.signingCertificate), now);
-    if (keep !== null) {
+    // Ended certificates go, but only when another certificate valid now stays. Done holding the method's lock, with the
+    // method read again inside it, so a click at the same moment cannot be overwritten.
+    if (withoutExpired(splitCertificates(config.signingCertificate), now) !== null) {
       const pin = await this.pins.get(w.orgId, w.alias);
       try {
-        // Only the certificates change, and only if nobody changed the method since it was read.
-        await this.keycloak.replaceSamlMetadata({
-          alias: w.alias,
-          preset: pin?.preset ?? 'other',
-          certificatesOnly: { expected: config.signingCertificate ?? '', next: keep.join(',') },
+        const kept = await this.pins.withLock(w.orgId, w.alias, async () => {
+          const cur = await this.keycloak.readSamlMethod(w.alias);
+          const keep = cur === null ? null : withoutExpired(splitCertificates(cur.config.signingCertificate), now);
+          if (cur === null || keep === null) return null;
+          await this.keycloak.replaceSamlMetadata({
+            alias: w.alias,
+            preset: pin?.preset ?? 'other',
+            certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: keep.join(',') },
+          });
+          return { config: { ...cur.config, signingCertificate: keep.join(',') }, remaining: keep.length };
         });
-        config = { ...config, signingCertificate: keep.join(',') };
-        void this.audit.record({
-          orgId: w.orgId, actorUserId: null, action: 'admin.security', targetType: 'saml', targetId: w.alias, outcome: 'succeeded',
-          detail: { op: 'drop-expired-certificates', remaining: keep.length },
-        });
-        did.push(`${w.alias}:dropped-expired`);
+        if (kept !== null) {
+          config = kept.config;
+          void this.audit.record({
+            orgId: w.orgId, actorUserId: null, action: 'admin.security', targetType: 'saml', targetId: w.alias, outcome: 'succeeded',
+            detail: { op: 'drop-expired-certificates', remaining: kept.remaining },
+          });
+          did.push(`${w.alias}:dropped-expired`);
+        }
       } catch (err) {
         // Changed meanwhile, or Keycloak said no: the next pass looks again.
         this.log.warn(`Could not drop an ended certificate of ${w.alias}: ${err instanceof Error ? err.message : String(err)}`);
@@ -113,9 +120,13 @@ export class SamlCertificatesService {
     try {
       found = await this.keycloak.inspectSamlMetadata(xml);
     } catch (err) {
-      // Metadata the checks refuse (a weak or ended certificate, no sign-on address) counts as no usable answer. A problem
-      // on our side (the sign-in server being down) is not the provider's silence: leave the state alone, look again tomorrow.
-      if (err instanceof BadRequestException) return this.unreachable(w, now);
+      // The address answered, but with metadata the checks refuse (a weak key, no valid certificate). That is an answer, not
+      // silence, so it never starts the "has not answered" count; nothing is trusted from it. A problem on our side (the
+      // sign-in server being down) leaves the state alone, and the next look tries again.
+      if (err instanceof BadRequestException) {
+        await this.pins.setWatch(w.orgId, w.alias, { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null });
+        return [];
+      }
       throw err;
     }
     const delta = certDelta(splitCertificates(config.signingCertificate), splitCertificates(found.imported.signingCertificate));
@@ -127,7 +138,7 @@ export class SamlCertificatesService {
       return [];
     }
     const pending: PendingCerts = {
-      fresh: delta.fresh.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter })),
+      fresh: delta.fresh.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter, notBefore: c.notBefore })),
       gone: delta.gone,
       entityChanged,
     };
@@ -187,7 +198,7 @@ export class SamlCertificatesService {
           turnedOff: false,
           certStep: step,
           reminder,
-          fresh: pending?.fresh.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter })) ?? [],
+          fresh: pending?.fresh.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter, notBefore: c.notBefore })) ?? [],
           gone: pending?.gone ?? [],
         },
       );

@@ -5840,6 +5840,7 @@ export const en = {
     samlCertTrusting: "Trusting...",
     samlCertTrusted: "The new certificate is trusted. The old one stays trusted until it ends.",
     samlCertTrustFailed: "Could not trust it. The provider's certificates may have changed since you looked. Reload the page and check again.",
+    samlCertStarts: "Starts {date}",
     samlCertStopFailed: "Could not stop trusting it. It may be the last valid certificate, or the method changed while you looked. Reload the page and check again.",
     samlCertStopped: "That certificate is no longer trusted.",
     samlCertStop: "Stop trusting it",

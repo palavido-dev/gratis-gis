@@ -53,6 +53,21 @@ export class SamlPinStore {
     await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId, preset, metadataUrl } });
   }
 
+  /**
+   * Run `fn` holding a lock on the method's row, so two writers of its certificates (a click and the daily pass, or two
+   * admins) cannot both pass a check and then both write. `fn` must not write this row itself (that would wait for the
+   * lock it is inside); do those writes after it returns. A method with no row simply runs `fn`.
+   */
+  async withLock<T>(orgId: string, alias: string, fn: () => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { alias } });
+        return fn();
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    );
+  }
+
   /** The certificate watch of one method, or null when it has no row. */
   async watch(orgId: string, alias: string): Promise<SamlWatch | null> {
     const row = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null } });

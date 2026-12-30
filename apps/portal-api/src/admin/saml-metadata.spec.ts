@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048 } from './saml-test-certs.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 import {
   firstElementName,
   SAML_PRESET_ATTRIBUTES,
@@ -88,7 +88,22 @@ describe('checkImportedSaml', () => {
     expect(() => checkImportedSaml(good('AAAA'))).toThrow(/could not be read/);
     expect(() => checkImportedSaml(good(''))).toThrow(/no signing certificate/);
     const late = new Date(readCertificate(CERT_RSA_2048)!.notAfter.getTime() + 86_400_000);
-    expect(() => checkImportedSaml(good(), late)).toThrow(/expired/);
+    expect(() => checkImportedSaml(good(), late)).toThrow(/none of the signing certificates/i);
+  });
+  it('keeps the current certificate and the next one that a provider lists early, with its start date', () => {
+    const out = checkImportedSaml(good(`${CERT_RSA_2048},${CERT_RSA_2048_NEXT}`));
+    expect(out.certificates).toHaveLength(2);
+    expect(out.keptB64).toEqual([CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+    expect(out.warnings.join(' ')).toMatch(/valid from 2099-01-01/);
+  });
+  it('leaves an ended certificate out, says so, and still accepts the current one', () => {
+    const out = checkImportedSaml(good(`${CERT_RSA_2048_ENDED},${CERT_RSA_2048}`));
+    expect(out.keptB64).toEqual([CERT_RSA_2048]);
+    expect(out.warnings.join(' ')).toMatch(/ended on .* and was left out/);
+  });
+  it('refuses metadata whose only certificate starts later, and one with a weak key beside a good one', () => {
+    expect(() => checkImportedSaml(good(CERT_RSA_2048_NEXT))).toThrow(/none of the signing certificates/i);
+    expect(() => checkImportedSaml(good(`${CERT_RSA_2048},${CERT_RSA_1024}`))).toThrow(/too weak/);
   });
   it('warns, and does not refuse, within 7 days of the end', () => {
     const end = readCertificate(CERT_RSA_2048)!.notAfter.getTime();
