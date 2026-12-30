@@ -100,7 +100,11 @@ export function SamlAdd({
       <div className="mt-3 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
         <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlGiveBody')}</p>
-        {sp ? (
+        {issuer.trim() === '' ? (
+          <div className="mt-2">
+            <Notice tone="bad">{t('adminSignIn.redirectMissing')}</Notice>
+          </div>
+        ) : sp ? (
           <div className="mt-2 space-y-2">
             <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
             <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />

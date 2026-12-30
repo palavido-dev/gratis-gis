@@ -38,13 +38,17 @@ export function samlCheckTone(state: SamlCheck['state']): 'ok' | 'warn' | 'bad' 
   return 'bad';
 }
 
-/** The three values an identity team needs to register this portal, from the sign-in server's address. */
+/**
+ * The three values an identity team needs to register this portal, from the sign-in server's address. Null when
+ * that address is unknown, so a half address is never shown.
+ */
 export function samlServiceProvider(
   issuer: string,
   alias: string,
   keycloakEntityId?: string | null,
-): { acs: string; entityId: string; metadata: string } {
-  const base = issuer.replace(/\/$/, '');
+): { acs: string; entityId: string; metadata: string } | null {
+  const base = issuer.replace(/\/+$/, '');
+  if (base === '') return null;
   return {
     acs: `${base}/broker/${alias}/endpoint`,
     entityId: keycloakEntityId || base,
