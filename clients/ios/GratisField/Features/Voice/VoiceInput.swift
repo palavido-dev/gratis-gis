@@ -21,6 +21,8 @@ final class VoiceInput: ObservableObject {
     private var onNextPoint: (() -> Void)?
     private var saveRunning = false
     @Published private(set) var supported = false
+    /// The ids of the questions voice can fill: the next one to answer is picked from these.
+    var voiceIds: Set<String> { Set(vocab.fields.map(\.id)) }
 
     init() {
         mic = VoiceMic()
@@ -54,6 +56,20 @@ final class VoiceInput: ObservableObject {
         if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form_unsupported" { supported = false }
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
+        // UI tests: no speech recognition on a simulator, so the screen is shown as a spoken answer would leave it: what
+        // is heard, the first voiceable question set (as if said) and the next one waiting.
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "show_voice_screen", !sameForm,
+           let f = vocab.fields.first {
+            mic.showForPreview(status: .hearing, partial: "\(f.spoken) \(f.kind == .text ? "oak" : "5")", notCommand: nil, saved: pointStartsNext ? 2 : nil, line: nil)
+            let value: JSONValue = switch f.kind {
+            case .number, .integer: .number(5)
+            case .yesNo: .bool(true)
+            case .pick: .string(f.choices.first?.value ?? "")
+            case .text: .string("oak")
+            }
+            form.answer(f.id, value)
+            mic.markFilled(f.id, holdSeconds: 600)
+        }
         // Words said right after "point" were carried from the last record: they are for this one.
         if let carried = mic.carry, mic.carryReady, !vocab.fields.isEmpty {
             mic.carry = nil
@@ -123,7 +139,7 @@ final class VoiceInput: ObservableObject {
         mic.paused = controller.paused
         let feedback = mic.feedback
         for r in results {
-            for w in r.writes { form.answer(w.path, w.value) }
+            for w in r.writes { form.answer(w.path, w.value); if w.value != nil { mic.markFilled(w.path) } }
             // With the app off screen the person cannot see the form, so every answer is read aloud, not only guesses.
             var shown = r
             if !mic.appVisible && !r.writes.isEmpty && r.speak == nil { shown.speak = r.line }
@@ -142,7 +158,7 @@ final class VoiceInput: ObservableObject {
         Task { @MainActor in
             defer { saveRunning = false }
             if await submit() {
-                if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved") }
+                if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved"); mic.markSaved() }
                 if next { onNextPoint?() }
                 close?()
             } else {
@@ -198,6 +214,11 @@ struct VoiceBar: View {
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")
+            }
+            if let n = mic.savedNotice {
+                Text(verbatim: String(format: String(localized: "voice_saved_point"), n))
+                    .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    .accessibilityIdentifier("form.voice.saved")
             }
             if !compact, let heard = mic.partial {
                 Text("voice_you_said").font(FieldFont.caption).foregroundStyle(Contour.muted)

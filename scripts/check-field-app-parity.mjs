@@ -233,6 +233,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const bi = argv.indexOf('--base');
   const base = bi >= 0 ? argv[bi + 1] : null;
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  // Without --base the release files are not compared with the table, so a green run proves nothing about a release.
+  if (!base || /^0+$/.test(base)) {
+    console.warn(
+      '::warning::No --base given: the table was only checked for syntax. The comparison with the release files was SKIPPED. ' +
+        'Run with --base <main sha> before trusting this for a release.',
+    );
+  }
   let errors;
   try {
     errors = run(root, base);
@@ -247,5 +254,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     );
     process.exit(1);
   }
-  console.log('Field app parity check passed.');
+  console.log(
+    !base || /^0+$/.test(base)
+      ? 'Field app parity check passed for table syntax only (comparison with the release files skipped: no --base).'
+      : 'Field app parity check passed.',
+  );
 }

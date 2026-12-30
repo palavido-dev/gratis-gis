@@ -239,6 +239,7 @@ final class HandsFreeState: ObservableObject {
         stoppedNotice = nil
         mic.stopped = nil
         mic.sessionOver = false
+        mic.resetSavedPoints()
         awaitingPick = false
         mic.paused = false
         mic.carry = nil
@@ -483,6 +484,10 @@ struct HandsFreeBar: View {
                         if mic.partial == nil {
                             Text("voice_say_point_again").font(FieldFont.caption).foregroundStyle(Contour.muted)
                         }
+                    } else if let n = mic.savedNotice {
+                        Text(verbatim: String(format: String(localized: "voice_saved_point"), n))
+                            .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                            .accessibilityIdentifier("voice.points.saved")
                     } else if let line = mic.lines.first {
                         Text(verbatim: line).font(FieldFont.caption).foregroundStyle(Contour.ink)
                     }

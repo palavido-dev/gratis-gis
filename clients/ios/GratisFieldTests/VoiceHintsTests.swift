@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+@MainActor
+final class VoiceHintsTests: XCTestCase {
+    private func question(_ id: String, _ kind: QuestionKind = .number, children: [FormQuestion] = []) -> FormQuestion {
+        var q = FormQuestion(id: id, type: "t", kind: kind, label: id)
+        q.children = children
+        return q
+    }
+
+    private func snapshot(_ response: JSONObject = [:], hidden: Set<String> = [], readOnly: Set<String> = []) -> FormSnapshot {
+        var s = FormSnapshot()
+        s.response = response
+        for id in hidden { s.states[id] = QuestionState(path: id, id: id, visible: false, required: false, readOnly: false) }
+        for id in readOnly { s.states[id] = QuestionState(path: id, id: id, visible: true, required: false, readOnly: true) }
+        return s
+    }
+
+    func testTheNextQuestionIsTheFirstUnansweredOneVoiceCanFill() {
+        let qs = [question("a"), question("b"), question("c")]
+        let ids: Set<String> = ["a", "b", "c"]
+        XCTAssertEqual(VoiceHints.firstUnanswered(qs, snapshot: snapshot(), voiceIds: ids), "a")
+        XCTAssertEqual(VoiceHints.firstUnanswered(qs, snapshot: snapshot(["a": .number(1)]), voiceIds: ids), "b")
+        XCTAssertEqual(VoiceHints.firstUnanswered(qs, snapshot: snapshot(["a": .number(1), "b": .string("")]), voiceIds: ids), "b")
+        XCTAssertNil(VoiceHints.firstUnanswered(qs, snapshot: snapshot(["a": .number(1), "b": .number(2), "c": .number(3)]), voiceIds: ids))
+    }
+
+    func testHiddenReadOnlyAndNonVoiceQuestionsAreSkipped() {
+        let qs = [question("a"), question("b"), question("c"), question("d")]
+        let snap = snapshot(hidden: ["a"], readOnly: ["b"])
+        XCTAssertEqual(VoiceHints.firstUnanswered(qs, snapshot: snap, voiceIds: ["a", "b", "d"]), "d")
+    }
+
+    func testGroupsAreSearchedAndRepeatsAreNot() {
+        let qs = [question("rep", .repeatGroup, children: [question("x")]), question("g", .group, children: [question("inner")])]
+        XCTAssertEqual(VoiceHints.firstUnanswered(qs, snapshot: snapshot(), voiceIds: ["x", "inner"]), "inner")
+    }
+
+    func testTheSpotlightClearsAndTheSavedCountRestartsWithANewSession() async {
+        let mic = VoiceMic()
+        mic.markFilled("a", holdSeconds: 0.05)
+        XCTAssertEqual(mic.spotlight, "a")
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(mic.spotlight)
+        mic.markSaved()
+        XCTAssertEqual(mic.savedNotice, 1)
+        mic.markSaved()
+        XCTAssertEqual(mic.savedNotice, 2)
+        mic.resetSavedPoints()
+        XCTAssertNil(mic.savedNotice)
+        mic.markSaved()
+        XCTAssertEqual(mic.savedNotice, 1)
+    }
+}
