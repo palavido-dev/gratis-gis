@@ -622,6 +622,8 @@ final class FieldFlowTests: FieldUITestCase {
         while Date() < deadline, !hotspotLabels().isEmpty { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertTrue(hotspotLabels().isEmpty, "Clear left points behind: \(hotspotLabels())")
         _ = waitUntilStill(picture)
+        // Clear can change the form's height and scroll it: bring the spot back to the middle before the point is placed again.
+        hotspotBring(picture) { picture.frame.minY + picture.frame.height * 0.6 }
         return hotspotPlaceFirst(picture)
     }
 
@@ -764,6 +766,22 @@ final class FieldFlowTests: FieldUITestCase {
 
         swipe("swipe from bare picture") { picture.frame.minX + picture.frame.width * 0.12 }
         swipe("swipe 30 pt from the point") { marker.frame.midX - 30 }
+    }
+
+    /// The first tap on a layer row in the Add picker chooses it, with no second try (the helper that starts a point form taps
+    /// again if the placing bar is slow, which would hide a row that ignores its first tap). The picker is still before the tap.
+    func testTheFirstTapOnALayerRowChoosesIt() {
+        launchAndSignIn()
+        openMap()
+        element("capture.add").tap()
+        let pick = button(startingWith: "Sample points")
+        XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
+        XCTAssertTrue(waitUntilStill(pick), "the layer picker kept moving")
+        dismissLocationAlert()
+        pick.tap()
+        dismissLocationAlert()
+        XCTAssertTrue(waitFor(app.buttons["Crosshair"], 20), "the first tap on the layer row did not open the placing bar")
+        shot("placing-after-one-tap")
     }
 
     /// The Draw button must never go dead: a tap opens the drawing screen, every time, with no second try. (A Dec 30 run
