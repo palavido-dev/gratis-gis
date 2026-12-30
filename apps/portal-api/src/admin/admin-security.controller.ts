@@ -60,6 +60,7 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ANY_TENANTS, checkNewMicrosoftMethod, looksLikeSecretId, microsoftTenantOf, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
 import { ProviderSignInService } from '../auth/provider-sign-in.js';
 
@@ -701,6 +702,19 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
+    let authorizationUrl = await assertPublicHttps(dto.authorizationUrl);
+    let tokenUrl = await assertPublicHttps(dto.tokenUrl);
+    // A Microsoft method is checked with Microsoft before anything is saved, so a mixed-up
+    // ID or the wrong secret is told apart here and not by an error code at the first sign-in.
+    const tenant = microsoftTenantOf(tokenUrl);
+    if (tenant !== null && !ANY_TENANTS.has(tenant)) {
+      const found = await checkNewMicrosoftMethod(
+        { tenant, clientId: dto.clientId, secret: dto.clientSecret },
+        this.keycloak.microsoft,
+      );
+      authorizationUrl = found.authorizationUrl;
+      tokenUrl = found.tokenUrl;
+    }
     // Before the method exists: a record left from a method that used this name must not
     // let an older sign-in count for the new one. If this fails nothing is created.
     await this.signIns?.markChanged(user.orgId, newAlias);
@@ -709,8 +723,8 @@ export class AdminSecurityController {
       displayName: dto.displayName.trim(),
       clientId: dto.clientId.trim(),
       clientSecret: dto.clientSecret,
-      authorizationUrl: await assertPublicHttps(dto.authorizationUrl),
-      tokenUrl: await assertPublicHttps(dto.tokenUrl),
+      authorizationUrl,
+      tokenUrl,
       orgSlug: user.orgSlug,
       domain,
       defaultRole: dto.defaultRole ?? 'viewer',
@@ -770,6 +784,11 @@ export class AdminSecurityController {
             'Turn the requirement off first, change them, have people sign in once, then turn it back on.',
         );
       }
+    }
+    // A new secret on a Microsoft method that is the secret's ID, not its value, can never work.
+    if (dto.clientSecret && looksLikeSecretId(dto.clientSecret)) {
+      const row = (await this.keycloak.listIdentityProviders()).find((p) => p.alias === target);
+      if (row?.microsoft) throw new BadRequestException(SECRET_ID_MESSAGE);
     }
     let domain: string | null | undefined;
     if (dto.domain !== undefined) {
