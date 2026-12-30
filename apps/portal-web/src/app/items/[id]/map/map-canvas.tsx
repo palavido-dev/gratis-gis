@@ -34,7 +34,6 @@ import {
   effectiveLayerScale,
   encodeTileExpressions,
   EXPRESSION_FIELD_PREFIX,
-  formatFieldNumber,
   sanitizeAttributionHtml,
   sanitizePopupHtml,
   scaledStyleExpression,
