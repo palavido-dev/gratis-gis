@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_SETTING, readProviderCheckSetting, type ProviderCheckSetting } from './provider-check.js';
 
 const CACHE_MS = 15_000;
+const SAML_LIST_MS = 5 * 60_000;
 
 /** The saved provider check settings of an organization, read through a short cache like the provider-only setting. */
 @Injectable()
 export class ProviderCheckSettingsService {
+  private readonly logger = new Logger(ProviderCheckSettingsService.name);
   private readonly cache = new Map<string, { at: number; raw: unknown }>();
 
   constructor(private readonly prisma: PrismaService) {}
@@ -32,23 +34,87 @@ export class ProviderCheckSettingsService {
   }
 
   private readonly samlCache = new Map<string, { at: number; aliases: Set<string> }>();
+  private readonly authTimeSeen = new Map<string, boolean>();
+
+  /** Whether the latest sign-in through a SAML method carried a sign-in time (auth_time). Without one its limit cannot work. */
+  noteAuthTime(alias: string, present: boolean): void {
+    this.authTimeSeen.set(alias, present);
+  }
+
+  /** True when the latest token through the method had no sign-in time, so the daily limit is not being applied. */
+  authTimeMissing(alias: string): boolean {
+    return this.authTimeSeen.get(alias) === false;
+  }
+
+  private samlLister: (() => Promise<string[]>) | null = null;
+  private listed: { at: number; aliases: string[] } | null = null;
+  private refreshing: Promise<void> | null = null;
+  private lastFailed = false;
 
   /**
-   * The organization's live SAML methods, by name (a cached read of the pins kept when each was added). A SAML
-   * method has no refresh token to ask about, so it is held to a sign-in age instead, switched on for every one.
+   * Where to ask which sign-in methods are SAML in Keycloak (set by the admin module, which owns that connection).
+   * Where SAML is switched on, the list is read once now, in the background.
+   */
+  setSamlLister(fn: (() => Promise<string[]>) | null): void {
+    this.samlLister = fn;
+    this.listed = null;
+    this.samlCache.clear();
+    if (fn !== null && process.env.GRATIS_SAML === 'on') this.refreshList();
+  }
+
+  /** One read of Keycloak at a time, never awaited by a request. The last known list is kept when it fails. */
+  private refreshList(): void {
+    if (this.samlLister === null || this.refreshing !== null) return;
+    const lister = this.samlLister;
+    this.refreshing = (async () => {
+      try {
+        const aliases = await lister();
+        this.listed = { at: Date.now(), aliases };
+        this.lastFailed = false;
+      } catch (e) {
+        // Keep the last known list, and wait the full interval before trying again. Say so once per outage.
+        this.listed = { at: Date.now(), aliases: this.listed?.aliases ?? [] };
+        if (!this.lastFailed) {
+          this.logger.warn(`Could not read the SAML sign-in methods from Keycloak (${e instanceof Error ? e.message : 'error'}); using the last known list.`);
+        }
+        this.lastFailed = true;
+      } finally {
+        this.refreshing = null;
+        this.samlCache.clear();
+      }
+    })();
+  }
+
+  /**
+   * The SAML methods Keycloak held at the last read, which may be minutes old. A request never waits for the read:
+   * an old or missing list starts a refresh in the background. Nothing is read at all while SAML is switched off
+   * and no pinned SAML method is known (`known`), so installs without SAML never ask Keycloak.
+   */
+  private fromKeycloak(known: boolean): string[] {
+    if (this.samlLister === null) return [];
+    const stale = this.listed === null || Date.now() - this.listed.at >= SAML_LIST_MS;
+    if (stale && (known || process.env.GRATIS_SAML === 'on')) this.refreshList();
+    return this.listed?.aliases ?? [];
+  }
+
+  /**
+   * The organization's live SAML methods, by name: the pins kept when each was added, plus any SAML method Keycloak
+   * held at the last read (one made by hand has no pin, and an unexpected SAML method is the one to hold to a sign-in
+   * age). A SAML method has no refresh token to ask about, so it is held to a sign-in age instead.
    */
   async samlAliases(orgId: string): Promise<Set<string>> {
     const hit = this.samlCache.get(orgId);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.aliases;
+    const aliases = new Set<string>();
     try {
       const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true } });
-      const aliases = new Set(rows.map((r) => r.alias));
-      this.samlCache.set(orgId, { at: Date.now(), aliases });
-      return aliases;
+      for (const r of rows) aliases.add(r.alias);
     } catch {
-      // A failed read must never block a request: no SAML limit for that call.
-      return new Set();
+      // A failed read must never block a request: the pins are skipped for that call.
     }
+    for (const a of this.fromKeycloak(aliases.size > 0)) aliases.add(a);
+    this.samlCache.set(orgId, { at: Date.now(), aliases });
+    return aliases;
   }
 
   /** Whether any method of the organization has the check switched on (a cached read; the environment can still force it off). */

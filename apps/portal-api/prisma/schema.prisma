@@ -3528,6 +3528,8 @@ model ProviderToken {
   capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
   /// Sessions that began before this time were ended after the provider revoked them; their access tokens are refused until they expire.
   sessionsCutBefore DateTime? @map("sessions_cut_before") @db.Timestamptz(6)
+  /// The person's last sign-in that was not through this SAML method (a password sign-in; Keycloak's auth_time). Counts toward the window of their keys only, never toward the SAML sign-in age.
+  otherSignInAt DateTime? @map("other_sign_in_at") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
