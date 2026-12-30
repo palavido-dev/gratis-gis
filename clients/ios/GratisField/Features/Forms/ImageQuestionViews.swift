@@ -201,9 +201,16 @@ struct ImageHotspotView: View {
         }
         .onDisappear { scrollLock?.releaseAll(prefix: lockPrefix) }
         .task(id: question.imageUrl ?? "") {
+            letGo()
             shown = .loading
             if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
         }
+    }
+
+    /// Ends any drag in progress and lets the form scroll again; used where points are removed or the picture reloads.
+    private func letGo() {
+        dragging = nil
+        scrollLock?.releaseAll(prefix: lockPrefix)
     }
 
     private func set(_ points: [HotspotPoints.Point]) { onChange(HotspotPoints.toAnswer(points)) }
