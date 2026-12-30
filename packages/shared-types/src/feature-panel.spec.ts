@@ -66,8 +66,8 @@ describe('created versus edited', () => {
 
 describe('parseLooseDate', () => {
   it('reads month and day precision', () => {
-    expect(parseLooseDate('2026-10')).toEqual({ precision: 'month', value: '2026-10' });
-    expect(parseLooseDate('2026-10-12')).toEqual({ precision: 'day', value: '2026-10-12' });
+    expect(parseLooseDate('2026-10', 'UTC')).toEqual({ precision: 'month', value: '2026-10' });
+    expect(parseLooseDate('2026-10-12', 'UTC')).toEqual({ precision: 'day', value: '2026-10-12' });
   });
   it('shows a midnight-UTC stored date as that day in any zone', () => {
     expect(parseLooseDate('2026-10-12T00:00:00Z', 'America/Los_Angeles')).toEqual({ precision: 'day', value: '2026-10-12' });
@@ -75,15 +75,21 @@ describe('parseLooseDate', () => {
   it('turns a moment into the day in the given zone', () => {
     expect(parseLooseDate('2026-10-13T03:30:00Z', 'America/Los_Angeles')?.value).toBe('2026-10-12');
     expect(parseLooseDate('2026-10-13T03:30:00Z', 'UTC')?.value).toBe('2026-10-13');
-    expect(parseLooseDate('2026-10-13T03:30:00Z')?.value).toBe('2026-10-13');
   });
   it('reads a time with no offset as UTC', () => {
     expect(parseLooseDate('2026-10-12T23:30', 'Pacific/Auckland')?.value).toBe('2026-10-12');
   });
   it('returns free text as typed, and null for empty', () => {
-    expect(parseLooseDate('Fall 2026')).toEqual({ precision: 'text', value: 'Fall 2026' });
-    expect(parseLooseDate('2026-13-45')).toEqual({ precision: 'text', value: '2026-13-45' });
-    expect(parseLooseDate('  ')).toBeNull();
+    expect(parseLooseDate('Fall 2026', 'UTC')).toEqual({ precision: 'text', value: 'Fall 2026' });
+    expect(parseLooseDate('2026-13-45', 'UTC')).toEqual({ precision: 'text', value: '2026-13-45' });
+    expect(parseLooseDate('  ', 'UTC')).toBeNull();
+  });
+});
+
+describe('time zone is required', () => {
+  it('refuses to build without one', () => {
+    const input = { popup: { titleTemplate: '', panel: { keyFacts: [], tabs: [] } }, fields: [], props: {}, layerTitle: 'L' } as unknown as BuildPanelInput;
+    expect(() => buildPanelModel(input)).toThrow('timeZone');
   });
 });
 

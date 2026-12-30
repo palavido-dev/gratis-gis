@@ -26,7 +26,7 @@
  * Everything locale-dependent that could differ between runtimes is either defined here or handed back
  * structured for each app to format with its own locale:
  *   - Dates come back as `{ precision, value }` ("day" 2026-10-12, "month" 2026-10, or free "text"), never as
- *     finished English. A time of day with an offset becomes the calendar day in `timeZone` (UTC when unset); one
+ *     finished English. A time of day with an offset becomes the calendar day in the required `timeZone`; one
  *     with no offset is read as UTC.
  *   - Numbers round half away from zero (2.5 gives 3, -2.5 gives -3). "Short" numbers are defined below (K, M, B,
  *     one decimal unless set, round half up, rescale at 999.95K), not left to each platform's compact format.
@@ -234,8 +234,11 @@ export interface BuildPanelInput {
   imported?: { fileName?: string; importedAt?: string } | null;
   /** Number separators. */
   locale?: string;
-  /** IANA zone used to turn a moment into a calendar day. Unset means UTC, on every platform. */
-  timeZone?: string;
+  /**
+   * IANA zone used to turn a moment into a calendar day. REQUIRED, with no default: an app that forgets it must
+   * fail to build, not show an evening record under the next day. The Kotlin and Swift versions must require it too.
+   */
+  timeZone: string;
   /** Turns a user id into a name. Without it, who edited is left out rather than shown as an id. */
   userName?: (id: string) => string | undefined;
 }
@@ -244,7 +247,8 @@ export interface BuildPanelInput {
 
 export function buildPanelModel(input: BuildPanelInput): PanelModel {
   const locale = input.locale ?? 'en';
-  const tz = input.timeZone ?? 'UTC';
+  const tz = input.timeZone;
+  if (!tz) throw new Error('buildPanelModel needs a timeZone');
   const props = input.props ?? {};
   const byName = new Map(input.fields.map((f) => [f.name, f] as const));
   const hasSchema = input.fields.length > 0;
@@ -516,7 +520,7 @@ function formatCompact(n: number, decimals: number | undefined, grouping: boolea
  * "2026-10" is a month; "2026-10-12" a day; a time of day with an offset becomes the calendar day in `tz`; a time
  * of day with no offset is read as UTC (its date part). Anything else comes back as the text as typed. Null when empty.
  */
-export function parseLooseDate(v: string | undefined, tz = 'UTC'): PanelDate | null {
+export function parseLooseDate(v: string | undefined, tz: string): PanelDate | null {
   const s = (v ?? '').trim();
   if (!s) return null;
   const ymd = (y: string, m: string, d: string): boolean => {
