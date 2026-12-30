@@ -218,12 +218,21 @@ class FieldUITestCase: XCTestCase {
         element("capture.add").tap()
         let pick = button(startingWith: "Sample points")
         XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
+        // The picker slides up; a tap on a row that is still moving can land on nothing. Wait for it to be still.
+        if !waitUntilStill(pick) { note("startPointForm: the layer picker was still moving after 10 s") }
         shot("picker")
         dismissLocationAlert()
-        pick.tap()
-        dismissLocationAlert()
+        // The app shows the placing bar as soon as the row is chosen, with nothing to wait for, so if it does not show
+        // within a few seconds the tap did not choose the row. Tap it once more (only while the picker is still up, so a
+        // slow first tap is never doubled), and say so in the notes, so a run that needed it is not silently green.
         let crosshair = app.buttons["Crosshair"]
-        XCTAssertTrue(waitFor(crosshair, 15), "the placing bar did not appear")
+        for attempt in 1...2 {
+            if pick.exists { pick.tap() }
+            dismissLocationAlert()
+            if crosshair.waitForExistence(timeout: attempt == 1 ? 8 : 15) { break }
+            if attempt == 1 { note("startPointForm: the layer row was tapped but the placing bar did not appear within 8 s (picker still up: \(pick.exists)); tapping it once more") }
+        }
+        XCTAssertTrue(crosshair.exists, "the placing bar did not appear after the layer row was tapped (twice if the picker stayed up)")
         shot("placing")
         crosshair.tap()
         XCTAssertTrue(waitFor(app.buttons["Submit"], 30), "the form did not open after placing")
