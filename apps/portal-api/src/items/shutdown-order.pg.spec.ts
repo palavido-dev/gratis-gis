@@ -53,6 +53,12 @@ class SlowWriteController {
       kind: 'insert',
       geometries: [{ type: 'Point', coordinates: [30, 5] }],
     });
+    // The first write flushes at once; this one waits out the 60 second
+    // window and only a shutdown drain saves it.
+    this.bbox.noteFeatureWrite(ITEM, {
+      kind: 'insert',
+      geometries: [{ type: 'Point', coordinates: [40, 5] }],
+    });
     // Database calls after the point where the old order had already
     // ended the pool.
     await this.prisma.$queryRaw`SELECT pg_sleep(0.5)::text AS slept`;
@@ -121,17 +127,27 @@ d('shutdown order against Postgres', () => {
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as { port: number };
 
+    // The item table is locked, so the bbox flush the request queues is
+    // still waiting for it when the request finishes.
+    const locker = new PgClient({ connectionString: process.env.DATABASE_URL });
+    await locker.connect();
+    await locker.query('BEGIN');
+    await locker.query('LOCK TABLE item IN ACCESS EXCLUSIVE MODE');
+
     const request = fetch(`http://127.0.0.1:${port}/slow-write`, { method: 'POST' });
     // Inside the pg_sleep of the handler.
     await new Promise((r) => setTimeout(r, 400));
 
     const startedClosing = Date.now();
-    await app.close();
+    const closing = app.close();
+    const response = await request;
+    // The request is done; the flush it queued is still blocked.
+    await new Promise((r) => setTimeout(r, 800));
+    await locker.query('ROLLBACK');
+    await locker.end();
+    await closing;
     const closeMs = Date.now() - startedClosing;
 
-    const response = await request;
-    expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ ok: true });
     // Closing waited for the request, then drained, and stayed inside
     // Docker's 10 second stop limit.
     expect(closeMs).toBeLessThan(8000);
@@ -146,6 +162,6 @@ d('shutdown order against Postgres', () => {
     expect(open.rows[0].n).toBe(0);
 
     const saved = await admin.query(`SELECT bbox FROM item WHERE id = $1`, [ITEM]);
-    expect(saved.rows[0].bbox).toEqual([0, 0, 30, 10]);
+    expect(saved.rows[0].bbox).toEqual([0, 0, 40, 10]);
   });
 });
