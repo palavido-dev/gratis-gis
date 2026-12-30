@@ -228,6 +228,9 @@ struct ImageHotspotView: View {
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { at in
                                 guard enabled, geo.size.width > 0, geo.size.height > 0 else { return }
+                                // A tap on a point that is already there is not a new point (the tap layer sits under the
+                                // points, and a tap that lands on one can reach it too).
+                                if points.contains(where: { hypot($0.x * geo.size.width - at.x, $0.y * geo.size.height - at.y) <= 18 }) { return }
                                 set(HotspotPoints.place(question, points, x: at.x / geo.size.width, y: at.y / geo.size.height))
                             }
                         ForEach(Array(points.enumerated()), id: \.offset) { i, p in
