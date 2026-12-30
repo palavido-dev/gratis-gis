@@ -36,7 +36,7 @@ const now = Date.now();
 const POOL: Partial<Record<QuestionType, unknown[]>> = {
   integer: [null, 0, 5, -3, 17, 18, 100, 2.5, '5', '-3', '2.5'],
   number: [null, 0, 5, -3, 17, 18, 100, 2.5, -2.5, -0.5, 0.5, 1.5, -1.5, '5', '-3', '2.5'],
-  text: [null, '', ' ', '  ', 'abc', '5', '05', '-1', '5.0', '10', '9', 'Yes', 'a b', 'ab', 'abc', 'a1', '12', '3.5', '007', 'ab\n', '\n12', '12\n'],
+  text: [null, '', ' ', '  ', 'abc', '5', '05', '-1', '5.0', '10', '9', 'Yes', 'a b', 'ab', 'abc', 'a1', '12', '3.5', '007', 'ab\n', '\n12', '12\n', '😀', '😀😀', 'a😀', 'a\rb', 'abc\r', 'a\u2028b', 'a\u00a0b', 'a\tb', '\u3000', 'x\u2003y', ' a '],
   'select-one': [null, '', 'a', 'b', 'yes'],
   'select-many': [null, [], ['a'], ['a', 'b'], ['b']],
   date: [null, '', iso(new Date(now)), iso(new Date(now - dayMs)), iso(new Date(now + dayMs))],
@@ -47,7 +47,8 @@ const xml = (r: Response): string =>
   Object.entries(r)
     .map(([k, v]) => {
       const s = v === null || v === undefined ? '' : Array.isArray(v) ? v.join(' ') : String(v);
-      return `<${k}>${s.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</${k}>`;
+      // A literal carriage return is turned into a line feed by XML parsing; send it as a character reference.
+      return `<${k}>${s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\r/g, '&#13;')}</${k}>`;
     })
     .join('') +
   '</data>';
@@ -76,6 +77,8 @@ const product = (pools: unknown[][]): unknown[][] =>
   pools.reduce<unknown[][]>((acc, p) => acc.flatMap((a) => p.map((v) => [...a, v])), [[]]);
 
 interface Case {
+  /** Answers on which a known, accepted difference may show (see ACCEPTED below). */
+  accept?: boolean;
   xpath: string;
   types: Record<string, QuestionType>;
   self?: string;
@@ -94,6 +97,8 @@ function run(c: Case, kind: 'bool' | 'calc'): { translated: boolean; reason?: st
   const mismatches: string[] = [];
   for (const combo of product(pools)) {
     const resp: Response = Object.fromEntries(ids.map((id, i) => [id, combo[i]]));
+    // An emoji is two characters to the reference and one to RE2; accepted and pinned below.
+    if (c.accept && Object.values(resp).some((v) => typeof v === 'string' && /[\u{10000}-\u{10FFFF}]/u.test(v))) continue;
     const ref = reference(c.xpath, resp, c.self);
     let ours: unknown;
     try { ours = evaluate(t.value as Expression, resp); } catch (e) { ours = `THROW ${String(e)}`; }
@@ -147,6 +152,15 @@ const PROVEN_BOOL: Array<[string, Case]> = [
   ['starts-with', { xpath: "starts-with(${t}, 'a')", ...T({ t: 'text' }) }],
   ['ends-with', { xpath: "ends-with(${t}, 'c')", ...T({ t: 'text' }) }],
   ['regex digits', { xpath: "regex(., '^[0-9]+$')", ...T({ t: 'text' }, 't') }],
+  ['regex dot', { xpath: "regex(${t}, '^.{1,5}$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex dot star', { xpath: "regex(${t}, '^.*$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex negated class', { xpath: "regex(${t}, '^[^0-9]{1,3}$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex not digit', { xpath: "regex(${t}, '^\\D{1,3}$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex not word', { xpath: "regex(${t}, '^\\W{2}$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex space', { xpath: "regex(${t}, '^\\s+$')", ...T({ t: 'text' }) }],
+  ['regex not space', { xpath: "regex(${t}, '^\\S+$')", ...T({ t: 'text' }) }],
+  ['regex email shape', { xpath: "regex(${t}, '^[^@\\s]+@[^@\\s]+$')", accept: true, ...T({ t: 'text' }) }],
+  ['regex padded', { xpath: "regex(${t}, '^\\s*\\d+\\s*$')", ...T({ t: 'text' }) }],
   ['regex may be empty', { xpath: "regex(${t}, '^[0-9]*$')", ...T({ t: 'text' }) }],
   ['regex groups', { xpath: "regex(${t}, '^(ab|Yes)[a-z ]{0,2}$')", ...T({ t: 'text' }) }],
   ['regex not', { xpath: "not(regex(${t}, '^\\d\\.?\\d*$'))", ...T({ t: 'text' }) }],
@@ -166,7 +180,8 @@ const REFUSED_BOOL: Array<[string, Case, RegExp]> = [
   ['regex top-level or', { xpath: "regex(., '^a|b$')", ...T({ t: 'text' }, 't') }, /top-level/],
   ['regex lookahead', { xpath: "regex(., '^(?=a)a$')", ...T({ t: 'text' }, 't') }, /\(\?/],
   ['regex backreference', { xpath: "regex(., '^(a)\\1$')", ...T({ t: 'text' }, 't') }, /escape/],
-  ['regex space class', { xpath: "regex(., '^\\s+$')", ...T({ t: 'text' }, 't') }, /escape/],
+  ['regex not-space in a class', { xpath: "regex(., '^[\\S]+$')", ...T({ t: 'text' }, 't') }, /inside a character class/],
+  ['regex count too large', { xpath: "regex(., '^a{1,5000}$')", ...T({ t: 'text' }, 't') }, /over 1,000/],
   ['regex on a number', { xpath: "regex(., '^[0-9]+$')", ...T({ n: 'integer' }, 'n') }, /not text/],
   ['out of scope ref', { xpath: "${nope} = 'a'", ...T({ t: 'text' }) }, /not a question at the same level/],
   ['ref = ref', { xpath: '${a} = ${b}', ...T({ a: 'text', b: 'text' }) }, /not one of the translated shapes/],
@@ -245,5 +260,28 @@ describe('XLSForm translation: proven against a reference XPath evaluator', () =
     const r = run(c, 'calc');
     expect(r.translated).toBe(false);
     expect(r.reason).toMatch(why);
+  });
+});
+
+
+describe('regex(): differences accepted on purpose', () => {
+  // An emoji is two characters to JavaScript (the reference) and one to RE2, so a length
+  // limit written with . counts it as one, which is also what people expect.
+  // Any other disagreement fails the proofs above.
+  const env = { idOf: (n: string) => (n === 't' ? n : undefined), typeOf: () => 'text' as QuestionType };
+  it('counts an emoji as one character for a length limit', () => {
+    const t = translateBoolean("regex(${t}, '^.{1,3}$')", env);
+    expect(t.ok).toBe(true);
+    if (!t.ok) return;
+    const resp = { t: '😀😀😀' };
+    expect(Boolean(evaluate(t.value, resp))).toBe(true);
+    expect(reference("regex(${t}, '^.{1,3}$')", resp, undefined).b).toBe(false);
+  });
+  it('does not let a carriage return through a dot, like the reference', () => {
+    const t = translateBoolean("regex(${t}, '^.{1,5}$')", env);
+    expect(t.ok).toBe(true);
+    if (!t.ok) return;
+    expect(Boolean(evaluate(t.value, { t: 'a\rb' }))).toBe(false);
+    expect(reference("regex(${t}, '^.{1,5}$')", { t: 'a\rb' }, undefined).b).toBe(false);
   });
 });

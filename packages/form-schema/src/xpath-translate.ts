@@ -249,35 +249,52 @@ function regexPattern(pattern: string): string {
   for (let k = end - 1; k >= 0 && pattern[k] === '\\'; k -= 1) slashes += 1;
   if (slashes % 2 === 1) return refuse('regex() is translated only when the pattern ends with an unescaped $.');
   const body = pattern.slice(1, end);
-  end = body.length;
+  // The characters JavaScript's \s covers (the reference). RE2's own \s is ASCII only.
+  const SPACE = ' \\t\\n\\x0B\\f\\r\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}';
+  // JavaScript's . leaves out \n, \r, U+2028 and U+2029; RE2's only leaves out \n.
+  const DOT = '[^\\n\\r\\x{2028}\\x{2029}]';
+  let out = '';
   let depth = 0;
   let inClass = false;
   for (let k = 0; k < body.length; k += 1) {
     const c = body[k]!;
     if (c === '\\') {
       const e = body[k + 1] ?? '';
-      if (!/[dDwW.\-+*?()[\]{}|\\/$^]/.test(e)) return refuse(`The escape \\${e} in a regex() pattern is not translated (it can mean different things in different engines).`);
+      if (!/[dDwWsS.\-+*?()[\]{}|\\/$^]/.test(e)) return refuse(`The escape \\${e} in a regex() pattern is not translated (it can mean different things in different engines).`);
       k += 1;
+      if (e === 's') out += inClass ? SPACE : `[${SPACE}]`;
+      else if (e === 'S') {
+        if (inClass) return refuse('\\S inside a character class in regex() is not translated.');
+        out += `[^${SPACE}]`;
+      } else out += `\\${e}`;
       continue;
     }
     if (inClass) {
       if (c === '[') return refuse('A nested [ inside a character class in regex() is not translated.');
       if (c === ']') inClass = false;
+      out += c;
       continue;
     }
-    if (c === '[') { inClass = true; if (body[k + 1] === ':' ) return refuse('POSIX classes in regex() are not translated.'); continue; }
+    if (c === '[') { inClass = true; if (body[k + 1] === ':' ) return refuse('POSIX classes in regex() are not translated.'); out += c; continue; }
+    if (c === '.') { out += DOT; continue; }
     if (c === '(') {
       if (body[k + 1] === '?') return refuse('Lookahead, lookbehind and other (?...) groups in regex() are not translated.');
       depth += 1;
+      out += c;
       continue;
     }
-    if (c === ')') { depth -= 1; continue; }
+    if (c === ')') { depth -= 1; out += c; continue; }
     if (c === '|' && depth === 0) return refuse('regex() with a top-level | is not translated (the ^ and $ may belong to one side only).');
     if (c === '^' || c === '$') return refuse('^ or $ in the middle of a regex() pattern is not translated.');
+    out += c;
   }
   if (inClass || depth !== 0) return refuse('The regex() pattern has unbalanced brackets.');
-  if (matchAnchoredPattern(pattern, '', '') === null) return refuse('The regex() pattern uses something the matcher cannot run safely (lookaround or backreferences, for example).');
-  return pattern;
+  for (const m of body.matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
+    if (Number(m[1]) > 1000 || Number(m[2] ?? 0) > 1000) return refuse('The regex() pattern has a repeat count over 1,000, which the matcher does not allow.');
+  }
+  const result = `^${out}$`;
+  if (matchAnchoredPattern(result, '', '') === null) return refuse('The regex() pattern uses something the matcher cannot run safely (lookaround or backreferences, for example).');
+  return result;
 }
 
 function makeTools(env: TranslateEnv) {

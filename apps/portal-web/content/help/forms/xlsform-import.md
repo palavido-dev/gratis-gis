@@ -109,6 +109,13 @@ Not carried today:
   The list shows every choice for now.
 - **`repeat_count`**: people add as many entries as they need.
 
+Pattern checks (`regex()`) that carry over count an emoji as one
+character, so a limit such as `^.{1,50}$` lets a person type 50 emoji.
+Apps built on Java, such as ODK Collect, also accept a trailing line break
+after a pattern that ends in `$` and treat non-ASCII spaces differently from
+the web, so a pattern that leans on either can behave slightly differently
+here.
+
 ## What gets dropped
 
 - **Meta question types** (`start`, `end`, `today`, `deviceid`,
