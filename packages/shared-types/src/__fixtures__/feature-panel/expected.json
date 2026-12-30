@@ -1,0 +1,1006 @@
+[
+ {
+  "title": "412 Cypress Ave",
+  "subtitle": "Riverbend Holdings LLC · Parcel 0412-087-019",
+  "keyFacts": [
+   {
+    "label": "Parcel size",
+    "value": "0.74 ac",
+    "full": "0.74 ac"
+   },
+   {
+    "label": "Assessed value",
+    "value": "$412K",
+    "full": "$412,300"
+   },
+   {
+    "label": "Year built",
+    "value": "1987",
+    "full": "1987"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "ov",
+    "label": "Overview",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "owner",
+      "label": "Owner",
+      "kind": "text",
+      "value": "Riverbend Holdings LLC",
+      "long": false
+     },
+     {
+      "key": "land_use",
+      "label": "Land use",
+      "kind": "text",
+      "value": "Single family",
+      "long": false
+     },
+     {
+      "key": "zoning",
+      "label": "Zoning",
+      "kind": "text",
+      "value": "R-2",
+      "long": false
+     },
+     {
+      "key": "legal",
+      "label": "Legal description",
+      "kind": "text",
+      "value": "LOT 19 BLK 3 CYPRESS TERRACE PHASE 2, ALSO THAT PORTION OF VACATED ALLEY ADJOINING ON THE NORTH, SUBJECT TO EASEMENTS OF RECORD IN BOOK 882 PAGE 14",
+      "long": true
+     }
+    ],
+    "previewCount": null
+   },
+   {
+    "id": "val",
+    "label": "Value",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "assessed_land",
+      "label": "Land",
+      "kind": "number",
+      "value": "118,000",
+      "long": false
+     },
+     {
+      "key": "assessed_total",
+      "label": "Assessed value",
+      "kind": "number",
+      "value": "412,300",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": true,
+  "source": {
+   "kind": "source",
+   "text": "Lakeview County Assessor",
+   "date": {
+    "precision": "month",
+    "value": "2026-10"
+   }
+  },
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-10-12"
+   },
+   "by": null
+  }
+ },
+ {
+  "title": "Inlet SW-0147",
+  "subtitle": "Curb inlet · Maple St at 4th Ave",
+  "keyFacts": [
+   {
+    "label": "Condition",
+    "value": "Needs cleaning",
+    "full": "Needs cleaning"
+   },
+   {
+    "label": "Sediment depth",
+    "value": "6 in",
+    "full": "6 in"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "asset_id",
+      "label": "Asset ID",
+      "kind": "text",
+      "value": "SW-0147",
+      "long": false
+     },
+     {
+      "key": "type",
+      "label": "Type",
+      "kind": "text",
+      "value": "Curb inlet",
+      "long": false
+     },
+     {
+      "key": "street",
+      "label": "Street",
+      "kind": "text",
+      "value": "Maple St at 4th Ave",
+      "long": false
+     },
+     {
+      "key": "condition",
+      "label": "Condition",
+      "kind": "text",
+      "value": "Needs cleaning",
+      "long": false
+     },
+     {
+      "key": "sediment_in",
+      "label": "Sediment depth",
+      "kind": "number",
+      "value": "6",
+      "long": false
+     },
+     {
+      "key": "inspected",
+      "label": "Last inspected",
+      "kind": "date",
+      "value": "2026-12-12",
+      "long": false
+     },
+     {
+      "key": "grate_ok",
+      "label": "Grate clear",
+      "kind": "bool",
+      "value": "true",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "newest",
+  "showTabBar": false,
+  "source": null,
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-12-12"
+   },
+   "by": "M. Reyes"
+  }
+ },
+ {
+  "title": "H-9",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "id",
+      "label": "ID",
+      "kind": "text",
+      "value": "H-9",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": {
+   "kind": "imported",
+   "text": "hydrants.gpkg",
+   "date": {
+    "precision": "day",
+    "value": "2026-10-12"
+   }
+  },
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-12-01"
+   },
+   "by": null
+  }
+ },
+ {
+  "title": "H-9",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "id",
+      "label": "ID",
+      "kind": "text",
+      "value": "H-9",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "none",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Lot 4",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "kind": "text",
+      "value": "Lot 4",
+      "long": false
+     },
+     {
+      "key": "src",
+      "label": "Source",
+      "kind": "text",
+      "value": "Fulton County GIS",
+      "long": false
+     },
+     {
+      "key": "src_date",
+      "label": "Source date",
+      "kind": "date",
+      "value": "2026-10-01",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": {
+   "kind": "source",
+   "text": "Fulton County GIS",
+   "date": {
+    "precision": "day",
+    "value": "2026-10-01"
+   }
+  },
+  "edited": null
+ },
+ {
+  "title": "Lot 5",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "kind": "text",
+      "value": "Lot 5",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Trail Marker T-31",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "kind": "text",
+      "value": "Trail Marker T-31",
+      "long": false
+     },
+     {
+      "key": "type",
+      "label": "Type",
+      "kind": "text",
+      "value": "Mile marker",
+      "long": false
+     },
+     {
+      "key": "condition",
+      "label": "Condition",
+      "kind": "text",
+      "value": "Good",
+      "long": false
+     },
+     {
+      "key": "material",
+      "label": "Material",
+      "kind": "text",
+      "value": "Cedar post",
+      "long": false
+     },
+     {
+      "key": "installed",
+      "label": "Installed",
+      "kind": "date",
+      "value": "2021-06-02",
+      "long": false
+     },
+     {
+      "key": "surface",
+      "label": "Surface",
+      "kind": "text",
+      "value": "Gravel",
+      "long": false
+     },
+     {
+      "key": "width_ft",
+      "label": "Width",
+      "kind": "number",
+      "value": "4",
+      "long": false
+     },
+     {
+      "key": "zone",
+      "label": "Maintenance zone",
+      "kind": "text",
+      "value": "North",
+      "long": false
+     },
+     {
+      "key": "notes",
+      "label": "Notes",
+      "kind": "text",
+      "value": "Replaced the carsonite sign after the spring storm. Dog waste station is 80 ft south of this marker, trailhead map frame is cracked and should be replaced.",
+      "long": true
+     },
+     {
+      "key": "sponsor",
+      "label": "Sponsor",
+      "kind": "text",
+      "value": "Lakeview Rotary",
+      "long": false
+     },
+     {
+      "key": "ref",
+      "label": "Photo reference",
+      "kind": "text",
+      "value": "IMG_2231",
+      "long": false
+     }
+    ],
+    "previewCount": 8
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-09-09"
+   },
+   "by": null
+  }
+ },
+ {
+  "title": "Trail markers",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "x",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "x",
+    "full": "x"
+   },
+   {
+    "label": "B",
+    "value": "y",
+    "full": "y"
+   },
+   {
+    "label": "C",
+    "value": "z",
+    "full": "z"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t1",
+    "label": "One",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "text",
+      "value": "x",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "N",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "3",
+    "full": "3"
+   },
+   {
+    "label": "B",
+    "value": "-3",
+    "full": "-3"
+   },
+   {
+    "label": "C",
+    "value": "0.13",
+    "full": "0.13"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t",
+    "label": "All",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "number",
+      "value": "2.5",
+      "long": false
+     },
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "number",
+      "value": "-2.5",
+      "long": false
+     },
+     {
+      "key": "c",
+      "label": "C",
+      "kind": "number",
+      "value": "0.125",
+      "long": false
+     },
+     {
+      "key": "d",
+      "label": "D",
+      "kind": "number",
+      "value": "0.30000000000000004",
+      "long": false
+     },
+     {
+      "key": "e",
+      "label": "E",
+      "kind": "number",
+      "value": "0",
+      "long": false
+     },
+     {
+      "key": "z",
+      "label": "Z",
+      "kind": "number",
+      "value": "-0.4",
+      "long": false
+     },
+     {
+      "key": "f",
+      "label": "F",
+      "kind": "number",
+      "value": "1234567.891",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   },
+   {
+    "id": "u",
+    "label": "Two",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "z",
+      "label": "Z",
+      "kind": "number",
+      "value": "-0.4",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": true,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "N",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "1.3K",
+    "full": "1250"
+   },
+   {
+    "label": "B",
+    "value": "1M",
+    "full": "999950"
+   },
+   {
+    "label": "C",
+    "value": "-1.2B",
+    "full": "-1234500000"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "number",
+      "value": "1250",
+      "long": false
+     },
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "number",
+      "value": "999950",
+      "long": false
+     },
+     {
+      "key": "c",
+      "label": "C",
+      "kind": "number",
+      "value": "-1234500000",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "N",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "$80.23M",
+    "full": "$80234000.00"
+   },
+   {
+    "label": "B",
+    "value": "$742",
+    "full": "$742"
+   },
+   {
+    "label": "C",
+    "value": "12K",
+    "full": "12,000"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "number",
+      "value": "80234000",
+      "long": false
+     },
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "number",
+      "value": "742",
+      "long": false
+     },
+     {
+      "key": "c",
+      "label": "C",
+      "kind": "number",
+      "value": "12000",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "N",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "1.234.567,89",
+    "full": "1.234.567,89"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t",
+    "label": "T",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "number",
+      "value": "9.876,6",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Survey",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "src",
+      "label": "Source",
+      "kind": "text",
+      "value": "Survey",
+      "long": false
+     },
+     {
+      "key": "when",
+      "label": "When",
+      "kind": "date",
+      "value": "2026-10-12",
+      "long": false
+     },
+     {
+      "key": "d1",
+      "label": "Late edit",
+      "kind": "date",
+      "value": "2026-10-12",
+      "long": false
+     },
+     {
+      "key": "d2",
+      "label": "No offset",
+      "kind": "date",
+      "value": "2026-10-12",
+      "long": false
+     },
+     {
+      "key": "d3",
+      "label": "Typed",
+      "kind": "text",
+      "value": "Fall 2026",
+      "long": false
+     },
+     {
+      "key": "d4",
+      "label": "Month",
+      "kind": "date",
+      "value": "2026-10",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": {
+   "kind": "source",
+   "text": "Survey",
+   "date": {
+    "precision": "day",
+    "value": "2026-10-12"
+   }
+  },
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-12-30"
+   },
+   "by": null
+  }
+ },
+ {
+  "title": "Lot 7",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "Name",
+    "value": "Lot 7",
+    "full": "Lot 7"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t",
+    "label": "T",
+    "labelIsKey": false,
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "kind": "text",
+      "value": "Lot 7",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": {
+   "kind": "edited",
+   "at": {
+    "precision": "day",
+    "value": "2026-12-01"
+   },
+   "by": null
+  }
+ },
+ {
+  "title": "X",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "kind": "text",
+      "value": "X",
+      "long": false
+     },
+     {
+      "key": "ok",
+      "label": "Grate clear",
+      "kind": "bool",
+      "value": "true",
+      "long": false
+     },
+     {
+      "key": "bad",
+      "label": "Blocked",
+      "kind": "bool",
+      "value": "false",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "R-12",
+  "subtitle": "Parcel R-12",
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "text",
+      "value": "R-12",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Oak St",
+  "subtitle": "Oak St · Maple",
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "text",
+      "value": "Oak St",
+      "long": false
+     },
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "text",
+      "value": "Maple",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "X",
+  "subtitle": "X · Z",
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "kind": "text",
+      "value": "X",
+      "long": false
+     },
+     {
+      "key": "c",
+      "label": "C",
+      "kind": "text",
+      "value": "Z",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "R-12",
+  "subtitle": "Parcel: R-12 (est.) {{ c b }} {{",
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "overview",
+    "labelIsKey": true,
+    "rows": [
+     {
+      "key": "b",
+      "label": "B",
+      "kind": "text",
+      "value": "R-12",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Parcels",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [],
+  "headerPhoto": "first",
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ }
+]

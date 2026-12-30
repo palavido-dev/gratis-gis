@@ -148,21 +148,35 @@ object PickSource {
   }
 
   /** The name of the feature a stored answer points to, or null when this person cannot read it (or it is gone). */
-  suspend fun nameOf(maps: MapRepository, collectionId: String, pick: PickAnswer.Pick, online: Boolean): String? {
+  suspend fun nameOf(
+    maps: MapRepository,
+    collectionId: String,
+    pick: PickAnswer.Pick,
+    online: Boolean,
+    names: PickNames? = null,
+    account: String? = null,
+  ): String? {
     if (pick.unavailable || pick.itemId.isEmpty() || pick.layerKey.isEmpty()) return null
     maps.pickRow(collectionId, pick.itemId, pick.layerKey, pick.featureId)?.let { (text, order) ->
       return localCandidate(pick.featureId, text, order)?.name
     }
-    if (!online) return null
-    val (body, order) = maps.pickRowOnline(pick.itemId, pick.layerKey, pick.featureId) ?: return null
-    val first = ((runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject)?.get("features") as? JsonArray)?.firstOrNull() as? JsonObject
-    return PickAnswer.label(first?.get("properties") as? JsonObject, order)
+    // Not in a copy kept on this phone and no signal: the name kept when it was picked, if any.
+    if (!online) return if (names != null && account != null) names.recall(account, pick) else null
+    val (body, order) = maps.pickRowOnline(pick.itemId, pick.layerKey, pick.featureId) ?: return if (names != null && account != null) names.recall(account, pick) else null
+    val features = (runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject)?.get("features") as? JsonArray
+    val first = features?.firstOrNull() as? JsonObject
+    val name = PickAnswer.label(first?.get("properties") as? JsonObject, order)
+    if (names != null && account != null) {
+      // The portal answered: the name is kept fresh, and dropped when it says the person can no longer read the feature.
+      if (name != null) names.remember(account, pick, name) else if (features != null && features.isEmpty()) names.forget(account, pick)
+    }
+    return name
   }
 
   internal fun localCandidate(id: String, featureText: String, order: List<String>): PickAnswer.Candidate? {
     val feature = runCatching { json.parseToJsonElement(featureText) }.getOrNull() as? JsonObject ?: return null
     val props = feature["properties"] as? JsonObject
-    return PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", PickAnswer.representativePoint(feature["geometry"]), haystack(props, order))
+    return PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", PickAnswer.representativePoint(feature["geometry"]), PickAnswer.searchText(props, order))
   }
 
   /** What the portal answered: a search's `results` (with places) or a page's `features` (without). */
@@ -178,27 +192,15 @@ object PickSource {
         val lat = (p.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
         if (lon != null && lat != null) LatLon(lat, lon) else null
       }
-      out += PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", point, haystack(props, order))
+      out += PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", point, PickAnswer.searchText(props, order))
     }
     for (row in (root["features"] as? JsonArray).orEmpty()) {
       val o = row as? JsonObject ?: continue
       val props = o["properties"] as? JsonObject
       val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: (props?.get("_global_id") as? JsonPrimitive)?.contentOrNull ?: continue
-      out += PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", PickAnswer.representativePoint(o["geometry"]), haystack(props, order))
+      out += PickAnswer.Candidate(id, PickAnswer.label(props, order) ?: "", PickAnswer.representativePoint(o["geometry"]), PickAnswer.searchText(props, order))
     }
     return out
   }
 
-  /**
-   * The text a search looks through: the feature's text and number values (not yes/no, not system keys), in the layer's field
-   * order and then by name, the same on both phones. A whole number has no decimals.
-   */
-  private fun haystack(props: JsonObject?, order: List<String>): String {
-    if (props == null) return ""
-    val keys = order.filter { it in props } + props.keys.filter { it !in order }.sorted()
-    return keys.filter { !it.startsWith("_") }.mapNotNull { k ->
-      val p = props[k] as? JsonPrimitive ?: return@mapNotNull null
-      if (p.isString) p.content else p.doubleOrNull?.let { d -> if (d == Math.floor(d) && Math.abs(d) < 1e15) d.toLong().toString() else d.toString() }
-    }.joinToString(" ")
-  }
 }

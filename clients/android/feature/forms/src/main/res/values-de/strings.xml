@@ -186,4 +186,7 @@
     <string name="form_pick_missing">%1$s braucht eine Ebene, die nicht auf diesem Telefon ist. Verbinden Sie sich mit dem Internet oder laden Sie die Sammlung erneut herunter, bevor Sie das ausfüllen.</string>
     <string name="form_buffer_draw">Bereich setzen</string>
     <string name="form_buffer_change">Bereich ändern</string>
+    <string name="form_route_none">Noch keine Route geplant</string>
+    <string name="form_route_draw">Route planen</string>
+    <string name="form_route_change">Route ändern</string>
 </resources>

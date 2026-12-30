@@ -505,7 +505,10 @@ admin, and you can create an app registration in your Entra tenant.
    tested. Nobody is locked out by adding a method.
 5. Optional, **set roles** (step 3): match Entra groups to roles. Entra sends
    group IDs, not names, so add a **Groups claim** under Token configuration in
-   the app registration, and enter the IDs. Entra sends no groups at all for a
+   the app registration, and enter the IDs, or pick the groups by name with
+   **Look up groups from Microsoft**, which needs the Graph permission
+   **Group.ReadBasic.All** with admin consent and the client secret saved on the
+   method's page (see docs/sign-in-providers.md). Entra sends no groups at all for a
    person in more than about 200; that person keeps the role they have and a
    new person gets the default role.
 6. Optional, **require it** (step 4): then nobody can sign in with a portal

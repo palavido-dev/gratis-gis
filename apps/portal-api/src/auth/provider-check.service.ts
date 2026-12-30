@@ -157,6 +157,20 @@ export class ProviderCheckService {
   }
 
   /**
+   * The stored copy of the sign-in app's client secret, or null when none is kept or it cannot be read. For server
+   * side calls to the provider only: it is never sent to a browser.
+   */
+  async readClientSecret(orgId: string, alias: string): Promise<string | null> {
+    const row = await this.store.getSecret(orgId, alias);
+    if (row === null) return null;
+    try {
+      return decryptCredential(row.ciphertext, row.iv, secretAad(orgId, alias));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Take the person's provider refresh token from Keycloak, using the
    * person's own Keycloak access token, and keep an encrypted copy.
    * Returns false when Keycloak has none (the person needs the read-token role,

@@ -763,8 +763,17 @@ class FieldApplication : Application() {
   /** Set when the portal said the person's provider sign-in ended and the phone signed them out; the sign-in screen says so once. */
   val providerSignInEnded = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+  /** The names of features picked from the portal, kept for forms opened offline (see [org.gratisgis.field.feature.capture.PickNames]). */
+  val pickNames: org.gratisgis.field.feature.capture.PickNames by lazy {
+    org.gratisgis.field.feature.capture.PickNames(File(filesDir, "pick-names.json"))
+  }
+
+  /** Whose names those are: the signed-in person on the connected portal, or null with nobody. */
+  fun pickAccount(): String? = accountScope()?.let { "${it.userId}|${it.portal}" }
+
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    pickNames.clear()
     // The pick list's search indexes are built from this account's copy of a layer.
     org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
     pictures.clearAll()

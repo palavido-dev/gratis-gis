@@ -22,6 +22,7 @@ import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.hasMap
 
 /** Everything the map needs to draw one downloaded collection. */
@@ -132,12 +133,15 @@ class MapRepository(
    * no map; the caller says so. Nothing is written to Room.
    */
   suspend fun loadOnline(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
+    liveOpenRefused = false
     val client = portal() ?: return@withContext null
     withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
       runCatching {
         val item = client.getItem(collectionId)
         val mapId = (item.data?.get("mapId") as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
-        val descriptor = descriptorFor(mapId)
+        // A map the portal did not answer for, and no saved copy of it: there is nothing to draw, and it must say so
+        // (null opens the "could not load" message), not open as an empty grey map that tells the person to go online.
+        val descriptor = descriptorOrNull(mapId, LIVE_FETCH_TIMEOUT_MS) ?: return@runCatching null
         val layerItems = descriptor.layers.map { it.dataLayerId }.distinct().mapNotNull { id ->
           runCatching { client.getItem(id) }.getOrNull()?.let { id to it.data }
         }.toMap()
@@ -175,8 +179,21 @@ class MapRepository(
           layerBounds = layerBoxes,
           glyphsUrl = OnlineLayers.glyphsUrl(client.apiBaseUrl),
         )
-      }.getOrNull()
+      }.onFailure { noteRefusal(it) }.getOrNull()
     }
+  }
+
+  /**
+   * True when the last [loadOnline] failed because the portal refused a read (403 or 404: the collection or its map is
+   * not shared with this account), not because it did not answer. The screen then says to ask the owner for access,
+   * instead of blaming the connection.
+   */
+  @Volatile
+  var liveOpenRefused: Boolean = false
+    private set
+
+  private fun noteRefusal(e: Throwable) {
+    if (e is PortalError.NotFound || (e is PortalError.Auth && e.status == 403)) liveOpenRefused = true
   }
 
   /**
@@ -336,24 +353,34 @@ class MapRepository(
       .mapNotNull { QueuedEdits.featureFromInsert(it) }
   }
 
-  private suspend fun descriptorFor(mapId: String): MapDescriptor {
+  private suspend fun descriptorFor(mapId: String): MapDescriptor =
+    descriptorOrNull(mapId, FETCH_TIMEOUT_MS) ?: MapDescriptor(emptyList(), null, null)
+
+  /**
+   * The map and its basemap from the portal, or the copy saved on this phone when the portal did not answer in
+   * [timeoutMs]; null when neither is there. Callers that must tell "no map" from "could not read it" use this.
+   */
+  private suspend fun descriptorOrNull(mapId: String, timeoutMs: Long): MapDescriptor? {
     val file = File(cacheDir, "map-${mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
     val client = portal()
     if (client != null) {
-      val fresh = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+      val fresh = withTimeoutOrNull(timeoutMs) {
         runCatching {
           val mapItem = client.getItem(mapId)
           val (refs, basemapId) = MapDescriptors.parseMapItem(
             JsonObject(mapOf("data" to (mapItem.data ?: JsonObject(emptyMap())))),
           )
+          var basemapUnread = false
           val basemap = basemapId?.let {
             runCatching {
               val item = client.getItem(it)
               MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))), it, client.apiBaseUrl)
-            }.getOrNull()
+            }.onFailure { basemapUnread = true }.getOrNull()
           }
-          if (basemapId == null) {
-            // A map saved with no basemap draws the portal's default one on the web, so it does here too.
+          // A map saved with no basemap draws the portal's default one on the web, so it does here too. So does one whose
+          // basemap item the portal would not give this phone (a read that failed): a plain background is worse than the
+          // default. A basemap that was read and cannot be drawn here (WMS) is left as it is.
+          if (basemapId == null || basemapUnread) {
             val pick = runCatching {
               MapDescriptors.defaultBasemapItem(
                 client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
@@ -363,7 +390,7 @@ class MapRepository(
             if (pick != null) return@runCatching MapDescriptor(refs, pick.first, pick.second)
           }
           MapDescriptor(refs, basemapId, basemap)
-        }.getOrNull()
+        }.onFailure { noteRefusal(it) }.getOrNull()
       }
       if (fresh != null) {
         // The picker's list is read after the map is up (see refreshBasemapOptions); until then the last cached one stands.
@@ -375,8 +402,8 @@ class MapRepository(
         return withOptions
       }
     }
-    return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }
-      .getOrDefault(MapDescriptor(emptyList(), null, null))
+    if (!file.isFile) return null
+    return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }.getOrNull()
   }
 
   /**
@@ -526,8 +553,11 @@ class MapRepository(
 
   companion object {
     private const val FETCH_TIMEOUT_MS = 5_000L
+
+    /** A live map has no saved copy to fall back on, so its map and basemap reads get longer than the quiet 5 seconds. */
+    private const val LIVE_FETCH_TIMEOUT_MS = 12_000L
     private const val OPTIONS_TIMEOUT_MS = 3_000L
-    private const val ONLINE_LOAD_TIMEOUT_MS = 15_000L
+    private const val ONLINE_LOAD_TIMEOUT_MS = 25_000L
     private const val BOUNDS_SAMPLE = 2_000
 
     /** Joins stored Feature texts into one FeatureCollection without re-parsing them. */

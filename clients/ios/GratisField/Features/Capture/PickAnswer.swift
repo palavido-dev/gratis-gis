@@ -62,6 +62,32 @@ enum PickAnswer {
         s.range(of: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", options: .regularExpression) != nil
     }
 
+    /// The most characters of a feature's values a search looks at, so one huge field cannot fill memory.
+    static let searchTextChars = 300
+
+    /// What a search looks at besides the name, the same on both phones and for a feature read from the phone or from the
+    /// portal (fixtures/pick-search-text-cases.json): the values of the fields in the layer's own order (`order`; any other
+    /// field follows by name), joined with a space, lower case, cut at `searchTextChars`. Only text and numbers count (a
+    /// whole number has no decimals); system keys (leading _), yes/no, empty text and nothing at all are left out.
+    static func searchText(_ properties: JSONValue?, order: [String] = []) -> String {
+        guard case .object(let o)? = properties else { return "" }
+        var out = ""
+        for key in order + o.keys.filter({ !order.contains($0) }).sorted() where !key.hasPrefix("_") {
+            let text: String
+            switch o[key] {
+            case .string(let s)?: text = s
+            case .number(let n)?:
+                if !n.isFinite { continue }
+                text = n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n)
+            default: continue
+            }
+            if text.isEmpty { continue }
+            out += (out.isEmpty ? "" : " ") + text
+            if out.count > searchTextChars { break }
+        }
+        return String(out.lowercased().prefix(searchTextChars))
+    }
+
     /// One feature offered in the list. `at` is a representative point, when the feature has a place.
     struct Candidate: Equatable {
         var id: String

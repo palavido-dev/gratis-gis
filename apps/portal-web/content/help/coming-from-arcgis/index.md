@@ -2,7 +2,7 @@
 id: coming-from-arcgis-overview
 title: Coming from ArcGIS Online
 seoTitle: "Moving from ArcGIS Online to an open source GIS portal"
-summary: Orientation for ArcGIS Online users. GratisGIS covers portal, sharing, field collection, and QGIS. It is not a full ArcGIS Online replacement.
+summary: Orientation for ArcGIS Online users. Forms, field collection and the portal are ready for real work. It is not a full ArcGIS Online replacement.
 category: getting-started/coming-from-arcgis
 order: 0
 complexity: basic
@@ -21,10 +21,12 @@ related:
 
 GratisGIS is a self-hosted portal, a field PWA, and a QGIS plugin
 for teams that want data custody and want out of ArcGIS Online seat
-licenses. What is credible today is the portal, sharing, field
-collection, and QGIS. It is not a full ArcGIS Online replacement,
-and it is not a drop-in for Experience Builder, Survey123, Field
-Maps, or enterprise identity depth.
+licenses. It is not a full ArcGIS Online replacement. Forms, field
+collection and the portal are ready for real work, with no seat
+fees. The app builder is smaller than Experience Builder, and
+nothing moves over as is: web maps, layers and Field Maps setups
+import, XLSForm surveys bring their questions but not their logic,
+and apps are rebuilt.
 
 If you are coming from ArcGIS Online, some of the daily work will
 feel familiar. You create items. Items have an owner and sharing

@@ -93,6 +93,7 @@ fun PickFeatureScreen(
                 Column(
                   Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .clickable {
+                      viewModel.rememberPick(itemId, r.layerKey, c.id, c.name)
                       viewModel.shapeDrawn(questionKey, PickAnswer.toAnswer(itemId, r.layerKey, c.id))
                       onDone()
                     }
