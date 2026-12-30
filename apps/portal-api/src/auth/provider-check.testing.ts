@@ -59,6 +59,9 @@ export class MemStore implements ProviderCheckStore {
       lastAnswer: ok ? null : answer !== undefined ? answer : t.lastAnswer ?? null,
     });
   }
+  async usersOfMethod(orgId: string, alias: string): Promise<Array<{ userId: string; keycloakId: string }>> {
+    return [...this.rows.values()].filter((v) => v.orgId === orgId && v.alias === alias).map((v) => ({ userId: v.userId, keycloakId: `kc-${v.userId}` }));
+  }
   async deleteTokens(orgId: string, alias: string): Promise<number> {
     let n = 0;
     for (const [k, v] of [...this.rows]) {

@@ -71,6 +71,8 @@ export interface ProviderCheckStore {
   lastProviderAlias(userId: string): Promise<string | null>;
   /** Delete every stored token of one method in an organization. */
   deleteTokens(orgId: string, alias: string): Promise<number>;
+  /** The people the portal has a sign-in record for on one method (their portal id and their Keycloak id), at most 5000. */
+  usersOfMethod(orgId: string, alias: string): Promise<Array<{ userId: string; keycloakId: string }>>;
   /** Start over for this person on a method: no token, no answers, the clock starting now. */
   resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Note that a try was made now (a capture that found nothing), so the next one waits. */
@@ -248,6 +250,25 @@ export class ProviderCheckService {
 
   markSessionsCut(userId: string, before: Date): Promise<void> {
     return this.store.markSessionsCut(userId, before);
+  }
+
+  /**
+   * Sign out everyone the portal has a sign-in record for on one method: their sessions in Keycloak end and any access
+   * token already issued is refused from now on. Goes on past a failure and counts it.
+   */
+  async endMethodSessions(orgId: string, alias: string): Promise<{ total: number; failed: number }> {
+    const people = await this.store.usersOfMethod(orgId, alias);
+    const now = this.now();
+    let failed = 0;
+    for (const p of people) {
+      try {
+        await this.store.markSessionsCut(p.userId, now);
+        await this.gateway.endSessions(p.keycloakId !== '' ? p.keycloakId : p.userId);
+      } catch {
+        failed += 1;
+      }
+    }
+    return { total: people.length, failed };
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -472,6 +493,12 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
       create: { userId, orgId, alias, lastState: 'none', ...(createdAt ? { createdAt } : {}) },
       update: {},
     });
+  }
+
+  async usersOfMethod(orgId: string, alias: string): Promise<Array<{ userId: string; keycloakId: string }>> {
+    if (orgId === '' || alias === '') return [];
+    const rows = await this.prisma.providerToken.findMany({ where: { orgId, alias }, select: { userId: true, user: { select: { subject: true } } }, take: 5000 });
+    return rows.map((r) => ({ userId: r.userId, keycloakId: r.user?.subject ?? '' }));
   }
 
   async deleteTokens(orgId: string, alias: string): Promise<number> {

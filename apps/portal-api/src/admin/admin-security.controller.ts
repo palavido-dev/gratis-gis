@@ -45,7 +45,7 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -61,6 +61,7 @@ import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
+import { ProviderCheckService } from '../auth/provider-check.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
@@ -102,8 +103,10 @@ class ReplaceSamlMetadataDto {
   @IsOptional() @IsString() @MaxLength(2048) metadataUrl?: string;
   /** The provider's new metadata file, as text. */
   @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
-  /** The new provider ID the admin was shown and accepted. Needed when it differs from the current one. */
-  @IsOptional() @IsString() @MaxLength(2048) acceptEntityId?: string;
+  /** The digest of the values the admin was shown (from the preview). Without it nothing is changed and the preview is returned. */
+  @IsOptional() @IsString() @MaxLength(128) acceptDigest?: string;
+  /** Also end the sessions of everyone who signed in through this method. */
+  @IsOptional() @IsBoolean() signOutEveryone?: boolean;
 }
 
 class PinSamlDto {
@@ -211,6 +214,7 @@ export class AdminSecurityController {
     @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
     @Optional() private readonly checks?: ProviderCheckSettingsService,
+    @Optional() private readonly providerCheck?: ProviderCheckService,
   ) {}
 
   /**
@@ -993,32 +997,63 @@ export class AdminSecurityController {
     const current = pin?.entityId ?? method.config.idpEntityId ?? '';
     const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
     const changed = found.entityId !== current;
-    const record = (outcome: 'succeeded' | 'failed', detail: Record<string, unknown>) =>
-      void this.audit?.record({
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    const required = policy !== null && policy.alias === target;
+    if (changed && required) {
+      // A new provider means new identities. While everyone must use this method, nobody could be linked again.
+      throw new ConflictException(
+        'Everyone is required to sign in through this method, so its provider ID is locked. ' +
+          'Turn the requirement off first, change the metadata, have people sign in once, then turn it back on.',
+      );
+    }
+    const before = samlFactsOf(method.config, current);
+    const digest = found.digest;
+    if (dto.acceptDigest === undefined || dto.acceptDigest === '') {
+      // Nothing is changed: the admin is shown the old and new values side by side and sends back what was shown.
+      return {
+        ok: false as const,
+        needsConfirm: true as const,
+        entityIdChanged: changed,
+        required,
+        digest,
+        current: before,
+        next: found.facts,
+        warnings: found.warnings,
+        certificates: found.certificates,
+      };
+    }
+    if (dto.acceptDigest !== digest) {
+      throw new ConflictException('The metadata changed since you checked it. Check the new values again before saving.');
+    }
+    const detail = {
+      op: 'replace-metadata',
+      source: dto.metadataUrl ? 'address' : 'file',
+      entityIdChanged: changed,
+      previousEntityId: before.entityId,
+      entityId: found.facts.entityId,
+      previousSignOnUrl: before.signOnUrl,
+      signOnUrl: found.facts.signOnUrl,
+      previousCertificates: before.certificates.map((c) => c.fingerprint),
+      certificates: found.facts.certificates.map((c) => c.fingerprint),
+      signOutEveryone: dto.signOutEveryone === true,
+    };
+    const record = (outcome: 'succeeded' | 'failed', extra: Record<string, unknown>) =>
+      this.audit?.record({
         orgId: user.orgId,
         actorUserId: user.id,
         action: 'admin.security',
         targetType: 'saml',
         targetId: target,
         outcome,
-        detail,
+        detail: { ...detail, ...extra },
       });
-    if (changed && dto.acceptEntityId !== found.entityId) {
-      // Nothing is changed: the admin is shown both IDs and must accept the new one.
-      return {
-        ok: false as const,
-        needsConfirm: true as const,
-        currentEntityId: current,
-        newEntityId: found.entityId,
-        warnings: found.warnings,
-        certificates: found.certificates,
-      };
-    }
+    // Written and waited for before the first change, so a crash after the change still leaves a trace.
+    await record('succeeded', { phase: 'started' });
     let replaced: { undo: () => Promise<boolean> };
     try {
       replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
     } catch (e) {
-      record('failed', { op: 'replace-metadata', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
+      void record('failed', { phase: 'finished', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
     }
     try {
@@ -1026,14 +1061,24 @@ export class AdminSecurityController {
     } catch (e) {
       // The portal could not keep the new ID, so the old settings go back and the pin and the provider agree.
       const back = await replaced.undo().catch(() => false);
-      record('failed', { op: 'replace-metadata', reason: back ? 'could not be recorded' : 'could not be recorded, and the old settings could not be put back' });
+      void record('failed', { phase: 'finished', reason: back ? 'could not be recorded' : 'could not be recorded, and the old settings could not be put back' });
       if (!back) {
         throw new BadGatewayException('The new metadata was saved but could not be recorded, and the old settings could not be put back. Check this method now.');
       }
       throw e;
     }
-    record('succeeded', { op: 'replace-metadata', entityIdChanged: changed, certificates: found.certificates.length });
-    return { ok: true as const, entityIdChanged: changed, warnings: found.warnings, certificates: found.certificates };
+    let signedOut: { total: number; failed: number } | null = null;
+    if (dto.signOutEveryone === true) {
+      signedOut = await this.providerCheck?.endMethodSessions(user.orgId, target).catch(() => ({ total: 0, failed: -1 })) ?? null;
+    }
+    void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
+    return {
+      ok: true as const,
+      entityIdChanged: changed,
+      warnings: found.warnings,
+      certificates: found.certificates,
+      ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
+    };
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */

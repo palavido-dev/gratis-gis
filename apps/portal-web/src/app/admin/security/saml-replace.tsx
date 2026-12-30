@@ -4,14 +4,16 @@
 import { useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY } from './sign-in-ui';
-import { samlReplaceOutcome, type SamlReplaceOutcome } from './saml-ui';
+import { samlCertDiff, samlReplaceOutcome, type SamlReplaceOutcome } from './saml-ui';
 
 const MAX_FILE = 1_000_000;
 
 /**
  * Replace a SAML method's provider metadata (a new certificate, or a provider that moved) without removing the
- * method, so nobody has to link their account again. When the provider's ID is different the admin is shown both
- * IDs and must accept the new one: whoever runs the provider with the new ID can sign in as the people already linked.
+ * method, so nobody has to link their account again. Every replace shows the old and new values side by side first
+ * (the provider ID, the sign-on address and the signing certificates) and only changes something when the admin
+ * sends back the digest of exactly what was shown. A different provider ID gets stronger wording: whoever runs the
+ * provider with the new ID can sign in as the people already linked.
  */
 export function SamlReplace({
   alias,
@@ -19,7 +21,7 @@ export function SamlReplace({
   onCancel,
 }: {
   alias: string;
-  onDone: (warnings: string[]) => void;
+  onDone: (warnings: string[], signedOut: { total: number; failed: number } | null) => void;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -31,6 +33,7 @@ export function SamlReplace({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Extract<SamlReplaceOutcome, { kind: 'confirm' }> | null>(null);
+  const [signOut, setSignOut] = useState(false);
   const ready = metaUrl.trim() !== '' || metaXml.trim() !== '';
 
   async function readFile(file: File | undefined) {
@@ -44,7 +47,7 @@ export function SamlReplace({
     setFileName(file.name);
   }
 
-  async function send(acceptEntityId?: string) {
+  async function send(acceptDigest?: string) {
     setError(null);
     setBusy(true);
     const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/metadata`, {
@@ -52,7 +55,7 @@ export function SamlReplace({
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         ...(metaUrl.trim() !== '' ? { metadataUrl: metaUrl.trim() } : { metadataXml: metaXml }),
-        ...(acceptEntityId !== undefined ? { acceptEntityId } : {}),
+        ...(acceptDigest !== undefined ? { acceptDigest, signOutEveryone: signOut } : {}),
       }),
     }).catch(() => null);
     setBusy(false);
@@ -63,7 +66,7 @@ export function SamlReplace({
       return;
     }
     if (out.kind === 'done') {
-      onDone(out.warnings);
+      onDone(out.warnings, out.signedOut);
       return;
     }
     setConfirm(null);
@@ -71,23 +74,67 @@ export function SamlReplace({
   }
 
   if (confirm) {
+    const certs = samlCertDiff(confirm.current.certificates, confirm.next.certificates);
+    const date = (iso: string) => iso.slice(0, 10);
     return (
-      <div className="mt-4 rounded-md border border-red-300 p-3">
-        <p className="text-sm font-semibold text-ink-0">{t('adminSignIn.samlReplaceIdTitle')}</p>
-        <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlReplaceIdBody')}</p>
-        <div className="mt-2 space-y-1">
-          <Row label={t('adminSignIn.samlReplaceIdOld')} value={confirm.currentEntityId} mono />
-          <Row label={t('adminSignIn.samlReplaceIdNew')} value={confirm.newEntityId} mono />
-        </div>
+      <div className={`mt-4 rounded-md border p-3 ${confirm.entityIdChanged ? 'border-red-300' : 'border-border'}`}>
+        <p className="text-sm font-semibold text-ink-0">{t('adminSignIn.samlReplaceCompareTitle')}</p>
+        <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlReplaceCompareIntro')}</p>
+        {confirm.entityIdChanged ? (
+          <div className="mt-2 rounded-md border border-red-300 p-2">
+            <p className="text-sm font-semibold text-ink-0">{t('adminSignIn.samlReplaceIdTitle')}</p>
+            <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlReplaceIdBody')}</p>
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatId')}</p>
+        <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.entityId} mono />
+        <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.entityId} mono />
+        <p className="mt-4 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatSignOn')}</p>
+        <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.signOnUrl} mono />
+        <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.signOnUrl} mono />
+        <p className="mt-4 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatCerts')}</p>
+        <ul className="mt-1 space-y-2">
+          {certs.next.map((c) => (
+            <li key={c.fingerprint} className="text-sm text-ink-0">
+              <span className={`mr-2 rounded px-1.5 py-0.5 text-xs ${c.isNew ? 'bg-amber-100 text-amber-900' : 'bg-surface-2 text-ink-1'}`}>
+                {c.isNew ? t('adminSignIn.samlReplaceCertNew') : t('adminSignIn.samlReplaceCertSame')}
+              </span>
+              <span className="break-all font-mono text-xs">{c.fingerprint}</span>
+              <span className="ml-2 text-xs text-ink-1">
+                {t('adminSignIn.samlReplaceCertEnds')} {date(c.notAfter)}
+              </span>
+            </li>
+          ))}
+          {certs.removed.map((c) => (
+            <li key={`gone-${c.fingerprint}`} className="text-sm text-ink-0">
+              <span className="mr-2 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-900">{t('adminSignIn.samlReplaceCertGone')}</span>
+              <span className="break-all font-mono text-xs">{c.fingerprint}</span>
+              <span className="ml-2 text-xs text-ink-1">
+                {t('adminSignIn.samlReplaceCertEnds')} {date(c.notAfter)}
+              </span>
+            </li>
+          ))}
+        </ul>
         {confirm.warnings.map((w) => (
           <Notice key={w} tone="warn">
             {w}
           </Notice>
         ))}
+        {confirm.required ? <Notice tone="warn">{t('adminSignIn.samlReplaceRequired')}</Notice> : null}
+        <label className="mt-3 flex items-start gap-2 text-sm text-ink-0">
+          <input type="checkbox" className="mt-1" checked={signOut} onChange={(e) => setSignOut(e.target.checked)} />
+          <span>
+            {t('adminSignIn.samlReplaceSignOut')}
+            <span className="block text-xs text-ink-1">{t('adminSignIn.samlReplaceSignOutHint')}</span>
+          </span>
+        </label>
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <div className="mt-3 flex gap-2">
-          <button type="button" className={PRIMARY} disabled={busy} onClick={() => void send(confirm.newEntityId)}>
-            {busy ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceIdAccept')}
+          <button type="button" className={PRIMARY} disabled={busy} onClick={() => void send(confirm.digest)}>
+            {busy ? t('adminSignIn.samlReplaceBusy') : confirm.entityIdChanged ? t('adminSignIn.samlReplaceIdAccept') : t('adminSignIn.samlReplaceConfirm')}
+          </button>
+          <button type="button" className={SECONDARY} disabled={busy} onClick={() => setConfirm(null)}>
+            {t('adminSignIn.samlReplaceBack')}
           </button>
           <button type="button" className={SECONDARY} disabled={busy} onClick={onCancel}>
             {t('adminSignIn.cancel')}
@@ -135,7 +182,7 @@ export function SamlReplace({
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <div className="mt-4 flex gap-2">
         <button type="button" className={PRIMARY} disabled={busy || !ready} onClick={() => void send()}>
-          {busy ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceApply')}
+          {busy ? t('adminSignIn.samlReplaceChecking') : t('adminSignIn.samlReplaceApply')}
         </button>
         <button type="button" className={SECONDARY} disabled={busy} onClick={onCancel}>
           {t('adminSignIn.cancel')}

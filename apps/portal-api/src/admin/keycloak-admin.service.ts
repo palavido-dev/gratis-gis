@@ -17,7 +17,10 @@ import {
   assertSafeMetadataText,
   checkImportedSaml,
   enforcedSamlSettings,
+  samlFactsDigest,
+  samlFactsOf,
   samlSafetyProblems,
+  type SamlFacts,
   type SamlPreset,
 } from './saml-metadata.js';
 import { envProviderAlias } from '../auth/provider-only.service.js';
@@ -127,19 +130,14 @@ export interface KeycloakUserUpdateInput {
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 
-/** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
-/** The settings a SAML provider's metadata decides, which are replaced as a set when its metadata is replaced. */
-const SAML_METADATA_KEYS = [
-  'singleSignOnServiceUrl',
-  'singleLogoutServiceUrl',
-  'signingCertificate',
-  'encryptionPublicKey',
-  'wantAuthnRequestsSigned',
-  'postBindingAuthnRequest',
-  'postBindingLogout',
-  'metadataDescriptorUrl',
-];
+/**
+ * The settings of a SAML method that stay when its metadata is replaced: what the portal and the admin set, not what
+ * the provider's metadata decides. Everything else comes from the new metadata, so no setting of the old provider
+ * (a logout address, an artifact address, a certificate) is left behind, whatever this Keycloak version imports.
+ */
+const SAML_KEPT_KEYS = ['syncMode', 'gratisDomain', 'entityId', 'guiOrder', 'hideOnLoginPage'];
 
+/** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
 function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
 }
@@ -1600,15 +1598,20 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     entityId: string;
     warnings: string[];
     certificates: Array<{ fingerprint: string; notAfter: string }>;
+    facts: SamlFacts;
+    digest: string;
   }> {
     assertSafeMetadataText(xml);
     const imported = await this.importSamlMetadata(xml);
     const checked = checkImportedSaml(imported);
+    const facts = samlFactsOf(imported);
     return {
       imported,
       entityId: imported.idpEntityId!,
       warnings: checked.warnings,
       certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+      facts,
+      digest: samlFactsDigest(facts),
     };
   }
 
@@ -1627,11 +1630,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
     if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
-    const config: Record<string, string> = { ...(before.config ?? {}) };
-    // The provider's own settings are replaced as a set, so nothing from the old metadata lingers.
-    for (const k of SAML_METADATA_KEYS) delete config[k];
+    // The provider's own settings are replaced as a set: only what the portal and the admin set is carried over.
+    const kept: Record<string, string> = {};
+    for (const k of SAML_KEPT_KEYS) if (before.config?.[k] !== undefined) kept[k] = before.config[k]!;
     const next: Record<string, string> = {
-      ...config,
+      ...kept,
       ...input.imported,
       ...enforcedSamlSettings(input.preset, input.imported.idpEntityId!),
       syncMode: before.config?.syncMode ?? 'IMPORT',

@@ -51,6 +51,9 @@ describe('KeycloakAdminService.replaceSamlMetadata', () => {
         gratisDomain: 'example.org',
         entityId: 'https://portal.example.org/realms/r',
         syncMode: 'IMPORT',
+        artifactResolutionServiceUrl: 'https://idp.example.org/artifact',
+        attributeConsumingServiceIndex: '1',
+        enabledFromMetadata: 'true',
         validateSignature: 'true',
         wantAssertionsSigned: 'false',
         useMetadataDescriptorUrl: 'false',
@@ -77,6 +80,10 @@ describe('KeycloakAdminService.replaceSamlMetadata', () => {
     expect(row.config.singleSignOnServiceUrl).toBe('https://idp2.example.org/sso');
     // The old metadata's logout address does not linger; the domain and the portal's own ID stay.
     expect(row.config.singleLogoutServiceUrl).toBeUndefined();
+    // Nor does any other setting the old metadata brought, whatever this Keycloak version imports.
+    expect(row.config.artifactResolutionServiceUrl).toBeUndefined();
+    expect(row.config.attributeConsumingServiceIndex).toBeUndefined();
+    expect(row.config.enabledFromMetadata).toBeUndefined();
     expect(row.config.gratisDomain).toBe('example.org');
     expect(row.config.entityId).toBe('https://portal.example.org/realms/r');
     expect(row.config.validateSignature).toBe('true');

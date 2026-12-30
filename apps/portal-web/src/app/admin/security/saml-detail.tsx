@@ -40,6 +40,7 @@ export function SamlDetail({
   const [removing, setRemoving] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
+  const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
   const [understood, setUnderstood] = useState(false);
@@ -157,6 +158,8 @@ export function SamlDetail({
       {replacedWarnings !== null ? (
         <Notice tone={replacedWarnings.length > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
+          {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
+          {signedOut && signedOut.failed > 0 ? <p className="mt-1">{t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}</p> : null}
           {replacedWarnings.map((w) => (
             <p key={w} className="mt-1">
               {w}
@@ -169,9 +172,10 @@ export function SamlDetail({
           <SamlReplace
             alias={alias}
             onCancel={() => setReplacing(false)}
-            onDone={(w) => {
+            onDone={(w, out) => {
               setReplacing(false);
               setReplacedWarnings(w);
+              setSignedOut(out);
               setCheck(undefined);
               void load();
             }}

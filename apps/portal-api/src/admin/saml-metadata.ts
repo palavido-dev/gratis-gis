@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { X509Certificate } from 'node:crypto';
+import { X509Certificate, createHash } from 'node:crypto';
 
 import { BadRequestException } from '@nestjs/common';
 
@@ -332,4 +332,37 @@ export function samlPinReport(
   const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset);
   if (problems.length === 0) return { state: 'ok', problems };
   return { state: method.config.idpEntityId !== pin.entityId ? 'changed' : 'unsafe', problems };
+}
+
+/** What a person decides on when metadata is replaced: who the provider is, where people are sent, and which keys it signs with. */
+export interface SamlFacts {
+  entityId: string;
+  signOnUrl: string;
+  wantAuthnRequestsSigned: string;
+  certificates: Array<{ fingerprint: string; notAfter: string }>;
+}
+
+/** The facts of a stored or imported SAML configuration. A certificate that cannot be read is left out. */
+export function samlFactsOf(config: Record<string, string>, entityId?: string): SamlFacts {
+  const certificates: SamlFacts['certificates'] = [];
+  for (const b64 of splitCertificates(config.signingCertificate)) {
+    const info = readCertificate(b64);
+    if (info !== null) certificates.push({ fingerprint: info.fingerprint, notAfter: info.notAfter.toISOString() });
+  }
+  return {
+    entityId: entityId ?? config.idpEntityId ?? '',
+    signOnUrl: config.singleSignOnServiceUrl ?? '',
+    wantAuthnRequestsSigned: String(config.wantAuthnRequestsSigned ?? '').toLowerCase() === 'true' ? 'true' : 'false',
+    certificates,
+  };
+}
+
+/**
+ * A digest of exactly what the admin is shown before metadata is replaced: the entity ID, the sign-on address, the
+ * signing certificate fingerprints (sorted) and whether requests are signed. The save sends it back, and the server
+ * recomputes it from the metadata it holds then, so metadata that changed in between is refused.
+ */
+export function samlFactsDigest(f: SamlFacts): string {
+  const fps = f.certificates.map((c) => c.fingerprint).sort();
+  return createHash('sha256').update(JSON.stringify([f.entityId, f.signOnUrl, fps, f.wantAuthnRequestsSigned])).digest('hex');
 }
