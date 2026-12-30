@@ -10,6 +10,10 @@
  * Shared example cases live in `fixtures/feature-panel/`.
  *
  * Rules the function holds to:
+ *   - Fields starting with an underscore (system columns such as _edited_by) are never shown, wherever the
+ *     owner named them: key facts, tabs, templates and source fields all skip them.
+ *   - When the layer's schema is given, properties the schema does not declare are never shown. Without a
+ *     schema (the tile-side hover preview) the properties themselves are used.
  *   - The date shown with a source is the date the owner typed (or a date
  *     field the owner named). A last-edit time is never shown as the source
  *     date; it comes back as its own `edited` value.
@@ -19,13 +23,22 @@
  *     null and the panel shows no source line.
  *   - Empty values are left out, and so is any tab left with nothing in it.
  *
+ * Everything locale-dependent that could differ between runtimes is either defined here or handed back
+ * structured for each app to format with its own locale:
+ *   - Dates come back as `{ precision, value }` ("day" 2026-10-12, "month" 2026-10, or free "text"), never as
+ *     finished English. A time of day with an offset becomes the calendar day in `timeZone` (UTC when unset); one
+ *     with no offset is read as UTC.
+ *   - Numbers round half away from zero (2.5 gives 3, -2.5 gives -3). "Short" numbers are defined below (K, M, B,
+ *     one decimal unless set, round half up, rescale at 999.95K), not left to each platform's compact format.
+ *     A number with no decimals set prints the shortest digits that read back the same (0.1+0.2 prints
+ *     0.30000000000000004). Separators come from the locale.
+ *   - Yes/No come back as a `bool` row for the app to translate; the first tab's name is a key, not English.
+ *
  * Related records and attachments are not here: they are loaded by each app
  * and drawn as extra tabs after the ones this returns.
  */
 import type { FeatureField } from './data-layer';
 import type { MapLayerPopup } from './map';
-import { formatFieldNumber, formatNumberValue } from './number-format';
-import type { NumberFormat } from './custom-app';
 
 /** The most key facts a panel shows. */
 export const PANEL_MAX_KEY_FACTS = 3;
@@ -42,6 +55,11 @@ export const PANEL_LONG_VALUE_CHARS = 90;
  * layers with no popup block keep today's "all fields" popup). This is the
  * one place to flip the default.
  */
+/** System columns (_created_by, _edited_at...) are never shown through the panel. */
+export function isSystemField(name: string): boolean {
+  return name.startsWith('_');
+}
+
 export const NEW_LAYERS_START_ON_PANEL = true;
 
 /** One key fact: a number or a short status, shown large. */
@@ -126,11 +144,11 @@ export function panelFieldRefs(popup: Pick<MapLayerPopup, 'titleTemplate' | 'pan
   const add = (s?: string): void => {
     if (s) out.add(s);
   };
-  for (const n of templateRefs(popup.titleTemplate)) out.add(n);
+  for (const n of templateRefs(popup.titleTemplate)) if (!isSystemField(n)) out.add(n);
   const p = popup.panel;
   if (!p) return [...out];
-  for (const n of templateRefs(p.subtitleTemplate)) out.add(n);
-  for (const f of p.keyFacts ?? []) add(f?.field);
+  for (const n of templateRefs(p.subtitleTemplate)) if (!isSystemField(n)) out.add(n);
+  for (const f of p.keyFacts ?? []) if (f?.field && !isSystemField(f.field)) add(f.field);
   return [...out];
 }
 
@@ -143,6 +161,12 @@ function templateRefs(t: string | undefined): string[] {
 
 /* ---------- what the function returns ---------- */
 
+/** A date handed to the app to format: a day (2026-10-12), a month (2026-10) or free text as typed. */
+export interface PanelDate {
+  precision: 'day' | 'month' | 'text';
+  value: string;
+}
+
 export interface PanelKeyFactModel {
   label: string;
   /** What shows in the tile. */
@@ -154,6 +178,12 @@ export interface PanelKeyFactModel {
 export interface PanelRow {
   key: string;
   label: string;
+  /**
+   * `text` and `number`: show `value` as it is (numbers are already formatted). `date`: `value` is a day
+   * (YYYY-MM-DD) or month (YYYY-MM) for the app to format. `bool`: `value` is "true" or "false", for the app
+   * to translate as Yes / No.
+   */
+  kind: 'text' | 'number' | 'date' | 'bool';
   value: string;
   /** Longer than PANEL_LONG_VALUE_CHARS: clamp to two lines with "More". */
   long: boolean;
@@ -161,7 +191,9 @@ export interface PanelRow {
 
 export interface PanelTabModel {
   id: string;
+  /** For an owner's tab, its name. For the automatic one, `overview`: the app translates it. */
   label: string;
+  labelIsKey: boolean;
   rows: PanelRow[];
   /** The Overview of an unconfigured panel: show the first `previewCount`, then "Show all N fields". */
   previewCount: number | null;
@@ -172,8 +204,7 @@ export interface PanelSourceModel {
   kind: 'source' | 'imported';
   /** Source name, or the import file name. May be empty when only a date is known (kind `source`). */
   text: string;
-  /** The date, formatted. Null when none is known. */
-  date: string | null;
+  date: PanelDate | null;
 }
 
 export interface PanelModel {
@@ -190,19 +221,20 @@ export interface PanelModel {
    * The last edit, kept apart from the source. `created` when the record has only ever been created (no later
    * edit), so an app never calls a creation time "last edited".
    */
-  edited: { kind: 'edited' | 'created'; at: string; by: string | null } | null;
+  edited: { kind: 'edited' | 'created'; at: PanelDate; by: string | null } | null;
 }
 
 export interface BuildPanelInput {
   popup: Pick<MapLayerPopup, 'titleTemplate' | 'panel'>;
-  /** The layer's field schema. May be empty; fields are then read off the properties. */
+  /** The layer's field schema. Empty means "no schema known": the properties themselves are used. */
   fields: FeatureField[];
   props: Record<string, unknown>;
   layerTitle: string;
   /** Where the layer was loaded from, when it was (`DataLayerSource`). */
   imported?: { fileName?: string; importedAt?: string } | null;
+  /** Number separators. */
   locale?: string;
-  /** IANA zone for times of day; unset uses the viewer's own. */
+  /** IANA zone used to turn a moment into a calendar day. Unset means UTC, on every platform. */
   timeZone?: string;
   /** Turns a user id into a name. Without it, who edited is left out rather than shown as an id. */
   userName?: (id: string) => string | undefined;
@@ -212,52 +244,56 @@ export interface BuildPanelInput {
 
 export function buildPanelModel(input: BuildPanelInput): PanelModel {
   const locale = input.locale ?? 'en';
+  const tz = input.timeZone ?? 'UTC';
   const props = input.props ?? {};
   const byName = new Map(input.fields.map((f) => [f.name, f] as const));
+  const hasSchema = input.fields.length > 0;
   const panel: PopupPanelConfig = input.popup.panel ?? { keyFacts: [], tabs: [] };
-  const fmt = (key: string, v: unknown): string => formatValue(byName.get(key), v, locale, input.timeZone);
+  // A field the panel may show: not a system column, and declared when there is a schema.
+  const usable = (key: string): boolean => !isSystemField(key) && (!hasSchema || byName.has(key));
   const labelOf = (key: string): string => byName.get(key)?.label?.trim() || key;
+  const valueOf = (key: string): Cell | null => {
+    if (!usable(key)) return null;
+    const raw = props[key];
+    return isEmpty(raw) ? null : cell(byName.get(key), raw, locale, tz);
+  };
+  /** Text for a template: dates as ISO days and booleans as true / false, which need no translation. */
+  const textOf = (key: string): string => valueOf(key)?.value ?? '';
 
   const title =
-    interpolate(input.popup.titleTemplate, props, fmt).trim() ||
-    firstText(input.fields, props, fmt) ||
+    interpolate(input.popup.titleTemplate, textOf).trim() ||
+    firstText(input.fields, valueOf) ||
     input.layerTitle;
-  const subtitle = interpolate(panel.subtitleTemplate, props, fmt).trim() || null;
+  const subtitle = interpolate(panel.subtitleTemplate, textOf).trim() || null;
 
   const keyFacts: PanelKeyFactModel[] = [];
   for (const k of panel.keyFacts ?? []) {
     if (keyFacts.length >= PANEL_MAX_KEY_FACTS) break;
-    if (!k || typeof k.field !== 'string') continue;
+    if (!k || typeof k.field !== 'string' || !usable(k.field)) continue;
     const raw = props[k.field];
     if (isEmpty(raw)) continue;
     const f = byName.get(k.field);
     const label = k.label?.trim() || labelOf(k.field);
     const n = asNumber(raw);
     if (n !== null && (f?.type === 'number' || f === undefined)) {
-      const nf = (compact: boolean): NumberFormat => {
-        const o: NumberFormat = { grouping: k.grouping ?? f?.display?.grouping ?? false, compact };
-        const d = k.decimals ?? f?.display?.decimals;
-        if (d !== undefined) o.decimals = d;
-        if (k.prefix) o.prefix = k.prefix;
-        if (k.suffix) o.suffix = k.suffix;
-        return o;
-      };
-      const full = formatNumberValue(n, nf(false), locale);
-      keyFacts.push({ label, value: k.compact ? formatNumberValue(n, nf(true), locale) : full, full });
+      const decimals = k.decimals ?? f?.display?.decimals;
+      const grouping = k.grouping ?? f?.display?.grouping ?? false;
+      const fmtOne = (compact: boolean): string =>
+        `${k.prefix ?? ''}${compact ? formatCompact(n, decimals, grouping, locale) : formatPlain(n, decimals, grouping, locale)}${k.suffix ?? ''}`;
+      const full = fmtOne(false);
+      keyFacts.push({ label, value: k.compact ? fmtOne(true) : full, full });
     } else {
-      const v = fmt(k.field, raw);
-      if (v) keyFacts.push({ label, value: v, full: v });
+      const v = valueOf(k.field);
+      if (v) keyFacts.push({ label, value: v.value, full: v.value });
     }
   }
 
   const rowsFor = (keys: string[]): PanelRow[] => {
     const rows: PanelRow[] = [];
     for (const key of keys) {
-      const raw = props[key];
-      if (isEmpty(raw)) continue;
-      const value = fmt(key, raw);
-      if (!value) continue;
-      rows.push({ key, label: labelOf(key), value, long: value.length > PANEL_LONG_VALUE_CHARS });
+      const v = valueOf(key);
+      if (!v || !v.value) continue;
+      rows.push({ key, label: labelOf(key), kind: v.kind, value: v.value, long: v.value.length > PANEL_LONG_VALUE_CHARS });
     }
     return rows;
   };
@@ -265,19 +301,22 @@ export function buildPanelModel(input: BuildPanelInput): PanelModel {
   let tabs: PanelTabModel[];
   const owned = (panel.tabs ?? []).slice(0, PANEL_MAX_TABS);
   if (owned.length === 0) {
-    const keys = input.fields.length
-      ? input.fields.map((f) => f.name)
-      : Object.keys(props).sort();
-    // Fields the schema lacks (a property the tile carries) follow the declared ones.
-    const extra = Object.keys(props).filter((k) => !byName.has(k)).sort();
-    const all = [...keys, ...(input.fields.length ? extra : [])].filter((k) => !k.startsWith('_'));
-    const rows = rowsFor(all);
+    const keys = hasSchema ? input.fields.map((f) => f.name) : Object.keys(props).sort();
+    const rows = rowsFor(keys);
     tabs = rows.length
-      ? [{ id: 'overview', label: 'Overview', rows, previewCount: rows.length > PANEL_OVERVIEW_PREVIEW ? PANEL_OVERVIEW_PREVIEW : null }]
+      ? [
+          {
+            id: 'overview',
+            label: 'overview',
+            labelIsKey: true,
+            rows,
+            previewCount: rows.length > PANEL_OVERVIEW_PREVIEW ? PANEL_OVERVIEW_PREVIEW : null,
+          },
+        ]
       : [];
   } else {
     tabs = owned
-      .map((t) => ({ id: t.id, label: t.label, rows: rowsFor(t.fields ?? []), previewCount: null }))
+      .map((t) => ({ id: t.id, label: t.label, labelIsKey: false, rows: rowsFor(t.fields ?? []), previewCount: null }))
       .filter((t) => t.rows.length > 0);
   }
 
@@ -286,10 +325,13 @@ export function buildPanelModel(input: BuildPanelInput): PanelModel {
     subtitle,
     keyFacts,
     tabs,
-    headerPhoto: panel.headerPhoto && ['first', 'newest', 'none'].includes(panel.headerPhoto) ? panel.headerPhoto : DEFAULT_PANEL_HEADER_PHOTO,
+    headerPhoto:
+      panel.headerPhoto && ['first', 'newest', 'none'].includes(panel.headerPhoto)
+        ? panel.headerPhoto
+        : DEFAULT_PANEL_HEADER_PHOTO,
     showTabBar: tabs.length > 1,
-    source: sourceModel(panel.source, props, input.imported, locale, fmt),
-    edited: editedModel(props, locale, input.timeZone, input.userName),
+    source: sourceModel(panel.source, usable, valueOf, input.imported, tz),
+    edited: editedModel(props, tz, input.userName),
   };
 }
 
@@ -297,36 +339,37 @@ export function buildPanelModel(input: BuildPanelInput): PanelModel {
 
 function sourceModel(
   cfg: PopupPanelConfig['source'],
-  props: Record<string, unknown>,
+  usable: (k: string) => boolean,
+  valueOf: (k: string) => Cell | null,
   imported: BuildPanelInput['imported'],
-  locale: string,
-  fmt: (k: string, v: unknown) => string,
+  tz: string,
 ): PanelSourceModel | null {
   if (cfg?.mode === 'none') return null;
   if (cfg?.mode === 'typed') {
     const text = (cfg.text ?? '').trim();
-    const date = formatLooseDate(cfg.asOf, locale);
+    const date = parseLooseDate(cfg.asOf, tz);
     return text || date ? { kind: 'source', text, date } : null;
   }
   if (cfg?.mode === 'fields') {
-    const rawText = cfg.textField ? props[cfg.textField] : undefined;
-    const text = isEmpty(rawText) ? '' : fmt(cfg.textField!, rawText).trim();
-    const rawDate = cfg.dateField ? props[cfg.dateField] : undefined;
-    const date = isEmpty(rawDate) ? null : formatLooseDate(String(rawDate), locale);
+    const text = cfg.textField && usable(cfg.textField) ? (valueOf(cfg.textField)?.value ?? '').trim() : '';
+    const d = cfg.dateField && usable(cfg.dateField) ? valueOf(cfg.dateField) : null;
+    const date = d ? (d.kind === 'date' ? { precision: dayOrMonth(d.value), value: d.value } : parseLooseDate(d.value, tz)) : null;
     return text || date ? { kind: 'source', text, date } : null;
   }
   // Nothing set: say where an imported layer came from, as an import.
   if (imported && (imported.fileName || imported.importedAt)) {
-    const date = formatLooseDate(imported.importedAt, locale);
-    return { kind: 'imported', text: imported.fileName?.trim() || '', date };
+    return { kind: 'imported', text: imported.fileName?.trim() || '', date: parseLooseDate(imported.importedAt, tz) };
   }
   return null;
 }
 
+function dayOrMonth(v: string): 'day' | 'month' {
+  return /^\d{4}-\d{2}$/.test(v) ? 'month' : 'day';
+}
+
 function editedModel(
   props: Record<string, unknown>,
-  locale: string,
-  timeZone: string | undefined,
+  tz: string,
   userName: BuildPanelInput['userName'],
 ): PanelModel['edited'] {
   const editedAt = props['_edited_at'];
@@ -335,14 +378,19 @@ function editedModel(
   const edited = !isEmpty(editedAt) && !(editedAt === createdAt && props['_edited_by'] === props['_created_by']);
   const at = edited ? editedAt : !isEmpty(createdAt) ? createdAt : isEmpty(editedAt) ? null : editedAt;
   if (at === null) return null;
-  const text = formatLooseDate(String(at), locale, timeZone);
-  if (!text) return null;
+  const date = parseLooseDate(String(at), tz);
+  if (!date) return null;
   const id = edited ? props['_edited_by'] : props['_created_by'];
   const by = typeof id === 'string' && id && userName ? (userName(id) ?? null) : null;
-  return { kind: edited ? 'edited' : 'created', at: text, by };
+  return { kind: edited ? 'edited' : 'created', at: date, by };
 }
 
-/* ---------- formatting helpers ---------- */
+/* ---------- values ---------- */
+
+interface Cell {
+  kind: PanelRow['kind'];
+  value: string;
+}
 
 function isEmpty(v: unknown): boolean {
   return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
@@ -357,79 +405,144 @@ function asNumber(v: unknown): number | null {
   return null;
 }
 
-/** A value as the person reads it: pick-list label, formatted number or date, yes/no, else text. */
-function formatValue(f: FeatureField | undefined, v: unknown, locale: string, timeZone?: string): string {
-  if (isEmpty(v)) return '';
+/** One value as a cell: pick-list label, formatted number, date or bool kind, else text. */
+function cell(f: FeatureField | undefined, v: unknown, locale: string, tz: string): Cell {
   if (f?.domain?.type === 'coded-value') {
     const hit = f.domain.values.find((c) => String(c.code) === String(v));
-    if (hit) return hit.label;
+    if (hit) return { kind: 'text', value: hit.label };
   }
-  if (Array.isArray(v)) return v.map((x) => String(x)).join(', ');
-  const num = formatFieldNumber(v, f, locale);
-  if (num !== null) return num;
+  if (Array.isArray(v)) return { kind: 'text', value: v.map((x) => String(x)).join(', ') };
+  if (f?.type === 'number') {
+    const n = asNumber(v);
+    if (n !== null) {
+      const d = f.display;
+      return { kind: 'number', value: formatPlain(n, d?.decimals, d?.grouping === true, locale) };
+    }
+  }
   if (f?.type === 'boolean' || typeof v === 'boolean') {
-    return v === true || v === 'true' ? 'Yes' : v === false || v === 'false' ? 'No' : String(v);
+    if (v === true || v === 'true') return { kind: 'bool', value: 'true' };
+    if (v === false || v === 'false') return { kind: 'bool', value: 'false' };
   }
-  if (f?.type === 'date' && typeof v === 'string') return formatLooseDate(v, locale, timeZone) ?? v;
-  return String(v);
+  if (f?.type === 'date' && typeof v === 'string') {
+    const d = parseLooseDate(v, tz);
+    if (d && d.precision !== 'text') return { kind: 'date', value: d.value };
+  }
+  return { kind: 'text', value: String(v) };
 }
 
-function firstText(
-  fields: FeatureField[],
-  props: Record<string, unknown>,
-  fmt: (k: string, v: unknown) => string,
-): string {
+function firstText(fields: FeatureField[], valueOf: (k: string) => Cell | null): string {
   for (const f of fields) {
-    if (f.type !== 'string' || f.name.startsWith('_')) continue;
-    const v = props[f.name];
-    if (!isEmpty(v)) return fmt(f.name, v).trim();
+    if (f.type !== 'string' || isSystemField(f.name)) continue;
+    const v = valueOf(f.name);
+    if (v) return v.value.trim();
   }
   return '';
 }
 
 /** `{{field}}` placeholders, plain text out. A `| formatter` part is ignored; the apps escape the text themselves. */
-function interpolate(
-  template: string | undefined,
-  props: Record<string, unknown>,
-  fmt: (k: string, v: unknown) => string,
-): string {
+function interpolate(template: string | undefined, textOf: (k: string) => string): string {
   if (!template) return '';
-  return template.replace(/\{\{\s*([^}|\s]+)\s*(?:\|[^}]*)?\}\}/g, (_m, name: string) =>
-    isEmpty(props[name]) ? '' : fmt(name, props[name]),
-  );
+  return template.replace(/\{\{\s*([^}|\s]+)\s*(?:\|[^}]*)?\}\}/g, (_m, name: string) => textOf(name));
+}
+
+/* ---------- numbers ---------- */
+
+type NumOpts = Intl.NumberFormatOptions & { roundingMode?: string };
+
+function nf(locale: string, o: NumOpts): Intl.NumberFormat {
+  try {
+    return new Intl.NumberFormat(locale, o);
+  } catch {
+    return new Intl.NumberFormat('en', o);
+  }
+}
+
+function clampD(d: number): number {
+  return Math.min(20, Math.max(0, Math.floor(d)));
+}
+
+/** Round half away from zero to `d` places, on the decimal text so 1.005 and 0.125 behave. */
+export function roundHalfAway(n: number, d: number): number {
+  const sign = n < 0 ? -1 : 1;
+  const a = Math.abs(n);
+  const r = Number(`${Math.round(Number(`${a}e${d}`))}e-${d}`);
+  return Number.isFinite(r) ? sign * r : n;
 }
 
 /**
- * "2026-10" -> "Oct 2026"; "2026-10-12" -> "Oct 12, 2026"; a full time with an offset ->
- * the day in `timeZone` (or the viewer's own). Anything it cannot read is returned as typed,
- * so a free-form date the owner wrote is never lost. Null when empty.
+ * A number with the owner's decimals (or the shortest digits that read back the same), grouping on or off, and
+ * the locale's separators. Rounds half away from zero.
  */
-export function formatLooseDate(v: string | undefined, locale = 'en', timeZone?: string): string | null {
+function formatPlain(n: number, decimals: number | undefined, grouping: boolean, locale: string): string {
+  const o: NumOpts = { useGrouping: grouping, roundingMode: 'halfExpand' };
+  if (decimals !== undefined && Number.isFinite(decimals)) {
+    const d = clampD(decimals);
+    o.minimumFractionDigits = d;
+    o.maximumFractionDigits = d;
+    return nf(locale, o).format(roundHalfAway(n, d) + 0);
+  }
+  o.maximumFractionDigits = 20;
+  return nf(locale, o).format(n);
+}
+
+/**
+ * The short form: K (thousands), M, B, then the number divided down and rounded half up to `decimals` places
+ * (one when unset, trailing zeros dropped). 999,950 reads 1M, not 1,000K. Under 1,000 it is the plain number.
+ * The letters are not translated.
+ */
+function formatCompact(n: number, decimals: number | undefined, grouping: boolean, locale: string): string {
+  const d = decimals !== undefined && Number.isFinite(decimals) ? clampD(decimals) : 1;
+  const units: Array<[number, string]> = [
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'K'],
+  ];
+  const a = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  let idx = units.findIndex(([u]) => a >= u);
+  if (idx < 0) return formatPlain(n, decimals === undefined ? undefined : d, grouping, locale);
+  let scaled = roundHalfAway(a / units[idx]![0], d);
+  if (scaled >= 1000 && idx > 0) {
+    idx -= 1;
+    scaled = roundHalfAway(a / units[idx]![0], d);
+  }
+  const body = nf(locale, { useGrouping: grouping, minimumFractionDigits: 0, maximumFractionDigits: d }).format(scaled);
+  return `${sign}${body}${units[idx]![1]}`;
+}
+
+/* ---------- dates ---------- */
+
+/**
+ * "2026-10" is a month; "2026-10-12" a day; a time of day with an offset becomes the calendar day in `tz`; a time
+ * of day with no offset is read as UTC (its date part). Anything else comes back as the text as typed. Null when empty.
+ */
+export function parseLooseDate(v: string | undefined, tz = 'UTC'): PanelDate | null {
   const s = (v ?? '').trim();
   if (!s) return null;
-  try {
-    let m = /^(\d{4})-(\d{2})$/.exec(s);
-    if (m) {
-      return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-        new Date(Date.UTC(+m[1]!, +m[2]! - 1, 1)),
-      );
-    }
-    m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (m) {
-      return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-        new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)),
-      );
-    }
-    // Midnight UTC is how a plain date is stored on some layers: show it as that day.
-    if (/^\d{4}-\d{2}-\d{2}T00:00(:00(\.0+)?)?(Z|\+00:00)$/.test(s)) return formatLooseDate(s.slice(0, 10), locale);
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
-      const d = new Date(s);
-      if (!Number.isNaN(d.getTime())) {
-        return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(d);
+  const ymd = (y: string, m: string, d: string): boolean => {
+    const dt = new Date(Date.UTC(+y, +m - 1, +d));
+    return dt.getUTCFullYear() === +y && dt.getUTCMonth() === +m - 1 && dt.getUTCDate() === +d;
+  };
+  let m = /^(\d{4})-(\d{2})$/.exec(s);
+  if (m && +m[2]! >= 1 && +m[2]! <= 12) return { precision: 'month', value: s };
+  m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m && ymd(m[1]!, m[2]!, m[3]!)) return { precision: 'day', value: s };
+  m = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+  if (m && ymd(m[1]!, m[2]!, m[3]!)) {
+    const off = m[4];
+    if (!off) return { precision: 'day', value: `${m[1]}-${m[2]}-${m[3]}` };
+    // Midnight UTC is how a plain date is stored on some layers: it is that day in any zone.
+    if (/T00:00(:00(\.0+)?)?(Z|[+-]00:?00)$/.test(s)) return { precision: 'day', value: `${m[1]}-${m[2]}-${m[3]}` };
+    const t = new Date(s);
+    if (!Number.isNaN(t.getTime())) {
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(t);
+        const g = (k: string): string => parts.find((p) => p.type === k)?.value ?? '';
+        return { precision: 'day', value: `${g('year')}-${g('month')}-${g('day')}` };
+      } catch {
+        return { precision: 'day', value: t.toISOString().slice(0, 10) };
       }
     }
-  } catch {
-    /* fall through to the text as typed */
   }
-  return s;
+  return { precision: 'text', value: s };
 }

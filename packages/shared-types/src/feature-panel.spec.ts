@@ -5,7 +5,8 @@ import {
   NEW_LAYERS_START_ON_PANEL,
   buildPanelModel,
   defaultPopupForNewLayer,
-  formatLooseDate,
+  parseLooseDate,
+  roundHalfAway,
   panelFieldRefs,
   type BuildPanelInput,
 } from './feature-panel';
@@ -39,7 +40,7 @@ describe('source and date rules', () => {
   it('never shows the edit time as the source date', () => {
     const m = buildPanelModel(base);
     expect(m.source).toBeNull();
-    expect(m.edited?.at).toBe('Dec 12, 2026');
+    expect(m.edited?.at).toEqual({ precision: 'day', value: '2026-12-12' });
     expect(m.edited?.kind).toBe('edited');
   });
   it('leaves out who edited when no name is known, rather than an id', () => {
@@ -58,22 +59,40 @@ describe('created versus edited', () => {
   };
   it('calls a record that was only created "created", not "edited"', () => {
     const same = { _created_at: '2026-05-01T10:00:00Z', _edited_at: '2026-05-01T10:00:00Z', _created_by: 'u', _edited_by: 'u' };
-    expect(buildPanelModel({ ...base, props: same }).edited).toEqual({ kind: 'created', at: 'May 1, 2026', by: null });
+    expect(buildPanelModel({ ...base, props: same }).edited).toEqual({ kind: 'created', at: { precision: 'day', value: '2026-05-01' }, by: null });
     expect(buildPanelModel({ ...base, props: { _created_at: '2026-05-01T10:00:00Z' } }).edited?.kind).toBe('created');
   });
 });
 
-describe('formatLooseDate', () => {
+describe('parseLooseDate', () => {
   it('reads month and day precision', () => {
-    expect(formatLooseDate('2026-10')).toBe('Oct 2026');
-    expect(formatLooseDate('2026-10-12')).toBe('Oct 12, 2026');
+    expect(parseLooseDate('2026-10')).toEqual({ precision: 'month', value: '2026-10' });
+    expect(parseLooseDate('2026-10-12')).toEqual({ precision: 'day', value: '2026-10-12' });
   });
   it('shows a midnight-UTC stored date as that day in any zone', () => {
-    expect(formatLooseDate('2026-10-12T00:00:00Z', 'en', 'America/Los_Angeles')).toBe('Oct 12, 2026');
+    expect(parseLooseDate('2026-10-12T00:00:00Z', 'America/Los_Angeles')).toEqual({ precision: 'day', value: '2026-10-12' });
   });
-  it('returns free text as typed and null for empty', () => {
-    expect(formatLooseDate('Fall 2026')).toBe('Fall 2026');
-    expect(formatLooseDate('  ')).toBeNull();
+  it('turns a moment into the day in the given zone', () => {
+    expect(parseLooseDate('2026-10-13T03:30:00Z', 'America/Los_Angeles')?.value).toBe('2026-10-12');
+    expect(parseLooseDate('2026-10-13T03:30:00Z', 'UTC')?.value).toBe('2026-10-13');
+    expect(parseLooseDate('2026-10-13T03:30:00Z')?.value).toBe('2026-10-13');
+  });
+  it('reads a time with no offset as UTC', () => {
+    expect(parseLooseDate('2026-10-12T23:30', 'Pacific/Auckland')?.value).toBe('2026-10-12');
+  });
+  it('returns free text as typed, and null for empty', () => {
+    expect(parseLooseDate('Fall 2026')).toEqual({ precision: 'text', value: 'Fall 2026' });
+    expect(parseLooseDate('2026-13-45')).toEqual({ precision: 'text', value: '2026-13-45' });
+    expect(parseLooseDate('  ')).toBeNull();
+  });
+});
+
+describe('rounding', () => {
+  it('rounds half away from zero', () => {
+    expect(roundHalfAway(2.5, 0)).toBe(3);
+    expect(roundHalfAway(-2.5, 0)).toBe(-3);
+    expect(roundHalfAway(0.125, 2)).toBe(0.13);
+    expect(roundHalfAway(1.005, 2)).toBe(1.01);
   });
 });
 
@@ -93,6 +112,7 @@ describe('defaults', () => {
       panel: { subtitleTemplate: '{{owner | upper}}', keyFacts: [{ field: 'acres' }], tabs: [] },
     };
     expect(panelFieldRefs(popup).sort()).toEqual(['acres', 'owner', 'situs']);
+    expect(panelFieldRefs({ titleTemplate: '{{_edited_by}}', panel: { keyFacts: [{ field: '_created_by' }], tabs: [] } })).toEqual([]);
     const layer: any = {
       popup: { enabled: true, showOnHover: true, mode: 'panel', fields: [], bodyTemplate: '', ...popup },
     };
