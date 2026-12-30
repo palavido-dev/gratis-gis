@@ -448,7 +448,8 @@ export class ArchiveImportService {
       targetOrgId,
       async () =>
         await this.prisma.user.findMany({
-          where: { orgId: targetOrgId, deletedAt: null },
+          // People only: a service account has a generated address and must never be matched to someone in an archive.
+          where: { orgId: targetOrgId, deletedAt: null, kind: 'person' },
           select: { id: true, email: true },
           orderBy: { createdAt: 'asc' },
         }),
@@ -1049,7 +1050,7 @@ export class ArchiveImportService {
     let fallbackOwner = adminUser ? maps.userTarget.get(adminUser.id)! : null;
     if (!fallbackOwner) {
       const any = await this.prisma.user.findFirst({
-        where: { orgId, deletedAt: null },
+        where: { orgId, deletedAt: null, disabledAt: null, kind: 'person' },
         orderBy: { createdAt: 'asc' },
       });
       fallbackOwner = any?.id ?? null;
@@ -1184,7 +1185,9 @@ export class ArchiveImportService {
           }
           // A service account keeps its contact when that person came in too (set after all rows exist).
           for (const { user: u, id } of maps.newUsers) {
-            const contact = u.kind === 'service' && u.serviceContactId !== null ? maps.userTarget.get(u.serviceContactId) : undefined;
+            // The contact must be a live person in the archive; otherwise leave it empty so the list shows no contact.
+            const named = u.kind === 'service' && u.serviceContactId !== null ? l.users.find((x) => x.id === u.serviceContactId) : undefined;
+            const contact = named && named.kind === 'person' && !named.deletedAt ? maps.userTarget.get(named.id) : undefined;
             if (contact !== undefined && contact !== id) await tx.user.update({ where: { id }, data: { serviceContactId: contact } });
           }
           counts.users = maps.newUsers.length;

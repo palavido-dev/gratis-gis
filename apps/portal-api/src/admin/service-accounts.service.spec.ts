@@ -20,6 +20,7 @@ function build(init: { users?: Row[]; keys?: Row[]; items?: Row[]; groups?: Row[
       if (v !== null && typeof v === 'object' && !(v instanceof Date)) {
         if ('in' in v) return (v.in as unknown[]).includes(r[k]);
         if ('not' in v) return r[k] !== v.not;
+        if ('notIn' in v) return !(v.notIn as unknown[]).includes(r[k]);
         return true;
       }
       return r[k] === v;

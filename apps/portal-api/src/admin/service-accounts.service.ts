@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import type { ItemType, Prisma } from '@prisma/client';
 
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -211,8 +211,9 @@ export class ServiceAccountsService {
     // The check and the new key are one step, so a switch-off in between cannot leave a live key on a switched-off
     // account, and the maker is written with the key.
     return this.prisma.$transaction(async (tx) => {
-      const live = await tx.user.findFirst({ where: { id, orgId, kind: 'service', deletedAt: null, disabledAt: null }, select: { id: true } });
-      if (!live) throw new ConflictException('This account is switched off. Switch it on to make a key.');
+      // A no-op update takes the row lock a switch-off also takes, and checks the conditions again after waiting for it.
+      const live = await tx.user.updateMany({ where: { id, orgId, kind: 'service', deletedAt: null, disabledAt: null }, data: { disabledAt: null } });
+      if (live.count === 0) throw new ConflictException('This account is switched off. Switch it on to make a key.');
       return this.apiKeys.create({ ...admin, id } as AuthUser, { ...input, createdById: admin.id }, tx);
     });
   }
@@ -246,26 +247,28 @@ export class ServiceAccountsService {
     await this.prisma.$transaction(async (tx: Tx) => {
       if (newOwnerId !== undefined) {
         // The same stamps a normal owner change writes: code, collector settings and layer rules keep naming whoever set them, and a scheduled script stays paused until the new owner saves it.
-        const owned = await tx.item.findMany({ where: { ownerId: id }, select: { id: true, type: true, data: true } });
-        const plain: string[] = [];
-        for (const it of owned) {
+        const STAMPED: ItemType[] = ['data_collection', 'data_layer', 'script'];
+        const owned = await tx.item.findMany({ where: { ownerId: id, type: { notIn: STAMPED } }, select: { id: true } });
+        const stamped = await tx.item.findMany({ where: { ownerId: id, type: { in: STAMPED } }, select: { id: true, type: true, data: true } });
+        const plain: string[] = owned.map((o: { id: string }) => o.id);
+        movedItemIds.push(...plain);
+        for (const it of stamped) {
           movedItemIds.push(it.id);
           const data =
             it.type === 'data_collection' ? collectorAccessOnReassign(it.data, id)
             : it.type === 'data_layer' ? rulesSetByOnReassign(it.data, id)
             : it.type === 'script' ? provenanceOnReassign(it.data, id)
             : undefined;
-          if (data === undefined) plain.push(it.id);
-          else await tx.item.update({ where: { id: it.id }, data: { ownerId: newOwnerId, data: data as Prisma.InputJsonValue } });
+          await tx.item.update({ where: { id: it.id }, data: { ownerId: newOwnerId, data: data as Prisma.InputJsonValue } });
         }
         if (plain.length > 0) await tx.item.updateMany({ where: { id: { in: plain } }, data: { ownerId: newOwnerId } });
-        movedItems = owned.length;
+        movedItems = movedItemIds.length;
         movedGroups = (await tx.group.updateMany({ where: { ownerId: id }, data: { ownerId: newOwnerId } })).count;
       }
       // disabledAt and deletedAt carry the same moment: that is how a delete made here is told from a removal made by an older version.
       await tx.user.update({ where: { id }, data: { disabledAt: at, deletedAt: at } });
       await tx.apiKey.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: at } });
-    });
+    }, { maxWait: 10_000, timeout: 120_000 });
     this.authSync?.invalidate(id);
     return { movedItems, movedGroups, movedItemIds };
   }
