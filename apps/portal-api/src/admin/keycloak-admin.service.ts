@@ -128,6 +128,18 @@ export interface KeycloakUserUpdateInput {
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 
 /** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
+/** The settings a SAML provider's metadata decides, which are replaced as a set when its metadata is replaced. */
+const SAML_METADATA_KEYS = [
+  'singleSignOnServiceUrl',
+  'singleLogoutServiceUrl',
+  'signingCertificate',
+  'encryptionPublicKey',
+  'wantAuthnRequestsSigned',
+  'postBindingAuthnRequest',
+  'postBindingLogout',
+  'metadataDescriptorUrl',
+];
+
 function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
 }
@@ -1578,6 +1590,79 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       warnings: checked.warnings,
       certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
     };
+  }
+
+  /**
+   * Read new metadata for a method that already exists and run the same checks as for a new one. Changes nothing.
+   */
+  async inspectSamlMetadata(xml: string): Promise<{
+    imported: Record<string, string>;
+    entityId: string;
+    warnings: string[];
+    certificates: Array<{ fingerprint: string; notAfter: string }>;
+  }> {
+    assertSafeMetadataText(xml);
+    const imported = await this.importSamlMetadata(xml);
+    const checked = checkImportedSaml(imported);
+    return {
+      imported,
+      entityId: imported.idpEntityId!,
+      warnings: checked.warnings,
+      certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+    };
+  }
+
+  /**
+   * Put new provider metadata on an existing SAML method. The method keeps its name, its mappers, its people and
+   * its links; only the provider's own settings change (sign-on address, signing certificates, entity ID). The
+   * enforced settings are applied over the new metadata and read back, and the old settings are put back when
+   * they do not read back as safe, so a half-safe method never stays.
+   */
+  async replaceSamlMetadata(input: { alias: string; imported: Record<string, string>; preset: SamlPreset }): Promise<{ undo: () => Promise<boolean> }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`);
+    const got = await keycloakFetch(url, { headers });
+    if (got.status === 404) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
+    if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
+    const config: Record<string, string> = { ...(before.config ?? {}) };
+    // The provider's own settings are replaced as a set, so nothing from the old metadata lingers.
+    for (const k of SAML_METADATA_KEYS) delete config[k];
+    const next: Record<string, string> = {
+      ...config,
+      ...input.imported,
+      ...enforcedSamlSettings(input.preset, input.imported.idpEntityId!),
+      syncMode: before.config?.syncMode ?? 'IMPORT',
+    };
+    delete next.metadataDescriptorUrl;
+    const put = async (body: unknown): Promise<boolean> => {
+      const r = await keycloakFetch(url, { method: 'PUT', headers, body: JSON.stringify(body) }).catch(() => null);
+      return r !== null && r.ok;
+    };
+    if (!(await put({ ...before, config: next }))) {
+      throw new BadGatewayException('The new metadata could not be saved. Nothing was changed.');
+    }
+    const restore = async (): Promise<never> => {
+      if (!(await put(before))) {
+        this.logger.error(`Could not put the old settings of SAML method ${input.alias} back.`);
+        throw new BadGatewayException(
+          'The new metadata could not be saved safely, and the old settings could not be put back. Check this method now, or remove it and add it again.',
+        );
+      }
+      throw new BadGatewayException('The new metadata could not be saved safely. The old settings were put back and nothing was changed.');
+    };
+    const back = await keycloakFetch(url, { headers }).catch(() => null);
+    if (back === null || !back.ok) return restore();
+    const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
+    const problems = samlSafetyProblems(row.config ?? {}, input.imported.idpEntityId, input.preset);
+    if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
+    if (problems.length > 0) {
+      this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);
+      return restore();
+    }
+    return { undo: () => put(before) };
   }
 
   /** Brings the person's email and names across, and names the account by its email when there is one. */

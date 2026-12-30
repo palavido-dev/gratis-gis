@@ -4,12 +4,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
+import { SamlReplace } from './saml-replace';
 import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
- * for the provider's identity team, and removal. Settings come from the provider's metadata, so changing them
- * means removing the method and adding it again.
+ * for the provider's identity team, replacing the provider's metadata, and removal. Settings come from the
+ * provider's metadata, and new metadata replaces them without removing the method.
  */
 export function SamlDetail({
   alias,
@@ -37,11 +38,14 @@ export function SamlDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
   const [understood, setUnderstood] = useState(false);
   const typedRef = useRef<HTMLInputElement>(null);
-  const sp = samlServiceProvider(issuer, alias, check?.spEntityId);
+  // Without the portal's public address the values would have no host, and must not be given to anyone.
+  const sp = issuer.trim() === '' ? null : samlServiceProvider(issuer, alias, check?.spEntityId);
 
   async function load() {
     const res = await fetch('/api/portal/admin/security/saml/check').catch(() => null);
@@ -150,13 +154,46 @@ export function SamlDetail({
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
 
+      {replacedWarnings !== null ? (
+        <Notice tone={replacedWarnings.length > 0 ? 'warn' : 'ok'}>
+          {t('adminSignIn.samlReplaceDone')}
+          {replacedWarnings.map((w) => (
+            <p key={w} className="mt-1">
+              {w}
+            </p>
+          ))}
+        </Notice>
+      ) : null}
+      {check && check.state !== 'missing_method' ? (
+        replacing ? (
+          <SamlReplace
+            alias={alias}
+            onCancel={() => setReplacing(false)}
+            onDone={(w) => {
+              setReplacing(false);
+              setReplacedWarnings(w);
+              setCheck(undefined);
+              void load();
+            }}
+          />
+        ) : (
+          <button type="button" className={`${SECONDARY} mt-3`} onClick={() => setReplacing(true)}>
+            {t('adminSignIn.samlReplaceButton')}
+          </button>
+        )
+      ) : null}
+
       <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
-        <div className="mt-2 space-y-2">
-          <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
-          <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
-          <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
-        </div>
+        {sp ? (
+          <div className="mt-2 space-y-2">
+            <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
+            <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
+            <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-ink-1">{t('adminSignIn.samlNoIssuer')}</p>
+        )}
       </div>
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>

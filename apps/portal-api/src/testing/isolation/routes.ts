@@ -241,6 +241,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/security/saml/next-alias': op(),
   'GET /api/admin/security/saml/:alias/removal-impact': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/saml/:alias/pin': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/metadata': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),

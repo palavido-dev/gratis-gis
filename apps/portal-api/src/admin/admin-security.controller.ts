@@ -97,6 +97,15 @@ class CreateSamlDto {
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
 
+class ReplaceSamlMetadataDto {
+  /** The provider's new metadata address (https). Give this or the file text. */
+  @IsOptional() @IsString() @MaxLength(2048) metadataUrl?: string;
+  /** The provider's new metadata file, as text. */
+  @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
+  /** The new provider ID the admin was shown and accepted. Needed when it differs from the current one. */
+  @IsOptional() @IsString() @MaxLength(2048) acceptEntityId?: string;
+}
+
 class PinSamlDto {
   /** The entity ID the admin was shown. Refused when Keycloak holds a different one now. */
   @IsString() @MinLength(1) @MaxLength(2048) entityId!: string;
@@ -955,6 +964,76 @@ export class AdminSecurityController {
     const stuck = mail ? (passwordsLocked ? r.noEmail : r.noEmailNoPassword) : passwordsLocked ? r.linked : r.noPassword;
     // When not everyone could be read, a zero is not a promise: treat it as unknown.
     return { linked: r.linked, noEmail: r.noEmail, stuck: r.partial && stuck === 0 ? null : stuck, mailConfigured: mail, partial: r.partial };
+  }
+
+  /**
+   * Replace a SAML method's provider metadata (a new certificate, or a provider that moved), keeping the method's
+   * name, mappers and links, so nobody has to link their account again. Same checks as adding. When the provider's
+   * ID differs from the one held now, the admin must have been shown the new one and sent it back as accepted,
+   * because whoever runs a provider with a new ID can sign in as the people already linked.
+   */
+  @Put('saml/:alias/metadata')
+  async replaceSamlMetadata(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: ReplaceSamlMetadataDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
+      throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
+    }
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    const metadataXml =
+      dto.metadataUrl !== undefined && dto.metadataUrl !== ''
+        ? await fetchSamlMetadata(dto.metadataUrl)
+        : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    const found = await this.keycloak.inspectSamlMetadata(metadataXml);
+    // The ID this method was held to: the one kept when it was added or confirmed, else what Keycloak holds now.
+    const current = pin?.entityId ?? method.config.idpEntityId ?? '';
+    const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    const changed = found.entityId !== current;
+    const record = (outcome: 'succeeded' | 'failed', detail: Record<string, unknown>) =>
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: target,
+        outcome,
+        detail,
+      });
+    if (changed && dto.acceptEntityId !== found.entityId) {
+      // Nothing is changed: the admin is shown both IDs and must accept the new one.
+      return {
+        ok: false as const,
+        needsConfirm: true as const,
+        currentEntityId: current,
+        newEntityId: found.entityId,
+        warnings: found.warnings,
+        certificates: found.certificates,
+      };
+    }
+    let replaced: { undo: () => Promise<boolean> };
+    try {
+      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
+    } catch (e) {
+      record('failed', { op: 'replace-metadata', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
+      throw e;
+    }
+    try {
+      await this.pins?.set(user.orgId, target, found.entityId, preset);
+    } catch (e) {
+      // The portal could not keep the new ID, so the old settings go back and the pin and the provider agree.
+      const back = await replaced.undo().catch(() => false);
+      record('failed', { op: 'replace-metadata', reason: back ? 'could not be recorded' : 'could not be recorded, and the old settings could not be put back' });
+      if (!back) {
+        throw new BadGatewayException('The new metadata was saved but could not be recorded, and the old settings could not be put back. Check this method now.');
+      }
+      throw e;
+    }
+    record('succeeded', { op: 'replace-metadata', entityIdChanged: changed, certificates: found.certificates.length });
+    return { ok: true as const, entityIdChanged: changed, warnings: found.warnings, certificates: found.certificates };
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */

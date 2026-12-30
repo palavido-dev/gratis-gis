@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { samlCheckKey, samlDefaultPreset, samlMissing, samlNeedsAttention, samlNextKey, type SamlCheck, samlCheckTone, samlServiceProvider } from './saml-ui';
+import { samlCheckKey, samlDefaultPreset, samlMissing, samlNeedsAttention, samlNextKey, type SamlCheck, samlCheckTone, samlServiceProvider, samlReplaceOutcome } from './saml-ui';
 
 describe('SAML page helpers', () => {
   it('gives the identity team the three addresses', () => {
@@ -37,5 +37,24 @@ describe('SAML page helpers', () => {
   });
   it('shows the ID Keycloak reports when there is one', () => {
     expect(samlServiceProvider('https://a.example.org/realms/r', 'x', 'https://real.example.org/realms/r').entityId).toBe('https://real.example.org/realms/r');
+  });
+});
+
+describe('replace metadata answers', () => {
+  it('reads a finished replacement, with its warnings', () => {
+    expect(samlReplaceOutcome(true, { ok: true, warnings: ['a', 3] })).toEqual({ kind: 'done', warnings: ['a'] });
+  });
+  it('asks the admin to accept a changed provider ID, and changes nothing until then', () => {
+    expect(samlReplaceOutcome(true, { ok: false, needsConfirm: true, currentEntityId: 'x', newEntityId: 'y', warnings: [] })).toEqual({
+      kind: 'confirm',
+      currentEntityId: 'x',
+      newEntityId: 'y',
+      warnings: [],
+    });
+  });
+  it('reads an error message, or none', () => {
+    expect(samlReplaceOutcome(false, { message: 'No.' })).toEqual({ kind: 'error', message: 'No.' });
+    expect(samlReplaceOutcome(false, null)).toEqual({ kind: 'error', message: null });
+    expect(samlReplaceOutcome(true, { ok: false })).toEqual({ kind: 'error', message: null });
   });
 });

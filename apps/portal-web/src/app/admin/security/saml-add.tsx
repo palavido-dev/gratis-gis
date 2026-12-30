@@ -53,7 +53,8 @@ export function SamlAdd({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sp = alias ? samlServiceProvider(issuer, alias) : null;
+  // Without the portal's public address the values would have no host, and must not be given to anyone.
+  const sp = alias && issuer.trim() !== '' ? samlServiceProvider(issuer, alias) : null;
   const ready = alias !== null && name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '');
 
   async function readFile(file: File | undefined) {
@@ -107,7 +108,7 @@ export function SamlAdd({
             <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
           </div>
         ) : (
-          <p className="mt-2 text-xs text-ink-1">{aliasFailed ? t('adminSignIn.samlAliasFailed') : t('adminSignIn.samlChecking')}</p>
+          <p className="mt-2 text-xs text-ink-1">{aliasFailed ? t('adminSignIn.samlAliasFailed') : alias !== null && issuer.trim() === '' ? t('adminSignIn.samlNoIssuer') : t('adminSignIn.samlChecking')}</p>
         )}
       </div>
 

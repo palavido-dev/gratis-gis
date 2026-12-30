@@ -89,3 +89,20 @@ export interface SamlRemovalImpact {
   mailConfigured: boolean;
   partial: boolean;
 }
+
+/** What the server answered to a replace-metadata request: done, needs the admin to accept a new provider ID, or an error. */
+export type SamlReplaceOutcome =
+  | { kind: 'done'; warnings: string[] }
+  | { kind: 'confirm'; currentEntityId: string; newEntityId: string; warnings: string[] }
+  | { kind: 'error'; message: string | null };
+
+export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutcome {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const warnings = Array.isArray(b.warnings) ? (b.warnings as unknown[]).filter((w): w is string => typeof w === 'string') : [];
+  if (!ok) return { kind: 'error', message: typeof b.message === 'string' ? b.message : null };
+  if (b.needsConfirm === true && typeof b.currentEntityId === 'string' && typeof b.newEntityId === 'string') {
+    return { kind: 'confirm', currentEntityId: b.currentEntityId, newEntityId: b.newEntityId, warnings };
+  }
+  if (b.ok === true) return { kind: 'done', warnings };
+  return { kind: 'error', message: null };
+}

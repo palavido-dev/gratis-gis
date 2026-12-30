@@ -279,3 +279,103 @@ describe('AdminSecurityController sign-in time notice', () => {
     await expect(ctrl.putProviderOnly(user, { enabled: true, alias: 'campus' } as never)).rejects.toThrow('sign-in setup is incomplete');
   });
 });
+
+describe('AdminSecurityController.replaceSamlMetadata', () => {
+  beforeEach(() => {
+    process.env.GRATIS_SAML = 'on';
+  });
+  afterEach(() => {
+    delete process.env.GRATIS_SAML;
+  });
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+  const OLD = 'https://idp.example.org/saml';
+
+  function build(opts: { found?: string; pinned?: string | null; replaceFails?: boolean; pinFails?: boolean; undoWorks?: boolean } = {}) {
+    const undo = jest.fn(async () => opts.undoWorks !== false);
+    const kc = {
+      readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: OLD, wantAssertionsSigned: 'false' } })),
+      inspectSamlMetadata: jest.fn(async () => ({
+        imported: { idpEntityId: opts.found ?? OLD },
+        entityId: opts.found ?? OLD,
+        warnings: ['w'],
+        certificates: [{ fingerprint: 'f', notAfter: 'x' }],
+      })),
+      replaceSamlMetadata: jest.fn(async () => {
+        if (opts.replaceFails) throw new BadGatewayException('nope');
+        return { undo };
+      }),
+    };
+    const pinned = opts.pinned === undefined ? OLD : opts.pinned;
+    const pins = {
+      get: jest.fn(async () => (pinned === null ? null : { entityId: pinned, preset: 'entra' })),
+      set: jest.fn(async () => {
+        if (opts.pinFails) throw new Error('db down');
+      }),
+    };
+    const audit = { record: jest.fn(async () => undefined) };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, undefined, undefined, pins as never);
+    return { ctrl, kc, pins, audit, undo };
+  }
+  const xml = { metadataXml: XML } as never;
+
+  it('is refused unless the SAML switch is on, and needs the address or the file, not both', async () => {
+    const a = build();
+    delete process.env.GRATIS_SAML;
+    await expect(a.ctrl.replaceSamlMetadata(user, 'campus', xml)).rejects.toThrow('not available yet');
+    process.env.GRATIS_SAML = 'on';
+    await expect(a.ctrl.replaceSamlMetadata(user, 'campus', {} as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(a.ctrl.replaceSamlMetadata(user, 'campus', { metadataXml: XML, metadataUrl: 'https://x.example' } as never)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('replaces the metadata when the provider ID is the same, keeping the pin and its type', async () => {
+    const { ctrl, kc, pins, audit } = build();
+    await expect(ctrl.replaceSamlMetadata(user, 'campus', xml)).resolves.toMatchObject({ ok: true, entityIdChanged: false, warnings: ['w'] });
+    expect(kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ alias: 'campus', preset: 'entra' }));
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', OLD, 'entra');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'succeeded', detail: expect.objectContaining({ op: 'replace-metadata', entityIdChanged: false }) }));
+  });
+
+  it('changes nothing when the provider ID changed and the admin has not accepted the new one', async () => {
+    const { ctrl, kc, pins } = build({ found: 'https://new.example.org/saml' });
+    await expect(ctrl.replaceSamlMetadata(user, 'campus', xml)).resolves.toMatchObject({
+      ok: false,
+      needsConfirm: true,
+      currentEntityId: OLD,
+      newEntityId: 'https://new.example.org/saml',
+    });
+    // Accepting a different ID than the one found does not count either.
+    await expect(ctrl.replaceSamlMetadata(user, 'campus', { metadataXml: XML, acceptEntityId: 'https://other.example.org' } as never)).resolves.toMatchObject({ needsConfirm: true });
+    expect(kc.replaceSamlMetadata).not.toHaveBeenCalled();
+    expect(pins.set).not.toHaveBeenCalled();
+  });
+
+  it('applies a changed provider ID once the admin accepted exactly that one, and keeps it as the new pin', async () => {
+    const { ctrl, kc, pins, audit } = build({ found: 'https://new.example.org/saml' });
+    await expect(
+      ctrl.replaceSamlMetadata(user, 'campus', { metadataXml: XML, acceptEntityId: 'https://new.example.org/saml' } as never),
+    ).resolves.toMatchObject({ ok: true, entityIdChanged: true });
+    expect(kc.replaceSamlMetadata).toHaveBeenCalled();
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://new.example.org/saml', 'entra');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.objectContaining({ entityIdChanged: true }) }));
+  });
+
+  it('holds a method that was never pinned to the ID Keycloak holds now', async () => {
+    const { ctrl } = build({ pinned: null, found: 'https://new.example.org/saml' });
+    await expect(ctrl.replaceSamlMetadata(user, 'campus', xml)).resolves.toMatchObject({ needsConfirm: true, currentEntityId: OLD });
+  });
+
+  it('records a failure and does not touch the pin when Keycloak refuses the new settings', async () => {
+    const { ctrl, pins, audit } = build({ replaceFails: true });
+    await expect(ctrl.replaceSamlMetadata(user, 'campus', xml)).rejects.toBeInstanceOf(BadGatewayException);
+    expect(pins.set).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failed' }));
+  });
+
+  it('puts the old settings back when the portal cannot keep the new ID', async () => {
+    const ok = build({ pinFails: true });
+    await expect(ok.ctrl.replaceSamlMetadata(user, 'campus', xml)).rejects.toThrow('db down');
+    expect(ok.undo).toHaveBeenCalled();
+    const bad = build({ pinFails: true, undoWorks: false });
+    await expect(bad.ctrl.replaceSamlMetadata(user, 'campus', xml)).rejects.toBeInstanceOf(BadGatewayException);
+  });
+});
