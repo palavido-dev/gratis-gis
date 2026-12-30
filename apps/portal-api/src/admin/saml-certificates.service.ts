@@ -17,6 +17,16 @@ const DAY_MS = 86_400_000;
 /** A reminder goes this long after a change was first seen, and a warning goes when the address has been silent this long. */
 const REMIND_AFTER_DAYS = 7;
 
+/**
+ * What is stored and mailed about metadata the checks refused. The checks' own messages are fixed text, but this is the
+ * one place that decides what leaves them: plain printable text without markup, and short, else a general sentence, so a
+ * future check that quotes provider text cannot send it into a mail subject or a page.
+ */
+export function refusalReason(message: string): string {
+  const plain = message.length <= 300 && /^[\x20-\x7e]+$/.test(message) && !/[<>{}]/.test(message);
+  return plain ? message : 'The metadata did not pass the portal\'s checks.';
+}
+
 export type CertNoticeStep = 'new' | 'gone' | 'entity' | 'unreachable' | 'refused';
 
 /**
@@ -126,7 +136,7 @@ export class SamlCertificatesService {
       // sign-in server being down) leaves the state alone, and the next look tries again.
       if (err instanceof BadRequestException) {
         // It is shown on the method's page, and mailed once for each new reason (again tomorrow if the mail did not queue).
-        const reason = err.message.slice(0, 400);
+        const reason = refusalReason(err.message);
         await this.pins.setWatch(w.orgId, w.alias, { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null });
         if (w.refusedReason !== reason) {
           await this.pins.setWatch(w.orgId, w.alias, { refusedReason: reason, refusedSeenAt: now, refusedMailedAt: null });

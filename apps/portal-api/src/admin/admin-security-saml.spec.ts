@@ -31,7 +31,7 @@ describe('AdminSecurityController.createSaml', () => {
       deleteIdentityProvider: jest.fn(async () => undefined),
     };
     const signIns = { markChanged: jest.fn(async () => { if (opts.markFails) throw new Error('db down'); }) };
-    const pins = { set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined), usedNames: jest.fn(async () => opts.used ?? []) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined), usedNames: jest.fn(async () => opts.used ?? []) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, signIns as never, undefined, pins as never);
     return { ctrl, kc, signIns, pins, audit };
@@ -133,7 +133,7 @@ describe('AdminSecurityController SAML check and pin', () => {
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
     };
-    const pins = { watch: jest.fn(async () => null), list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), watch: jest.fn(async () => null), list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, {} as never, undefined, pins as never);
     return { ctrl, kc, pins, audit };
@@ -211,7 +211,7 @@ describe('AdminSecurityController.nextSamlAlias', () => {
   });
   function build(existing: string[], removed: string[] = []) {
     const kc = { listIdentityProviders: jest.fn(async () => existing.map((alias) => ({ alias }))) };
-    const pins = { list: jest.fn(async () => ({})), usedNames: jest.fn(async () => removed) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), list: jest.fn(async () => ({})), usedNames: jest.fn(async () => removed) };
     return new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never);
   }
 
@@ -293,7 +293,7 @@ describe('AdminSecurityController sign-in time notice', () => {
       readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
       listProviderAddresses: jest.fn(async () => []),
     };
-    const pins = { watch: jest.fn(async () => null), list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
+    const pins = { withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()), watch: jest.fn(async () => null), list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never, undefined, checks as never);
     const { methods } = await ctrl.checkSaml(user);
     expect(methods[0]).toMatchObject({ alias: 'campus', authTimeMissing: true });
@@ -342,6 +342,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     };
     const pinned = opts.pinned === undefined ? OLD : opts.pinned;
     const pins = {
+      withLock: jest.fn(async (_o: string, _a: string, fn: () => Promise<unknown>) => fn()),
       get: jest.fn(async () => (pinned === null ? null : { entityId: pinned, preset: 'entra' })),
       set: jest.fn(async () => {
         if (opts.pinFails) throw new Error('db down');

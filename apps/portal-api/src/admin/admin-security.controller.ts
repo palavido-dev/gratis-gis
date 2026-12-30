@@ -860,6 +860,8 @@ export class AdminSecurityController {
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
     // A name already in use is refused before anything is touched, so the method that works under it keeps its
     // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
+    // Two admins adding at once, or an add and a replace of the same name, wait for each other.
+    return this.lockSaml(user.orgId, newAlias, async () => {
     if (
       (await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias) ||
       (this.pins ? await this.pins.usedNames(user.orgId) : []).includes(newAlias)
@@ -912,6 +914,7 @@ export class AdminSecurityController {
     }
     record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
+    });
   }
 
   /**
@@ -1016,6 +1019,8 @@ export class AdminSecurityController {
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
+    // Held for the whole look, check and write, so a Trust it or the daily pass cannot land in between.
+    return this.lockSaml(user.orgId, target, async () => {
     const method = await this.keycloak.readSamlMethod(target);
     if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
     const pin = (await this.pins?.get(user.orgId, target)) ?? null;
@@ -1111,6 +1116,7 @@ export class AdminSecurityController {
       certificates: found.certificates,
       ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
     };
+    });
   }
 
   /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
@@ -1615,6 +1621,7 @@ export class AdminSecurityController {
       );
     }
     // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
+    return this.lockSaml(user.orgId, target, async () => {
     const pinBefore = (await this.pins?.get(user.orgId, target)) ?? null;
     const wasSaml = pinBefore !== null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
@@ -1634,6 +1641,7 @@ export class AdminSecurityController {
       detail: { op: 'delete', ...(wasSaml ? { identifyAttribute: pinBefore?.identifyAttribute ?? null } : {}) },
     });
     return { ok: true };
+    });
   }
 
   /**

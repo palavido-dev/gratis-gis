@@ -1497,7 +1497,10 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     });
     if (!res.ok) {
       this.logger.warn(`Reading SAML metadata failed: ${res.status}`);
-      throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+      // Only a 400 says the metadata itself could not be read. A refused login, a restart or an error on the sign-in
+      // server's side is ours, never the provider's, so it must not look like refused metadata.
+      if (res.status === 400) throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+      throw new BadGatewayException(`The sign-in server could not read the metadata just now (${res.status}). Try again in a few minutes.`);
     }
     const config = (await res.json()) as Record<string, unknown>;
     const out: Record<string, string> = {};

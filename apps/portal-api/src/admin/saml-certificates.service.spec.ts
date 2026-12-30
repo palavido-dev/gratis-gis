@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { SamlCertificatesService } from './saml-certificates.service.js';
+import { SamlCertificatesService, refusalReason } from './saml-certificates.service.js';
 import type { SamlWatch } from './saml-pin.js';
 import { CERT_EC_P256, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
@@ -164,6 +164,20 @@ describe('SamlCertificatesService', () => {
     expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
     expect(notifications.notifyMany).toHaveBeenCalledWith(['admin1'], 'sign_in_address', expect.objectContaining({ certStep: 'refused', reason: 'weak key' }));
     expect(w.refusedMailedAt).not.toBeNull();
+  });
+
+  it('leaves the state alone and sends nothing when the sign-in server fails (not the provider\'s fault)', async () => {
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'outage' });
+    await svc.run(new Date());
+    expect(w.refusedReason).toBeNull();
+    expect(notifications.notifyMany).not.toHaveBeenCalled();
+  });
+
+  it('stores only plain, short, markup-free text as the reason', () => {
+    expect(refusalReason('weak key')).toBe('weak key');
+    expect(refusalReason('has <b>markup</b>')).toBe("The metadata did not pass the portal's checks.");
+    expect(refusalReason('x'.repeat(301))).toBe("The metadata did not pass the portal's checks.");
+    expect(refusalReason('line\nbreak')).toBe("The metadata did not pass the portal's checks.");
   });
 
   it('mails a refused read again only when the reason changes, and clears it when the metadata is fine', async () => {
