@@ -522,28 +522,28 @@ function interpolate(template: string | undefined, textOf: (k: string) => string
   // Rule 1: an empty field with text after it takes the joiner that follows it, unless a typed label
   // leads the part. Walk left past empty fields and joiner-only text: reaching the start, or a filled
   // field after crossing a joiner, means the joiner is spare; reaching typed words means keep it.
+  // One pass, keeping what the walk to the left would have found: what the part so far starts with
+  // ('start', a 'filled' field, or typed 'letters') and whether a joiner sits between that and here.
+  let lead: 'start' | 'filled' | 'letters' = 'start';
+  let crossed = false;
   for (let k = 0; k < segs.length; k++) {
     const seg = segs[k]!;
-    if (!seg.isRef || !isEmpty(seg) || !after[k]) continue;
-    const next = segs[k + 1];
-    if (!next || next.isRef) continue;
-    let crossed = false;
-    let spare = true;
-    for (let m = k - 1; m >= 0; m--) {
-      const x = segs[m]!;
-      if (x.isRef) {
-        if (isEmpty(x)) continue;
-        spare = crossed;
-        break;
+    if (!seg.isRef) {
+      if (joinerOnly(seg)) {
+        if (seg.text !== '') crossed = true;
+      } else {
+        lead = 'letters';
       }
-      if (joinerOnly(x)) {
-        if (x.text !== '') crossed = true;
-        continue;
-      }
-      spare = false;
-      break;
+      continue;
     }
-    if (spare) next.text = stripLeadingJoiners(next.text);
+    if (!isEmpty(seg)) {
+      lead = 'filled';
+      crossed = false;
+      continue;
+    }
+    const next = segs[k + 1];
+    if (!after[k] || !next || next.isRef) continue;
+    if (lead === 'start' || (lead === 'filled' && crossed)) next.text = stripLeadingJoiners(next.text);
   }
   // Rule 2: when only empty fields and joiners come after the last filled field or typed words,
   // the joiners left at the end have nothing to join.
