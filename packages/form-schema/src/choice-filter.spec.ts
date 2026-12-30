@@ -2,6 +2,7 @@
 import {
   CURRENT_FORM_SCHEMA_VERSION,
   ENGINE_VERSION,
+  CHOICE_FILTER_ENGINE_VERSION,
   allowedChoiceIndexes,
   choiceFilterProblems,
   clearNarrowedAnswers,
@@ -175,7 +176,9 @@ describe('narrowing choice lists', () => {
   });
 
   it('stamps a form that uses a filter as newer than any engine, so no client fills it yet', () => {
-    expect(requiredEngineVersion(form)).toBe(ENGINE_VERSION + 1);
+    expect(requiredEngineVersion(form)).toBe(CHOICE_FILTER_ENGINE_VERSION);
+    // A fixed number, so it never becomes a real engine by ENGINE_VERSION growing.
+    expect(CHOICE_FILTER_ENGINE_VERSION).toBeGreaterThanOrEqual(1000);
     expect(requiredEngineVersion({ ...form, questions: form.questions.slice(0, 1) })).toBeLessThanOrEqual(ENGINE_VERSION);
   });
 });

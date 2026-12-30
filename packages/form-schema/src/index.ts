@@ -3334,6 +3334,7 @@ export {
 // months at a time; see engine-version.ts and docs/mobile-field-app.md.
 export {
   ENGINE_VERSION,
+  CHOICE_FILTER_ENGINE_VERSION,
   QUESTION_TYPE_ENGINE_VERSION,
   EXPRESSION_OP_ENGINE_VERSION,
   BUILTIN_ENGINE_VERSION,
