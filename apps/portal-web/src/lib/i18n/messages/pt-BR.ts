@@ -5015,9 +5015,9 @@ export const ptBR: Partial<CatalogShape> = {
     projectEyebrow: 'Portal GIS de código aberto',
     projectHeadline: 'Um portal auto-hospedado, um PWA de campo e QGIS',
     projectBody1:
-      'O GratisGIS é para equipes que querem seus dados no próprio hardware e querem sair das licenças por assento do ArcGIS Online. O que é credível hoje é o portal, o compartilhamento, a coleta de campo e o QGIS. Não é um substituto completo do ArcGIS Online, nem um drop-in para Experience Builder, Survey123, Field Maps ou profundidade de identidade corporativa. Construído sobre componentes abertos (PostGIS, MapLibre, Keycloak). Sem taxas de licença; seu único custo é o hardware (ou a fatura na nuvem) que você escolher para executá-lo.',
+      'O GratisGIS é para equipes que querem seus dados no próprio hardware e querem sair das licenças por assento do ArcGIS Online. Não é um substituto completo do ArcGIS Online. Formulários, coleta de campo e o portal estão prontos para uso real, sem taxas por assento. O construtor de aplicativos é menor que o Experience Builder, e nada é migrado como está: mapas web, camadas e configurações do Field Maps são importados, pesquisas XLSForm trazem suas perguntas mas não sua lógica, e os aplicativos são reconstruídos. Construído sobre componentes abertos (PostGIS, MapLibre, Keycloak). Sem taxas de licença; seu único custo é o hardware (ou a fatura na nuvem) que você escolher para executá-lo.',
     projectBody2:
-      'Os painéis chegam como layouts de aplicativos web (KPI Dashboard e Operations Board). Modelos dedicados de relatórios de documentos ainda não existem. Receitas de ferramentas existem; um construtor de grafos de nós, não.',
+      'Os painéis chegam como layouts de aplicativos web (KPI Dashboard e Operations Board). Modelos de relatório geram um PDF para cada feição ou resposta de formulário. Receitas de ferramentas existem; um construtor de grafos de nós, não.',
     opsHeadline: 'Recursos operacionais que o portal já traz',
     featureSelfHostedTitle: 'Auto-hospedado no seu próprio hardware',
     featureSelfHostedBody:

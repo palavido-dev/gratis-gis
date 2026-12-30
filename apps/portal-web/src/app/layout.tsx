@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 
 const PORTAL_URL = getPortalUrl();
 const SITE_DESCRIPTION =
-  'Self-hosted GIS portal, field PWA, and QGIS plugin. Credible today for portal, sharing, field collection, and QGIS. Built on PostGIS, MapLibre, and Next.js. AGPL-3.0.';
+  'Self-hosted GIS portal, field PWA, and QGIS plugin. Forms, field collection and the portal are ready for real work. Built on PostGIS, MapLibre, and Next.js. AGPL-3.0.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(PORTAL_URL),
