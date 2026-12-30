@@ -3,15 +3,17 @@ import { SamlSignOutService } from './saml-sign-out.service.js';
 
 const T = new Date('2026-12-30T10:00:00Z');
 
-function build(opts: { claim?: boolean; waiting?: boolean; ends?: () => Promise<{ total: number; failed: number }>; linkedFails?: boolean; progressOk?: boolean } = {}) {
+function build(opts: { claim?: boolean; waiting?: boolean; ends?: () => Promise<{ total: number; failed: number }>; linkedFails?: boolean; progressOk?: boolean; beatOk?: boolean; pages?: number } = {}) {
   const pins = {
     waitingSignOuts: jest.fn(async () => (opts.waiting === false ? [] : [{ orgId: 'o', alias: 'campus', requestedAt: T }])),
     claimSignOut: jest.fn(async (..._a: unknown[]) => opts.claim !== false),
     signOutProgress: jest.fn(async () => opts.progressOk !== false),
+    signOutBeat: jest.fn(async (..._a: unknown[]) => opts.beatOk !== false),
   };
   const keycloak = {
-    linkedUserIds: jest.fn(async () => {
+    linkedUserIds: jest.fn(async (_alias: string, onPage?: () => Promise<void>) => {
       if (opts.linkedFails) throw new Error('down');
+      for (let i = 0; i < (opts.pages ?? 1); i++) if (onPage) await onPage();
       return ['kc-1'];
     }),
   };
@@ -67,6 +69,19 @@ describe('SamlSignOutService', () => {
     await svc.runWaiting(T);
     // Only the checkpoint write that told it to stop; no failure or finish was written after it.
     expect(pins.signOutProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a sign of life after each page of the linked people, and hands over when it was replaced meanwhile', async () => {
+    const live = build({ pages: 3 });
+    await live.svc.runWaiting(T);
+    expect(live.pins.signOutBeat).toHaveBeenCalledTimes(3);
+    const worker = live.pins.claimSignOut.mock.calls[0]![3];
+    expect(live.pins.signOutBeat).toHaveBeenCalledWith('o', 'campus', T, worker, expect.any(Date));
+    const replaced = build({ pages: 3, beatOk: false });
+    await replaced.svc.runWaiting(T);
+    expect(replaced.pins.signOutBeat).toHaveBeenCalledTimes(1);
+    expect(replaced.providerCheck.endMethodSessions).not.toHaveBeenCalled();
+    expect(replaced.pins.signOutProgress).not.toHaveBeenCalled();
   });
 
   it('runs on the minute only on the leader and only where SAML is on', async () => {

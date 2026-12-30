@@ -159,6 +159,15 @@ export class SamlPinStore {
     return r.count > 0;
   }
 
+  /** A sign of life from the worker that holds the request, nothing else changed. False when it was replaced and must stop. */
+  async signOutBeat(orgId: string, alias: string, requestedAt: Date, worker: string, now: Date): Promise<boolean> {
+    const r = await this.prisma.providerSamlSignOut.updateMany({
+      where: { orgId, alias, signedOutAt: requestedAt, signOutWorker: worker },
+      data: { signOutStartedAt: now },
+    });
+    return r.count > 0;
+  }
+
   /**
    * Record how far the sign-out has got, and that the worker is alive. Matches only the worker that holds the request, so
    * False means this worker was replaced (a newer request, or it was given up on) and must stop.

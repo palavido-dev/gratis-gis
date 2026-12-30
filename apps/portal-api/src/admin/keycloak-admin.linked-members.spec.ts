@@ -129,6 +129,22 @@ describe('KeycloakAdminService.linkedUserIds', () => {
     expect(ids[249]).toBe('u249');
   });
 
+  it('calls back after each page, so a long read can show it is alive', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => ({ id: `u${i}` }));
+    globalThis.fetch = jest.fn(async (url: string) => {
+      const u = new URL(url);
+      const first = Number(u.searchParams.get('first'));
+      return new Response(JSON.stringify(all.slice(first, first + Number(u.searchParams.get('max')))), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    const svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = { accessToken: 't', expiresAt: Date.now() + 60_000 };
+    const pages = jest.fn(async () => undefined);
+    await svc.linkedUserIds('campus', pages);
+    expect(pages).toHaveBeenCalledTimes(3);
+  });
+
   it('fails plainly when Keycloak refuses the list', async () => {
     globalThis.fetch = jest.fn(async () => new Response('{}', { status: 500 })) as unknown as typeof fetch;
     process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';

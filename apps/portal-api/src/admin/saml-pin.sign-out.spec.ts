@@ -58,6 +58,17 @@ describe('SamlPinStore sign-out state', () => {
     expect(prisma.providerSamlSignOut.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'o', alias: 'campus', signedOutAt: T, signOutWorker: 'w1' } }));
   });
 
+  it('writes only a sign of life for the worker that holds the request', async () => {
+    const { store, prisma } = build([]);
+    expect(await store.signOutBeat('o', 'campus', T, 'w1', at(5))).toBe(true);
+    expect(prisma.providerSamlSignOut.updateMany).toHaveBeenCalledWith({
+      where: { orgId: 'o', alias: 'campus', signedOutAt: T, signOutWorker: 'w1' },
+      data: { signOutStartedAt: at(5) },
+    });
+    prisma.providerSamlSignOut.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect(await store.signOutBeat('o', 'campus', T, 'w2', at(6))).toBe(false);
+  });
+
   it('takes the request for a worker id', async () => {
     const { store, prisma } = build([]);
     expect(await store.claimSignOut('o', 'campus', T, 'w1', at(1))).toBe(true);

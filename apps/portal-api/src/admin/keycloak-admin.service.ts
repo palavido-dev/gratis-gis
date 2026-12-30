@@ -1715,7 +1715,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
    * signed in through the method and never opened the portal.
    */
-  async linkedUserIds(alias: string): Promise<string[]> {
+  async linkedUserIds(alias: string, onPage?: () => Promise<void>): Promise<string[]> {
     const token = await this.getAccessToken();
     const ids: string[] = [];
     const PAGE = 100;
@@ -1727,6 +1727,8 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       if (!res.ok) throw new BadGatewayException(`Could not list the people linked to this method (${res.status}).`);
       const rows = (await res.json()) as Array<{ id?: string }>;
       for (const r of rows) if (r.id) ids.push(r.id);
+      // After each page, so a caller reading a long list can show it is alive.
+      if (onPage) await onPage();
       if (rows.length < PAGE) break;
     }
     return ids;

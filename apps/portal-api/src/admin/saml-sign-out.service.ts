@@ -67,8 +67,15 @@ export class SamlSignOutService {
       let linked: string[] = [];
       let lookupFailed = false;
       try {
-        linked = await this.keycloak.linkedUserIds(alias);
-      } catch {
+        // A sign of life after each page of the list: with a slow Keycloak and many people the read alone can take minutes.
+        linked = await this.keycloak.linkedUserIds(alias, async () => {
+          if (!(await this.pins.signOutBeat(orgId, alias, requestedAt, worker, new Date()))) throw new Error('replaced');
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'replaced') {
+          this.log.log(`SAML sign-out of ${alias} handed over`);
+          return true;
+        }
         lookupFailed = true;
       }
       const at = () => new Date();
