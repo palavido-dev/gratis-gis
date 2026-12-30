@@ -21,6 +21,13 @@ import { ProviderCheckService, type CheckResult, type StoredToken } from './prov
 import { ProviderOnlyService } from './provider-only.service.js';
 
 /** The answer a person gets when they must sign in again with the provider. Phones read it as "signed out", never as "removed". */
+/** The sign-in age for SAML people, in hours: the default, and what an admin may set it to. */
+export const SAML_DEFAULT_LIMIT_HOURS = 24;
+/** People's own keys and other stored credentials stop this long after the last real sign-in (its own window, not the sign-in age). */
+export const SAML_KEYS_DEFAULT_HOURS = 168;
+export const SAML_MIN_LIMIT_HOURS = 4;
+export const SAML_MAX_LIMIT_HOURS = 336;
+
 export const PROVIDER_SIGNIN_REQUIRED = 'provider_signin_required';
 
 export function providerSigninRequired(): UnauthorizedException {
@@ -62,6 +69,8 @@ export interface EnforceInput {
   issuedAt?: number | undefined;
   /** When the person really signed in at the provider, in seconds (`auth_time`). Single sign-on does not move it. */
   authTime?: number | undefined;
+  /** A socket opened by someone signed in (not by a key): SAML holds it to the sign-in age, not a key's window. */
+  person?: boolean | undefined;
 }
 
 /**
@@ -119,14 +128,15 @@ export class ProviderEnforcementService {
   }
 
   /** A request made with something that belongs to a person but carries no provider token: a key, an Esri token, an assistant credential, a custom-address session. */
-  async enforceOwner(input: { userId: string; orgId: string }): Promise<void> {
-    await this.run({ ...input, keycloakId: '', alias: null, bearer: null }, true);
+  async enforceOwner(input: { userId: string; orgId: string; person?: boolean }): Promise<void> {
+    // `person`: a socket opened by someone signed in (not by a key). SAML holds it to the sign-in age.
+    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true }, true);
   }
 
   private async run(input: EnforceInput, owner: boolean): Promise<void> {
     if (providerCheckEnv() === 'off') return;
     // Installs where no method has the check on pay for one cached settings read and nothing else.
-    if (!(await this.settings.anyEnabled(input.orgId))) return;
+    if (!(await this.settings.anyEnabled(input.orgId)) && (await this.samlAliases(input.orgId)).size === 0) return;
     const now = this.now();
     const key = `${input.orgId}|${input.alias ?? ''}|${input.issuedAt ?? ''}|${owner ? 'o' : 's'}`;
     const hit = this.serveCache.get(input.userId);
@@ -146,6 +156,44 @@ export class ProviderEnforcementService {
     }
   }
 
+  /** The organization's SAML methods. A settings service without the lookup (older tests) has none. */
+  private async samlAliases(orgId: string): Promise<Set<string>> {
+    return (await this.settings.samlAliases?.(orgId)) ?? new Set<string>();
+  }
+
+  /**
+   * A SAML person must have signed in at the provider within the limit (24 hours unless set, 4 hours to 14 days).
+   * The limit counts from their last real sign-in: Keycloak's auth_time, stored whenever a request carries a newer
+   * one, so keys, Esri tokens and assistant credentials (which carry no auth_time) count from it too, but for their own longer window (7 days). Single
+   * sign-on with an old session keeps its old auth_time and moves nothing. No token is ever asked for.
+   */
+  private async decideSaml(input: EnforceInput, owner: boolean, now: Date, alias: string): Promise<boolean> {
+    if (input.alias === null && (await this.isEmergencyAdmin(input))) return true;
+    const setting = await this.settings.forAlias(input.orgId, alias);
+    const hours = setting.limitSaved && setting.limitHours !== null ? setting.limitHours : SAML_DEFAULT_LIMIT_HOURS;
+    const limit = Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours));
+    const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
+    const authTime = !owner && input.alias === alias ? input.authTime : undefined;
+    let rec = await this.check.state(input.userId);
+    if (authTime !== undefined && Number.isFinite(authTime)) {
+      const at = new Date(authTime * 1000);
+      if (rec === null || rec.alias !== alias || rec.lastOkAt === null || at.getTime() > rec.lastOkAt.getTime()) {
+        await this.check.recordSignIn(input.userId, input.orgId, alias, at);
+        rec = await this.check.state(input.userId);
+      }
+    } else if (rec === null || rec.alias !== alias) {
+      // No sign-in time is known for this person yet: the limit starts now, never earlier.
+      await this.check.resetPending(input.userId, input.orgId, alias);
+      rec = await this.check.state(input.userId);
+    }
+    // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
+    const window = owner && input.person !== true ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, window)) {
+      throw await this.limitRefusal(ids, rec, owner);
+    }
+    return true;
+  }
+
   /** Returns true when the decision was a plain "serve" that may be reused for a few seconds. */
   private async decide(input: EnforceInput, owner: boolean, now: Date): Promise<boolean> {
     let rec = await this.check.state(input.userId);
@@ -154,6 +202,8 @@ export class ProviderEnforcementService {
     // someone who only uses a key, ArcGIS Pro or a password is still tied to a method.
     let alias = input.alias ?? rec?.alias ?? (await this.check.lastProviderAlias(input.userId));
     if (alias === null) return true;
+    // A SAML method has no refresh token to ask about: its people are held to a sign-in age instead.
+    if ((await this.samlAliases(input.orgId)).has(alias)) return this.decideSaml(input, owner, now, alias);
     const setting = await this.settings.forAlias(input.orgId, alias);
     if (!providerCheckActive(setting)) return true;
     // The emergency admin's password sessions (and keys) are never checked: they must work when the provider cannot.

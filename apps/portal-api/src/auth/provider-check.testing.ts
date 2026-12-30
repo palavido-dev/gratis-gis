@@ -80,6 +80,21 @@ export class MemStore implements ProviderCheckStore {
   async resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
     this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: at, lastOkAt: null, lastTryAt: null, lastState: 'none', lastAnswer: null });
   }
+  async recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    const t = this.rows.get(userId);
+    this.rows.set(userId, {
+      userId,
+      orgId,
+      alias,
+      ciphertext: null,
+      iv: null,
+      createdAt: t?.createdAt ?? this.clock(),
+      lastOkAt: at,
+      lastTryAt: t?.lastTryAt ?? null,
+      lastState: 'ok',
+      lastAnswer: null,
+    });
+  }
   async touchTry(u: string, at: Date): Promise<void> {
     const t = this.rows.get(u);
     if (t) this.rows.set(u, { ...t, lastTryAt: at });

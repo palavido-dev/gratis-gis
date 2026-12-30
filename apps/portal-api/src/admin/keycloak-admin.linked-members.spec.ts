@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { LeaderElectionService } from '../cron/leader-election.service.js';
+import type { SystemSettingsService } from '../notifications/system-settings.service.js';
+import { KeycloakAdminService } from './keycloak-admin.service.js';
+import { SamlPinStore } from './saml-pin.js';
+
+type U = { id: string; username: string; email?: string; enabled?: boolean; password?: boolean };
+
+describe('KeycloakAdminService.linkedMembers', () => {
+  const realFetch = globalThis.fetch;
+  let svc: KeycloakAdminService;
+  const calls: string[] = [];
+
+  function fake(users: U[], total = users.length) {
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = jest.fn(async (url: string) => {
+      const u = new URL(url);
+      calls.push(u.pathname + u.search);
+      if (u.pathname.endsWith('/users/count')) return json(total);
+      const cred = /\/users\/([^/]+)\/credentials$/.exec(u.pathname);
+      if (cred) return json(users.find((x) => x.id === cred[1])?.password ? [{ type: 'password' }] : [{ type: 'otp' }]);
+      if (u.pathname.endsWith('/users')) {
+        const first = Number(u.searchParams.get('first'));
+        const max = Number(u.searchParams.get('max'));
+        return json(users.slice(first, first + max));
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+  }
+
+  beforeEach(() => {
+    calls.length = 0;
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = { accessToken: 't', expiresAt: Date.now() + 60_000 };
+    jest.spyOn(svc as unknown as { listServiceAccountUsernames: () => Promise<Set<string>> }, 'listServiceAccountUsernames').mockResolvedValue(new Set(['svc-bot']));
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('uses Keycloak\'s own count of linked people, and counts who has no email and no password', async () => {
+    fake([
+      { id: '1', username: 'a', email: 'a@x.org', password: true },
+      { id: '2', username: 'b', email: '', password: false },
+      { id: '3', username: 'c', email: 'c@x.org', password: false },
+      { id: '4', username: 'd', password: true },
+      { id: '5', username: 'svc-bot', password: false },
+      { id: '6', username: 'off', enabled: false, password: false },
+    ]);
+    const r = await svc.linkedMembers('campus');
+    expect(r).toEqual({ linked: 6, noEmail: 2, noPassword: 2, noEmailNoPassword: 1, partial: false });
+    expect(calls.some((c) => c.includes('/users/count?idpAlias=campus'))).toBe(true);
+    expect(calls.some((c) => c.includes('/users?') && c.includes('idpAlias=campus'))).toBe(true);
+  });
+
+  it('says partial when more people are linked than were read', async () => {
+    fake([{ id: '1', username: 'a', email: 'a@x.org', password: false }], 5000);
+    const r = await svc.linkedMembers('campus', 100);
+    expect(r.linked).toBe(5000);
+    expect(r.partial).toBe(true);
+  });
+
+  it('fails when Keycloak cannot count', async () => {
+    globalThis.fetch = jest.fn(async () => new Response('x', { status: 500 })) as unknown as typeof fetch;
+    await expect(svc.linkedMembers('campus')).rejects.toThrow();
+  });
+});
+
+describe('SamlPinStore.forget', () => {
+  function store(existing: Array<{ orgId: string; alias: string; removedAt: Date | null }>) {
+    const rows = [...existing];
+    const prisma = {
+      providerSamlPin: {
+        updateMany: jest.fn(async ({ where, data }: { where: { orgId: string; alias: string }; data: { removedAt: Date } }) => {
+          const hit = rows.filter((r) => r.orgId === where.orgId && r.alias === where.alias && r.removedAt === null);
+          hit.forEach((r) => (r.removedAt = data.removedAt));
+          return { count: hit.length };
+        }),
+        findFirst: jest.fn(async ({ where }: { where: { orgId: string; alias: string } }) => rows.find((r) => r.orgId === where.orgId && r.alias === where.alias) ?? null),
+        create: jest.fn(async ({ data }: { data: { orgId: string; alias: string; removedAt: Date } }) => void rows.push(data)),
+      },
+    };
+    return { s: new SamlPinStore(prisma as never), rows, prisma };
+  }
+  it('marks a pinned method removed without making a second row', async () => {
+    const { s, rows } = store([{ orgId: 'o', alias: 'saml-1', removedAt: null }]);
+    await s.forget('o', 'saml-1', true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.removedAt).not.toBeNull();
+  });
+  it('keeps the name of a SAML method that was never pinned', async () => {
+    const { s, rows } = store([]);
+    await s.forget('o', 'saml-2', true);
+    expect(rows).toEqual([expect.objectContaining({ alias: 'saml-2', removedAt: expect.any(Date) })]);
+  });
+  it('leaves other kinds of method alone, and does not duplicate a removed row', async () => {
+    const a = store([]);
+    await a.s.forget('o', 'entra');
+    expect(a.rows).toHaveLength(0);
+    const b = store([{ orgId: 'o', alias: 'saml-3', removedAt: new Date() }]);
+    await b.s.forget('o', 'saml-3', true);
+    expect(b.prisma.providerSamlPin.create).not.toHaveBeenCalled();
+  });
+});
