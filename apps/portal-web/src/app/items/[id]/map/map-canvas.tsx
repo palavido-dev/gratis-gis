@@ -2324,7 +2324,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       : false;
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full" data-feature-panel-open={panelTarget ? 'true' : undefined}>
       <div
         ref={containerRef}
         className="h-full w-full overflow-hidden rounded-lg border border-border shadow-card"
@@ -2344,7 +2344,16 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           }}
           onZoom={() => {
             const m = mapRef.current;
-            if (m) m.easeTo({ center: panelTarget.lngLat, zoom: Math.max(m.getZoom(), 17) });
+            if (m) {
+              // The panel covers the left 350px (plus its margin) on a desktop and the lower 72% on a phone, so the
+              // feature is centered in what is left.
+              const desktop = window.matchMedia('(min-width: 768px)').matches;
+              // An offset moves the target for this one move only; padding would stay on the camera after the panel closes.
+              const offset: [number, number] = desktop
+                ? [362 / 2, 0]
+                : [0, -Math.round(m.getContainer().clientHeight * 0.72) / 2];
+              m.easeTo({ center: panelTarget.lngLat, zoom: Math.max(m.getZoom(), 17), offset });
+            }
           }}
           onClose={() => setPanelTarget(null)}
         />
