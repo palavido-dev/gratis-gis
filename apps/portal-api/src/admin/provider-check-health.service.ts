@@ -6,7 +6,12 @@ import { RunAsSystem } from '../common/tenant-context.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { providerCheckEnv } from '../auth/provider-check.js';
+import { HELD_STATE, providerCheckEnv } from '../auth/provider-check.js';
+
+/** True when the provider's answer (or the portal's own note) is about the app's client secret, not something else. */
+export function isAboutClientSecret(reason: string): boolean {
+  return /invalid_client|AADSTS(7000215|7000222|700016|7000218)|client secret/i.test(reason);
+}
 
 /** A check that has been answering "cannot ask the provider" within this long counts as currently failing. */
 const FAILING_WINDOW_MS = 2 * 3_600_000;
@@ -45,7 +50,7 @@ export class ProviderCheckHealthService {
     const since = new Date(now.getTime() - FAILING_WINDOW_MS);
     const failing = await this.prisma.providerToken.groupBy({
       by: ['orgId', 'alias'],
-      where: { lastState: 'misconfigured', lastTryAt: { gte: since } },
+      where: { lastState: { in: ['misconfigured', HELD_STATE] }, lastTryAt: { gte: since } },
       _count: { _all: true },
     });
     const keys = new Set(failing.map((f) => `${f.orgId}:${f.alias}`));
@@ -60,11 +65,20 @@ export class ProviderCheckHealthService {
           where: { orgId: f.orgId, orgRole: 'admin', deletedAt: null },
           select: { id: true },
         });
+        // The newest answer the check could not use, in the same short words the card and the log show.
+        const newest = await this.prisma.providerToken.findFirst({
+          where: { orgId: f.orgId, alias: f.alias, lastState: { in: ['misconfigured', HELD_STATE] }, lastAnswer: { not: null } },
+          orderBy: { lastTryAt: 'desc' },
+          select: { lastAnswer: true },
+        });
+        const reason = newest?.lastAnswer ?? '';
         await this.notifications.notifyMany(admins.map((a) => a.id), 'sign_in_address', {
           kind: 'provider_check_misconfigured',
           alias: f.alias,
           host: '',
           turnedOff: false,
+          reason,
+          aboutSecret: isAboutClientSecret(reason),
         });
         announced.push(k);
       } catch (err) {

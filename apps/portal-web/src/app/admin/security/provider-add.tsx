@@ -15,6 +15,8 @@ export interface NewProvider {
 
 const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TENANT_NAME = /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i;
+/** A client secret ID. The secret itself (its Value) never looks like this. */
+const SECRET_ID = TENANT_ID;
 const ANY_TENANT = new Set(['common', 'organizations', 'consumers']);
 
 /** A short name made from the display name, valid as an alias. */
@@ -96,6 +98,15 @@ export function ProviderAdd({
       setError(t('adminSignIn.errTenant'));
       return;
     }
+    // The two IDs are easy to swap or to copy twice, and a secret ID is easy to copy for the secret.
+    if (entra && tenantTrim.toLowerCase() === clientId.trim().toLowerCase()) {
+      setError(t('adminSignIn.errSameId'));
+      return;
+    }
+    if (entra && SECRET_ID.test(secret.trim())) {
+      setError(t('adminSignIn.errSecretId'));
+      return;
+    }
     setBusy(true);
     const authorizationUrl = entra ? `https://login.microsoftonline.com/${tenantTrim}/oauth2/v2.0/authorize` : authUrl.trim();
     const token = entra ? `https://login.microsoftonline.com/${tenantTrim}/oauth2/v2.0/token` : tokenUrl.trim();
@@ -168,10 +179,10 @@ export function ProviderAdd({
           </Labeled>
         </>
       )}
-      <Labeled label={entra ? t('adminSignIn.clientIdLabelEntra') : t('adminSignIn.clientIdLabel')}>
+      <Labeled label={entra ? t('adminSignIn.clientIdLabelEntra') : t('adminSignIn.clientIdLabel')} hint={entra ? t('adminSignIn.clientIdHintEntra') : undefined}>
         <input className={FIELD} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
       </Labeled>
-      <Labeled label={t('adminSignIn.secretLabel')} hint={t('adminSignIn.secretHint')}>
+      <Labeled label={t('adminSignIn.secretLabel')} hint={entra ? t('adminSignIn.secretHintEntra') : t('adminSignIn.secretHint')}>
         <input className={FIELD} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" />
       </Labeled>
       <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.nameHint')}>

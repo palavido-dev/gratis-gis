@@ -32,6 +32,8 @@ export interface SecurityState {
     tested?: boolean;
     /** Saved with a Microsoft tenant that lets anyone with a Microsoft account in. */
     anyTenant?: string | null;
+    /** Its addresses are Microsoft Entra's. */
+    microsoft?: boolean;
   }>;
   mfaRequired: boolean;
   providerOnly?: ProviderOnlyState;
@@ -301,6 +303,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
         ) : (
           <>
             <p className="text-sm text-ink-0">{t('adminSignIn.testBody')}</p>
+            <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.testIfFails')}</p>
             <div className="mt-2 max-w-md">
               <CopyField value={`${origin}/signin`} />
             </div>
@@ -327,6 +330,8 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
               provider={p}
               many={state.providers.length > 1}
               seen={seen[p.alias] ?? []}
+              seenLoaded={seen[p.alias] !== undefined}
+              tested={tested[p.alias] === true}
               onSaved={(groupMapping) =>
                 setState((prev) => ({
                   ...prev,
@@ -362,11 +367,17 @@ function RolesFor({
   provider,
   many,
   seen,
+  seenLoaded,
+  tested,
   onSaved,
 }: {
   provider: SecurityState['providers'][number];
   many: boolean;
   seen: Array<{ id: string; label: string | null }>;
+  /** False until the list of groups seen has been read, so "none yet" is never shown early. */
+  seenLoaded: boolean;
+  /** A sign-in through this method has been accepted, so an empty list means no groups arrived. */
+  tested: boolean;
   onSaved: (m: GroupMapping | null) => void;
 }) {
   const t = useT();
@@ -390,6 +401,15 @@ function RolesFor({
           <span className="block text-xs text-ink-1">{t('adminSignIn.rolesFromGroupsHelp')}</span>
         </span>
       </label>
+      {on && tested && seenLoaded && seen.length === 0 && provider.microsoft === true ? (
+        <Notice tone="warn">{t('adminSignIn.rolesNoGroupsSeen', { name: provider.displayName })}</Notice>
+      ) : null}
+      {provider.microsoft === true ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-accent">{t('adminSignIn.rolesEntraSummary')}</summary>
+          <p className="mt-1 text-ink-1">{t('adminSignIn.rolesEntraBody')}</p>
+        </details>
+      ) : null}
       {on ? (
         <GroupMappingEditor alias={provider.alias} initial={provider.groupMapping ?? null} onSaved={onSaved} seen={seen} embedded />
       ) : null}

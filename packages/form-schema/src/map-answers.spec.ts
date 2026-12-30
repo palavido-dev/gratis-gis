@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  routeProblem,
+  routeProfileOf,
   MAX_GEOMETRY_VERTICES,
   bufferLockedMeters,
   SERVER_OWNED_ANSWER_KEYS,
@@ -116,7 +118,7 @@ describe('what a client sends is cleaned before it is stored', () => {
   });
 
   it('lists the server-owned keys once, and a comparison ignores them', () => {
-    expect(SERVER_OWNED_ANSWER_KEYS.route).toEqual(['geometry', 'distanceMeters', 'durationSec']);
+    expect(SERVER_OWNED_ANSWER_KEYS.route).toEqual(['geometry', 'distanceMeters', 'durationSec', 'routeState', 'engineBuild']);
     expect(SERVER_OWNED_ANSWER_KEYS['area-buffer']).toEqual(['geometry']);
     const input = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5 };
     expect(withoutServerOwnedKeys('area-buffer', { ...input, geometry: { type: 'Polygon' } })).toEqual(input);
@@ -254,5 +256,43 @@ describe('validateKeepingStoredShapes', () => {
 
   it('still needs a required area to be there', () => {
     expect(validateKeepingStoredShapes(f, {}, { q: bowTie }).ok).toBe(false);
+  });
+});
+
+describe('route answers', () => {
+  const ok = { waypoints: [[-122.4, 37.77], [-122.41, 37.78]], profile: 'auto' };
+
+  it('accepts two to ten stops with a mode the portal can route', () => {
+    expect(routeProblem(ok)).toBeNull();
+    expect(routeProblem({ waypoints: ok.waypoints })).toBeNull();
+    const ten = Array.from({ length: 10 }, (_, i) => [-122.4 + i * 0.01, 37.77]);
+    expect(routeProblem({ waypoints: ten })).toBeNull();
+    expect(routeProblem({ waypoints: [...ten, [-121, 37.77]] })).toBe('At most 10 stops allowed.');
+  });
+
+  it('keeps to the question\'s own limits, never past 2 to 10', () => {
+    expect(routeProblem(ok, { min: 3 })).toBe('Pick at least 3 stops on the map.');
+    expect(routeProblem({ waypoints: [[0, 0], [0, 1], [0, 2]] }, { max: 2 })).toBe('At most 2 stops allowed.');
+    expect(routeProblem({ waypoints: [[0, 0]] }, { min: 1 })).toBe('Pick at least 2 stops on the map.');
+  });
+
+  it('refuses two stops in a row on the same spot, and places that are not on earth', () => {
+    expect(routeProblem({ waypoints: [[-122.4, 37.77], [-122.40001, 37.77]] })).toBe('Two stops in a row are the same place.');
+    expect(routeProblem({ waypoints: [[-122.4, 37.77], [-122.4, 95]] })).toBe('Each stop must be a [lon, lat] pair.');
+    expect(routeProblem({ waypoints: [[-122.4, 37.77], 'x'] })).toBe('Each stop must be a [lon, lat] pair.');
+  });
+
+  it('maps the older mode names and refuses a mode with no road route', () => {
+    expect(routeProfileOf('driving')).toBe('auto');
+    expect(routeProfileOf('walking')).toBe('pedestrian');
+    expect(routeProfileOf('cycling')).toBe('bicycle');
+    expect(routeProfileOf('truck')).toBeNull();
+    expect(routeProblem({ ...ok, profile: 'truck' })).toBe('Choose how to travel: by car, on foot or by bike.');
+    expect(routeProblem({ ...ok, profile: 'bicycle' }, { profiles: ['auto'] })).toBe('That way of travelling is not offered here.');
+  });
+
+  it('treats the line, the length and the state as the server\'s', () => {
+    const sent = { ...ok, geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1]] }, distanceMeters: 5, durationSec: 5, routeState: 'engine', engineBuild: 'x', extra: 1 };
+    expect(normalizeMapAnswer('route', sent)).toEqual({ waypoints: ok.waypoints, profile: 'auto' });
   });
 });

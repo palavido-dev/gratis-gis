@@ -228,9 +228,9 @@ at sign-in and acts on the answer. An admin switches it on for one sign-in
 method in Admin, Sign-in (it needs the sign-in app's client secret, entered
 once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
 cannot turn it on. It is built for Microsoft Entra, so only Entra is
-supported. It has not been run against a real Entra tenant yet; run that
-test (disable a user, revoke sessions, expire the client secret) before
-relying on it.
+supported. The first real Entra test (Dec 29, 2026) failed and the cause was fixed;
+run the real test again (disable a user, revoke sessions, expire the client
+secret) on the fixed release before relying on it.
 
 - A good answer within the last 2 minutes is served at once. Between 2 and 15
   minutes the request is served and the provider is asked in the background.
@@ -261,6 +261,51 @@ relying on it.
   someone who is still on. At the limit the person's sessions end once, so a
   phone asks them to sign in again, and a key owner's keys are refused until
   their next good check. Only a real token answer counts as "account on".
+- **Signing in again after a revoke or a password reset**: the portal keeps its
+  own copy of the provider token, taken for the person's sign-in at the time
+  (Keycloak's `auth_time`). When someone signs in through the method again, a
+  fresh copy is taken before the check uses it, so an old, revoked token cannot
+  sign out the new sign-in. Before the old copy is replaced it is asked about
+  once. If the provider says the account is disabled, it is turned off. If it
+  says the sessions were ended (or asks for a sign-in after a good answer), only
+  the person's sessions that began before the newest sign-in are ended, online
+  and offline, so a lost phone is cut off and the new sign-in stays; if Keycloak
+  cannot do that one by one, or if the old copy has no recorded sign-in (stored
+  by an earlier release), all sessions end and every access token already issued
+  is refused too. While the check itself is not working (a wrong secret), the
+  old copy is kept; an "expired" answer is treated like "sessions ended". An access token a cut-off phone
+  already holds is refused from then on, not left to run out (at most five
+  minutes by default). If the provider cannot be asked about the old copy, it
+  is kept and asked again at the next try (every five minutes). If a fresh copy
+  cannot be taken,
+  an answer about the older copy does not end the newer sign-in; it is held. A
+  phone that signed in earlier is checked with the newest copy and stays signed
+  in as long as the provider says the account is on. Each "off", "sessions ended"
+  and "sign in again" answer is written to the server log (the AADSTS number, no
+  names).
+- **"Sign in again" when no good answer has followed the person's sign-in**:
+  the sessions are not ended. The refresh comes from the server's address with
+  no device, so a conditional access rule (trusted locations, compliant
+  device) can refuse it while the person's own sign-in passes; ending sessions
+  would then sign everyone out again and again. The answer is held (state
+  "held", the provider is asked about that person at most every 15 minutes)
+  until the time limit, a warning is logged and the card shows the answer. A
+  "sign in again" after a good answer (sign-in frequency, MFA asked again)
+  still ends the sessions. A disabled account answers "off", which is never
+  held.
+- **A check that is switched on but never works** (the provider answers
+  something the portal does not understand, or the client secret or address
+  is wrong): the person keeps access only until the same limit, then signs in
+  again; a working sign-in resets it. The check does not lock anyone out
+  sooner, because a wrong setting would then lock out everyone. Instead it is
+  loud. The card is red from the first try that gets no good answer, it shows
+  the provider's last answer (status, error word and AADSTS number, never a
+  token, a secret or the description text), admins are emailed with the same
+  reason (the client secret is named only when the answer is about it), and the
+  server log has a warning naming the reason. If the portal cannot read the method from Keycloak at all
+  (the admin call fails), that counts as the provider being unreachable, is
+  not remembered, and is tried again after a minute. Until it works, a disabled
+  person is not cut off quickly, so do not rely on it.
 - Someone with no stored token yet (they only use an API key, ArcGIS Pro or a
   password since the switch went on) is tied to the method of their last
   accepted provider sign-in, and their limit counts from when the switch was

@@ -1037,6 +1037,7 @@ model Item {
   shares          ItemShare[]
   attachments     FeatureAttachment[]
   attachmentTrash FeatureAttachmentTrash[]
+  routeFillJobs   RouteFillJob[]
   snapshots       ItemDataSnapshot[]
   credential      ItemCredential?
   feedRefreshes   FeedRefresh[]
@@ -1553,6 +1554,29 @@ model ItemShare {
 /// when an item is purged — app-level cleanup handles feature deletes.
 /// A file a move's clean-up removed, kept for 7 days so the removal can be undone. The stored object stays
 /// until the sweep deletes the row; every "is this key still used" check counts these rows.
+/// A road line waiting to be drawn for a route question's answer (see data-layer/route-fill). One row per record and
+/// route (the stops and way of travelling, as `routeKey`).
+model RouteFillJob {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  itemId      String    @map("item_id") @db.Uuid
+  layerId     String    @map("layer_id")
+  featureId   String    @map("feature_id") @db.Uuid
+  routeKey    String    @map("route_key")
+  tries       Int       @default(0)
+  waits       Int       @default(0)
+  nextTryAt   DateTime  @default(now()) @map("next_try_at")
+  lockedUntil DateTime? @map("locked_until")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, layerId, featureId, routeKey], map: "route_fill_job_unique")
+  @@index([nextTryAt], map: "route_fill_job_due_idx")
+  @@index([orgId], map: "route_fill_job_org_idx")
+  @@map("route_fill_job")
+}
+
 model FeatureAttachmentTrash {
   id         String   @id @db.Uuid
   orgId      String   @map("org_id") @db.Uuid
@@ -3498,6 +3522,12 @@ model ProviderToken {
   lastState  String    @default("new") @map("last_state")
   /// A short lease so one server at a time asks the provider about this person. Holds no database connection.
   checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
+  /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
+  lastAnswer String?   @map("last_answer")
+  /// The provider sign-in (its auth_time, Keycloak's clock) the stored token was taken for. A newer sign-in gets a fresh copy first.
+  capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
+  /// Sessions that began before this time were ended after the provider revoked them; their access tokens are refused until they expire.
+  sessionsCutBefore DateTime? @map("sessions_cut_before") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 

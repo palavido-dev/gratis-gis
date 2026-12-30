@@ -1941,7 +1941,7 @@ export class DataLayerEngine {
             t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'create',
             t.attrs::jsonb,
             CASE WHEN t.geom_json IS NULL THEN NULL
-                 ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+                 ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
             t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
           FROM unnest(
             ${ids}::uuid[],
@@ -1973,7 +1973,13 @@ export class DataLayerEngine {
         // Keyed by scope AND entity: a batch may span scopes, and the
         // same entity id deduping in one scope must not mask a real
         // insert of that id in another.
-        return new Set(rows.map((r) => `${r.scope}|${r.entity}`));
+        const keys = new Set(rows.map((r) => `${r.scope}|${r.entity}`));
+        // A route answer waiting for its road line is queued in the same transaction as the row.
+        await this.engine.queueRouteJobs(
+          tx,
+          uniqueRows.map(({ obs }) => obs).filter((o) => keys.has(`${o.scope}|${o.entity}`)),
+        );
+        return keys;
       };
       const insertedKeys = db
         ? await insertGuarded(db)
@@ -2065,6 +2071,84 @@ export class DataLayerEngine {
       args.expectedHeadObservationId,
       db,
     );
+  }
+
+  /**
+   * True when the feature's head is `base`, or only route lines the portal filled in have been written since `base`. A
+   * client's edit made against `base` is then the same edit it always was (see EngineService.onlyRouteFillsSince).
+   */
+  async headIsOrOnlyRouteFillsSince(
+    itemId: string,
+    layerId: string,
+    entity: string,
+    base: string,
+    head: unknown,
+  ): Promise<boolean> {
+    if (head === base) return true;
+    return this.engine.onlyRouteFillsSince(this.prisma, this.scope(itemId, layerId), entity, base);
+  }
+
+  /**
+   * Rewrite the head of one feature without it being anyone's edit: the new observation has the same author, the same
+   * valid time and the same transaction time as the head it follows, so the feature's "last edited" and "last editor"
+   * stay as they were, and is marked `routeFill` so a client edit made before it is not a conflict. It still sorts as
+   * the newest (its id is the later one) and carries the layer's next syncVersion, so a phone's next change-only
+   * download brings it. Meant for the route line fill only; `source` comes from `commitLayerSync`, never from a client.
+   *
+   * `transform` gets the head's attributes and returns the new ones, or null to write nothing. Runs under the same
+   * per-entity lock every guarded write takes, so what it read is still the head when it writes.
+   */
+  async rewriteHeadQuietly(
+    tx: Prisma.TransactionClient,
+    args: {
+      itemId: string;
+      layerId: string;
+      entity: string;
+      source: SourceRef;
+      transform: (attrs: Record<string, unknown>) => Record<string, unknown> | null;
+    },
+  ): Promise<'gone' | 'unchanged' | 'written'> {
+    const scope = this.scope(args.itemId, args.layerId);
+    await tx.$executeRaw(featureWriteLocksSql([scope], [args.entity]));
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        kind: string;
+        valid_from: Date;
+        valid_to: Date | null;
+        tx_time: Date;
+        author_sub: string;
+        attrs: unknown;
+        geom: string | null;
+      }>
+    >`
+      SELECT id, kind, valid_from, valid_to, tx_time, author_sub, attrs, ST_AsGeoJSON(geom) AS geom
+      FROM observation
+      WHERE scope = ${scope} AND entity = ${args.entity}::uuid
+      ORDER BY valid_from DESC, tx_time DESC, id DESC
+      LIMIT 1
+    `;
+    const head = rows[0];
+    if (!head || head.kind === 'delete' || head.attrs === null || typeof head.attrs !== 'object' || Array.isArray(head.attrs)) return 'gone';
+    const next = args.transform(head.attrs as Record<string, unknown>);
+    if (next === null) return 'unchanged';
+    await this.engine.write(
+      {
+        scope,
+        entity: args.entity,
+        kind: 'update',
+        validFrom: head.valid_from,
+        validTo: head.valid_to,
+        txTime: head.tx_time,
+        attrs: next,
+        geom: head.geom === null ? null : (JSON.parse(head.geom) as GeoJsonGeometry),
+        author: { sub: head.author_sub, displayName: '' },
+        source: { ...args.source, details: { ...(args.source.details ?? {}), routeFill: true } },
+        parents: [],
+      },
+      tx,
+    );
+    return 'written';
   }
 
   /** One observation, unguarded or guarded by the expected head. */
@@ -2195,7 +2279,7 @@ export class DataLayerEngine {
         t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'update',
         t.attrs::jsonb,
         CASE WHEN t.geom_json IS NULL THEN NULL
-             ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+             ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
         t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
       FROM unnest(
         ${prepared.map((p) => requireId(p.obs.id))}::uuid[],
@@ -2225,6 +2309,11 @@ export class DataLayerEngine {
     // one batch must not read the other layer's result.
     const keyOf = (scope: string, entity: string) => `${scope}|${entity}`;
     const insertedIds = new Map(inserted.map((r) => [keyOf(r.scope, r.entity), r.id]));
+    // A route answer waiting for its road line is queued in the same transaction as the row.
+    await this.engine.queueRouteJobs(
+      tx,
+      prepared.map((p) => p.obs).filter((o) => insertedIds.has(keyOf(o.scope, o.entity))),
+    );
     const missed = prepared.filter((p) => !insertedIds.has(keyOf(p.obs.scope, p.obs.entity)));
     let heads = new Map<string, string>();
     if (missed.length > 0) {

@@ -166,6 +166,15 @@ describe('principal by address', () => {
     expect(byId.rows[0]!.subject).toBe(UUID);
   });
 
+  it('does not take over a row by username on the stand-in address, even when verified', async () => {
+    const stand = 'pat@example.org@local.gratisgis';
+    const placeholder = build([row({ id: 'seed-1', subject: null, email: stand })]);
+    await expect(
+      runWithHost(HOST_A, () => placeholder.svc.upsertFromClaims(claims({ email: stand, email_verified: true }))),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(placeholder.rows[0]!.subject).toBeNull();
+  });
+
   it('does not take over by username when the e-mail is not verified, but still by id', async () => {
     const byName = build([row({ id: 'seed-1', subject: null })]);
     await expect(
