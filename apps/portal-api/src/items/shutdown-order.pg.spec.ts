@@ -46,7 +46,7 @@ class SlowWriteController {
   /** A write that takes a while, queues a bbox update, then reads again. */
   @Post('slow-write')
   async slowWrite(): Promise<{ ok: true }> {
-    await this.prisma.$queryRaw`SELECT pg_sleep(1.5)`;
+    await this.prisma.$queryRaw`SELECT pg_sleep(1.5)::text AS slept`;
     this.bbox.noteFeatureWrite(ITEM, {
       kind: 'insert',
       geometries: [{ type: 'Point', coordinates: [30, 5] }],
