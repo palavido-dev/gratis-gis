@@ -4986,9 +4986,9 @@ export const es: Partial<CatalogShape> = {
     projectEyebrow: 'Portal GIS de código abierto',
     projectHeadline: 'Un portal autoalojado, una PWA de campo y QGIS',
     projectBody1:
-      'GratisGIS es para equipos que quieren sus datos en su propio hardware y salir de las licencias por puesto de ArcGIS Online. Lo creíble hoy es el portal, el uso compartido, la recolección de campo y QGIS. No es un reemplazo completo de ArcGIS Online, ni un sustituto de Experience Builder, Survey123, Field Maps o la profundidad de identidad empresarial. Construido sobre componentes abiertos (PostGIS, MapLibre, Keycloak). Sin cuotas de licencia; tu único coste es el hardware (o la factura en la nube) que elijas para ejecutarlo.',
+      'GratisGIS es para equipos que quieren sus datos en su propio hardware y salir de las licencias por puesto de ArcGIS Online. No es un reemplazo completo de ArcGIS Online. Los formularios, la recolección de campo y el portal están listos para el trabajo real, sin cuotas por puesto. El constructor de aplicaciones es más pequeño que Experience Builder, y nada se traslada tal cual: los mapas web, las capas y las configuraciones de Field Maps se importan, las encuestas XLSForm traen sus preguntas pero no su lógica, y las aplicaciones se reconstruyen. Construido sobre componentes abiertos (PostGIS, MapLibre, Keycloak). Sin cuotas de licencia; tu único coste es el hardware (o la factura en la nube) que elijas para ejecutarlo.',
     projectBody2:
-      'Los paneles se entregan como diseños de aplicaciones web (KPI Dashboard y Operations Board). Las plantillas de informes de documentos dedicadas aún no existen. Hay recetas de herramientas; un constructor de grafos de nodos, no.',
+      'Los paneles se entregan como diseños de aplicaciones web (KPI Dashboard y Operations Board). Las plantillas de informes generan un PDF por cada elemento o respuesta de formulario. Hay recetas de herramientas; un constructor de grafos de nodos, no.',
     opsHeadline: 'Funciones operativas que el portal incluye',
     featureSelfHostedTitle: 'Autoalojado en tu propio hardware',
     featureSelfHostedBody:

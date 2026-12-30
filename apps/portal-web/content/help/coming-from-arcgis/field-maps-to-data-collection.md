@@ -118,11 +118,14 @@ to step 5. Otherwise:
 
 - No import of Field Maps projects, offline areas or map packages.
 - The browser field app is a web app. Native apps exist for iPhone and
-  iPad (in the App Store) and for Android (beta, installed from a file).
-- No direct connection to an external GNSS receiver. The field app
-  uses the location the phone's browser reports, so a receiver helps
-  only when the phone itself uses it for location. Test your accuracy
-  requirements before you plan a project around it.
+  iPad (in the App Store) and for Android (in closed testing).
+- The browser field app cannot connect to an external GNSS receiver;
+  it uses the location the phone's browser reports. The iPhone and
+  Android apps can take their position from an external receiver.
+  Test your accuracy requirements with your own receiver before you
+  plan a project around it.
+- No tasks or assignments, no live view of where crews are, and no
+  indoor floor plans.
 - No Field Maps Designer equivalent beyond the data collection item
   and the form designer.
 

@@ -5375,9 +5375,9 @@ export const en = {
     projectEyebrow: 'Open source GIS portal',
     projectHeadline: 'A self-hosted portal, a field PWA, and QGIS',
     projectBody1:
-      'GratisGIS is for teams that want their data on their own hardware and want out of ArcGIS Online seat licenses. What is credible today is the portal, sharing, field collection, and QGIS. It is not a full ArcGIS Online replacement, and it is not a drop-in for Experience Builder, Survey123, Field Maps, or enterprise identity depth. Built on open components (PostGIS, MapLibre, Keycloak). No license fees; your only cost is the hardware (or cloud bill) you choose to run it on.',
+      'GratisGIS is for teams that want their data on their own hardware and want out of ArcGIS Online seat licenses. It is not a full ArcGIS Online replacement. Forms, field collection and the portal are ready for real work, with no seat fees. The app builder is smaller than Experience Builder, and nothing moves over as is: web maps, layers and Field Maps setups import, XLSForm surveys bring their questions but not their logic, and apps are rebuilt. Built on open components (PostGIS, MapLibre, Keycloak). No license fees; your only cost is the hardware (or cloud bill) you choose to run it on.',
     projectBody2:
-      'Dashboards ship as web-app layouts (KPI Dashboard and Operations Board). Dedicated document report templates are not built. Tool recipes exist; a node-graph builder does not.',
+      'Dashboards ship as web-app layouts (KPI Dashboard and Operations Board). Report templates make a PDF for each feature or form response. Tool recipes exist; a node-graph builder does not.',
     opsHeadline: 'Operational features the portal ships with',
     featureSelfHostedTitle: 'Self-hosted on your own hardware',
     featureSelfHostedBody:

@@ -70,14 +70,17 @@ can't change it after.
 - **Choices.** Each `select_one` / `select_multiple` choice list
  becomes either an inline list on the field or (if you ask the
  importer to) a reusable **Pick list** item.
-- **Required / read-only / relevant / constraint** column values.
-- **Default values.** Including computed defaults that use the
- expression language (today, position, username).
+- **Required and read-only** column values.
 - **Group structure.** Begin-group / end-group are honored as
  form sections; nested groups become nested sections.
 
 ## What does NOT carry over
 
+- **Logic.** The `relevant`, `constraint`, `calculation` and
+  `choice_filter` columns, and computed defaults, are kept as text
+  on the question but do nothing until you write them again with
+  the GratisGIS expression editor. The importer warns for each
+  question it affects.
 - **Pulldata / external choices** from a Survey123 reference CSV.
  The importer surfaces these as warnings; rebuild as joined
  layers or pick lists in GratisGIS.

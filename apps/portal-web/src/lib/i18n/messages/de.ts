@@ -5012,9 +5012,9 @@ export const de: Partial<CatalogShape> = {
     projectEyebrow: 'Open-Source-GIS-Portal',
     projectHeadline: 'Ein selbst gehostetes Portal, eine Field-PWA und QGIS',
     projectBody1:
-      'GratisGIS ist für Teams, die ihre Daten auf eigener Hardware wollen und aus den Sitzplatzlizenzen von ArcGIS Online herauswollen. Was heute glaubwürdig ist, sind Portal, Freigabe, Felderfassung und QGIS. Es ist kein vollständiger ArcGIS-Online-Ersatz und kein Drop-in für Experience Builder, Survey123, Field Maps oder Unternehmensidentität. Aufgebaut auf offenen Komponenten (PostGIS, MapLibre, Keycloak). Keine Lizenzgebühren; Ihre einzigen Kosten sind die Hardware (oder die Cloud-Rechnung), auf der Sie es betreiben.',
+      'GratisGIS ist für Teams, die ihre Daten auf eigener Hardware wollen und aus den Sitzplatzlizenzen von ArcGIS Online herauswollen. Es ist kein vollständiger ArcGIS-Online-Ersatz. Formulare, Felderfassung und das Portal sind für den echten Einsatz bereit, ohne Gebühren pro Platz. Der App-Builder ist kleiner als Experience Builder, und nichts wird unverändert übernommen: Webkarten, Layer und Field-Maps-Setups lassen sich importieren, XLSForm-Umfragen übernehmen ihre Fragen, aber nicht ihre Logik, und Apps werden neu gebaut. Aufgebaut auf offenen Komponenten (PostGIS, MapLibre, Keycloak). Keine Lizenzgebühren; Ihre einzigen Kosten sind die Hardware (oder die Cloud-Rechnung), auf der Sie es betreiben.',
     projectBody2:
-      'Dashboards kommen als Web-App-Layouts (KPI Dashboard und Operations Board). Dedizierte Dokumentberichtsvorlagen gibt es noch nicht. Tool-Rezepte schon; einen Knotengraph-Builder nicht.',
+      'Dashboards kommen als Web-App-Layouts (KPI Dashboard und Operations Board). Berichtsvorlagen erzeugen für jedes Objekt oder jede Formularantwort ein PDF. Tool-Rezepte schon; einen Knotengraph-Builder nicht.',
     opsHeadline: 'Betriebliche Funktionen, die das Portal mitbringt',
     featureSelfHostedTitle: 'Selbst gehostet auf eigener Hardware',
     featureSelfHostedBody:

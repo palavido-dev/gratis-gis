@@ -80,9 +80,8 @@ Org-only app requires sign-in.
 
 - **Widget order matters for tab navigation.** Use the layout
  outline to set the order assistive tech walks the widgets.
-- **No nested layouts** in v1. The Custom template is one-page;
- if you need a multi-page experience, create separate web app
- items and link between them.
+- **No nested layouts** in v1. A Custom app can have several
+ pages, and a button or link can open another page.
 - **The Custom template's runtime is shared** across web apps
  (one bundle, configured per app). Updating the runtime
  updates every Custom app at once on the next page load.

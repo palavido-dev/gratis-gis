@@ -5001,9 +5001,9 @@ export const fr: Partial<CatalogShape> = {
     projectEyebrow: 'Portail SIG open source',
     projectHeadline: 'Un portail auto-hébergé, une PWA de terrain et QGIS',
     projectBody1:
-      'GratisGIS s\'adresse aux équipes qui veulent leurs données sur leur propre matériel et sortir des licences par siège d\'ArcGIS Online. Ce qui est crédible aujourd\'hui, c\'est le portail, le partage, la collecte terrain et QGIS. Ce n\'est pas un remplacement complet d\'ArcGIS Online, ni un substitut à Experience Builder, Survey123, Field Maps ou à la profondeur d\'identité d\'entreprise. Construit sur des composants ouverts (PostGIS, MapLibre, Keycloak). Pas de frais de licence ; votre seul coût est le matériel (ou la facture cloud) que vous choisissez pour l\'exécuter.',
+      'GratisGIS s\'adresse aux équipes qui veulent leurs données sur leur propre matériel et sortir des licences par siège d\'ArcGIS Online. Ce n\'est pas un remplacement complet d\'ArcGIS Online. Les formulaires, la collecte terrain et le portail sont prêts pour un usage réel, sans frais par siège. Le constructeur d\'applications est plus petit qu\'Experience Builder, et rien ne se transfère tel quel : les cartes web, les couches et les configurations Field Maps s\'importent, les enquêtes XLSForm gardent leurs questions mais pas leur logique, et les applications sont reconstruites. Construit sur des composants ouverts (PostGIS, MapLibre, Keycloak). Pas de frais de licence ; votre seul coût est le matériel (ou la facture cloud) que vous choisissez pour l\'exécuter.',
     projectBody2:
-      'Les tableaux de bord sont livrés comme des mises en page d\'applications web (KPI Dashboard et Operations Board). Les modèles de rapports documentaires dédiés n\'existent pas encore. Des recettes d\'outils existent ; un constructeur de graphe de nœuds, non.',
+      'Les tableaux de bord sont livrés comme des mises en page d\'applications web (KPI Dashboard et Operations Board). Les modèles de rapport produisent un PDF pour chaque entité ou réponse de formulaire. Des recettes d\'outils existent ; un constructeur de graphe de nœuds, non.',
     opsHeadline: 'Fonctions opérationnelles livrées avec le portail',
     featureSelfHostedTitle: 'Auto-hébergé sur votre propre matériel',
     featureSelfHostedBody:
