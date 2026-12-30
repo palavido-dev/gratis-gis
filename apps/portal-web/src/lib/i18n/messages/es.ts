@@ -7428,6 +7428,7 @@ export const es: Partial<CatalogShape> = {
   },
   formRuntime: {
     submit: "Enviar",
+    cannotFill: "Este formulario usa algo que esta página aún no puede rellenar.",
     submitFailed: "Submit failed.",
     submittedHeading: "Enviado",
     submittedBody: "Thanks. Your response has been recorded.",

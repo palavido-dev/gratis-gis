@@ -539,7 +539,9 @@ describe('conformance cases through the bundle', () => {
 /**
  * The narrowed-choice-list cases (`form-schema/conformance/filter-cases`)
  * through the bundle: the allowed choices per filtered question and what a
- * change clears. The Android emulator and iPhone tests run the same files.
+ * change clears. Only this Node test runs them so far: the Android emulator
+ * and iPhone engine tests still read `cases` and `feature-cases` only, and
+ * each phone slice must add `filter-cases` (and the iOS project resources).
  */
 describe('filter conformance cases through the bundle', () => {
   const casesDir = join(pkgDir, '..', 'form-schema', 'conformance', 'filter-cases');

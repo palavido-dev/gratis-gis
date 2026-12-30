@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   applyCalculations,
+  engineSupports,
   evaluateFormState,
   isReadOnly,
   isRequired,
@@ -175,7 +176,24 @@ export type SubmitOutcome =
 /** The id of the form being filled in, for questions that ask the portal something about their own form. */
 const FormIdContext = createContext<string | null>(null);
 
-export function FormRuntime({
+/**
+ * Refuses a form that needs a newer engine than this page runs, instead of
+ * showing every choice of a narrowed list or skipping a rule it cannot read.
+ * A form made through the API or an archive can carry such a stamp.
+ */
+export function FormRuntime(props: FormRuntimeProps) {
+  const t = useT();
+  if (!engineSupports(props.form)) {
+    return (
+      <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+        {t('formRuntime.cannotFill')}
+      </p>
+    );
+  }
+  return <FormRuntimeFill {...props} />;
+}
+
+function FormRuntimeFill({
   form,
   initial,
   onSubmit,

@@ -7640,6 +7640,7 @@ export const en = {
   },
   formRuntime: {
     submit: "Submit",
+    cannotFill: "This form uses something this page can't fill in yet.",
     submitFailed: "Submit failed.",
     submittedHeading: "Submitted",
     submittedBody: "Thanks. Your response has been recorded.",
