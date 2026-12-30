@@ -48,6 +48,8 @@ final class AppModel: ObservableObject {
     /// Portals signed in to before on this phone, newest first.
     @Published private(set) var savedPortals: [SavedPortal] = []
     @Published private(set) var signedInAs: String?
+    /// Who is signed in by the stable account id (not the login name, which an admin can rename): the key that rebuilds the screens for another person.
+    @Published private(set) var signedInSubject: String?
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
@@ -127,6 +129,9 @@ final class AppModel: ObservableObject {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
         static let lastManagedPortal = "app.lastManagedPortal"
+        /// Whose screens, hidden layers and map positions are on this phone. Only a completed sign-in or an explicit sign-out changes it,
+        /// not a session that dies (the person may be walking a line), and it survives a restart in between.
+        static let lastPerson = "app.lastPersonSubject"
         /// The portal's last word on voice and track logs, kept apart so a refresh can update just this.
         static let fieldPolicy = "app.fieldPolicy"
     }
@@ -547,6 +552,7 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             MapOpenLog.note("provision: failed: \(error)")
+            LiveOpenNote.shared.note(error)
             return false
         }
     }
@@ -1653,6 +1659,8 @@ final class AppModel: ObservableObject {
         let tokens = await auth.currentTokens
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
+        signedInSubject = tokens?.subject
+        if let subject = tokens?.subject { defaults.set(subject, forKey: Key.lastPerson) }
         isRestoring = false
         // A clear that was cut short by the app being killed finishes first.
         await resumeClearing()
@@ -1672,6 +1680,7 @@ final class AppModel: ObservableObject {
                     let tokens = await self.auth.currentTokens
                     self.isSignedIn = signedIn && tokens != nil
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                    self.signedInSubject = signedIn ? tokens?.subject : nil
                     // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
                     if !self.isSignedIn { self.clearSessionCaches() }
                     // A session that ends by itself does not stop a recording (the person may be walking a line). Someone
@@ -1820,12 +1829,26 @@ final class AppModel: ObservableObject {
             // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
             // browser from carrying them into this sign-in; when that still cannot be done the page opens in a private session.
             let ended = await auth.prepareSignIn()
+            // Signing in again from the "please sign in again" banner happens with the first person's screens still open.
+            let storedSubject = await auth.currentTokens?.subject
+            let previousSubject = PersonChange.previous(screens: defaults.string(forKey: Key.lastPerson), stored: storedSubject,
+                                                        signedIn: isSignedIn ? signedInSubject : nil)
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             // A walk belongs to the person who started it: someone else signing in ends it (the same person coming back does not).
             ShapeWalker.stopIfNotFor(tokens.subject)
+            if PersonChange.differs(previousSubject, tokens.subject) {
+                // A different person: nothing of the one who left may carry on. The open screens are rebuilt (they are keyed by the person
+                // in GratisFieldApp); work waiting to send stays under its owner.
+                downloadModels = [:]
+                LayerVisibility.clearAll()
+                CameraMemory.clearAll()
+                clearSessionCaches()
+            }
             signedInAs = tokens.username ?? tokens.subject
+            signedInSubject = tokens.subject
+            if let subject = tokens.subject { defaults.set(subject, forKey: Key.lastPerson) }
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
@@ -1843,6 +1866,8 @@ final class AppModel: ObservableObject {
     private func clearSessionCaches() {
         // The pick list's search indexes are built from this account's copy of a layer.
         Task { await PickIndexCache.shared.forget() }
+        // The names kept for features picked from the portal are this account's.
+        PickNames.shared.clear()
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()
@@ -1866,6 +1891,8 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+        signedInSubject = nil
+        defaults.removeObject(forKey: Key.lastPerson)
         await trackLog.refresh()
     }
 

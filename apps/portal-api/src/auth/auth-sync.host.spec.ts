@@ -214,6 +214,19 @@ describe('principal by address', () => {
     expect(own.rows[0]!.subject).toBe('sub-pat');
   });
 
+  it('does not take over an administrator row by name for a provider login, but a password login still can', async () => {
+    const viaProvider = build([row({ id: 'seed-1', subject: null, orgRole: 'admin' })]);
+    await expect(
+      runWithHost(HOST_A, () =>
+        viaProvider.svc.upsertFromClaims(claims({ email_verified: true, idp_alias: 'acme-sso', org: 'acme' })),
+      ),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(viaProvider.rows[0]!.subject).toBeNull();
+    const viaPassword = build([row({ id: 'seed-1', subject: null, orgRole: 'admin' })]);
+    await runWithHost(HOST_A, () => viaPassword.svc.upsertFromClaims(claims({ email_verified: true })));
+    expect(viaPassword.rows[0]!.subject).toBe('sub-pat');
+  });
+
   it('loses a takeover race: the row was taken by another login between the read and the write', async () => {
     const { svc, rows, prisma } = build([row({ id: 'seed-1', subject: null })]);
     prisma.user.updateMany.mockImplementationOnce(async () => {

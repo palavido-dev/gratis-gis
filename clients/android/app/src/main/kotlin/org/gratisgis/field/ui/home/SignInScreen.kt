@@ -173,7 +173,7 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
               modifier = Modifier.fillMaxWidth().testTag("signin.portal_url"),
             )
           }
-          state.portal?.let { Text("${it.name} (v${it.version})", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f)) }
+          state.portal?.let { Text("${it.name} (${org.gratisgis.field.ui.portalVersionLabel(it.version)})", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f)) }
           if (returning) {
             EntryPrimary(
               stringResource(R.string.entry_continue),

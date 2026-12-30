@@ -31,6 +31,26 @@ export class ProviderCheckSettingsService {
     }
   }
 
+  private readonly samlCache = new Map<string, { at: number; aliases: Set<string> }>();
+
+  /**
+   * The organization's live SAML methods, by name (a cached read of the pins kept when each was added). A SAML
+   * method has no refresh token to ask about, so it is held to a sign-in age instead, switched on for every one.
+   */
+  async samlAliases(orgId: string): Promise<Set<string>> {
+    const hit = this.samlCache.get(orgId);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.aliases;
+    try {
+      const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true } });
+      const aliases = new Set(rows.map((r) => r.alias));
+      this.samlCache.set(orgId, { at: Date.now(), aliases });
+      return aliases;
+    } catch {
+      // A failed read must never block a request: no SAML limit for that call.
+      return new Set();
+    }
+  }
+
   /** Whether any method of the organization has the check switched on (a cached read; the environment can still force it off). */
   async anyEnabled(orgId: string): Promise<boolean> {
     const hit = this.cache.get(orgId);

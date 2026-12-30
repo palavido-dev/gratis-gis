@@ -39,7 +39,8 @@ import {
 } from 'lucide-react';
 import {
   applyCalculations,
-  engineSupports,
+  ENGINE_VERSION,
+  engineRequirement,
   evaluateFormState,
   isReadOnly,
   isRequired,
@@ -181,9 +182,21 @@ const FormIdContext = createContext<string | null>(null);
  * showing every choice of a narrowed list or skipping a rule it cannot read.
  * A form made through the API or an archive can carry such a stamp.
  */
+/**
+ * A form that needs a newer engine than this build has (a feature added after it, such as list narrowing, which is
+ * stamped 1000) cannot be filled here. A form with no schema version at all and nothing else newer is still shown,
+ * as it was before this check existed. A schema version that is present but unknown (a newer format) is refused.
+ */
+function needsNewerEngine(form: FormRuntimeProps['form']): boolean {
+  const need = engineRequirement(form);
+  if (need.version <= ENGINE_VERSION) return false;
+  const onlyUnknownSchema = need.unknown.length > 0 && need.unknown.every((u) => u === 'schema-version:undefined') && need.version <= ENGINE_VERSION + 1;
+  return !onlyUnknownSchema;
+}
+
 export function FormRuntime(props: FormRuntimeProps) {
   const t = useT();
-  if (!engineSupports(props.form)) {
+  if (needsNewerEngine(props.form)) {
     return (
       <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
         {t('formRuntime.cannotFill')}

@@ -312,6 +312,11 @@
   font: 500 13px/1.4 ui-sans-serif, system-ui, sans-serif;
   color: hsl(var(--surface-1-ink));
 }
+.gg-popup a {
+  /* The page reset makes links look like plain text; in a popup they must look like links. */
+  color: hsl(var(--accent));
+  text-decoration: underline;
+}
 .gg-popup-title {
   font-weight: 600;
   font-size: 14px;
@@ -789,4 +794,12 @@
     textarea
   ).border-border:not(:focus, :focus-visible, :disabled) {
   border-color: hsl(var(--field-border));
+}
+
+/* The feature panel covers the lower left of the map on a desktop (350px wide plus its 12px margin), so the scale
+   controls that sit there move to its right while it is open. */
+@media (min-width: 768px) {
+  [data-feature-panel-open='true'] .maplibregl-ctrl-bottom-left {
+    margin-left: 362px;
+  }
 }

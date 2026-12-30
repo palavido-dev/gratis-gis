@@ -74,32 +74,16 @@ class PickIndex private constructor(
       ids += id
       names += name
       lowerNames += name.lowercase()
-      values += valuesOf(props)
+      values += PickAnswer.searchText(props, order)
     }
 
     fun build(): PickIndex = PickIndex(
       ids.toTypedArray(), names.toTypedArray(), lowerNames.toTypedArray(), values.toTypedArray(),
       lat.copyOf(ids.size), lon.copyOf(ids.size),
     )
-
-    /** The text values of the fields, lower case, joined: what a search looks at. Capped, so one huge field cannot fill memory. */
-    private fun valuesOf(props: JsonObject?): String {
-      if (props == null) return ""
-      val sb = StringBuilder()
-      for ((k, v) in props) {
-        if (k.startsWith("_")) continue
-        val s = (v as? JsonPrimitive)?.contentOrNull ?: continue
-        if (sb.isNotEmpty()) sb.append(' ')
-        sb.append(s)
-        if (sb.length > MAX_VALUES_CHARS) break
-      }
-      return sb.toString().lowercase().take(MAX_VALUES_CHARS)
-    }
   }
 
   companion object {
-    private const val MAX_VALUES_CHARS = 300
-
     fun from(rows: Sequence<Pair<String, String>>, order: List<String>): PickIndex {
       val b = Builder(order)
       for ((id, text) in rows) b.add(id, text)

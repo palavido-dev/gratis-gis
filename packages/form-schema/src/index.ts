@@ -167,9 +167,7 @@ export type QuestionType = (typeof QUESTION_TYPES)[number];
  * and the validator both follow from this set.
  */
 export const UNCAPTURABLE_QUESTION_TYPES: ReadonlySet<QuestionType> =
-  new Set<QuestionType>([
-    'route',
-  ]);
+  new Set<QuestionType>([]);
 
 /** True when no runtime can collect an answer for this question. */
 export function isUncapturable(type: QuestionType): boolean {

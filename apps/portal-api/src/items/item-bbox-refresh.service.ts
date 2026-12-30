@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -95,12 +95,12 @@ interface PendingWork {
  * item per minute.
  *
  * Fire-and-forget by design: a stamper failure must not break the
- * user's save, so every error is caught and logged, and the daily
- * housekeeping `recompute-extents` pass is the backstop for
- * anything lost to a crash mid window.
+ * user's save, so every error is caught and logged, and the
+ * housekeeping `recompute-extents` pass (manual, or scheduled when
+ * enabled) is the backstop for anything lost to a crash mid window.
  */
 @Injectable()
-export class ItemBboxRefreshService implements OnApplicationShutdown {
+export class ItemBboxRefreshService implements OnModuleInit {
   private static readonly REFRESH_THROTTLE_MS = 60_000;
   private static readonly MAX_REVERSE_HOPS = 2;
 
@@ -109,6 +109,8 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly lastFlushAt = new Map<string, number>();
   private readonly inFlight = new Map<string, Promise<void>>();
+  /** Set once shutdown starts; later writes can no longer be flushed. */
+  private closing = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -121,6 +123,10 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
    * light on purpose: this runs inline on every feature mutation.
    */
   noteFeatureWrite(itemId: string, notice: FeatureWriteNotice): void {
+    if (this.closing) {
+      this.dropAfterShutdown(itemId);
+      return;
+    }
     let grew: Envelope | null = null;
     let removed: Envelope | null = null;
     switch (notice.kind) {
@@ -155,6 +161,10 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
    * rows without knowing which geometries they touched.
    */
   refreshItemBbox(itemId: string): void {
+    if (this.closing) {
+      this.dropAfterShutdown(itemId);
+      return;
+    }
     this.enqueue(itemId, { grew: null, removed: null, recompute: true });
   }
 
@@ -197,19 +207,53 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
     await run;
   }
 
+  onModuleInit(): void {
+    // The database closes only after this has run (PrismaService).
+    this.prisma.registerShutdownDrain('item-bbox-refresh', () => this.drain());
+  }
+
   /**
-   * Drain every waiting window on shutdown. Without this, envelopes
-   * gathered in the last minute before a deploy were dropped, and the
-   * bbox stayed wrong until a later write forced a recompute.
+   * Drain on shutdown: apply every waiting window, then wait for
+   * every flush that is already running, so nothing is still talking
+   * to the database when it is closed. Without the first half,
+   * envelopes gathered in the last minute before a deploy were
+   * dropped. Without the second, a flush started a moment earlier
+   * (the first write after a quiet period flushes at once) could
+   * still be running when the app and its test environment were torn
+   * down.
+   *
+   * A write that arrives after this point cannot be flushed safely,
+   * because the database is closing. It is dropped with a warning.
+   * By then the HTTP server has finished its requests, so only
+   * background work can arrive late. An extent that is left wrong is
+   * restored by Admin > Housekeeping "recompute extents", run by hand
+   * or on a schedule when an admin turns that on (it is off by
+   * default), the same backstop as a crash mid window.
    */
-  async onApplicationShutdown(): Promise<void> {
-    const ids = Array.from(this.pending.keys());
-    await Promise.all(ids.map((id) => this.flushPending(id)));
+  async drain(): Promise<void> {
+    this.closing = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+    // A flush can leave nothing behind, but loop in case one lands
+    // while we wait.
+    while (this.pending.size > 0 || this.inFlight.size > 0) {
+      await Promise.all(
+        Array.from(this.pending.keys()).map((id) => this.flushPending(id)),
+      );
+      await Promise.all(Array.from(this.inFlight.values()));
+    }
   }
 
   /** True while a flush is scheduled or work is waiting. */
   hasPending(itemId: string): boolean {
     return this.pending.has(itemId);
+  }
+
+  private dropAfterShutdown(itemId: string): void {
+    this.log.warn(
+      `bbox refresh for item=${itemId} arrived after shutdown began and was not applied; ` +
+        'a manual or scheduled extent recompute (Admin > Housekeeping) will correct it',
+    );
   }
 
   private enqueue(itemId: string, work: PendingWork): void {

@@ -180,4 +180,11 @@ describe('a form this page cannot fill', () => {
     const html = renderToString(<FormRuntime form={plain} initial={{}} onSubmit={async () => {}} />);
     expect(html).not.toContain('role="alert"');
   });
+
+  it('shows a form that has no schema version at all, but not one with an unknown version', () => {
+    const noVersion = { id: 'f', title: 'T', questions: [{ id: 'a', type: 'text', label: 'A' }] } as never;
+    const newerFormat = { schemaVersion: 2, id: 'f', title: 'T', questions: [{ id: 'a', type: 'text', label: 'A' }] } as never;
+    expect(renderToString(<FormRuntime form={noVersion} initial={{}} onSubmit={async () => {}} />)).not.toContain('role="alert"');
+    expect(renderToString(<FormRuntime form={newerFormat} initial={{}} onSubmit={async () => {}} />)).toContain('role="alert"');
+  });
 });

@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type { PrismaService } from '../prisma/prisma.service.js';
+import { ProviderCheckService } from './provider-check.service.js';
+import { MemStore, makeGateway } from './provider-check.testing.js';
+import { ProviderEnforcementService, SAML_DEFAULT_LIMIT_HOURS } from './provider-enforce.service.js';
+import type { ProviderCheckSettingsService } from './provider-check-settings.service.js';
+import type { ProviderCheckSetting } from './provider-check.js';
+import type { ProviderOnlyService } from './provider-only.service.js';
+
+process.env.CREDENTIAL_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const ORG = '22222222-2222-4222-8222-222222222222';
+const T0 = new Date('2026-12-30T12:00:00Z').getTime();
+const H = 3600_000;
+const OFF: ProviderCheckSetting = { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null };
+
+function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus']) {
+  let clock = T0;
+  const store = new MemStore();
+  store.clock = () => new Date(clock);
+  const gw = makeGateway(async () => ({ status: 200, body: { access_token: 'a', refresh_token: 'r' } }));
+  const check = new ProviderCheckService(store, gw);
+  check.now = () => new Date(clock);
+  const prisma = { user: { findFirst: async () => ({ subject: null }) } } as unknown as PrismaService;
+  const settings = {
+    forAlias: async () => setting,
+    anyEnabled: async () => setting.enabled,
+    samlAliases: async () => new Set(saml),
+  } as unknown as ProviderCheckSettingsService;
+  const breakGlass = new Set<string>();
+  const providerOnly = { isBreakGlass: async (_o: string, u: string) => breakGlass.has(u) } as unknown as ProviderOnlyService;
+  const enf = new ProviderEnforcementService(check, prisma, settings, providerOnly);
+  enf.now = () => new Date(clock);
+  const call = (over: { alias?: string | null; authTime?: number; userId?: string } = {}) =>
+    enf.enforce({
+      userId: over.userId ?? USER,
+      orgId: ORG,
+      keycloakId: over.userId ?? USER,
+      alias: over.alias === undefined ? 'campus' : over.alias,
+      bearer: 'kc-token',
+      issuedAt: Math.floor(clock / 1000),
+      authTime: over.authTime,
+    });
+  const callOwner = (person = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person });
+  return { store, gw, check, call, callOwner, breakGlass, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
+}
+
+const code = async (p: Promise<unknown>): Promise<string> => {
+  try {
+    await p;
+    return 'served';
+  } catch (e) {
+    return String((e as { response?: { code?: string } }).response?.code ?? e);
+  }
+};
+
+describe('SAML sign-in age', () => {
+  beforeEach(() => {
+    delete process.env.GRATIS_PROVIDER_CHECK;
+  });
+
+  it('is on without any switch, defaults to 24 hours, and never asks the provider for a token', async () => {
+    expect(SAML_DEFAULT_LIMIT_HOURS).toBe(24);
+    const s = setup();
+    expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+    s.advance(23 * H);
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('served');
+    s.advance(2 * H);
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    expect(s.gw.fetchStoredToken).not.toHaveBeenCalled();
+  });
+
+  it('a new sign-in at the provider starts the clock again', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(30 * H);
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+    s.advance(20 * H);
+    expect(await code(s.call({ authTime: Math.floor((T0 + 30 * H) / 1000) }))).toBe('served');
+  });
+
+  it('single sign-on with an old session does not extend it', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(26 * H);
+    // A fresh access token from a session that really signed in 26 hours ago.
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+  });
+
+  it('keys and other owner credentials count from the stored last sign-in', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(30 * H);
+    // Past the 24 hour sign-in age, but keys have their own 7 day window.
+    expect(await code(s.callOwner())).toBe('served');
+    s.advance(6 * 24 * H);
+    expect(await code(s.callOwner())).toBe('provider_signin_required');
+    // The person signs in again: the key works again.
+    await s.call({ authTime: s.nowSec() });
+    expect(await code(s.callOwner())).toBe('served');
+  });
+
+  it('a socket opened by a signed-in person follows the sign-in age, not the keys window', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(30 * H);
+    expect(await code(s.callOwner(true))).toBe('provider_signin_required');
+    expect(await code(s.callOwner(false))).toBe('served');
+  });
+
+  it('an adjustable limit is honored, within 4 hours and 14 days', async () => {
+    const short = setup({ enabled: false, limitHours: 1, limitSaved: true, enabledAt: null });
+    await short.call({ authTime: short.nowSec() });
+    short.advance(3 * H);
+    expect(await code(short.call({ authTime: Math.floor(T0 / 1000) }))).toBe('served');
+    short.advance(2 * H);
+    expect(await code(short.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+    const long = setup({ enabled: false, limitHours: 100000, limitSaved: true, enabledAt: null });
+    await long.call({ authTime: long.nowSec() });
+    long.advance(15 * 24 * H);
+    expect(await code(long.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
+  });
+
+  it('starts at the first request for someone with no recorded sign-in time, never earlier', async () => {
+    const s = setup();
+    s.store.providerAliases.set(USER, 'campus');
+    expect(await code(s.callOwner())).toBe('served');
+    s.advance(8 * 24 * H);
+    expect(await code(s.callOwner())).toBe('provider_signin_required');
+  });
+
+  it('leaves local accounts, other methods and the emergency admin alone', async () => {
+    const s = setup();
+    expect(await code(s.call({ alias: null }))).toBe('served');
+    s.advance(100 * H);
+    expect(await code(s.call({ alias: null }))).toBe('served');
+    expect(await code(s.call({ alias: 'entra', userId: '33333333-3333-4333-8333-333333333333' }))).toBe('served');
+    s.breakGlass.add(USER);
+    expect(await code(s.call({ alias: null }))).toBe('served');
+  });
+
+  it('does nothing when the organization has no SAML method and no check is on', async () => {
+    const s = setup(OFF, []);
+    s.advance(100 * H);
+    expect(await code(s.call({ authTime: Math.floor(T0 / 1000) }))).toBe('served');
+    expect(s.store.token).toBeNull();
+  });
+});

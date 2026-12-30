@@ -142,6 +142,21 @@ function renameStringList(obj: Json, key: string, t: FieldRenameTarget, tally: T
   }
 }
 
+/** The feature panel layout: subtitle, key facts, tab field lists and the per-feature source fields. */
+function renamePanel(panel: Json, t: FieldRenameTarget, tally: Tally): void {
+  renameTemplateKey(panel, 'subtitleTemplate', t, tally, 'panel subtitles');
+  if (Array.isArray(panel.keyFacts)) {
+    for (const k of panel.keyFacts) if (isRecord(k)) renameString(k, 'field', t, tally, 'panel key facts');
+  }
+  if (Array.isArray(panel.tabs)) {
+    for (const tab of panel.tabs) if (isRecord(tab)) renameStringList(tab, 'fields', t, tally, 'panel tabs');
+  }
+  if (isRecord(panel.source)) {
+    renameString(panel.source, 'textField', t, tally, 'panel sources');
+    renameString(panel.source, 'dateField', t, tally, 'panel sources');
+  }
+}
+
 /** Filter clauses ({field, op, value}) on a filter object; the hidden id field is never renamed. */
 function renameFilter(filter: unknown, t: FieldRenameTarget, tally: Tally, label: string): void {
   if (!isRecord(filter)) return;
@@ -209,6 +224,7 @@ function rewriteMap(data: Json, t: FieldRenameTarget, tally: Tally): void {
         renameStringList(layer.popup, 'fields', t, tally, 'popup fields');
         renameTemplateKey(layer.popup, 'titleTemplate', t, tally, 'popup titles');
         renameTemplateKey(layer.popup, 'bodyTemplate', t, tally, 'popup text');
+        if (isRecord(layer.popup.panel)) renamePanel(layer.popup.panel, t, tally);
       }
       if (isRecord(layer.labels)) renameTemplateKey(layer.labels, 'template', t, tally, 'labels');
       if (isRecord(layer.search)) {

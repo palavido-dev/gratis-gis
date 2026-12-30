@@ -986,6 +986,9 @@ export interface MapLayerStyle {
  *     (`{{field | upper}}`, `{{date | date}}`, `{{n | number}}`,
  *     `{{v | currency}}`). HTML in the template is rendered as-is so
  *     authors can write small markup; values are always HTML-escaped.
+ *   - `panel`: the richer feature panel (key facts, tabs, source line);
+ *     see `feature-panel.ts`. Only layers an owner switches (or new
+ *     layers) use it; every saved popup keeps its own mode.
  *
  * `titleTemplate` is an optional {{field}}-style string used for the
  * popup header. Empty falls back to the layer's own title.
@@ -1009,10 +1012,12 @@ export interface MapLayerPopup {
    *  the full attribute fetch.
    */
   showOnHover?: boolean;
-  mode: 'all' | 'picked' | 'template';
+  mode: 'all' | 'picked' | 'template' | 'panel';
   fields: string[];
   titleTemplate: string;
   bodyTemplate: string;
+  /** Settings of the `panel` layout: key facts, tabs, source and date. Read only when `mode` is `panel`. */
+  panel?: import('./feature-panel').PopupPanelConfig;
 }
 
 /**

@@ -73,6 +73,11 @@ export interface ProviderCheckStore {
   resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Note that a try was made now (a capture that found nothing), so the next one waits. */
   touchTry(userId: string, at: Date): Promise<void>;
+  /**
+   * A SAML person's last real sign-in (Keycloak's auth_time) becomes the start of their limit. Creates the row,
+   * or moves it to this method with no token. Never moves a later time back.
+   */
+  recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Drop the stored token (after the provider revoked it). Only if it is still the one given. */
   clearToken(userId: string, expectedCiphertext: string): Promise<void>;
   /**
@@ -157,6 +162,20 @@ export class ProviderCheckService {
   }
 
   /**
+   * The stored copy of the sign-in app's client secret, or null when none is kept or it cannot be read. For server
+   * side calls to the provider only: it is never sent to a browser.
+   */
+  async readClientSecret(orgId: string, alias: string): Promise<string | null> {
+    const row = await this.store.getSecret(orgId, alias);
+    if (row === null) return null;
+    try {
+      return decryptCredential(row.ciphertext, row.iv, secretAad(orgId, alias));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Take the person's provider refresh token from Keycloak, using the
    * person's own Keycloak access token, and keep an encrypted copy.
    * Returns false when Keycloak has none (the person needs the read-token role,
@@ -190,6 +209,10 @@ export class ProviderCheckService {
 
   touchTry(userId: string, at: Date): Promise<void> {
     return this.store.touchTry(userId, at);
+  }
+
+  recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    return this.store.recordSignIn(userId, orgId, alias, at);
   }
 
   /** Forget a token the provider no longer honors. */
@@ -476,6 +499,14 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
 
   async touchTry(userId: string, at: Date): Promise<void> {
     await this.prisma.providerToken.updateMany({ where: { userId }, data: { lastTryAt: at } });
+  }
+
+  async recordSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    await this.prisma.providerToken.upsert({
+      where: { userId },
+      create: { userId, orgId, alias, lastState: 'ok', lastOkAt: at },
+      update: { orgId, alias, ciphertext: null, iv: null, lastOkAt: at, lastState: 'ok', checkingUntil: null },
+    });
   }
 
   async clearToken(userId: string, expectedCiphertext: string): Promise<void> {
