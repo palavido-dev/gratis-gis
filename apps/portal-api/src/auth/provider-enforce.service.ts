@@ -69,6 +69,8 @@ export interface EnforceInput {
   issuedAt?: number | undefined;
   /** When the person really signed in at the provider, in seconds (`auth_time`). Single sign-on does not move it. */
   authTime?: number | undefined;
+  /** A socket opened by someone signed in (not by a key): SAML holds it to the sign-in age, not a key's window. */
+  person?: boolean | undefined;
 }
 
 /**
@@ -126,8 +128,9 @@ export class ProviderEnforcementService {
   }
 
   /** A request made with something that belongs to a person but carries no provider token: a key, an Esri token, an assistant credential, a custom-address session. */
-  async enforceOwner(input: { userId: string; orgId: string }): Promise<void> {
-    await this.run({ ...input, keycloakId: '', alias: null, bearer: null }, true);
+  async enforceOwner(input: { userId: string; orgId: string; person?: boolean }): Promise<void> {
+    // `person`: a socket opened by someone signed in (not by a key). SAML holds it to the sign-in age.
+    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true }, true);
   }
 
   private async run(input: EnforceInput, owner: boolean): Promise<void> {
@@ -184,7 +187,7 @@ export class ProviderEnforcementService {
       rec = await this.check.state(input.userId);
     }
     // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
-    const window = owner ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    const window = owner && input.person !== true ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
     if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, window)) {
       throw await this.limitRefusal(ids, rec, owner);
     }

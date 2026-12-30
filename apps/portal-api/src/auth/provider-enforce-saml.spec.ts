@@ -43,7 +43,7 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
       issuedAt: Math.floor(clock / 1000),
       authTime: over.authTime,
     });
-  const callOwner = () => enf.enforceOwner({ userId: USER, orgId: ORG });
+  const callOwner = (person = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person });
   return { store, gw, check, call, callOwner, breakGlass, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
 }
 
@@ -101,6 +101,14 @@ describe('SAML sign-in age', () => {
     // The person signs in again: the key works again.
     await s.call({ authTime: s.nowSec() });
     expect(await code(s.callOwner())).toBe('served');
+  });
+
+  it('a socket opened by a signed-in person follows the sign-in age, not the keys window', async () => {
+    const s = setup();
+    await s.call({ authTime: s.nowSec() });
+    s.advance(30 * H);
+    expect(await code(s.callOwner(true))).toBe('provider_signin_required');
+    expect(await code(s.callOwner(false))).toBe('served');
   });
 
   it('an adjustable limit is honored, within 4 hours and 14 days', async () => {

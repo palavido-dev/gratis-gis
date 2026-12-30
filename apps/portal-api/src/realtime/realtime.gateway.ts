@@ -29,6 +29,8 @@ import {
 interface SocketState {
   mapId: string;
   user: AuthUser;
+  /** Opened by a person signed in with a provider token: held to the sign-in age, not a key's longer window. */
+  person: boolean;
   connectionId: string;
   unsubscribe: () => void;
   /** Times of recent frames, for the per-connection rate cap. */
@@ -99,10 +101,12 @@ export class RealtimeGateway
     }
     let user: AuthUser;
     let connectionId: string;
+    let person = false;
     try {
       const consumed = this.realtime.consumeTicket(ticket, mapId);
       user = consumed.user;
       connectionId = consumed.connectionId;
+      person = consumed.person;
       if (!(await this.addressOk(req, user.orgSlug))) throw new Error('Unauthorized');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unauthorized';
@@ -120,6 +124,7 @@ export class RealtimeGateway
     this.state.set(client, {
       mapId,
       user,
+      person,
       connectionId,
       unsubscribe,
       frameTimes: [],
@@ -209,7 +214,7 @@ export class RealtimeGateway
           input.cursor = msg.cursor ?? null;
         }
         // The socket was signed in once; if the provider check now says this person must sign in again, close it.
-        await this.providerEnforce?.enforceOwner({ userId: st.user.id, orgId: st.user.orgId });
+        await this.providerEnforce?.enforceOwner({ userId: st.user.id, orgId: st.user.orgId, person: st.person });
         const roster = await this.realtime.heartbeat(
           st.user,
           st.mapId,
