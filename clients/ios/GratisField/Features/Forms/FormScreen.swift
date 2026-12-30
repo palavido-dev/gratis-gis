@@ -66,7 +66,8 @@ struct FormScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.formPresenter, presenter)
         .formPresentations(presenter)
-        .onAppear { attachVoice() }
+        .onAppear { presenter.snapshot = { [weak controller] in controller?.snapshot ?? FormSnapshot() }; attachVoice() }
+        .onChange(of: controller.snapshot) { _ in presenter.formChanged() }
         .onChange(of: controller.ready) { _ in attachVoice() }
         .onChange(of: scenePhase) { phase in
             voice.mic.appVisible = phase == .active

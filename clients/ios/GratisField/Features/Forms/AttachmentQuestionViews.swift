@@ -96,7 +96,7 @@ struct AttachmentQuestionView: View {
         let entryKeys = started.entryKeys
         let lineage = started.lineage
         let support = photos
-        presenter?.present(fullScreen: false) { close in
+        presenter?.present(fullScreen: false, path: path) { close in
             AnyView(VideoRecorderSheet(maxSeconds: question.maxDurationSec, maxBytes: question.maxBytes, room: videoRoom, held: latest.count, clip: { url, name, mime, original in
                 // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
                 let key = support.recordKey
@@ -117,7 +117,7 @@ struct AttachmentQuestionView: View {
         let entryKeys = started.entryKeys
         let lineage = started.lineage
         let support = photos
-        presenter?.present(fullScreen: false) { close in
+        presenter?.present(fullScreen: false, path: path) { close in
             AnyView(AudioRecorderSheet(maxSeconds: question.maxDurationSec) { data, name in
                 close()
                 // From here until the clip is in the form or its draft, the form waits for it before it leaves or sends.
@@ -134,7 +134,7 @@ struct AttachmentQuestionView: View {
     }
 
     private func openSignaturePad() {
-        presenter?.present(fullScreen: false) { close in
+        presenter?.present(fullScreen: false, path: path) { close in
             AnyView(SignaturePadSheet { png in
                 close()
                 if let png { Task { await replaceSignature(png) } }
@@ -143,7 +143,7 @@ struct AttachmentQuestionView: View {
     }
 
     private func play(_ url: URL) {
-        presenter?.present(fullScreen: false) { _ in AnyView(VideoPlayerSheet(source: url)) }
+        presenter?.present(fullScreen: false, path: path) { _ in AnyView(VideoPlayerSheet(source: url)) }
     }
 
     private var countKey: String {

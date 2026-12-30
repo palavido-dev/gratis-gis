@@ -164,7 +164,7 @@ struct SketchQuestionView: View {
         let aspect = SketchBudget.aspect(question.aspectRatio)
         let question = question, path = path, answer = answer, otherChars = max(0, recordChars - (answer?.count ?? 0))
         let onChange = onChange
-        presenter?.present(fullScreen: true) { close in
+        presenter?.present(fullScreen: true, path: path) { close in
             AnyView(SketchDrawingView(question: question, path: path, aspect: aspect, answer: answer,
                                       otherChars: otherChars,
                                       oneMax: SketchBudget.oneMaxFor(question.maxBytes),

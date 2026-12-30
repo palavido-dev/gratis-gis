@@ -10,6 +10,8 @@ struct BarcodeQuestionView: View {
     let stored: String
     let raw: String?
     let enabled: Bool
+    /// The answer path, so the scanner closes if the question goes while it is open.
+    var path: String?
     let onText: (String) -> Void
     @Environment(\.formPresenter) private var presenter
 
@@ -26,7 +28,7 @@ struct BarcodeQuestionView: View {
     /// The scanner is the form's to show (see `FormPresenter`).
     private func openScanner() {
         let formats = BarcodeFormats.types(for: question.formats), names = question.formats, onText = onText
-        presenter?.present(fullScreen: true) { close in
+        presenter?.present(fullScreen: true, path: path) { close in
             AnyView(ScannerScreen(formats: formats, names: names) { text in
                 close()
                 if let text { onText(text) }

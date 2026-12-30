@@ -19,6 +19,8 @@ struct PhotoQuestionView: View {
     var stored: Int = 0
     /// What is said when there are no pictures.
     var emptyKey: LocalizedStringKey = "form_no_photos"
+    /// The answer path, so a screen opened from here closes if the question goes while it is open. Nil for the record's own photos.
+    var path: String?
     /// The new list of ids and the device's facts about them.
     let onChange: ([String], [String: BlobFacts]) -> Void
 
@@ -58,7 +60,7 @@ struct PhotoQuestionView: View {
     private func openCamera() {
         let initial = ids, cap = maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }
         let photos = photos, key = questionKey, onChange = onChange
-        presenter?.present(fullScreen: true) { close in
+        presenter?.present(fullScreen: true, path: path) { close in
             AnyView(MultiShotCamera(initial: initial, maxCount: cap, photos: photos, questionKey: key,
                                     onChange: { newIds, newFacts in onChange(newIds, newFacts) },
                                     done: { close() }))
@@ -67,7 +69,7 @@ struct PhotoQuestionView: View {
 
     private func openLibrary() {
         let limit = Self.pickLimit(remaining: remaining)
-        presenter?.present(fullScreen: false) { close in
+        presenter?.present(fullScreen: false, path: path) { close in
             AnyView(LibraryPicker(selectionLimit: limit) { results in
                 close()
                 if !results.isEmpty { Task { await addPicked(results) } }
