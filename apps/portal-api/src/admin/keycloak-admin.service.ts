@@ -12,6 +12,14 @@ import {
 } from '@nestjs/common';
 
 import { isMultiTenant } from '../common/tenancy.js';
+import {
+  SAML_PRESET_ATTRIBUTES,
+  assertSafeMetadataText,
+  checkImportedSaml,
+  enforcedSamlSettings,
+  samlSafetyProblems,
+  type SamlPreset,
+} from './saml-metadata.js';
 import { envProviderAlias } from '../auth/provider-only.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { isAdminAuthError, startStartupTask } from './startup-retry.js';
@@ -1254,7 +1262,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null; microsoft: boolean }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null; microsoft: boolean; providerId: string }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1272,12 +1280,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       alias?: string;
       displayName?: string;
       enabled?: boolean;
+      providerId?: string;
       config?: Record<string, string>;
     }>;
     return rows
       .filter((row) => typeof row.alias === 'string' && row.alias.length > 0)
       .map((row) => ({
         alias: row.alias!,
+        providerId: row.providerId ?? 'oidc',
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
@@ -1457,6 +1467,159 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       }
       throw e;
     }
+  }
+
+  /**
+   * Keycloak's own reading of a SAML metadata file. Creates nothing. The file goes up as an upload, never as an
+   * address, so the only fetch is ours (with the address checks) and Keycloak is never asked to call out.
+   */
+  async importSamlMetadata(xml: string): Promise<Record<string, string>> {
+    const token = await this.getAccessToken();
+    const form = new FormData();
+    form.append('providerId', 'saml');
+    form.append('file', new Blob([xml], { type: 'application/xml' }), 'metadata.xml');
+    const res = await keycloakFetch(this.adminUrl('/identity-provider/import-config'), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      this.logger.warn(`Reading SAML metadata failed: ${res.status}`);
+      throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+    }
+    const config = (await res.json()) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(config)) if (typeof v === 'string') out[k] = v;
+    return out;
+  }
+
+  /**
+   * Add a SAML sign-in method from metadata. The settings in `enforcedSamlSettings` are applied over whatever the
+   * metadata said, then read back from Keycloak; a method that does not read back as safe is removed and the
+   * call fails, so a half-safe method never stays.
+   */
+  async createSamlProvider(input: {
+    alias: string;
+    displayName: string;
+    metadataXml: string;
+    preset: SamlPreset;
+    orgSlug: string;
+    domain: string | null;
+    defaultRole?: 'viewer' | 'contributor';
+  }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }>; entityId: string }> {
+    assertSafeMetadataText(input.metadataXml);
+    const imported = await this.importSamlMetadata(input.metadataXml);
+    const checked = checkImportedSaml(imported);
+    const config: Record<string, string> = {
+      ...imported,
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
+      syncMode: 'IMPORT',
+    };
+    delete config.metadataDescriptorUrl;
+    if (input.domain) config.gratisDomain = input.domain;
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const created = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        alias: input.alias,
+        displayName: input.displayName,
+        providerId: 'saml',
+        enabled: true,
+        trustEmail: true,
+        storeToken: false,
+        firstBrokerLoginFlowAlias: 'first broker login',
+        config,
+      }),
+    });
+    if (!created.ok) {
+      const text = await created.text();
+      this.logger.warn(`Adding SAML sign-in method ${input.alias} failed: ${created.status} ${text.slice(0, 300)}`);
+      throw new BadGatewayException(
+        created.status === 409
+          ? 'A sign-in method with that short name already exists.'
+          : `Could not add the sign-in method (${created.status}).`,
+      );
+    }
+    const remove = async (): Promise<boolean> => {
+      const gone = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), {
+        method: 'DELETE',
+        headers,
+      }).catch(() => null);
+      return gone !== null && gone.ok;
+    };
+    try {
+      await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
+      await this.addHardcodedMapper(input.alias, headers, 'org_role', input.defaultRole ?? 'viewer');
+      await this.addSamlAttributeMappers(input.alias, headers, input.preset);
+      const back = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), { headers });
+      if (!back.ok) throw new BadGatewayException(`Could not read the sign-in method back (${back.status}).`);
+      const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
+      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
+      if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
+      if (problems.length > 0) {
+        this.logger.error(`SAML method ${input.alias} did not read back as safe: ${problems.join('; ')}`);
+        throw new BadGatewayException(
+          'The method could not be saved safely, so it was not added. Nothing was changed. Check the provider\'s metadata and try again.',
+        );
+      }
+    } catch (e) {
+      if (!(await remove())) {
+        this.logger.error(`Could not remove the half-created SAML method ${input.alias}.`);
+        throw new BadGatewayException('The method was added but could not be finished. Remove it from the list and add it again.');
+      }
+      throw e;
+    }
+    return {
+      entityId: imported.idpEntityId!,
+      warnings: checked.warnings,
+      certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+    };
+  }
+
+  /** Brings the person's email and names across, and names the account by its email when there is one. */
+  private async addSamlAttributeMappers(alias: string, headers: Record<string, string>, preset: SamlPreset): Promise<void> {
+    const names = SAML_PRESET_ATTRIBUTES[preset];
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`;
+    const rows: Array<{ name: string; mapper: string; config: Record<string, string> }> = [
+      { name: 'email', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.email, 'user.attribute': 'email', syncMode: 'INHERIT' } },
+      { name: 'first_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.firstName, 'user.attribute': 'firstName', syncMode: 'INHERIT' } },
+      { name: 'last_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.lastName, 'user.attribute': 'lastName', syncMode: 'INHERIT' } },
+      // The account name is the email when the provider sends one. With no email the attribute importer does
+      // nothing, and the name stays the persistent id, so a missing email never blocks a sign-in. The account
+      // link is the persistent id either way.
+      { name: 'username', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.username, 'user.attribute': 'username', syncMode: 'INHERIT' } },
+    ];
+    for (const r of rows) {
+      const res = await keycloakFetch(this.adminUrl(base), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: r.name, identityProviderAlias: alias, identityProviderMapper: r.mapper, config: r.config }),
+      });
+      if (!res.ok) {
+        throw new BadGatewayException(`The sign-in method was added, but the ${r.name} setting could not be made (${res.status}).`);
+      }
+    }
+  }
+
+  /** A SAML method's stored settings, or null when Keycloak has no SAML method under that name. */
+  async readSamlMethod(alias: string): Promise<{ config: Record<string, string> } | null> {
+    const token = await this.getAccessToken();
+    const res = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
+    const row = (await res.json()) as { providerId?: string; config?: Record<string, string> };
+    return row.providerId === 'saml' ? { config: row.config ?? {} } : null;
+  }
+
+  /** What is wrong with a SAML method's stored settings, empty when fine. */
+  async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
+    const method = await this.readSamlMethod(alias);
+    if (method === null) throw new NotFoundException('That sign-in method does not exist.');
+    return samlSafetyProblems(method.config, expectedEntityId);
   }
 
   /**

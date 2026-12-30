@@ -43,6 +43,8 @@ import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
+import { SamlPinStore, type SamlPin } from './saml-pin.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -79,6 +81,24 @@ class CreateOidcDto {
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
   /** When the client secret ends (YYYY-MM-DD), as shown next to it at the provider. */
   @IsOptional() @IsString() @MaxLength(10) secretExpiresOn?: string;
+}
+
+class CreateSamlDto {
+  @IsString() @MinLength(1) @MaxLength(40) alias!: string;
+  @IsString() @MinLength(1) @MaxLength(80) displayName!: string;
+  /** The provider's metadata address (https). Give this or the file text. */
+  @IsOptional() @IsString() @MaxLength(2048) metadataUrl?: string;
+  /** The provider's metadata file, as text. */
+  @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
+  @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
+  @IsOptional() @IsString() @MaxLength(253) domain?: string;
+  @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+}
+
+class PinSamlDto {
+  /** The entity ID the admin was shown. Refused when Keycloak holds a different one now. */
+  @IsString() @MinLength(1) @MaxLength(2048) entityId!: string;
+  @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
 }
 
 class UpdateOidcDto {
@@ -174,6 +194,7 @@ export class AdminSecurityController {
     @Optional() private readonly audit?: AdminAuditService,
     @Optional() private readonly signIns?: ProviderSignInService,
     @Optional() private readonly expiries?: SecretExpiryStore,
+    @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
   ) {}
 
@@ -764,6 +785,140 @@ export class AdminSecurityController {
   }
 
   /**
+   * Add a SAML sign-in method from the provider's metadata (an address or the file's text). The safety settings are
+   * applied by the server and read back; nothing is saved unless they hold.
+   */
+  @Post('saml')
+  async createSaml(@CurrentUser() user: AuthUser, @Body() dto: CreateSamlDto) {
+    // Off until the whole SAML stack (admin page, sign-in limit, nightly check, certificate notices) has shipped.
+    if (process.env.GRATIS_SAML !== 'on') {
+      throw new NotFoundException('SAML sign-in is not available yet.');
+    }
+    assertNotLocked();
+    const domain = dto.domain?.trim().toLowerCase() || null;
+    if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+      throw new BadRequestException('Enter a domain such as example.org.');
+    }
+    const newAlias = assertAlias(dto.alias);
+    if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
+      throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
+    }
+    const metadataXml =
+      dto.metadataUrl !== undefined && dto.metadataUrl !== ''
+        ? await fetchSamlMetadata(dto.metadataUrl)
+        : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    // A name already in use is refused before anything is touched, so the method that works under it keeps its
+    // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
+    if ((await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias)) {
+      throw new BadRequestException('A sign-in method with that short name already exists.');
+    }
+    const record = (outcome: 'succeeded' | 'failed', detail: Record<string, unknown>) =>
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: newAlias,
+        outcome,
+        detail,
+      });
+    let made;
+    try {
+      made = await this.keycloak.createSamlProvider({
+        alias: newAlias,
+        displayName: dto.displayName.trim(),
+        metadataXml,
+        preset: dto.preset,
+        orgSlug: user.orgSlug,
+        domain,
+        defaultRole: dto.defaultRole ?? 'viewer',
+      });
+    } catch (e) {
+      record('failed', { op: 'create', preset: dto.preset, reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
+      throw e;
+    }
+    try {
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset);
+      await this.signIns?.markChanged(user.orgId, newAlias);
+    } catch (e) {
+      // A method the portal cannot keep track of is removed again, so none is left half known.
+      await this.pins?.forget(user.orgId, newAlias).catch(() => undefined);
+      const removed = await this.keycloak.deleteIdentityProvider(newAlias).then(() => true, () => false);
+      record('failed', { op: 'create', preset: dto.preset, reason: removed ? 'could not be recorded' : 'could not be recorded, and the method could not be removed again' });
+      if (!removed) {
+        throw new BadGatewayException(
+          'The method was added but could not be recorded, and could not be removed again. Remove it from the list, then add it again.',
+        );
+      }
+      throw e;
+    }
+    record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
+    return { ok: true, warnings: made.warnings, certificates: made.certificates };
+  }
+
+  /**
+   * Where each SAML method stands against what the portal kept: all well, the provider's entity ID changed, a
+   * setting we require is off, the method is gone from the sign-in server (a restore), or it was never pinned.
+   */
+  @Get('saml/check')
+  async checkSaml(@CurrentUser() user: AuthUser) {
+    const providers = await this.keycloak.listIdentityProviders();
+    const pins: Record<string, SamlPin> = this.pins ? await this.pins.list(user.orgId) : {};
+    // Where one realm serves several organizations, report only this organization's methods.
+    // When ownership cannot be told, report none of the shared ones.
+    let mine = providers;
+    if (isMultiTenant()) {
+      const owners = new Map((await this.keycloak.listProviderAddresses()).map((p) => [p.alias, p.owner]));
+      mine = providers.filter((p) => {
+        const o = owners.get(p.alias);
+        return o?.state === 'bound' && o.slug === user.orgSlug;
+      });
+    }
+    const live = mine.filter((p) => p.providerId === 'saml').map((p) => p.alias);
+    const aliases = [...new Set([...live, ...Object.keys(pins)])].sort();
+    const methods = [];
+    for (const alias of aliases) {
+      const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
+      methods.push({ alias, ...samlPinReport(pins[alias] ?? null, method) });
+    }
+    return { methods };
+  }
+
+  /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
+  @Put('saml/:alias/pin')
+  async pinSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: PinSamlDto) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const current = method.config.idpEntityId ?? '';
+    if (current !== dto.entityId) {
+      throw new ConflictException(
+        'The provider\'s entity ID is not the one you were shown. Reload the page and check it before saving.',
+      );
+    }
+    // A repin keeps the preset the method was added with, so the Entra signed-assertion rule cannot be dropped.
+    const before = await this.pins?.get(user.orgId, target);
+    const preset = before?.preset ?? dto.preset;
+    const problems = samlSafetyProblems(method.config, undefined, preset);
+    if (problems.length > 0) {
+      throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
+    }
+    await this.pins?.set(user.orgId, target, current, preset);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'pin', previousEntityId: before?.entityId ?? null, entityId: current, preset },
+    });
+    return { ok: true };
+  }
+
+  /**
    * Read a provider's discovery document so the form can fill in the
    * authorize and token addresses. Changes nothing.
    */
@@ -979,6 +1134,7 @@ export class AdminSecurityController {
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
+    await this.pins?.forget(user.orgId, target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({
