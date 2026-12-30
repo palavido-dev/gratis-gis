@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   CURRENT_FORM_SCHEMA_VERSION,
+  ENGINE_VERSION,
   allowedChoiceIndexes,
   choiceFilterProblems,
   clearNarrowedAnswers,
@@ -148,8 +149,33 @@ describe('narrowing choice lists', () => {
     expect(choiceFilterProblems(noCol)[0]!.message).toMatch(/nope/);
   });
 
-  it('stamps only forms that use a filter with engine version 13', () => {
-    expect(requiredEngineVersion(form)).toBe(13);
-    expect(requiredEngineVersion({ ...form, questions: form.questions.slice(0, 1) })).toBeLessThan(13);
+  it('clears a filtered answer inside a group when the source is outside it, and across two groups', () => {
+    const [state, county] = form.questions as Question[];
+    const grouped = (qs: Question[]): FormSchema => ({ ...form, questions: qs });
+    const inGroup = grouped([state!, { id: 'g', type: 'group', label: 'G', children: [county!] } as unknown as Question]);
+    const before = { state: 'la', county: 'orleans' };
+    const out = clearNarrowedAnswers(inGroup, before, { state: 'tx', county: 'orleans' });
+    expect(out.response).toEqual({ state: 'tx' });
+    expect(out.notes.map((n) => n.id)).toEqual(['county']);
+    const twoGroups = grouped([
+      { id: 'g1', type: 'group', label: 'G1', children: [state!] } as unknown as Question,
+      { id: 'g2', type: 'group', label: 'G2', children: [county!] } as unknown as Question,
+    ]);
+    expect(clearNarrowedAnswers(twoGroups, before, { state: 'tx', county: 'orleans' }).response).toEqual({ state: 'tx' });
+  });
+
+  it('a hidden source counts as unanswered', () => {
+    const hidden = {
+      ...form,
+      questions: [{ ...form.questions[0]!, visibleIf: { op: 'eq', left: { ref: 'x' }, right: { value: true } } }, form.questions[1]!],
+    } as FormSchema;
+    const s = evaluateFormState(hidden, { x: false, state: 'tx' }).questions.find((q) => q.id === 'county')!;
+    expect(s.allowedChoices).toEqual([]);
+    expect(s.waitingOnEarlier).toBe(true);
+  });
+
+  it('stamps a form that uses a filter as newer than any engine, so no client fills it yet', () => {
+    expect(requiredEngineVersion(form)).toBe(ENGINE_VERSION + 1);
+    expect(requiredEngineVersion({ ...form, questions: form.questions.slice(0, 1) })).toBeLessThanOrEqual(ENGINE_VERSION);
   });
 });

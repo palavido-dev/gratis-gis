@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
-import { walkQuestions } from '@gratis-gis/form-schema';
+import { choiceFilterProblems, walkQuestions } from '@gratis-gis/form-schema';
 import type { FormSchema } from '@gratis-gis/form-schema';
 
 /**
@@ -55,6 +55,24 @@ export function assertNoReservedQuestionIds(data: unknown): void {
         `The question id "${q.id}" is reserved. Choose another id.`,
       );
     }
+  }
+}
+
+/**
+ * Throws when a question's choice filter names a source that is missing, later
+ * in the form, at another level, or the question itself, or a column no choice
+ * has. Clearing a filtered answer settles in one pass only because a filter
+ * names an earlier question, so every way a form is saved (the designer, the
+ * API, an archive import) goes through this.
+ */
+export function assertValidChoiceFilters(data: unknown): void {
+  if (!isPlainObject(data) || !Array.isArray(data.questions)) return;
+  const problems = choiceFilterProblems(data as unknown as FormSchema);
+  if (problems.length > 0) {
+    const first = problems[0]!;
+    throw new BadRequestException(
+      `Question "${first.questionId}": ${first.message}` + (problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''),
+    );
   }
 }
 

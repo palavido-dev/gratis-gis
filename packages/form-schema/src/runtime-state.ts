@@ -93,10 +93,11 @@ function walk(
       required: isRequired(q, seen),
       readOnly: isReadOnly(q, response),
     };
-    const allowed = allowedChoiceIndexes(q, response);
+    // Hidden answers do not count (#1002): the filter reads what is shown.
+    const allowed = allowedChoiceIndexes(q, seen);
     if (allowed) {
       entry.allowedChoices = allowed;
-      entry.waitingOnEarlier = choiceFilterWaiting(q, response);
+      entry.waitingOnEarlier = choiceFilterWaiting(q, seen);
       const outside = valuesOutsideNarrowed(q, response);
       if (outside.length > 0) entry.outsideList = outside;
     }

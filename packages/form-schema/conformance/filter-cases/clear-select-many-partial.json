@@ -1,0 +1,166 @@
+{
+  "name": "clear-select-many-partial",
+  "description": "A multiple-choice answer keeps the values that are still allowed.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "state",
+        "type": "select-one",
+        "label": "State",
+        "choices": [
+          {
+            "value": "tx",
+            "label": "Texas"
+          },
+          {
+            "value": "la",
+            "label": "Louisiana"
+          }
+        ]
+      },
+      {
+        "id": "county",
+        "type": "select-one",
+        "label": "County",
+        "choices": [
+          {
+            "value": "harris",
+            "label": "Harris",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "orleans",
+            "label": "Orleans",
+            "values": {
+              "state": "la"
+            }
+          },
+          {
+            "value": "travis",
+            "label": "Travis",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "any",
+            "label": "Any",
+            "values": {}
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "state",
+              "source": "state"
+            }
+          ]
+        }
+      },
+      {
+        "id": "town",
+        "type": "select-many",
+        "label": "Town",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A",
+            "values": {
+              "county": "harris"
+            }
+          },
+          {
+            "value": "b",
+            "label": "B",
+            "values": {
+              "county": "harris"
+            }
+          },
+          {
+            "value": "c",
+            "label": "C",
+            "values": {
+              "county": "orleans"
+            }
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "county",
+              "source": "county"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "state": "la",
+    "county": "orleans",
+    "town": [
+      "a",
+      "c"
+    ]
+  },
+  "change": {
+    "before": {
+      "state": "la",
+      "county": "harris",
+      "town": [
+        "a",
+        "c"
+      ]
+    },
+    "after": {
+      "state": "la",
+      "county": "orleans",
+      "town": [
+        "a",
+        "c"
+      ]
+    }
+  },
+  "expected": {
+    "state": {
+      "county": {
+        "allowed": [
+          1
+        ],
+        "waiting": false
+      },
+      "town": {
+        "allowed": [
+          2
+        ],
+        "waiting": false,
+        "outside": [
+          "a"
+        ]
+      }
+    },
+    "cleared": {
+      "response": {
+        "state": "la",
+        "county": "orleans",
+        "town": [
+          "c"
+        ]
+      },
+      "notes": [
+        {
+          "path": "town",
+          "id": "town",
+          "removed": [
+            "a"
+          ]
+        }
+      ]
+    }
+  }
+}

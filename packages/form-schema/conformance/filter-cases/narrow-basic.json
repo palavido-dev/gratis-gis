@@ -1,0 +1,81 @@
+{
+  "name": "narrow-basic",
+  "description": "Only the choices whose column equals the earlier answer are offered.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "state",
+        "type": "select-one",
+        "label": "State",
+        "choices": [
+          {
+            "value": "tx",
+            "label": "Texas"
+          },
+          {
+            "value": "la",
+            "label": "Louisiana"
+          }
+        ]
+      },
+      {
+        "id": "county",
+        "type": "select-one",
+        "label": "County",
+        "choices": [
+          {
+            "value": "harris",
+            "label": "Harris",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "orleans",
+            "label": "Orleans",
+            "values": {
+              "state": "la"
+            }
+          },
+          {
+            "value": "travis",
+            "label": "Travis",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "any",
+            "label": "Any",
+            "values": {}
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "state",
+              "source": "state"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "state": "tx"
+  },
+  "expected": {
+    "state": {
+      "county": {
+        "allowed": [
+          0,
+          2
+        ],
+        "waiting": false
+      }
+    }
+  }
+}

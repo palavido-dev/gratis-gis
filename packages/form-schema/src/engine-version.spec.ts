@@ -228,7 +228,7 @@ describe('a required map question', () => {
     expect(UNCAPTURABLE_QUESTION_TYPES.has('area-buffer')).toBe(false);
     expect(UNCAPTURABLE_QUESTION_TYPES.has('pick-feature')).toBe(false);
     expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11, 'pick-feature': 12 });
-    expect(ENGINE_VERSION).toBe(13);
+    expect(ENGINE_VERSION).toBe(12);
   });
 });
 

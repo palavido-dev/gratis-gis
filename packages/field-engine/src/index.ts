@@ -39,6 +39,7 @@
 import {
   ENGINE_VERSION,
   applyCalculations,
+  clearNarrowedAnswers,
   engineRequirement,
   evaluateFormState,
   generateFormFromLayer,
@@ -177,6 +178,12 @@ export const SURFACE = {
   /** Strip hidden questions' values before submit. */
   'form.pruneHidden': (a: { form: FormSchema; response: Response }) =>
     pruneHidden(a.form, a.response),
+
+  /** The response after a change the person made, with answers the change took out of
+   *  their narrowed choice list removed, and a note per removal. Call it on a change
+   *  event only, with `before` and `after` taken from that change, never on load. */
+  'form.clearNarrowed': (a: { form: FormSchema; before: Response; after: Response }) =>
+    clearNarrowedAnswers(a.form, a.before, a.after),
 
   /** The no-authoring fallback: a form derived from a layer schema. */
   'form.fromLayer': (a: { layer: LayerForGeneration; options: AutoFormOptions }) =>

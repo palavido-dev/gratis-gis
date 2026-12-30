@@ -165,10 +165,13 @@ export function clearNarrowedAnswers(
   const notes: ClearedNote[] = [];
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-  const level = (qs: Question[], was: Response, now: Response, prefix: string): Response => {
+  const level = (qs: Question[], was: Response, now: Response, prefix: string, outer: ReadonlySet<string> = new Set()): Response => {
     let cur = now;
-    const changed = new Set<string>();
-    for (const q of qs) if (!same(was[q.id], now[q.id])) changed.add(q.id);
+    // A plain group answers at the same level, so what changed above it counts inside it.
+    const changed = new Set<string>(outer);
+    // Plain groups answer at this level, so a change in one counts for every question after it.
+    const flat = (list: Question[]): Question[] => list.flatMap((q) => (q.type === 'group' && !q.repeat ? flat(q.children) : [q]));
+    for (const q of flat(qs)) if (!same(was[q.id], now[q.id])) changed.add(q.id);
     for (const q of qs) {
       if (q.type === 'group') {
         if (q.repeat) {
@@ -182,7 +185,7 @@ export function clearNarrowedAnswers(
           });
           if (next.some((r, i) => r !== rows[i])) cur = { ...cur, [q.id]: next };
         } else {
-          const out = level(q.children, was, cur, prefix);
+          const out = level(q.children, was, cur, prefix, changed);
           if (out !== cur) {
             for (const c of q.children) if (!same(cur[c.id], out[c.id])) changed.add(c.id);
             cur = out;
