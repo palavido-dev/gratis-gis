@@ -13,6 +13,8 @@ export interface SamlCheck {
   spEntityId?: string | null;
   /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
   authTimeMissing?: boolean;
+  /** The attribute people are identified by instead of the ID sent with the sign-in; null for that ID. */
+  identifyAttribute?: string | null;
   /** What people of this method are held to. */
   limits?: SamlLimits;
   /** The signing certificates the method holds. */
@@ -218,4 +220,40 @@ export function samlCertDiff(
     next: next.map((c) => ({ ...c, isNew: !had.has(c.fingerprint) })),
     removed: current.filter((c) => !has.has(c.fingerprint)),
   };
+}
+
+/** The ways to recognise a person, by plain name. The names are what the provider sends; nobody has to know them. */
+export const SAML_IDENTIFY_CHOICES = [
+  { key: 'nameid', name: null, reusable: false, label: 'adminSignIn.samlIdentifyNameId' },
+  { key: 'pairwise-id', name: 'urn:oasis:names:tc:SAML:attribute:pairwise-id', reusable: false, label: 'adminSignIn.samlIdentifyPairwise' },
+  { key: 'subject-id', name: 'urn:oasis:names:tc:SAML:attribute:subject-id', reusable: false, label: 'adminSignIn.samlIdentifySubject' },
+  { key: 'eduPersonUniqueId', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.13', reusable: false, label: 'adminSignIn.samlIdentifyUnique' },
+  { key: 'eduPersonPrincipalName', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', reusable: true, label: 'adminSignIn.samlIdentifyEppn' },
+  { key: 'other', name: null, reusable: false, label: 'adminSignIn.samlIdentifyOther' },
+] as const;
+
+export type SamlIdentifyKey = (typeof SAML_IDENTIFY_CHOICES)[number]['key'];
+
+/** True for an attribute name that looks like an email address: those can be given to someone else later. */
+export function samlLooksLikeEmail(name: string): boolean {
+  return /mail/i.test(name) || name.trim() === 'urn:oid:0.9.2342.19200300.100.1.3';
+}
+
+/**
+ * The attribute name to send for a choice: null for the ID sent with the sign-in, the name for a listed attribute, or the
+ * typed name for "another attribute". Undefined while "another attribute" has no usable name yet.
+ */
+export function samlIdentifyValue(choice: SamlIdentifyKey, custom: string): string | null | undefined {
+  if (choice === 'nameid') return null;
+  if (choice === 'other') {
+    const n = custom.trim();
+    return n === '' || /\s/.test(n) || n.length > 255 || samlLooksLikeEmail(n) ? undefined : n;
+  }
+  return SAML_IDENTIFY_CHOICES.find((c) => c.key === choice)!.name;
+}
+
+/** The plain name for a stored attribute: a listed one by its label key, any other as typed. */
+export function samlIdentifyLabelKey(attribute: string | null | undefined): string | null {
+  if (!attribute) return null;
+  return SAML_IDENTIFY_CHOICES.find((c) => c.name === attribute)?.label ?? null;
 }

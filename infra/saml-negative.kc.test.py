@@ -191,7 +191,7 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
     irt = f' InResponseTo="{in_response}"' if in_response else ""
     attrs = "".join(
         f'<saml:Attribute Name="{n}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>{v}</saml:AttributeValue></saml:Attribute>'
-        for n, v in (("email", email), ("firstName", "Alice"), ("lastName", "Forged"))
+        for n, v in (("email", email), ("firstName", "Alice"), ("lastName", "Forged"), *o.get("extra_attrs", ()))
     )
     xml = (
         f'<samlp:Response xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{rid}" Version="2.0" IssueInstant="{iso(now)}" Destination="{req["acs"]}"{irt}>'
@@ -342,7 +342,7 @@ def deliver(req: dict, jar, saml_b64: str) -> dict:
 # ---- setup and cases -----------------------------------------------------------------------------------------------
 
 
-def setup(signer: Signer, preset: str) -> None:
+def setup(signer: Signer, preset: str, identify: str | None = None) -> None:
     api("DELETE", f"/{SP}", expect=(204, 404))
     api("POST", "", {"realm": SP, "enabled": True, "sslRequired": "none", "eventsEnabled": True, "eventsExpiration": 3600,
                      "enabledEventTypes": ["IDENTITY_PROVIDER_RESPONSE_ERROR", "IDENTITY_PROVIDER_LOGIN_ERROR", "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR", "LOGIN_ERROR"]})
@@ -358,7 +358,8 @@ def setup(signer: Signer, preset: str) -> None:
     cfg.update(
         validateSignature="true", wantAssertionsSigned="true" if preset == "entra" else "false", idpEntityId=ENTITY,
         useMetadataDescriptorUrl="false", allowedClockSkew="60", postBindingResponse="true",
-        forceAuthn="false", principalType="SUBJECT", nameIDPolicyFormat=PERSISTENT, backchannelSupported="false", syncMode="IMPORT", gratisDomain="campus.test",
+        forceAuthn="false", nameIDPolicyFormat=PERSISTENT, backchannelSupported="false", syncMode="IMPORT", gratisDomain="campus.test",
+        **({"principalType": "ATTRIBUTE", "principalAttribute": identify} if identify else {"principalType": "SUBJECT", "principalAttribute": ""}),
     )
     cfg.pop("metadataDescriptorUrl", None)
     api("POST", f"/{SP}/identity-provider/instances", {
@@ -372,7 +373,7 @@ def setup(signer: Signer, preset: str) -> None:
         })
 
 
-def read_back_problems(preset: str) -> list[str]:
+def read_back_problems(preset: str, identify: str | None = None) -> list[str]:
     """The method as Keycloak holds it, held to what samlSafetyProblems (saml-metadata.ts) requires. Empty when it matches."""
     c = api("GET", f"/{SP}/identity-provider/instances/campus")[1]["config"]
     isTrue = lambda v: str(v or "").lower() == "true"  # noqa: E731
@@ -385,7 +386,10 @@ def read_back_problems(preset: str) -> list[str]:
         bad.append("the entity ID is not the one in the metadata")
     if isTrue(c.get("useMetadataDescriptorUrl")) or (c.get("metadataDescriptorUrl") or "") != "":
         bad.append("Keycloak is set to fetch the metadata itself")
-    if c.get("principalType") != "SUBJECT":
+    if identify:
+        if c.get("principalType") != "ATTRIBUTE" or c.get("principalAttribute") != identify:
+            bad.append("people are not identified by the attribute chosen when the method was added")
+    elif c.get("principalType") != "SUBJECT":
         bad.append("the person is not identified by the NameID")
     if c.get("nameIDPolicyFormat") != PERSISTENT:
         bad.append("the NameID format is not persistent")
@@ -545,6 +549,79 @@ def run_suite(preset: str) -> tuple[list[str], list[str]]:
     return results, failures
 
 
+PAIRWISE = "urn:oasis:names:tc:SAML:attribute:pairwise-id"
+
+
+def run_attribute_suite() -> tuple[list[str], list[str]]:
+    """People identified by an attribute chosen when the method was added, instead of the NameID."""
+    good = Signer("forge-idp")
+    setup(good, "other", PAIRWISE)
+    tag = "[attribute] "
+    results: list[str] = []
+    failures: list[str] = []
+    problems = read_back_problems("other", PAIRWISE)
+    results.append(f"{'FAIL' if problems else 'ok  '} {tag}the method as stored matches what the portal requires: {problems or 'no problems'}")
+    if problems:
+        failures.append(tag + "read-back")
+
+    def go(label: str, want: str, reason: str | None = None, signer: Signer | None = good, **o):
+        """Returns the outcome. want: IN, or ERROR (refused, no person made)."""
+        before, ev = usernames(), event_count()
+        req, jar = begin()
+        out = deliver(req, jar, make_response(req, signer, **o))
+        errs = new_errors(ev)
+        ok = out["kind"] == ("TOKEN" if want == "IN" else "ERROR")
+        if want == "ERROR":
+            if usernames() != before:
+                ok = False
+                out = {**out, "detail": f"{out['detail']} (new people: {sorted(set(usernames()) - set(before))})"}
+            if reason is not None and not any(reason in e for e in errs):
+                ok = False
+                out = {**out, "detail": f"{out['detail']} (expected {reason!r}, recorded {errs})"}
+        results.append(f"{'ok  ' if ok else 'FAIL'} {tag}{label}: {out['kind']} {out['detail']} | {errs}")
+        if not ok:
+            failures.append(tag + label)
+        return out
+
+    a = go("control: a response with the attribute gets the person in", "IN", name_id="nid-a1", email="ann@campus.test", extra_attrs=[(PAIRWISE, "pw-ann")])
+    sub_a = a["detail"].get("sub") if a["kind"] == "TOKEN" else None
+    # The person is the attribute value: another NameID with the same value is the same person.
+    b = go("the same attribute value with another NameID is the same person", "IN", name_id="nid-a2", email="ann@campus.test", extra_attrs=[(PAIRWISE, "pw-ann")])
+    same = b["kind"] == "TOKEN" and b["detail"].get("sub") == sub_a
+    results.append(f"{'ok  ' if same else 'FAIL'} {tag}that was the same account")
+    if not same:
+        failures.append(tag + "same account")
+    # The NameID no longer says who the person is: the same NameID with another value is another person.
+    c = go("the same NameID with another attribute value is another person", "IN", name_id="nid-a1", email="bob@campus.test", extra_attrs=[(PAIRWISE, "pw-bob")])
+    other = c["kind"] == "TOKEN" and c["detail"].get("sub") != sub_a
+    results.append(f"{'ok  ' if other else 'FAIL'} {tag}that was not Ann's account")
+    if not other:
+        failures.append(tag + "other person")
+    # Missing: refused, with no fall back to the NameID, even when the NameID is a value that names an existing person.
+    go("attribute missing is refused", "ERROR", None, name_id="nid-m1", email="m1@campus.test")
+    go("attribute missing, NameID equal to an existing person's attribute value, is refused", "ERROR", None, name_id="pw-ann", email="m2@campus.test")
+    # Several values: Keycloak does not refuse them. It takes the first, and a different order is a different identity, never a merge.
+    d = go("two values: the first one identifies the person", "IN", name_id="nid-d1", email="dee@campus.test", extra_attrs=[(PAIRWISE, "pw-dee"), (PAIRWISE, "pw-other")])
+    sub_d = d["detail"].get("sub") if d["kind"] == "TOKEN" else None
+    e = go("two values, same order again, is the same person", "IN", name_id="nid-d2", email="dee@campus.test", extra_attrs=[(PAIRWISE, "pw-dee"), (PAIRWISE, "pw-other")])
+    ok_same = e["kind"] == "TOKEN" and e["detail"].get("sub") == sub_d
+    results.append(f"{'ok  ' if ok_same else 'FAIL'} {tag}that was the same account")
+    if not ok_same:
+        failures.append(tag + "two values same")
+    before = usernames()
+    req, jar = begin()
+    f = deliver(req, jar, make_response(req, good, name_id="nid-d3", email="dee@campus.test", extra_attrs=[(PAIRWISE, "pw-other"), (PAIRWISE, "pw-dee")]))
+    merged = f["kind"] == "TOKEN" and f["detail"].get("sub") == sub_d
+    results.append(f"{'FAIL' if merged else 'ok  '} {tag}two values in another order never become the same account: {f['kind']} {f['detail']}")
+    if merged:
+        failures.append(tag + "two values swapped merged")
+    # The attribute must be in the signed part.
+    go("attribute in a response whose signature was removed", "ERROR", "invalid_signature", strip=True, name_id="nid-s1", email="s1@campus.test", extra_attrs=[(PAIRWISE, "pw-s1")])
+    go("wrapping: the attribute is only in an unsigned assertion placed first", "ERROR", "invalid_signature", xsw="first", name_id="nid-x1", email="x1@campus.test", extra_attrs=[(PAIRWISE, "pw-x1")])
+    go("not signed at all", "ERROR", "invalid_signature", signer=None, name_id="nid-u1", email="u1@campus.test", extra_attrs=[(PAIRWISE, "pw-u1")])
+    return results, failures
+
+
 def run() -> int:
     results: list[str] = []
     failures: list[str] = []
@@ -552,6 +629,9 @@ def run() -> int:
         r, f = run_suite(preset)
         results += r
         failures += f
+    r, f = run_attribute_suite()
+    results += r
+    failures += f
     print("\n".join(results))
     print(("PASS" if not failures else "FAIL") + f": SAML sign-ins that must be refused ({len(results)} checks)")
     return 1 if failures else 0
