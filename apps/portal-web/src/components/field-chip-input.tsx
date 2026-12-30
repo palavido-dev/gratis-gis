@@ -27,6 +27,8 @@ interface Props {
   onChange: (next: string) => void;
   /** Fields the picker offers. */
   fields: string[];
+  /** Friendly names by field name. A chip and the field list show the friendly name; the stored text is unchanged. */
+  labels?: Readonly<Record<string, string>> | undefined;
   /** `double` is `{{field}}` (popups, labels, search); `single` is `{field}` (geocoder). */
   style?: FieldChipStyle | undefined;
   /**
@@ -109,7 +111,7 @@ function chipNextToCaret(root: HTMLElement): HTMLElement | null {
 const HISTORY_MAX = 100;
 const TYPING_MERGE_MS = 1000;
 
-export function FieldChipInput({ value, onChange, fields, style = 'double', formats, multiline = false, placeholder, disabled, ariaLabel, id }: Props) {
+export function FieldChipInput({ value, onChange, fields, labels, style = 'double', formats, multiline = false, placeholder, disabled, ariaLabel, id }: Props) {
   const t = useT();
   const uid = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -117,6 +119,8 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
   const savedRange = useRef<Range | null>(null);
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
+  const labelsRef = useRef<Readonly<Record<string, string>>>(labels ?? {});
+  labelsRef.current = labels ?? {};
   // Our own undo: the browser's history cannot see chips added or text pasted by script.
   const history = useRef<{ list: string[]; at: number; typedAt: number }>({ list: [value], at: 0, typedAt: 0 });
   const [empty, setEmpty] = useState(value === '');
@@ -139,17 +143,24 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
       const format = el.dataset.format ?? '';
       const missing = fieldsRef.current.length > 0 && !fieldsRef.current.includes(name);
       const formatLabel = FIELD_FORMATS.find((f) => f.value === format);
-      const spoken = format ? t('fieldChips.chipAriaFormat', { name, format: formatLabel ? t(formatLabel.labelKey) : format }) : t('fieldChips.chipAria', { name });
+      const shown = labelsRef.current[name] ?? name;
+      const spoken = format ? t('fieldChips.chipAriaFormat', { name: shown, format: formatLabel ? t(formatLabel.labelKey) : format }) : t('fieldChips.chipAria', { name: shown });
       el.setAttribute('aria-label', missing ? `${spoken}, ${t('fieldChips.missing')}` : spoken);
-      el.title = missing ? t('fieldChips.missingHint', { name }) : t('fieldChips.chipHint', { name });
+      el.title = missing ? t('fieldChips.missingHint', { name }) : labelsRef.current[name] ? `${labelsRef.current[name]} (${name})` : t('fieldChips.chipHint', { name });
       el.className = `mx-0.5 inline-flex cursor-pointer select-none items-center gap-1 rounded-md border px-1.5 py-px align-baseline text-xs font-medium text-ink-1 ${
-        missing ? 'border-warning bg-warning/10 line-through decoration-warning' : 'border-accent/40 bg-accent/10'
+        missing ? 'border-warn bg-warn/10 line-through decoration-warn' : 'border-accent/40 bg-accent/10'
       }`;
       const label = el.firstElementChild;
-      if (label) label.textContent = chipText({ kind: 'field', name, format, raw: el.dataset.raw ?? '' });
+      if (label) label.textContent = chipText({ kind: 'field', name: labelsRef.current[name] ?? name, format, raw: el.dataset.raw ?? '' });
     },
     [t],
   );
+
+  // The labels arrive after the schema loads: repaint the chips already in the box.
+  const labelsKey = JSON.stringify(labels ?? {});
+  useEffect(() => {
+    rootRef.current?.querySelectorAll<HTMLElement>('[data-raw]').forEach(paintChip);
+  }, [labelsKey, paintChip]);
 
   const makeChip = useCallback(
     (p: FieldPart): HTMLElement => {
@@ -412,7 +423,7 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             {t('fieldChips.keyboardHint', { keys: multiline ? 'Alt+Enter' : 'Enter' })}
           </span>
           {empty && placeholder ? (
-            <span aria-hidden className="pointer-events-none absolute left-2 top-1 text-sm leading-6 text-muted">
+            <span aria-hidden className={`pointer-events-none absolute left-2 top-1 text-sm leading-6 text-muted ${multiline ? '' : 'right-2 truncate'}`}>
               {placeholder}
             </span>
           ) : null}
@@ -438,6 +449,7 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             <FieldPicker
               id={`${uid}-picker`}
               fields={fields}
+              labels={labels}
               usable={(f) => fieldNameUsable(f, style)}
               onPick={(f) => {
                 setPicker(false);
@@ -460,6 +472,7 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
           format={menu.el.dataset.format ?? ''}
           formats={allowedFormats}
           fields={fields.filter((f) => fieldNameUsable(f, style))}
+          labels={labels}
           missing={isMissing(menu.el.dataset.name ?? '')}
           onFormat={(f) => {
             setChip(menu.el, menu.el.dataset.name ?? '', f);
@@ -482,7 +495,23 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
   );
 }
 
-function FieldPicker({ id, fields, usable, onPick, onClose }: { id: string; fields: string[]; usable: (f: string) => boolean; onPick: (f: string) => void; onClose: () => void }) {
+export function FieldPicker({
+  id,
+  fields,
+  labels,
+  usable = () => true,
+  onPick,
+  onClose,
+  className = 'absolute right-0 top-9 z-30 w-60',
+}: {
+  id: string;
+  fields: string[];
+  labels?: Readonly<Record<string, string>> | undefined;
+  usable?: (f: string) => boolean;
+  onPick: (f: string) => void;
+  onClose: () => void;
+  className?: string;
+}) {
   const t = useT();
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
@@ -490,8 +519,8 @@ function FieldPicker({ id, fields, usable, onPick, onClose }: { id: string; fiel
   const boxRef = useRef<HTMLDivElement | null>(null);
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return needle ? fields.filter((f) => f.toLowerCase().includes(needle)) : fields;
-  }, [fields, q]);
+    return needle ? fields.filter((f) => f.toLowerCase().includes(needle) || (labels?.[f] ?? '').toLowerCase().includes(needle)) : fields;
+  }, [fields, labels, q]);
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => setAt(0), [q]);
   useEffect(() => {
@@ -504,7 +533,7 @@ function FieldPicker({ id, fields, usable, onPick, onClose }: { id: string; fiel
   return (
     <div
       ref={boxRef}
-      className="absolute right-0 top-9 z-30 w-60 rounded-lg border border-border bg-surface-1 p-1.5 shadow-raised"
+      className={`${className} rounded-lg border border-border bg-surface-1 p-1.5 shadow-raised`}
     >
       <input
         ref={inputRef}
@@ -551,7 +580,14 @@ function FieldPicker({ id, fields, usable, onPick, onClose }: { id: string; fiel
             onMouseEnter={() => setAt(i)}
             className={`rounded px-2 py-1.5 text-xs ${usable(f) ? 'cursor-pointer text-ink-1' : 'cursor-not-allowed text-muted'} ${i === at ? 'bg-accent/15' : ''}`}
           >
-            {f}
+            {labels?.[f] ? (
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="truncate">{labels[f]}</span>
+                <span className="shrink-0 text-2xs text-muted">{f}</span>
+              </span>
+            ) : (
+              f
+            )}
             {usable(f) ? null : <span className="block text-2xs">{t('fieldChips.badName')}</span>}
           </li>
         ))}
@@ -567,6 +603,7 @@ function ChipMenu({
   format,
   formats,
   fields,
+  labels,
   missing,
   onFormat,
   onReplace,
@@ -579,6 +616,7 @@ function ChipMenu({
   format: string;
   formats: string[];
   fields: string[];
+  labels?: Readonly<Record<string, string>> | undefined;
   missing: boolean;
   onFormat: (f: string) => void;
   onReplace: (f: string) => void;
@@ -613,7 +651,7 @@ function ChipMenu({
       style={{ position: 'fixed', left: x, top: y }}
       className="z-40 w-52 space-y-1.5 rounded-lg border border-border bg-surface-1 p-2 shadow-raised"
     >
-      {missing ? <p className="text-2xs text-warning">{t('fieldChips.missingHint', { name })}</p> : null}
+      {missing ? <p className="text-2xs text-warn">{t('fieldChips.missingHint', { name })}</p> : null}
       {missing && fields.length > 0 ? (
         <label className="block text-2xs text-muted">
           {t('fieldChips.replaceWith')}
@@ -621,7 +659,7 @@ function ChipMenu({
             <option value="" />
             {fields.map((f) => (
               <option key={f} value={f}>
-                {f}
+                {labels?.[f] ? `${labels[f]} (${f})` : f}
               </option>
             ))}
           </select>

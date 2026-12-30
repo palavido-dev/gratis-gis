@@ -79,6 +79,7 @@ export function LabelsEditor({ value, metadata, onChange }: Props) {
               value={value.template}
               onChange={(next) => patch({ template: next })}
               fields={metadata.fields}
+              labels={metadata.fieldLabels}
               ariaLabel={t('mapLabelsEditor.labelText')}
               placeholder={t('fieldChips.placeholder')}
               multiline
