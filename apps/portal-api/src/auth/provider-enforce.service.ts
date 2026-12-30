@@ -23,8 +23,6 @@ import { ProviderOnlyService } from './provider-only.service.js';
 /** The answer a person gets when they must sign in again with the provider. Phones read it as "signed out", never as "removed". */
 /** The sign-in age for SAML people, in hours: the default, and what an admin may set it to. */
 export const SAML_DEFAULT_LIMIT_HOURS = 24;
-/** People's own keys and other stored credentials stop this long after the last real sign-in (its own window, not the sign-in age). */
-export const SAML_KEYS_DEFAULT_HOURS = 168;
 export const SAML_MIN_LIMIT_HOURS = 4;
 export const SAML_MAX_LIMIT_HOURS = 336;
 
@@ -210,7 +208,8 @@ export class ProviderEnforcementService {
     }
     // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
     const keys = owner && input.person !== true;
-    const window = keys ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    // The admin's key window (7 days unless set), never shorter than the sign-in limit itself.
+    const window = keys ? Math.max(limit, setting.keyWindowDays * 24) : limit;
     let since = rec === null ? null : (rec.lastOkAt ?? rec.createdAt);
     // Keys count from the last sign-in of any kind, a password included, unless "require this provider" names this method.
     if (keys && rec !== null && rec.otherSignInAt != null && since !== null && rec.otherSignInAt.getTime() > since.getTime()) {

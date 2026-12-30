@@ -62,6 +62,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
 import { ProviderCheckService } from '../auth/provider-check.service.js';
+import { KEY_WINDOW_DEFAULT_DAYS, KEY_WINDOW_MAX_DAYS, KEY_WINDOW_MIN_DAYS } from '../auth/provider-check.js';
+import { SAML_DEFAULT_LIMIT_HOURS, SAML_MAX_LIMIT_HOURS, SAML_MIN_LIMIT_HOURS } from '../auth/provider-enforce.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
@@ -107,6 +109,13 @@ class ReplaceSamlMetadataDto {
   @IsOptional() @IsString() @MaxLength(128) acceptDigest?: string;
   /** Also end the sessions of everyone who signed in through this method. */
   @IsOptional() @IsBoolean() signOutEveryone?: boolean;
+}
+
+class SamlLimitsDto {
+  /** Hours a person may go without signing in again at the provider (4 to 336). */
+  @IsOptional() @IsInt() @Min(SAML_MIN_LIMIT_HOURS) @Max(SAML_MAX_LIMIT_HOURS) limitHours?: number;
+  /** Days a person's own keys keep working after their last sign-in (1 to 90). */
+  @IsOptional() @IsInt() @Min(KEY_WINDOW_MIN_DAYS) @Max(KEY_WINDOW_MAX_DAYS) keyWindowDays?: number;
 }
 
 class PinSamlDto {
@@ -938,6 +947,7 @@ export class AdminSecurityController {
         spEntityId: method?.config.entityId ? method.config.entityId : null,
         // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
         authTimeMissing: this.checks?.authTimeMissing(alias) === true,
+        limits: await this.samlLimits(user.orgId, alias),
       });
     }
     return { methods };
@@ -1122,6 +1132,53 @@ export class AdminSecurityController {
       detail: { op: 'sign-out-all', signedOut: out.total - out.failed, failed: out.failed },
     });
     return { ok: out.failed === 0, signedOut: out.total - out.failed, signOutFailed: out.failed };
+  }
+
+  /** What a SAML method holds people to: how long they stay signed in, and how long their own keys outlast a sign-in. */
+  private async samlLimits(orgId: string, alias: string) {
+    const s = await (this.checks?.forAlias(orgId, alias) ?? Promise.resolve(null));
+    const hours = s !== null && s.limitSaved && s.limitHours !== null ? s.limitHours : SAML_DEFAULT_LIMIT_HOURS;
+    return {
+      limitHours: Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours)),
+      keyWindowDays: s?.keyWindowDays ?? KEY_WINDOW_DEFAULT_DAYS,
+      defaults: { limitHours: SAML_DEFAULT_LIMIT_HOURS, keyWindowDays: KEY_WINDOW_DEFAULT_DAYS },
+      ranges: { limitHours: [SAML_MIN_LIMIT_HOURS, SAML_MAX_LIMIT_HOURS], keyWindowDays: [KEY_WINDOW_MIN_DAYS, KEY_WINDOW_MAX_DAYS] },
+    };
+  }
+
+  /**
+   * Change how long people of a SAML method stay signed in, and how long their own keys outlast a sign-in. Each is
+   * its own setting; one left out keeps what was saved. Keys are never held shorter than the sign-in age itself.
+   */
+  @Put('saml/:alias/limits')
+  async putSamlLimits(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: SamlLimitsDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.checks) throw new BadGatewayException('Saving this setting is not available here.');
+    if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (dto.limitHours === undefined && dto.keyWindowDays === undefined) {
+      throw new BadRequestException('Give the sign-in hours, the key days, or both.');
+    }
+    const before = await this.checks.forAlias(user.orgId, target);
+    await this.checks.save(user.orgId, target, {
+      enabled: before.enabled,
+      limitHours: dto.limitHours !== undefined ? dto.limitHours : before.limitHours,
+      limitSaved: dto.limitHours !== undefined ? true : before.limitSaved,
+      ...(dto.keyWindowDays !== undefined ? { keyWindowDays: dto.keyWindowDays } : {}),
+    });
+    const limits = await this.samlLimits(user.orgId, target);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'saml-limits', limitHours: limits.limitHours, keyWindowDays: limits.keyWindowDays },
+    });
+    return limits;
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */

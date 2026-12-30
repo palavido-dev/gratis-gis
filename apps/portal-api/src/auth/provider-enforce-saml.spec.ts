@@ -14,7 +14,7 @@ const USER = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
 const T0 = new Date('2026-12-30T12:00:00Z').getTime();
 const H = 3600_000;
-const OFF: ProviderCheckSetting = { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null };
+const OFF: ProviderCheckSetting = { enabled: false, limitHours: 72, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null };
 
 function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus']) {
   let clock = T0;
@@ -109,6 +109,28 @@ describe('SAML sign-in age', () => {
     expect(await code(s.callOwner())).toBe('served');
   });
 
+  it('uses the key window an admin saved, never shorter than the sign-in age', async () => {
+    const days = (d: number) => ({ enabled: false, limitHours: 72, limitSaved: false, keyWindowDays: d, keyWindowSaved: true, enabledAt: null });
+    const three = setup(days(3));
+    await three.call({ authTime: three.nowSec() });
+    three.advance(2 * 24 * H);
+    expect(await code(three.callOwner())).toBe('served');
+    three.advance(2 * 24 * H);
+    expect(await code(three.callOwner())).toBe('provider_signin_required');
+    // A window shorter than the sign-in age (24 h default) is raised to it: one day is exactly the age.
+    const one = setup(days(1));
+    await one.call({ authTime: one.nowSec() });
+    one.advance(20 * H);
+    expect(await code(one.callOwner())).toBe('served');
+    // A long window keeps keys alive for the whole 30 days.
+    const month = setup(days(30));
+    await month.call({ authTime: month.nowSec() });
+    month.advance(29 * 24 * H);
+    expect(await code(month.callOwner())).toBe('served');
+    month.advance(2 * 24 * H);
+    expect(await code(month.callOwner())).toBe('provider_signin_required');
+  });
+
   it('a socket opened by a signed-in person follows the sign-in age, not the keys window', async () => {
     const s = setup();
     await s.call({ authTime: s.nowSec() });
@@ -118,13 +140,13 @@ describe('SAML sign-in age', () => {
   });
 
   it('an adjustable limit is honored, within 4 hours and 14 days', async () => {
-    const short = setup({ enabled: false, limitHours: 1, limitSaved: true, enabledAt: null });
+    const short = setup({ enabled: false, limitHours: 1, limitSaved: true, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null });
     await short.call({ authTime: short.nowSec() });
     short.advance(3 * H);
     expect(await code(short.call({ authTime: Math.floor(T0 / 1000) }))).toBe('served');
     short.advance(2 * H);
     expect(await code(short.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');
-    const long = setup({ enabled: false, limitHours: 100000, limitSaved: true, enabledAt: null });
+    const long = setup({ enabled: false, limitHours: 100000, limitSaved: true, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null });
     await long.call({ authTime: long.nowSec() });
     long.advance(15 * 24 * H);
     expect(await code(long.call({ authTime: Math.floor(T0 / 1000) }))).toBe('provider_signin_required');

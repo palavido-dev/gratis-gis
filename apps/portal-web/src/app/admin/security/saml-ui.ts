@@ -13,6 +13,16 @@ export interface SamlCheck {
   spEntityId?: string | null;
   /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
   authTimeMissing?: boolean;
+  /** What people of this method are held to. */
+  limits?: SamlLimits;
+}
+
+/** How long people stay signed in, and how long their own keys outlast a sign-in. */
+export interface SamlLimits {
+  limitHours: number;
+  keyWindowDays: number;
+  defaults: { limitHours: number; keyWindowDays: number };
+  ranges: { limitHours: [number, number]; keyWindowDays: [number, number] };
 }
 
 export type SamlPresetChoice = 'entra' | 'other';

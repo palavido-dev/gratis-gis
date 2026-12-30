@@ -267,7 +267,10 @@ describe('AdminSecurityController.samlRemovalImpact', () => {
 describe('AdminSecurityController sign-in time notice', () => {
   const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
   it('shows on the check, and refuses "require this provider" for that method', async () => {
-    const checks = { authTimeMissing: (a: string) => a === 'campus' };
+    const checks = {
+      authTimeMissing: (a: string) => a === 'campus',
+      forAlias: async () => ({ enabled: false, limitHours: null, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null }),
+    };
     const kc = {
       listIdentityProviders: jest.fn(async () => [{ alias: 'campus', providerId: 'saml', enabled: true }]),
       readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
@@ -479,5 +482,62 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failed', detail: expect.objectContaining({ op: 'sign-out-all', failed: 1 }) }));
     delete process.env.GRATIS_SAML;
     await expect(ctrl.signOutAllSaml(user, 'campus')).rejects.toThrow('not available yet');
+  });
+});
+
+describe('AdminSecurityController SAML limits', () => {
+  beforeEach(() => {
+    process.env.GRATIS_SAML = 'on';
+  });
+  afterEach(() => {
+    delete process.env.GRATIS_SAML;
+  });
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+
+  function build(saved: { enabled?: boolean; limitHours?: number | null; limitSaved?: boolean; keyWindowDays?: number; keyWindowSaved?: boolean } = {}) {
+    const state = { enabled: false, limitHours: 24 as number | null, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, ...saved };
+    const checks = {
+      forAlias: jest.fn(async () => ({ ...state, enabledAt: null })),
+      save: jest.fn(async (_o: string, _a: string, s: { limitHours: number | null; limitSaved: boolean; keyWindowDays?: number }) => {
+        state.limitHours = s.limitHours;
+        state.limitSaved = s.limitSaved;
+        if (s.keyWindowDays !== undefined) {
+          state.keyWindowDays = s.keyWindowDays;
+          state.keyWindowSaved = true;
+        }
+      }),
+      authTimeMissing: () => false,
+    };
+    const kc = { readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })) };
+    const audit = { record: jest.fn(async () => undefined) };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, undefined, undefined, undefined, undefined, checks as never);
+    return { ctrl, checks, kc, audit };
+  }
+
+  it('reads the defaults when nothing was saved, and the saved values after', async () => {
+    const a = build();
+    await expect(a.ctrl.putSamlLimits(user, 'campus', { keyWindowDays: 30 } as never)).resolves.toMatchObject({
+      limitHours: 24,
+      keyWindowDays: 30,
+      defaults: { limitHours: 24, keyWindowDays: 7 },
+    });
+    expect(a.checks.save).toHaveBeenCalledWith('o', 'campus', expect.objectContaining({ keyWindowDays: 30, limitSaved: false }));
+    await expect(a.ctrl.putSamlLimits(user, 'campus', { limitHours: 48 } as never)).resolves.toMatchObject({ limitHours: 48, keyWindowDays: 30 });
+  });
+
+  it('keeps a saved key window when only the sign-in hours change', async () => {
+    const a = build({ keyWindowDays: 14, keyWindowSaved: true });
+    await a.ctrl.putSamlLimits(user, 'campus', { limitHours: 12 } as never);
+    const arg = a.checks.save.mock.calls[0]![2];
+    expect(arg.keyWindowDays).toBeUndefined();
+  });
+
+  it('is refused unless the switch is on, needs one value, and a method that exists', async () => {
+    const a = build();
+    await expect(a.ctrl.putSamlLimits(user, 'campus', {} as never)).rejects.toBeInstanceOf(BadRequestException);
+    a.kc.readSamlMethod.mockResolvedValueOnce(null as never);
+    await expect(a.ctrl.putSamlLimits(user, 'campus', { keyWindowDays: 5 } as never)).rejects.toThrow('does not exist');
+    delete process.env.GRATIS_SAML;
+    await expect(a.ctrl.putSamlLimits(user, 'campus', { keyWindowDays: 5 } as never)).rejects.toThrow('not available yet');
   });
 });
