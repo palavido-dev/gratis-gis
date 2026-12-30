@@ -1165,6 +1165,15 @@ export class AdminSecurityController {
     return { id: groupId, label: label === '' ? null : label };
   }
 
+  /** The names of groups already mapped by ID (up to 20, comma separated), so the roles list can show them. */
+  @Get('oidc/:alias/directory-groups/names')
+  async directoryGroupNames(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Query('ids') ids?: string) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.directory) throw new BadRequestException('Looking up groups is not available.');
+    return this.directory.names(user.orgId, target, (ids ?? '').split(',').map((i) => i.trim()));
+  }
+
   /** Record, change or clear the end date of a client secret without changing the secret. */
   @Put('oidc/:alias/secret-expiry')
   async setSecretExpiry(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: SecretExpiryDto) {

@@ -152,11 +152,17 @@ export function SamlDetail({
 
       <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
-        <div className="mt-2 space-y-2">
-          <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
-          <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
-          <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
-        </div>
+        {sp ? (
+          <div className="mt-2 space-y-2">
+            <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
+            <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
+            <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
+          </div>
+        ) : (
+          <div className="mt-2">
+            <Notice tone="bad">{t('adminSignIn.redirectMissing')}</Notice>
+          </div>
+        )}
       </div>
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>

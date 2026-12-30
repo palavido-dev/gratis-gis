@@ -158,4 +158,38 @@ describe('DirectoryGroupsService', () => {
     expect(r).toMatchObject({ ok: true, next: encodeCursor(next) });
     expect(get.mock.calls[0]![0]).toContain('skiptoken=abc');
   });
+
+  it('looks up names for mapped IDs, skips what Microsoft does not know, and ignores a non-ID', async () => {
+    const A = 'aaaaaaaa-1111-2222-3333-444444444444';
+    const B = 'bbbbbbbb-1111-2222-3333-444444444444';
+    const get = jest.fn<Promise<GetAnswer>, [string, string]>(async (url) =>
+      url.includes(A) ? { status: 200, json: { id: A, displayName: ' Team A ' } } : { status: 404, json: null },
+    );
+    const { svc } = build({ graph: { get } });
+    const r = await svc.names('o1', 'microsoft', [A, B, 'not-an-id', A.toUpperCase()]);
+    expect(r).toEqual({ ok: true, names: { [A]: 'Team A' } });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+  it('says why names cannot be looked up', async () => {
+    expect(await build({ secret: null }).svc.names('o1', 'a', ['aaaaaaaa-1111-2222-3333-444444444444'])).toEqual({ ok: false, reason: 'no_secret' });
+    const denied = build({ graph: { get: jest.fn(async () => ({ status: 403, json: null })) } });
+    expect(await denied.svc.names('o1', 'a', ['aaaaaaaa-1111-2222-3333-444444444444'])).toEqual({ ok: false, reason: 'no_permission' });
+  });
+  it('asks for the names together and stops waiting after its time budget', async () => {
+    jest.useFakeTimers();
+    try {
+      const A = 'aaaaaaaa-1111-2222-3333-444444444444';
+      const B = 'bbbbbbbb-1111-2222-3333-444444444444';
+      const get = jest.fn<Promise<GetAnswer>, [string, string]>((url) =>
+        url.includes(A) ? new Promise<GetAnswer>(() => undefined) : Promise.resolve({ status: 200, json: { displayName: 'Team B' } }),
+      );
+      const { svc } = build({ graph: { get } });
+      const pending = svc.names('o1', 'microsoft', [A, B]);
+      await jest.advanceTimersByTimeAsync(10_001);
+      expect(await pending).toEqual({ ok: true, names: { [B]: 'Team B' } });
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
