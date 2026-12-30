@@ -208,6 +208,11 @@ private fun Marker(path: String, index: Int, all: List<Point>, point: Point, siz
           )
         }
       }
+      // A tap on a point does nothing, and does not reach the picture's tap handler behind it (which would place a point on
+      // top of it). A touch that moves is not a tap, so the drag below still gets it.
+      .pointerInput(enabled) {
+        if (enabled) detectTapGestures { }
+      }
       .pointerInput(enabled, index) {
         if (enabled) detectDragGestures(
           onDragStart = { drag = Offset((point.x * sizeNow.width).toFloat(), (point.y * sizeNow.height).toFloat()) },
