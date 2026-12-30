@@ -122,6 +122,8 @@ class FeatureEditViewModel(
     onPoints = { key, points -> shapeDrafts.hold(key, points) },
   )
   override val mapRepository get() = app.mapRepository
+  override val pickNames get() = app.pickNames
+  override val pickAccount: String? get() = app.pickAccount()
   override val online get() = app.connectivity.online
   override val mapCollectionId: String get() = ref.collectionId
 

@@ -5,6 +5,7 @@ import android.content.res.Resources
 import kotlinx.serialization.json.JsonElement
 import org.gratisgis.field.R
 import org.gratisgis.field.feature.capture.BufferAnswer
+import org.gratisgis.field.feature.capture.RouteAnswer
 import org.gratisgis.field.feature.capture.PickAnswer
 import org.gratisgis.field.feature.capture.ShapeAnswer
 
@@ -15,6 +16,11 @@ object ShapeWords {
     if (type == "pick-feature") {
       val pick = PickAnswer.read(answer) ?: return null
       return resources.getString(if (pick.unavailable) R.string.pick_gone else R.string.pick_words)
+    }
+    if (type == "route") {
+      val route = RouteAnswer.read(answer) ?: return null
+      val length = RouteAnswer.length(route.road?.meters ?: RouteAnswer.straightMeters(route.stops))
+      return resources.getString(R.string.route_words, route.stops.size) + ", " + length
     }
     if (type == "area-buffer") {
       val buffer = BufferAnswer.read(answer) ?: return null

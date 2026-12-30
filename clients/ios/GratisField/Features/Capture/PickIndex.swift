@@ -13,7 +13,6 @@ struct PickIndex {
     private var values: [String] = []
     private var lat: [Double] = []
     private var lon: [Double] = []
-    private static let maxValuesChars = 300
 
     var count: Int { ids.count }
 
@@ -26,24 +25,9 @@ struct PickIndex {
         ids.append(id)
         names.append(name)
         lowerNames.append(name.lowercased())
-        values.append(Self.valuesOf(props))
+        values.append(PickAnswer.searchText(props, order: order))
         lat.append(at?.lat ?? .nan)
         lon.append(at?.lon ?? .nan)
-    }
-
-    /// The text values of the fields, lower case, joined: what a search looks at. Capped, so one huge field cannot fill memory.
-    private static func valuesOf(_ props: JSONValue?) -> String {
-        guard case .object(let o)? = props else { return "" }
-        var out = ""
-        for key in o.keys.sorted() where !key.hasPrefix("_") {
-            guard case .string(let s)? = o[key] else {
-                if case .number(let n)? = o[key] { out += (out.isEmpty ? "" : " ") + (n == n.rounded() && abs(n) < 1e15 ? String(Int64(n)) : String(n)) }
-                continue
-            }
-            out += (out.isEmpty ? "" : " ") + s
-            if out.count > maxValuesChars { break }
-        }
-        return String(out.lowercased().prefix(maxValuesChars))
     }
 
     /// The features matching `query` (the name or any field value holds it, case ignored; empty keeps all), nearest `near`

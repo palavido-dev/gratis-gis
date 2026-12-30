@@ -38,7 +38,10 @@ struct PickFeatureScreen: View {
                         }
                         List(items, id: \.id) { c in
                             Button {
-                                if let itemId = question.sourceItemId { onPick(PickAnswer.answer(itemId: itemId, layerKey: layerKey, featureId: c.id)) }
+                                if let itemId = question.sourceItemId {
+                                    source.remember(PickAnswer.Pick(itemId: itemId, layerKey: layerKey, featureId: c.id), name: c.name)
+                                    onPick(PickAnswer.answer(itemId: itemId, layerKey: layerKey, featureId: c.id))
+                                }
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: c.name.isEmpty ? String(localized: "pick_unnamed") : c.name).font(FieldFont.body).foregroundStyle(Contour.ink)

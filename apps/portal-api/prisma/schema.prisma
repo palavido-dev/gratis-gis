@@ -3568,6 +3568,22 @@ model ProviderSecretExpiry {
   @@map("provider_secret_expiry")
 }
 
+/// What the portal expects a SAML sign-in method to be (the provider's entity ID), kept here and not only in
+/// Keycloak so that a change made in Keycloak is noticed by the nightly check. One row per method.
+model ProviderSamlPin {
+  orgId     String   @map("org_id") @db.Uuid
+  alias     String
+  entityId  String   @map("entity_id")
+  /// The preset the method was added with (entra or other), so its preset-only rules are checked later.
+  preset    String   @default("other")
+  /// Set when the method was removed. The row stays so the short name is never reused.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_saml_pin_pkey")
+  @@map("provider_saml_pin")
+}
+
 /// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in
 /// claims so Admin > Sign-in can offer a pick list; `label` is the friendly name an admin gave
 /// the group id. Provider group ids are the key because names change and Microsoft sends ids.

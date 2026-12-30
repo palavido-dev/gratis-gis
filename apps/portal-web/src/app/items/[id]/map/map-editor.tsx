@@ -324,7 +324,7 @@ export function MapEditor({
       // Preserve prior picked-fields state; never discard authored content.
       const popupRaw = l.popup ?? {};
       const mode =
-        popupRaw.mode === 'picked' || popupRaw.mode === 'template'
+        popupRaw.mode === 'picked' || popupRaw.mode === 'template' || popupRaw.mode === 'panel'
           ? popupRaw.mode
           : Array.isArray(popupRaw.fields) && popupRaw.fields.length > 0
             ? 'picked'

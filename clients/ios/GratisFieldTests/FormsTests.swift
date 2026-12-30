@@ -368,6 +368,19 @@ extension FormsTests {
         XCTAssertEqual(q?.lockDistance, true)
     }
 
+    func testARouteQuestionHasItsOwnKindAndReadsItsStopAndModeRules() {
+        let model = FormModelParser.parse(obj("""
+        {"schemaVersion":1,"id":"r","title":"T","questions":[
+          {"id":"r","type":"route","label":"Trip","minWaypoints":3,"maxWaypoints":6,"profile":"walking","profiles":["walking","auto"]}]}
+        """))
+        let q = model.find("r")
+        XCTAssertEqual(q?.kind, .route)
+        XCTAssertEqual(q?.minWaypoints, 3)
+        XCTAssertEqual(q?.maxWaypoints, 6)
+        XCTAssertEqual(q?.routeProfile, "walking")
+        XCTAssertEqual(q?.routeProfiles, ["walking", "auto"])
+    }
+
     func testAnAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() throws {
         let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
         let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))

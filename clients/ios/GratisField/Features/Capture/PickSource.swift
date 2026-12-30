@@ -69,6 +69,12 @@ struct PickSource {
         return (try? await db.featureHasRows(collectionId: collectionId, dataLayerId: itemId, layerKey: layer.layerKey)) ?? false
     }
 
+    /// Where the names of features picked from the portal are kept for offline use (nil keeps none).
+    var names: PickNames? = PickNames.shared
+
+    /// A feature was picked from the list: keep its name for a form opened offline later.
+    func remember(_ pick: PickAnswer.Pick, name: String) { names?.remember(account: account, pick: pick, name: name) }
+
     /// The name of the feature a stored answer points to, or nil when this person cannot read it (or it is gone).
     func name(of pick: PickAnswer.Pick, online: Bool) async -> String? {
         if pick.unavailable || pick.itemId.isEmpty || pick.layerKey.isEmpty { return nil }
@@ -77,16 +83,25 @@ struct PickSource {
             let order = PickAnswer.fieldNames(json: layers.first { $0.dataLayerId == pick.itemId && $0.layerKey == pick.layerKey }?.fieldsJson)
             return Self.localCandidate(pick.featureId, row.featureJson, order)?.name
         }
+        // Not in a copy kept on this phone and the portal cannot be asked: the name kept when it was picked, if any.
+        let kept = names?.recall(account: account, pick: pick)
         guard online, let liveOne, let one = await liveOne(pick.itemId, pick.layerKey, pick.featureId),
               let text = String(data: one.body, encoding: .utf8), let root = JSONValue.parse(text),
-              case .array(let features)? = root["features"], let first = features.first else { return nil }
-        return PickAnswer.label(first["properties"], order: one.order)
+              case .array(let features)? = root["features"] else { return kept }
+        // The portal answered: the name is kept fresh, and dropped when it says the person can no longer read the feature.
+        guard let first = features.first else {
+            names?.forget(account: account, pick: pick)
+            return nil
+        }
+        let name = PickAnswer.label(first["properties"], order: one.order)
+        if let name { names?.remember(account: account, pick: pick, name: name) }
+        return name
     }
 
     static func localCandidate(_ id: String, _ featureText: String, _ order: [String]) -> PickAnswer.Candidate? {
         guard let feature = JSONValue.parse(featureText), case .object = feature else { return nil }
         let props = feature["properties"]
-        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: haystack(props, order))
+        return PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(feature["geometry"]), haystack: PickAnswer.searchText(props, order: order))
     }
 
     /// What the portal answered: a search's `results` (with places) or a page's `features` (without).
@@ -98,30 +113,16 @@ struct PickSource {
                 guard let id = row["id"]?.stringValue else { continue }
                 var at: LatLon?
                 if case .array(let p)? = row["point"], p.count >= 2, case .number(let lon) = p[0], case .number(let lat) = p[1] { at = LatLon(lat: lat, lon: lon) }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"], order: order) ?? "", at: at, haystack: haystack(row["properties"], order)))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(row["properties"], order: order) ?? "", at: at, haystack: PickAnswer.searchText(row["properties"], order: order)))
             }
         }
         if case .array(let features)? = root["features"] {
             for row in features {
                 let props = row["properties"]
                 guard let id = row["id"]?.stringValue ?? props?["_global_id"]?.stringValue else { continue }
-                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: haystack(props, order)))
+                out.append(PickAnswer.Candidate(id: id, name: PickAnswer.label(props, order: order) ?? "", at: PickAnswer.representativePoint(row["geometry"]), haystack: PickAnswer.searchText(props, order: order)))
             }
         }
         return out
-    }
-
-    /// The text a search looks through: the feature's text and number values (not yes/no, not system keys), in the layer's field
-    /// order and then by name, the same on both phones. A whole number has no decimals.
-    private static func haystack(_ props: JSONValue?, _ order: [String]) -> String {
-        guard case .object(let o)? = props else { return "" }
-        let keys = order.filter { o[$0] != nil } + o.keys.filter { !order.contains($0) }.sorted()
-        return keys.filter { !$0.hasPrefix("_") }.compactMap { k -> String? in
-            switch o[k] {
-            case .string(let t)?: return t
-            case .number(let d)?: return d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(d)
-            default: return nil
-            }
-        }.joined(separator: " ")
     }
 }

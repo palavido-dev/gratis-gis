@@ -116,9 +116,9 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
             .id(path)
-        case .geotrace, .geoshape, .areaBuffer:
+        case .geotrace, .geoshape, .areaBuffer, .route:
             ShapeQuestionView(question: q, path: path, label: label, value: value, enabled: enabled,
-                              summary: q.kind == .areaBuffer ? BufferAnswer.describe(value) : ShapeAnswer.describe(type: q.type, answer: value), draftKept: host.shapeDraftKept(path),
+                              summary: q.kind == .route ? RouteAnswer.describe(value) : q.kind == .areaBuffer ? BufferAnswer.describe(value) : ShapeAnswer.describe(type: q.type, answer: value), draftKept: host.shapeDraftKept(path),
                               draw: host.drawShape.map { open in { open(path) } }) {
                 controller.answer(path, $0)
             }
@@ -579,6 +579,7 @@ struct ShapeQuestionView: View {
 
     private var area: Bool { question.type == "geoshape" }
     private var buffer: Bool { question.type == "area-buffer" }
+    private var route: Bool { question.type == "route" }
     private var has: Bool { if let value, value != .null { return true } else { return false } }
 
     var body: some View {
@@ -587,7 +588,7 @@ struct ShapeQuestionView: View {
             Group {
                 if has, let summary { Text(verbatim: summary) }
                 else if has { Text("form_shape_unreadable") }
-                else { Text(buffer ? "form_buffer_none" : area ? "form_area_none" : "form_path_none") }
+                else { Text(route ? "form_route_none" : buffer ? "form_buffer_none" : area ? "form_area_none" : "form_path_none") }
             }
             .font(FieldFont.body).foregroundStyle(Contour.ink)
             .accessibilityIdentifier("form.shape.summary.\(path)")
@@ -608,8 +609,8 @@ struct ShapeQuestionView: View {
 
     private var buttonTitle: LocalizedStringKey {
         if draftKept { return "form_shape_continue" }
-        if has { return buffer ? "form_buffer_change" : area ? "form_area_change" : "form_path_change" }
-        return buffer ? "form_buffer_draw" : area ? "form_area_draw" : "form_path_draw"
+        if has { return route ? "form_route_change" : buffer ? "form_buffer_change" : area ? "form_area_change" : "form_path_change" }
+        return route ? "form_route_draw" : buffer ? "form_buffer_draw" : area ? "form_area_draw" : "form_path_draw"
     }
 }
 

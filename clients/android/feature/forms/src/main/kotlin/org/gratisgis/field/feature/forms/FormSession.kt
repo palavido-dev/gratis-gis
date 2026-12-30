@@ -270,7 +270,7 @@ class FormSession(
       val leaf = issue.path.substringAfterLast('.').substringBefore('[')
       // The type, not the kind: an area buffer is held to the same rule even on a phone that cannot draw one yet.
       val type = model.find(leaf)?.type
-      if (type != "geotrace" && type != "geoshape" && type != "area-buffer" && type != "pick-feature") return@filterNot false
+      if (type != "geotrace" && type != "geoshape" && type != "area-buffer" && type != "route" && type != "pick-feature") return@filterNot false
       val now = ResponsePath.get(response, issue.path)
       now != null && now !is kotlinx.serialization.json.JsonNull && now == ResponsePath.get(before, issue.path)
     }

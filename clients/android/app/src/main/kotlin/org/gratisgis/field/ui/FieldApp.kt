@@ -449,12 +449,20 @@ fun FieldApp(viewModel: HomeViewModel) {
         var confirmSignOut by remember { mutableStateOf(false) }
         var switchTo by remember { mutableStateOf<org.gratisgis.field.feature.offline.SavedPortal?>(null) }
         val homeState by viewModel.state.collectAsStateWithLifecycle()
-        val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+        // With the session gone there is no account scope, so the badge reads 0: count the last person's waiting work for the warning.
+        val unsent by remember(app) {
+          kotlinx.coroutines.flow.combine(app.outboxEnvironment.observeBadge(), app.db.queue().observeAll(), app.db.blobs().observeEvery()) { badge, queue, blobs ->
+            val gone = if (app.accountScope() == null) viewModel.lastScope else null
+            if (gone == null) badge
+            else queue.count { gone.ownsQueueRow(it) && it.syncStatus != "synced" } +
+              org.gratisgis.field.core.database.PhotosWaiting.items(gone, queue, blobs)
+          }
+        }.collectAsStateWithLifecycle(initialValue = 0)
         // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.
         val unfinishedDrafts by remember(app) {
           // Edits left unfinished on a record count with them.
           app.db.drafts().observeAll().combine(app.db.forms().observeCountWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.ROOT)) { rows, _ ->
-            app.accountScope()?.let { s ->
+            (app.accountScope() ?: viewModel.lastScope)?.let { s ->
               rows.count { s.ownsDraft(it) } +
                 app.db.forms().countWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.prefix(s))
             } ?: 0

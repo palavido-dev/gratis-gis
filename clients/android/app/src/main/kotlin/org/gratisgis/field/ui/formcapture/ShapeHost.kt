@@ -58,7 +58,18 @@ interface ShapeHost {
   /** The name of the feature a pick-a-feature [answer] points to, or null when this person cannot read it (or it is gone). */
   suspend fun pickName(answer: JsonElement?): String? {
     val pick = org.gratisgis.field.feature.capture.PickAnswer.read(answer) ?: return null
-    return org.gratisgis.field.feature.capture.PickSource.nameOf(mapRepository, mapCollectionId, pick, online.value)
+    return org.gratisgis.field.feature.capture.PickSource.nameOf(mapRepository, mapCollectionId, pick, online.value, pickNames, pickAccount)
+  }
+
+  /** Where the names of features picked from the portal are kept for offline use, and whose they are (null keeps none). */
+  val pickNames: org.gratisgis.field.feature.capture.PickNames? get() = null
+  val pickAccount: String? get() = null
+
+  /** A feature was picked from the list: keep its name for a form opened offline later. */
+  fun rememberPick(itemId: String, layerKey: String, featureId: String, name: String) {
+    val names = pickNames ?: return
+    val account = pickAccount ?: return
+    names.remember(account, org.gratisgis.field.feature.capture.PickAnswer.Pick(itemId, layerKey, featureId), name)
   }
 
   /** The finished path or area: it becomes the answer, and the kept points are let go. */

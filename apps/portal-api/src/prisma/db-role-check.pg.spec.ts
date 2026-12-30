@@ -173,7 +173,7 @@ d('database role split', () => {
       try {
         await svc.onModuleInit();
       } finally {
-        await svc.onModuleDestroy();
+        await svc.onApplicationShutdown();
       }
     }
 

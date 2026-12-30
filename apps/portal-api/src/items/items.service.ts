@@ -20,6 +20,7 @@ import {
   ITEM_TYPES,
   defaultThumbnailDesign,
   findUnsafeMapColors,
+  mapPanelIssues,
   safeNavigationUrl,
   COLLECTION_ENTRIES,
   GPS_ACCURACY_MAX_M,
@@ -917,6 +918,10 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       throw new BadRequestException(
         `Invalid color value at ${bad.join(', ')}.`,
       );
+    }
+    const issues = mapPanelIssues(data);
+    if (issues.length > 0) {
+      throw new BadRequestException(`Invalid feature panel settings: ${issues.slice(0, 5).join('; ')}.`);
     }
   }
 }

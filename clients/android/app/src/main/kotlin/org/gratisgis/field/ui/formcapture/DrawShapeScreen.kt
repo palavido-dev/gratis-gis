@@ -59,6 +59,11 @@ fun DrawShapeScreen(
     DrawBufferScreen(viewModel, questionKey, onDone, modifier)
     return
   }
+  // A route is numbered stops and a way of travelling, on its own screen.
+  if (q?.type == "route") {
+    DrawRouteScreen(viewModel, questionKey, onDone, modifier)
+    return
+  }
   // A feature of another layer is chosen from a list, on its own screen.
   if (q?.type == "pick-feature") {
     PickFeatureScreen(viewModel, questionKey, onDone, modifier)
