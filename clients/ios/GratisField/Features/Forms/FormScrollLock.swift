@@ -5,7 +5,19 @@ import SwiftUI
 /// where the form is a sheet, so the drag also switches scrolling off, which cancels a pan that has already begun.
 @MainActor
 final class FormScrollLock: ObservableObject {
-    @Published var locked = false
+    /// Who holds the form still: one key per finger on a point ("question path#point"). Scrolling is off while any is held.
+    @Published private(set) var holds: Set<String> = []
+    var locked: Bool { !holds.isEmpty }
+
+    func hold(_ key: String) { holds.insert(key) }
+    func release(_ key: String) { holds.remove(key) }
+    /// Lets go of every hold a question has (its touch was cancelled, or the question left the screen).
+    func releaseAll(prefix: String) {
+        let kept = holds.filter { !$0.hasPrefix(prefix) }
+        if kept != holds { holds = kept }
+    }
+    /// The backstop: a page change or the app leaving the foreground ends every touch.
+    func reset() { if !holds.isEmpty { holds = [] } }
 }
 
 private struct FormScrollLockKey: EnvironmentKey {

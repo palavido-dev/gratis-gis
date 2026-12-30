@@ -568,6 +568,14 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the marker was dragged")
         shot("hotspot-dragged")
+
+        // And again with no hold at all, as a quick flick: the touch must still go to the point, not to the form.
+        let second = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let after = marker.label
+        second.press(forDuration: 0.05, thenDragTo: second.withOffset(CGVector(dx: 30, dy: 15)), withVelocity: 600, thenHoldForDuration: 0.05)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", after), object: marker)], timeout: 10)
+        XCTAssertNotEqual(marker.label, after, "a quick flick on the point did not move it: \(marker.label)")
+        XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled during a quick flick on the point")
     }
 
     /// The Draw button must never go dead: a tap opens the drawing screen, every time, with no second try. (A Dec 30 run

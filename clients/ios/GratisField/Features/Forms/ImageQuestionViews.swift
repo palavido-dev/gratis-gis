@@ -151,7 +151,7 @@ struct ImageHotspotView: View {
     /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
     @State private var dragging: (index: Int, at: CGPoint)?
     /// True from the moment a finger lands on a point until it lifts or the touch is cancelled; the form does not scroll meanwhile.
-    @GestureState private var touching = false
+    @GestureState private var touching: Int? = nil
     @Environment(\.formScrollLock) private var scrollLock
     /// A touch that moves less than this is a tap on the point, which leaves it where it is.
     private let dragSlop: CGFloat = 4
@@ -194,6 +194,12 @@ struct ImageHotspotView: View {
         // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
+        // The lock is released from the question itself, which outlives its points: a point that goes while a finger is on it
+        // (Clear, Undo, a reloaded picture) cannot leave the form stuck.
+        .onChange(of: touching) { now in
+            if let now { scrollLock?.hold(lockKey(now)) } else { scrollLock?.releaseAll(prefix: lockPrefix) }
+        }
+        .onDisappear { scrollLock?.releaseAll(prefix: lockPrefix) }
         .task(id: question.imageUrl ?? "") {
             shown = .loading
             if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
@@ -229,6 +235,9 @@ struct ImageHotspotView: View {
             .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
     }
 
+    private var lockPrefix: String { "\(path)#" }
+    private func lockKey(_ i: Int) -> String { "\(path)#\(i)" }
+
     private func moved(_ g: DragGesture.Value) -> Bool {
         hypot(g.translation.width, g.translation.height) >= dragSlop
     }
@@ -246,21 +255,19 @@ struct ImageHotspotView: View {
         // (no minimum distance), and while it is down the form's scrolling is switched off.
         .highPriorityGesture(
             DragGesture(minimumDistance: 0)
-                .updating($touching) { _, state, _ in state = true }
+                .updating($touching) { _, state, _ in state = i }
                 .onChanged { g in
                     guard enabled, moved(g) else { return }
                     dragging = (i, CGPoint(x: g.location.x, y: g.location.y))
                 }
                 .onEnded { g in
-                    defer { dragging = nil }
+                    defer { dragging = nil; scrollLock?.release(lockKey(i)) }
                     guard enabled, moved(g), size.width > 0, size.height > 0 else { return }
                     set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height))
-                }
+                },
+            // Only a point that can be moved takes the touch; in a read-only form the picture scrolls as usual.
+            including: enabled ? .all : .none
         )
-        .onChange(of: touching) { down in
-            scrollLock?.locked = down
-            if !down { dragging = nil }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: described))
         .accessibilityIdentifier("form.hotspot.point.\(path).\(i + 1)")

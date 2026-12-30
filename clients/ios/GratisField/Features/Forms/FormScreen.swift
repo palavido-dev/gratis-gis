@@ -70,7 +70,9 @@ struct FormScreen: View {
         .onAppear { presenter.snapshot = { [weak controller] in controller?.snapshot ?? FormSnapshot() }; attachVoice() }
         .onChange(of: controller.snapshot) { _ in presenter.formChanged() }
         .onChange(of: controller.ready) { _ in attachVoice() }
+        .onChange(of: controller.currentIndex) { _ in scrollLock.reset() }
         .onChange(of: scenePhase) { phase in
+            if phase != .active { scrollLock.reset() }
             voice.mic.appVisible = phase == .active
             if phase != .active { voice.stopOwn() }
         }
