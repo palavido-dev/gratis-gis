@@ -168,6 +168,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
           issuer={issuer}
           required={required === alias}
           signedInVia={signedInVia}
+          linkedCount={linked[alias] ?? null}
           onBack={() => {
             setFocusAfter(`open-${alias}`);
             setView({ kind: 'list' });

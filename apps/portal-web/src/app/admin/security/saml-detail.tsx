@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
-import { samlCheckKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
+import { samlCheckKey, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -17,6 +17,7 @@ export function SamlDetail({
   issuer,
   required,
   signedInVia,
+  linkedCount,
   onBack,
   onRemoved,
 }: {
@@ -25,6 +26,7 @@ export function SamlDetail({
   issuer: string;
   required: boolean;
   signedInVia: string | null;
+  linkedCount: number | null;
   onBack: () => void;
   onRemoved: () => void;
 }) {
@@ -91,7 +93,7 @@ export function SamlDetail({
       <button type="button" className="text-sm text-accent underline" onClick={onBack}>
         {t('adminSignIn.backToMethods')}
       </button>
-      <h3 ref={heading} tabIndex={-1} className="mt-2 flex items-center gap-2 text-base font-semibold text-ink-0">
+      <h3 ref={heading} tabIndex={-1} className="mt-2 flex items-center gap-2 text-base font-semibold text-ink-0 outline-none focus:outline-none">
         {displayName} <Badge>{t('adminSignIn.samlBadge')}</Badge>
       </h3>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlDetailIntro')}</p>
@@ -101,6 +103,7 @@ export function SamlDetail({
       {check ? (
         <Notice tone={samlCheckTone(check.state)}>
           {t(samlCheckKey(check.state), { problems: check.problems.join('; ') })}
+          {samlNextKey(check.state) ? <p className="mt-2">{t(samlNextKey(check.state)!)}</p> : null}
           {check.state === 'not_pinned' && check.entityId ? (
             <div className="mt-2">
               <Row label={t('adminSignIn.samlProviderId')} value={check.entityId} mono />
@@ -131,6 +134,8 @@ export function SamlDetail({
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>
       <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeBody', { name: displayName })}</p>
+      <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlRemoveEffect')}</p>
+      {linkedCount !== null && linkedCount > 0 ? <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeLinked', { count: linkedCount })}</p> : null}
       {signedInVia === alias ? <p className="mt-1 text-sm font-medium text-ink-0">{t('adminSignIn.removeYours')}</p> : null}
       {required ? (
         <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.removeBlocked')}</p>

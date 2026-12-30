@@ -43,3 +43,15 @@ export function samlServiceProvider(issuer: string, alias: string): { acs: strin
     metadata: `${base}/broker/${alias}/endpoint/descriptor`,
   };
 }
+
+/** What to do next, for the states that need an action. Null when there is nothing to do. */
+export function samlNextKey(state: SamlCheck['state']): string | null {
+  switch (state) {
+    case 'changed':
+      return 'adminSignIn.samlNextChanged';
+    case 'unsafe':
+      return 'adminSignIn.samlNextUnsafe';
+    default:
+      return null;
+  }
+}

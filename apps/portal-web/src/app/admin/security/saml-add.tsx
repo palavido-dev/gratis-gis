@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY } from './sign-in-ui';
 import { samlServiceProvider, type SamlPresetChoice } from './saml-ui';
 import type { NewProvider } from './provider-add';
 
-function aliasFrom(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return /^[a-z]/.test(slug) ? slug : 'saml';
+/** A name for the method that is fixed while the form is open, so the addresses given to the identity team cannot change. */
+function newAlias(taken: string[]): string {
+  for (;;) {
+    const a = `saml-${Math.random().toString(36).slice(2, 8)}`;
+    if (!taken.includes(a)) return a;
+  }
 }
+
+const MAX_FILE = 1_000_000;
 
 /**
  * Add a SAML sign-in method. The first card is what the provider's identity team needs from us (the reply
@@ -38,14 +39,26 @@ export function SamlAdd({
   const [metaXml, setMetaXml] = useState('');
   const [defaultRole, setDefaultRole] = useState<'viewer' | 'contributor'>('viewer');
   const [domain, setDomain] = useState('');
+  const [alias] = useState(() => newAlias(takenAliases));
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [drag, setDrag] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const base = aliasFrom(name);
-  let alias = base;
-  for (let i = 2; takenAliases.includes(alias); i++) alias = `${base.slice(0, 36)}-${i}`;
   const sp = samlServiceProvider(issuer, alias);
   const ready = name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '');
+
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > MAX_FILE) {
+      setError(t('adminSignIn.samlFileTooBig'));
+      return;
+    }
+    setError(null);
+    setMetaXml(await file.text());
+    setFileName(file.name);
+  }
 
   async function add() {
     setError(null);
@@ -87,7 +100,7 @@ export function SamlAdd({
         </div>
       </div>
 
-      <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.nameHint')}>
+      <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.samlNameHint')}>
         <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
       </Labeled>
       <Labeled label={t('adminSignIn.samlPresetLabel')} hint={t('adminSignIn.samlPresetHint')}>
@@ -99,10 +112,35 @@ export function SamlAdd({
       <Labeled label={t('adminSignIn.samlMetaUrlLabel')} hint={t('adminSignIn.samlMetaUrlHint')}>
         <input className={FIELD} value={metaUrl} onChange={(e) => setMetaUrl(e.target.value)} placeholder="https://" />
       </Labeled>
-      <Labeled label={t('adminSignIn.samlMetaXmlLabel')}>
-        <textarea className={`${FIELD} h-28 font-mono text-xs`} value={metaXml} onChange={(e) => setMetaXml(e.target.value)} disabled={metaUrl.trim() !== ''} />
+      <Labeled label={t('adminSignIn.samlMetaXmlLabel')} hint={t('adminSignIn.samlMetaXmlHint')}>
+        <textarea
+          className={`${FIELD} h-28 font-mono text-xs ${drag ? 'border-accent' : ''}`}
+          value={metaXml}
+          onChange={(e) => {
+            setMetaXml(e.target.value);
+            setFileName(null);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            void readFile(e.dataTransfer.files[0]);
+          }}
+          disabled={metaUrl.trim() !== ''}
+        />
       </Labeled>
-      <Labeled label={t('adminSignIn.newPeopleLabel')} hint={t('adminSignIn.newPeopleHint')}>
+      <div className="mt-2 flex items-center gap-3">
+        <input ref={fileInput} type="file" accept=".xml,text/xml,application/xml" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void readFile(e.target.files?.[0])} />
+        <button type="button" className={SECONDARY} disabled={metaUrl.trim() !== ''} onClick={() => fileInput.current?.click()}>
+          {t('adminSignIn.samlFileChoose')}
+        </button>
+        {fileName ? <span className="text-xs text-ink-1">{fileName}</span> : null}
+      </div>
+      <Labeled label={t('adminSignIn.newPeopleLabel')} hint={t('adminSignIn.samlNewPeopleHint')}>
         <select className={FIELD} value={defaultRole} onChange={(e) => setDefaultRole(e.target.value as 'viewer' | 'contributor')}>
           <option value="viewer">{t('adminSignIn.roleViewerLong')}</option>
           <option value="contributor">{t('adminSignIn.roleContributorLong')}</option>
@@ -118,7 +156,7 @@ export function SamlAdd({
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <div className="mt-5 flex gap-2">
         <button type="button" className={PRIMARY} disabled={busy || !ready} onClick={() => void add()}>
-          {busy ? t('adminSignIn.adding') : t('adminSignIn.addButton', { name: name.trim() || '…' })}
+          {busy ? t('adminSignIn.adding') : name.trim() ? t('adminSignIn.addButton', { name: name.trim() }) : t('adminSignIn.samlAddGeneric')}
         </button>
         <button type="button" className={SECONDARY} onClick={onCancel}>
           {t('adminSignIn.cancel')}
