@@ -46,6 +46,12 @@ describe('AdminSecurityController.createSaml', () => {
     const b = build();
     await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'mail' } as never)).rejects.toBeInstanceOf(BadRequestException);
     expect(b.kc.createSamlProvider).not.toHaveBeenCalled();
+    // Any attribute outside the listed ones needs the admin's confirmation, and an editable one is refused even then.
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'customUserId' } as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'displayName', identifyAttributeConfirmed: true } as never)).rejects.toBeInstanceOf(BadRequestException);
+    expect(b.kc.createSamlProvider).not.toHaveBeenCalled();
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'customUserId', identifyAttributeConfirmed: true } as never)).resolves.toMatchObject({ ok: true });
+    expect(b.kc.createSamlProvider).toHaveBeenCalledWith(expect.objectContaining({ identifyAttribute: 'customUserId' }));
   });
 
   it('is refused unless the SAML switch is on', async () => {

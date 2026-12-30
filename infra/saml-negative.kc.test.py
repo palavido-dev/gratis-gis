@@ -192,7 +192,7 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
     attrs = "".join(
         f'<saml:Attribute Name="{n}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>{v}</saml:AttributeValue></saml:Attribute>'
         for n, v in (("email", email), ("firstName", "Alice"), ("lastName", "Forged"), *o.get("extra_attrs", ()))
-    )
+    ) + o.get("raw_attrs", "")
     xml = (
         f'<samlp:Response xmlns:samlp="{NS["samlp"]}" xmlns:saml="{NS["saml"]}" ID="{rid}" Version="2.0" IssueInstant="{iso(now)}" Destination="{req["acs"]}"{irt}>'
         f"<saml:Issuer>{o.get('issuer', ENTITY)}</saml:Issuer>"
@@ -615,6 +615,21 @@ def run_attribute_suite() -> tuple[list[str], list[str]]:
     results.append(f"{'FAIL' if merged else 'ok  '} {tag}two values in another order never become the same account: {f['kind']} {f['detail']}")
     if merged:
         failures.append(tag + "two values swapped merged")
+    # Pinned from a live Keycloak run: the value alone decides who signs in, compared exactly, and only the full Name counts.
+    sub_of = lambda r: r["detail"].get("sub") if r["kind"] == "TOKEN" else None
+    g = go("a value that differs only by case is another person, not Ann", "IN", name_id="nid-b1", email="eve@campus.test", extra_attrs=[(PAIRWISE, "PW-ANN")])
+    ok_case = g["kind"] == "TOKEN" and sub_of(g) not in (None, sub_a)
+    results.append(f"{'ok  ' if ok_case else 'FAIL'} {tag}that was not Ann's account")
+    if not ok_case:
+        failures.append(tag + "case differs")
+    h = go("surrounding spaces in the value are ignored: same person as Ann", "IN", name_id="nid-b2", email="eve2@campus.test", extra_attrs=[(PAIRWISE, " pw-ann ")])
+    ok_trim = h["kind"] == "TOKEN" and sub_of(h) == sub_a
+    results.append(f"{'ok  ' if ok_trim else 'FAIL'} {tag}that was Ann's account (the provider signs the value, so this is the same value)")
+    if not ok_trim:
+        failures.append(tag + "spaces")
+    go("the attribute name in another case is not the chosen attribute", "ERROR", None, name_id="nid-b3", email="b3@campus.test", extra_attrs=[(PAIRWISE.upper().replace("URN:", "urn:"), "pw-b3")])
+    raw = f'<saml:Attribute Name="other-name" FriendlyName="{PAIRWISE}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>pw-b4</saml:AttributeValue></saml:Attribute>'
+    go("a friendly name is not matched", "ERROR", None, name_id="nid-b4", email="b4@campus.test", raw_attrs=raw)
     # The attribute must be in the signed part.
     go("attribute in a response whose signature was removed", "ERROR", "invalid_signature", strip=True, name_id="nid-s1", email="s1@campus.test", extra_attrs=[(PAIRWISE, "pw-s1")])
     go("wrapping: the attribute is only in an unsigned assertion placed first", "ERROR", "invalid_signature", xsw="first", name_id="nid-x1", email="x1@campus.test", extra_attrs=[(PAIRWISE, "pw-x1")])

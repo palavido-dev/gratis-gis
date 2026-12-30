@@ -27,6 +27,7 @@ export function SamlAdd({
   const [preset, setPreset] = useState<SamlPresetChoice>('other');
   const [identify, setIdentify] = useState<SamlIdentifyKey>('nameid');
   const [identifyCustom, setIdentifyCustom] = useState('');
+  const [identifySure, setIdentifySure] = useState(false);
   const [metaUrl, setMetaUrl] = useState('');
   const [metaXml, setMetaXml] = useState('');
   const [defaultRole, setDefaultRole] = useState<'viewer' | 'contributor'>('viewer');
@@ -57,7 +58,7 @@ export function SamlAdd({
 
   // Without the portal's public address the values would have no host, and must not be given to anyone.
   const sp = alias && issuer.trim() !== '' ? samlServiceProvider(issuer, alias) : null;
-  const ready = alias !== null && name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '') && samlIdentifyValue(identify, identifyCustom) !== undefined;
+  const ready = alias !== null && name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '') && samlIdentifyValue(identify, identifyCustom) !== undefined && (identify !== 'other' || identifySure);
 
   async function readFile(file: File | undefined) {
     if (!file) return;
@@ -83,6 +84,7 @@ export function SamlAdd({
         displayName: name.trim(),
         preset,
         ...(identifyAttribute ? { identifyAttribute } : {}),
+        ...(identify === 'other' ? { identifyAttributeConfirmed: identifySure } : {}),
         ...(metaUrl.trim() !== '' ? { metadataUrl: metaUrl.trim() } : { metadataXml: metaXml }),
         domain: domain.trim() || undefined,
         defaultRole,
@@ -143,6 +145,10 @@ export function SamlAdd({
           <>
             <input className={FIELD} value={identifyCustom} onChange={(e) => setIdentifyCustom(e.target.value)} placeholder="urn:oid:..." aria-label={t('adminSignIn.samlIdentifyOtherLabel')} />
             {identifyCustom.trim() !== '' && samlLooksLikeEmail(identifyCustom) ? <Notice tone="bad">{t('adminSignIn.samlIdentifyMailRefused')}</Notice> : null}
+            <label className="mt-2 flex items-start gap-2 text-sm text-ink-0">
+              <input type="checkbox" className="mt-1" checked={identifySure} onChange={(e) => setIdentifySure(e.target.checked)} />
+              <span>{t('adminSignIn.samlIdentifySure')}</span>
+            </label>
           </>
         ) : null}
         {identify !== 'nameid' ? <p className="mt-2 text-xs text-ink-1">{t('adminSignIn.samlIdentifyRules')}</p> : null}

@@ -411,15 +411,39 @@ export const SAML_ID_ATTRIBUTES = [
   { key: 'eduPersonPrincipalName', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', reusable: true },
 ] as const;
 
-/** An attribute name an admin typed (or picked) to identify people by, or a BadRequestException saying what to change. */
-export function assertIdentifyAttribute(value: string): string {
+/** Short names (the last part of a URI, lower case) of attributes people can edit or that are not unique to one person. */
+const EDITABLE_ATTRIBUTES = new Set([
+  'displayname', 'cn', 'commonname', 'givenname', 'sn', 'surname', 'name', 'nickname', 'title', 'department',
+  'telephonenumber', 'mobile', 'ou', 'organizationalunit', 'description', 'street', 'l', 'locality', 'st', 'postalcode',
+]);
+/** The same attributes by OID (LDAP / X.500 numbers), plus the address OID. */
+const EDITABLE_OIDS = new Set([
+  '2.16.840.1.113730.3.1.241', '2.5.4.3', '2.5.4.42', '2.5.4.4', '2.5.4.12', '2.5.4.20', '2.5.4.11', '2.5.4.13', '2.5.4.9', '2.5.4.7', '2.5.4.8', '2.5.4.17',
+  '0.9.2342.19200300.100.1.3', '0.9.2342.19200300.100.1.41', '2.16.840.1.113730.3.1.2',
+]);
+
+/**
+ * An attribute name an admin typed (or picked) to identify people by, or a BadRequestException saying what to change.
+ * The value of this attribute alone decides who signs in, so a name outside the listed ones needs the admin's explicit
+ * confirmation that people cannot change it and it is never given to someone else.
+ */
+export function assertIdentifyAttribute(value: string, confirmed = false): string {
   const name = value.trim();
   if (name === '' || name.length > 255 || /\s/.test(name) || [...name].some((c) => c.charCodeAt(0) < 32)) {
-    throw new BadRequestException('Enter the attribute name exactly as the provider sends it, with no spaces.');
+    throw new BadRequestException('Enter the attribute name exactly as the provider sends it (its full name, not the friendly name), with no spaces.');
   }
   // An address is not a person: it can be changed, shared or given to someone else later.
   if (/mail/i.test(name) || name === 'urn:oid:0.9.2342.19200300.100.1.3') {
     throw new BadRequestException('An email address cannot identify people, because it can be given to someone else later. Pick an attribute that is never reused.');
+  }
+  const lower = name.toLowerCase();
+  const short = lower.split(/[/:#]/).pop() ?? lower;
+  const oid = lower.startsWith('urn:oid:') ? lower.slice('urn:oid:'.length) : /^[0-9.]+$/.test(lower) ? lower : null;
+  if (EDITABLE_ATTRIBUTES.has(short) || (oid !== null && EDITABLE_OIDS.has(oid))) {
+    throw new BadRequestException('That attribute can be changed by the person or is shared by several people, so anyone could sign in as someone else. Pick one that is unique to one person and that people cannot change.');
+  }
+  if (!SAML_ID_ATTRIBUTES.some((a) => a.name === name) && !confirmed) {
+    throw new BadRequestException('Confirm that this value is unique to one person, never given to someone else, and cannot be changed by people themselves.');
   }
   return name;
 }

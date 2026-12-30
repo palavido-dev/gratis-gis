@@ -99,6 +99,8 @@ class CreateSamlDto {
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
   /** Identify people by this attribute instead of the ID the provider sends with the sign-in. Chosen once, here. */
   @IsOptional() @IsString() @MaxLength(255) identifyAttribute?: string;
+  /** The admin's confirmation that an attribute outside the listed ones is unique, never reused and not editable by people. */
+  @IsOptional() @IsBoolean() identifyAttributeConfirmed?: boolean;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
@@ -848,7 +850,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
-    const identifyAttribute = dto.identifyAttribute && dto.identifyAttribute.trim() !== '' ? assertIdentifyAttribute(dto.identifyAttribute) : null;
+    const identifyAttribute = dto.identifyAttribute && dto.identifyAttribute.trim() !== '' ? assertIdentifyAttribute(dto.identifyAttribute, dto.identifyAttributeConfirmed === true) : null;
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
@@ -908,7 +910,7 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
+    record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
   }
 

@@ -185,7 +185,22 @@ describe('identifying people by an attribute', () => {
     for (const bad of ['mail', 'email', 'emailAddress', 'urn:oid:0.9.2342.19200300.100.1.3', 'a b', '', 'x'.repeat(256)]) {
       expect(() => assertIdentifyAttribute(bad)).toThrow(BadRequestException);
     }
-    expect(assertIdentifyAttribute('  customUserId ')).toBe('customUserId');
+    expect(assertIdentifyAttribute('  customUserId ', true)).toBe('customUserId');
+  });
+  it('refuses attributes people can edit or that are shared, in every form, whatever the case', () => {
+    for (const bad of [
+      'displayName', 'DISPLAYNAME', 'givenName', 'sn', 'cn', 'title', 'department', 'telephoneNumber', 'nickname',
+      'http://schemas.microsoft.com/identity/claims/displayname', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+      'urn:oid:2.16.840.1.113730.3.1.241', 'urn:oid:2.5.4.3', 'urn:oid:2.5.4.42', 'urn:oid:2.5.4.4', '2.5.4.20',
+    ]) {
+      expect(() => assertIdentifyAttribute(bad, true)).toThrow(BadRequestException);
+    }
+  });
+  it('needs the admin to confirm any attribute outside the listed ones', () => {
+    expect(() => assertIdentifyAttribute('customUserId')).toThrow(/Confirm/);
+    expect(assertIdentifyAttribute('customUserId', true)).toBe('customUserId');
+    expect(assertIdentifyAttribute('urn:oasis:names:tc:SAML:attribute:pairwise-id')).toBe('urn:oasis:names:tc:SAML:attribute:pairwise-id');
   });
   it('sets the attribute as the person identity, or the NameID when none is chosen', () => {
     expect(enforcedSamlSettings('other', 'https://idp', PAIRWISE)).toMatchObject({ principalType: 'ATTRIBUTE', principalAttribute: PAIRWISE });
