@@ -21,9 +21,14 @@ export function serviceUsername(name: string, id: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
     .slice(0, 30);
-  return `${SERVICE_USERNAME_PREFIX}${slug === '' ? 'account' : slug}.${id.replace(/-/g, '').slice(0, 6)}`;
+  // Trim dashes at both ends with a plain loop (a regex for this can be slow on long runs of dashes).
+  let start = 0;
+  let end = slug.length;
+  while (start < end && slug[start] === '-') start += 1;
+  while (end > start && slug[end - 1] === '-') end -= 1;
+  const trimmed = slug.slice(start, end);
+  return `${SERVICE_USERNAME_PREFIX}${trimmed === '' ? 'account' : trimmed}.${id.replace(/-/g, '').slice(0, 6)}`;
 }
 
 /**
