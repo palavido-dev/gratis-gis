@@ -3576,6 +3576,8 @@ model ProviderSamlPin {
   entityId  String   @map("entity_id")
   /// The preset the method was added with (entra or other), so its preset-only rules are checked later.
   preset    String   @default("other")
+  /// Set when the method was removed. The row stays so the short name is never reused.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@id([orgId, alias], map: "provider_saml_pin_pkey")

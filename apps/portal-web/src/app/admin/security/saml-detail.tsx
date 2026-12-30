@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
-import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
+import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -38,6 +38,8 @@ export function SamlDetail({
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [typed, setTyped] = useState('');
+  const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
+  const [understood, setUnderstood] = useState(false);
   const typedRef = useRef<HTMLInputElement>(null);
   const sp = samlServiceProvider(issuer, alias, check?.spEntityId);
 
@@ -56,8 +58,21 @@ export function SamlDetail({
     void load();
   }, [alias]);
   useEffect(() => {
-    if (removing) typedRef.current?.focus();
-  }, [removing]);
+    if (!removing) return;
+    typedRef.current?.focus();
+    let live = true;
+    void fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/removal-impact`)
+      .then((r) => (r.ok ? (r.json() as Promise<SamlRemovalImpact>) : null))
+      .then((j) => live && setImpact(j))
+      .catch(() => live && setImpact(null));
+    return () => {
+      live = false;
+    };
+  }, [removing, alias]);
+  const stuck = impact?.stuck ?? null;
+  // Many people locked out, or not knowing how many: a second confirmation is needed. Removal itself is never
+  // blocked, because a provider that must go right now has to be removable.
+  const needsAck = impact === null || impact?.stuck === null || (typeof stuck === 'number' && stuck > 0);
 
   async function pin() {
     if (!check?.entityId) return;
@@ -148,8 +163,24 @@ export function SamlDetail({
         <div className="mt-2 rounded-md border border-red-300 p-3">
           <p className="text-sm text-ink-0">{t('adminSignIn.removeType', { name: displayName })}</p>
           <input ref={typedRef} className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t('adminSignIn.removeType', { name: displayName })} />
+          {impact === undefined ? <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.samlImpactChecking')}</p> : null}
+          {impact && impact.stuck !== null && impact.stuck > 0 ? (
+            <Notice tone="bad">
+              {impact.mailConfigured
+                ? t('adminSignIn.samlImpactNoEmail', { count: impact.stuck })
+                : t('adminSignIn.samlImpactNoMail', { count: impact.stuck })}
+            </Notice>
+          ) : null}
+          {impact === null || (impact && impact.stuck === null) ? <Notice tone="warn">{t('adminSignIn.samlImpactUnknown')}</Notice> : null}
+          {impact && impact.stuck === 0 ? <Notice tone="ok">{t('adminSignIn.samlImpactNone')}</Notice> : null}
+          {needsAck ? (
+            <label className="mt-2 flex items-center gap-2 text-sm text-ink-0">
+              <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+              {t('adminSignIn.samlUnderstand')}
+            </label>
+          ) : null}
           <div className="mt-2 flex gap-2">
-            <button type="button" className={DANGER} disabled={busy || typed.trim() !== displayName} onClick={() => void remove()}>
+            <button type="button" className={DANGER} disabled={busy || impact === undefined || (needsAck && !understood) || typed.trim() !== displayName} onClick={() => void remove()}>
               {t('adminSignIn.removeConfirm')}
             </button>
             <button type="button" className={SECONDARY} onClick={() => { setRemoving(false); setTyped(''); }}>

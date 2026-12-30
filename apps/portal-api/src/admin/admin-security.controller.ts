@@ -812,8 +812,13 @@ export class AdminSecurityController {
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
     // A name already in use is refused before anything is touched, so the method that works under it keeps its
     // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
-    if ((await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias)) {
-      throw new BadRequestException('A sign-in method with that short name already exists.');
+    if (
+      (await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias) ||
+      (this.pins ? await this.pins.usedNames(user.orgId) : []).includes(newAlias)
+    ) {
+      throw new BadRequestException(
+        'That short name is already used (another admin may have just added a method, or one was removed). Reopen the form to get new addresses, and give the new ones to your identity team.',
+      );
     }
     const record = (outcome: 'succeeded' | 'failed', detail: Record<string, unknown>) =>
       void this.audit?.record({
@@ -868,7 +873,8 @@ export class AdminSecurityController {
   async nextSamlAlias(@CurrentUser() user: AuthUser) {
     if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
     const taken = new Set((await this.keycloak.listIdentityProviders()).map((p) => p.alias));
-    for (const alias of Object.keys(this.pins ? await this.pins.list(user.orgId) : {})) taken.add(alias);
+    // A removed method's name is never given out again: sessions and records can outlive the method.
+    for (const alias of this.pins ? await this.pins.usedNames(user.orgId) : []) taken.add(alias);
     for (let k = 0; ; k++) {
       const alias = `saml-${createHash('sha256').update(`${user.orgId}:${k}`).digest('hex').slice(0, 6)}`;
       if (!taken.has(alias)) return { alias };
@@ -906,10 +912,27 @@ export class AdminSecurityController {
         // True when the method's stored settings require signed assertions (the Entra rule).
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
-        spEntityId: method ? await this.keycloak.samlServiceProviderId(alias) : null,
+        spEntityId: method?.config.entityId ? method.config.entityId : null,
       });
     }
     return { methods };
+  }
+
+  /**
+   * What removing a SAML method (to add it again) would do to the people who signed in through it. They would
+   * have to link their account by an email link at their next sign-in. With no outgoing mail, all of them are
+   * stuck; with mail, those with no email address on their account are.
+   */
+  @Get('saml/:alias/removal-impact')
+  async samlRemovalImpact(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (isMultiTenant()) {
+      // The account list is realm-wide, so a count would mix organizations.
+      return { linked: null, noEmail: null, stuck: null, mailConfigured: await this.keycloak.mailConfigured(), partial: true };
+    }
+    const [r, mail] = await Promise.all([this.keycloak.linkedMembers(target), this.keycloak.mailConfigured()]);
+    return { linked: r.linked, noEmail: r.noEmail, stuck: mail ? r.noEmail : r.linked, mailConfigured: mail, partial: r.partial };
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
