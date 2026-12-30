@@ -14,7 +14,7 @@
 
 import type { FormSchema, Question } from './index';
 
-export type LogicColumn = 'relevant' | 'constraint' | 'calculation' | 'required' | 'read_only' | 'choice_filter' | 'repeat_count';
+export type LogicColumn = 'relevant' | 'constraint' | 'calculation' | 'required' | 'read_only' | 'choice_filter' | 'repeat_count' | 'trigger';
 
 export interface UnresolvedLogic {
   questionId: string;
@@ -25,7 +25,7 @@ export interface UnresolvedLogic {
   effect?: string;
 }
 
-const COLUMNS: readonly LogicColumn[] = ['relevant', 'constraint', 'calculation', 'required', 'read_only', 'choice_filter', 'repeat_count'];
+const COLUMNS: readonly LogicColumn[] = ['relevant', 'constraint', 'calculation', 'required', 'read_only', 'choice_filter', 'repeat_count', 'trigger'];
 
 /** The question field that holds the rule once the author writes it. */
 const RESOLVED_BY: Record<LogicColumn, string | null> = {
@@ -36,6 +36,7 @@ const RESOLVED_BY: Record<LogicColumn, string | null> = {
   read_only: 'readOnly',
   choice_filter: 'choiceFilter',
   repeat_count: null,
+  trigger: null,
 };
 
 type Meta = {

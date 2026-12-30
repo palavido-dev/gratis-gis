@@ -34,7 +34,19 @@ export interface TranslateEnv {
   typeOf(id: string): QuestionType | undefined;
   /** The question the expression sits on (what `.` means). */
   selfId?: string | undefined;
+  /**
+   * Why a question's value is not what the spreadsheet computed (its
+   * calculation was not carried, or its list did not come with the file), or
+   * undefined when it can be relied on. A rule that reads such a question is
+   * refused, so it never runs on a value that is blank in the new form.
+   */
+  blocked?(id: string): string | undefined;
 }
+
+/** Longest logic cell translated, and deepest nesting, so a hostile sheet cannot hang the import. */
+export const MAX_LOGIC_LENGTH = 2000;
+export const MAX_LOGIC_DEPTH = 64;
+const TOO_BIG = 'Too long or too deeply nested to translate.';
 
 // ---------------------------------------------------------------------------
 // Parser
@@ -106,8 +118,14 @@ function parse(src: string): Node {
     return t;
   };
   const eat = (t: string): boolean => (toks[p] === t ? (p += 1, true) : false);
+  let depth = 0;
 
   const or = (): Node => {
+    depth += 1;
+    if (depth > MAX_LOGIC_DEPTH) throw new Unsupported('nesting that is too deep');
+    try { return orInner(); } finally { depth -= 1; }
+  };
+  const orInner = (): Node => {
     let l = and();
     while (peek() === 'or') { next(); l = { t: 'bin', op: 'or', l, r: and() }; }
     return l;
@@ -137,7 +155,16 @@ function parse(src: string): Node {
     while (peek() === '*' || peek() === 'div' || peek() === 'mod') { const op = next(); l = { t: 'bin', op, l, r: unary() }; }
     return l;
   };
-  const unary = (): Node => (eat('-') ? { t: 'neg', e: unary() } : primary());
+  const unary = (): Node => {
+    let negs = 0;
+    while (eat('-')) {
+      negs += 1;
+      if (negs > MAX_LOGIC_DEPTH) throw new Unsupported('nesting that is too deep');
+    }
+    let n = primary();
+    for (let k = 0; k < negs; k += 1) n = { t: 'neg', e: n };
+    return n;
+  };
   const primary = (): Node => {
     const t = next();
     if (t === '(') { const e = or(); if (!eat(')')) throw new Unsupported('a missing )'); return e; }
@@ -193,9 +220,11 @@ function describe(n: Node): string {
 }
 
 function translateWith<T>(src: string, run: (ast: Node) => T): Translated<T> {
+  if (src.length > MAX_LOGIC_LENGTH) return { ok: false, reason: TOO_BIG };
   try {
     return { ok: true, value: run(parse(src)) };
   } catch (e) {
+    if (e instanceof RangeError) return { ok: false, reason: TOO_BIG };
     if (e instanceof Refuse) return { ok: false, reason: e.message };
     if (e instanceof Unsupported) return { ok: false, reason: `Not supported: ${e.message}.` };
     throw e;
@@ -204,10 +233,15 @@ function translateWith<T>(src: string, run: (ast: Node) => T): Translated<T> {
 
 function makeTools(env: TranslateEnv) {
   const idOfNode = (n: Node): string | undefined => {
-    if (n.t === 'self') return env.selfId ?? refuse('"." used where there is no question to point at.');
+    if (n.t === 'self') {
+      const me = env.selfId ?? refuse('"." used where there is no question to point at.');
+      return me;
+    }
     if (n.t === 'ref') {
       const id = env.idOf(n.name);
       if (!id) return refuse(`\${${n.name}} is not a question at the same level (a question in a repeat, an unknown name, or one the import skipped).`);
+      const why = env.blocked?.(id);
+      if (why) return refuse(`\${${n.name}} cannot be relied on here: ${why}`);
       return id;
     }
     return undefined;
@@ -248,6 +282,7 @@ function makeTools(env: TranslateEnv) {
       if (ty === 'select-many') return refuse('A multiple-choice answer compared with = or an ordering. Only selected() and count-selected() are translated for it.');
       if (op === '=' || op === '!=') {
         if (typeof lit === 'string') {
+          if (!NUMERIC.has(ty) && !TEXTUAL.has(ty)) return refuse(`A ${ty} answer compared with text is not translated (its stored form can differ from what the spreadsheet compares).`);
           if (NUMERIC.has(ty) && !/^-?[0-9]+$/.test(lit)) return refuse('A number answer compared with text that is not a whole number.');
           return { op: OPNAME[op]!, left: refOp(l), right: { value: NUMERIC.has(ty) ? lit : lit } };
         }
@@ -471,10 +506,15 @@ export function translateChoiceFilter(
   env: TranslateEnv,
   columns: ReadonlySet<string>,
 ): Translated<ChoiceFilter> {
+  if (src.length > MAX_LOGIC_LENGTH) return { ok: false, reason: TOO_BIG };
   try {
     const rules: ChoiceFilter['rules'] = [];
-    const sourceOf = (name: string): string =>
-      env.idOf(name.trim()) ?? refuse(`\${${name.trim()}} is not a question at the same level.`);
+    const sourceOf = (name: string): string => {
+      const id = env.idOf(name.trim()) ?? refuse(`\${${name.trim()}} is not a question at the same level.`);
+      const why = env.blocked?.(id);
+      if (why) refuse(`\${name.trim()} cannot be relied on here: ${why}`);
+      return id;
+    };
     const colOf = (col: string): string => (columns.has(col) ? col : refuse(`The choice list has no "${col}" column.`));
     // Column names are bare words, which the expression parser does not take,
     // so a small dedicated reader handles the filter forms.

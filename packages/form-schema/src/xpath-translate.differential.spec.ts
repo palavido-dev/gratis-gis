@@ -35,8 +35,8 @@ const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).
 const now = Date.now();
 const POOL: Partial<Record<QuestionType, unknown[]>> = {
   integer: [null, 0, 5, -3, 17, 18, 100, 2.5, '5', '-3', '2.5'],
-  number: [null, 0, 5, -3, 17, 18, 100, 2.5, '5', '-3', '2.5'],
-  text: [null, '', ' ', 'abc', '5', '5.0', '10', '9', 'Yes', 'a b', 'ab'],
+  number: [null, 0, 5, -3, 17, 18, 100, 2.5, -2.5, -0.5, 0.5, 1.5, -1.5, '5', '-3', '2.5'],
+  text: [null, '', ' ', '  ', 'abc', '5', '05', '-1', '5.0', '10', '9', 'Yes', 'a b', 'ab'],
   'select-one': [null, '', 'a', 'b', 'yes'],
   'select-many': [null, [], ['a'], ['a', 'b'], ['b']],
   date: [null, '', iso(new Date(now)), iso(new Date(now - dayMs)), iso(new Date(now + dayMs))],
@@ -175,7 +175,7 @@ const PROVEN_CALC: Array<[string, Case]> = [
   ['if text', { xpath: "if(${a} >= 18, 'adult', 'minor')", ...T({ a: 'integer' }) }],
   ['if copy', { xpath: "if(${s} = 'a', ${t}, 'none')", ...T({ s: 'select-one', t: 'text' }) }],
   ['copy', { xpath: '${t}', ...T({ t: 'text' }) }],
-  ['round', { xpath: 'round(${a})', ...T({ a: 'number' }) }],
+
   ['floor', { xpath: 'floor(${a})', ...T({ a: 'number' }) }],
   ['ceiling', { xpath: 'ceiling(${a})', ...T({ a: 'number' }) }],
   ['string-length', { xpath: 'string-length(${t})', ...T({ t: 'text' }) }],

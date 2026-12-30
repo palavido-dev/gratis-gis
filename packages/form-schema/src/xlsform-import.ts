@@ -112,7 +112,7 @@ export interface XlsFormLogicItem {
   row: number;
   questionId: string;
   label: string;
-  column: 'relevant' | 'constraint' | 'calculation' | 'required' | 'read_only' | 'choice_filter' | 'repeat_count';
+  column: 'relevant' | 'constraint' | 'calculation' | 'required' | 'read_only' | 'choice_filter' | 'repeat_count' | 'trigger';
   /** The text as written in the spreadsheet. */
   original: string;
   /** carried: now working form logic. not-carried: kept as text only. */
@@ -414,29 +414,53 @@ export function importXlsForm(
   const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
   const containerKids = (q: Question): Question[] =>
     Array.isArray((q as { children?: unknown }).children) ? ((q as { children: Question[] }).children) : [];
-  const dropRequiredInside = (container: Question, why: string, note: (q: Question) => void): void => {
-    for (const k of containerKids(container)) {
-      if ((k as { required?: unknown }).required !== undefined && (k as { required?: unknown }).required !== false) {
-        (k as { required?: unknown }).required = false;
-        note(k);
-      }
-      dropRequiredInside(k, why, note);
-    }
+  // Questions whose value is not what the spreadsheet computed: a calculation
+  // that was not carried, or a list that did not come with the file. A rule
+  // that reads one is refused (and so, in turn, is anything that reads that).
+  const tainted = new Map<string, string>();
+  const textOf = (v: unknown): string => text(v);
+  const listMissing = (p: Pending): boolean => {
+    if (!p.external) return false;
+    const cols = external.columns.get(p.listName ?? '');
+    return !cols;
   };
   for (const p of pending) {
+    if (!p.isContainer && p.external && listMissing(p)) {
+      tainted.set(p.q.id, 'its choice list is not in the file, so its answers are not the ones the spreadsheet expects.');
+    }
+  }
+  const envFor = (p: Pending): TranslateEnv => ({
+    idOf: (name) => {
+      const id = nameToId.get(name);
+      return id && levelOf.get(id) === p.level ? id : undefined;
+    },
+    typeOf: (id) => typeOfId.get(id),
+    selfId: p.isContainer ? undefined : p.q.id,
+    blocked: (id) => tainted.get(id),
+  });
+  // Stage 0: calculations first, to a fixed point, so a rule never runs on a
+  // value this import left blank (including through a chain of calculations).
+  const calcResult = new Map<Pending, ReturnType<typeof translateCalculation>>();
+  for (let round = 0; round < pending.length + 1; round += 1) {
+    let changed = false;
+    for (const p of pending) {
+      if (p.isContainer) continue;
+      const calc = text(p.row.calculation);
+      if (!calc) continue;
+      const t = translateCalculation(calc, envFor(p));
+      calcResult.set(p, t);
+      if (!t.ok && !tainted.has(p.q.id)) {
+        tainted.set(p.q.id, `its calculation "${calc.length > 80 ? `${calc.slice(0, 80)}...` : calc}" was not carried over, so it stays blank.`);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  const noteFor = (p: Pending, raw: Record<string, string>) => {
     const q = p.q;
-    const env: TranslateEnv = {
-      idOf: (name) => {
-        const id = nameToId.get(name);
-        return id && levelOf.get(id) === p.level ? id : undefined;
-      },
-      typeOf: (id) => typeOfId.get(id),
-      selfId: p.isContainer ? undefined : q.id,
-    };
     const label = (q as { label?: string }).label ?? q.id;
-    const raw: Record<string, string> = {};
-    const notes: Record<string, { reason?: string; effect?: string }> = {};
-    const note = (column: XlsFormLogicItem['column'], original: string, status: XlsFormLogicItem['status'], reason?: string, effect?: string): void => {
+    return (column: XlsFormLogicItem['column'], original: string, status: XlsFormLogicItem['status'], reason?: string, effect?: string): void => {
       logic.push({
         row: p.rowNo,
         questionId: q.id,
@@ -449,17 +473,59 @@ export function importXlsForm(
       });
       if (status === 'not-carried') {
         raw[column] = original;
+        const notes = notesOf(p);
         notes[column] = { ...(reason ? { reason } : {}), ...(effect ? { effect } : {}) };
         warnings.push(`Row ${p.rowNo} ("${label}"): ${column} "${original}" was not carried over. ${reason ?? ''} ${effect ?? ''}`.replace(/\s+/g, ' ').trim());
       }
     };
-    const requiredOn = (): boolean => (q as { required?: unknown }).required !== undefined && (q as { required?: unknown }).required !== false;
-    const dropRequired = (why: string): void => {
-      if (!requiredOn()) return;
-      (q as { required?: unknown }).required = false;
-      logic.push({ row: p.rowNo, questionId: q.id, label, column: 'required', original: text(p.row.required) || 'yes', status: 'not-carried', reason: why, effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
-      warnings.push(`Row ${p.rowNo} ("${label}"): Required was turned off because ${why}`);
-    };
+  };
+  const noteMap = new Map<Pending, Record<string, { reason?: string; effect?: string }>>();
+  const notesOf = (p: Pending): Record<string, { reason?: string; effect?: string }> => {
+    let n = noteMap.get(p);
+    if (!n) { n = {}; noteMap.set(p, n); }
+    return n;
+  };
+  const raws = new Map<Pending, Record<string, string>>();
+  const rawOf = (p: Pending): Record<string, string> => {
+    let r = raws.get(p);
+    if (!r) { r = {}; raws.set(p, r); }
+    return r;
+  };
+  const isRequiredOn = (q: Question): boolean => (q as { required?: unknown }).required !== undefined && (q as { required?: unknown }).required !== false;
+  const dropRequiredOf = (p: Pending, k: Question, why: string): void => {
+    if (!isRequiredOn(k)) return;
+    (k as { required?: unknown }).required = false;
+    const kl = (k as { label?: string }).label ?? k.id;
+    logic.push({ row: p.rowNo, questionId: k.id, label: kl, column: 'required', original: k === p.q ? (text(p.row.required) || 'yes') : 'yes', status: 'not-carried', reason: why, effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
+    warnings.push(`Row ${p.rowNo} ("${kl}"): Required was turned off because ${why}`);
+  };
+
+  // Stage A: expression-valued required and read_only, before anything can
+  // turn required off, so a later drop always wins.
+  for (const p of pending) {
+    if (p.isContainer) continue;
+    const q = p.q;
+    const env = envFor(p);
+    const note = noteFor(p, rawOf(p));
+    for (const col of ['required', 'read_only'] as const) {
+      const v = textOf(col === 'read_only' ? (p.row.read_only ?? p.row.readonly) : p.row.required);
+      if (!v || /^(yes|true|1|no|false|0)$/i.test(v)) continue;
+      const t = translateBoolean(v, env);
+      if (t.ok) {
+        (q as Record<string, unknown>)[col === 'read_only' ? 'readOnly' : 'required'] = t.value;
+        note(col, v, 'carried');
+      } else {
+        note(col, v, 'not-carried', t.reason, col === 'required' ? 'The question is not required.' : 'The question stays editable.');
+      }
+    }
+  }
+
+  // Stage B: relevant, constraint, calculation, choice_filter, trigger.
+  for (const p of pending) {
+    const q = p.q;
+    const env = envFor(p);
+    const raw = rawOf(p);
+    const note = noteFor(p, raw);
 
     const relevant = text(p.row.relevant);
     if (relevant) {
@@ -470,11 +536,14 @@ export function importXlsForm(
       } else {
         note('relevant', relevant, 'not-carried', t.reason, p.isContainer ? 'The section stays visible.' : 'The question stays visible.');
         if (p.isContainer) {
-          dropRequiredInside(q, 'its section\'s visibility rule was not carried over.', (k) => {
-            logic.push({ row: p.rowNo, questionId: k.id, label: (k as { label?: string }).label ?? k.id, column: 'required', original: 'yes', status: 'not-carried', reason: 'The visibility rule of its section was not carried over.', effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
-            warnings.push(`Row ${p.rowNo}: Required was turned off on "${(k as { label?: string }).label ?? k.id}" because its section's visibility rule was not carried over.`);
-          });
-        } else dropRequired('its visibility rule was not carried over.');
+          const inside = (c: Question): void => {
+            for (const k of containerKids(c)) {
+              dropRequiredOf(p, k, "the visibility rule of its section was not carried over.");
+              inside(k);
+            }
+          };
+          inside(q);
+        } else dropRequiredOf(p, q, 'its visibility rule was not carried over.');
       }
     }
     if (p.isContainer) {
@@ -493,26 +562,17 @@ export function importXlsForm(
       }
       const calc = text(p.row.calculation);
       if (calc) {
-        const t = translateCalculation(calc, env);
-        if (t.ok) {
+        const t = calcResult.get(p);
+        if (t && t.ok) {
           (q as { calculate?: unknown }).calculate = t.value;
           note('calculation', calc, 'carried');
         } else {
-          note('calculation', calc, 'not-carried', t.reason, 'No value is calculated.');
-          dropRequired('its calculation was not carried over.');
+          note('calculation', calc, 'not-carried', t && !t.ok ? t.reason : 'Not translated.', 'No value is calculated.');
+          dropRequiredOf(p, q, 'its calculation was not carried over.');
         }
       }
-      for (const col of ['required', 'read_only'] as const) {
-        const v = text(col === 'read_only' ? (p.row.read_only ?? p.row.readonly) : p.row.required);
-        if (!v || /^(yes|true|1|no|false|0)$/i.test(v)) continue;
-        const t = translateBoolean(v, env);
-        if (t.ok) {
-          (q as Record<string, unknown>)[col === 'read_only' ? 'readOnly' : 'required'] = t.value;
-          note(col, v, 'carried');
-        } else {
-          note(col, v, 'not-carried', t.reason, col === 'required' ? 'The question is not required.' : 'The question stays editable.');
-        }
-      }
+      const trigger = text(p.row.trigger);
+      if (trigger) note('trigger', trigger, 'not-carried', 'A trigger recalculates a value when another answer changes, which is not translated.', 'The value is not recalculated by that answer.');
       const filter = text(p.row.choice_filter);
       if (filter && p.listName) {
         const src = p.external ? external : internal;
@@ -533,9 +593,12 @@ export function importXlsForm(
         } else note('choice_filter', filter, 'not-carried', t.reason, 'The list shows every choice.');
       } else if (filter) note('choice_filter', filter, 'not-carried', 'The question has no choice list to narrow.', 'The list shows every choice.');
     }
+  }
+  for (const [p, raw] of raws) {
     if (Object.keys(raw).length > 0) {
+      const q = p.q;
       const prev = ((q.meta as { xlsform?: Record<string, string> } | undefined)?.xlsform) ?? {};
-      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw }, xlsformNotes: notes };
+      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw }, xlsformNotes: notesOf(p) };
     }
   }
 

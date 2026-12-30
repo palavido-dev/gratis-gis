@@ -148,3 +148,68 @@ describe('XLSForm import carries logic over', () => {
     expect(mk('starts-with(s, "a")')).toBe('not-carried');
   });
 });
+
+describe('review fixes: values the import did not carry', () => {
+  it('refuses a rule that reads a calculation that was not carried, and chains of them', () => {
+    const out = importXlsForm(
+      wb([
+        { type: 'text', name: 'id', label: 'Id' },
+        { type: 'calculate', name: 'band', label: 'Band', calculation: "pulldata('f', 'b', 'k', ${id})" },
+        { type: 'calculate', name: 'band2', label: 'Band 2', calculation: "if(${band} = 'x', 'a', 'b')" },
+        { type: 'text', name: 'note', label: 'Note', relevant: "${band} = 'high'" },
+        { type: 'text', name: 'note2', label: 'Note 2', relevant: "${band2} = 'a'" },
+      ]),
+      { itemId: 'f' },
+    );
+    const note = find(out.schema.questions, 'note') as unknown as Record<string, unknown>;
+    const note2 = find(out.schema.questions, 'note2') as unknown as Record<string, unknown>;
+    expect(note.visibleIf).toBeUndefined();
+    expect(note2.visibleIf).toBeUndefined();
+    expect(out.logic.find((l) => l.questionId === 'note')!.reason).toMatch(/cannot be relied on/);
+    expect(out.logic.find((l) => l.questionId === 'band2' && l.column === 'calculation')!.status).toBe('not-carried');
+  });
+
+  it('keeps required off when required is itself an expression, on a question and inside a section', () => {
+    const out = importXlsForm(
+      wb([
+        { type: 'integer', name: 'n', label: 'N' },
+        { type: 'text', name: 'q', label: 'Q', required: '${n} > 3', relevant: 'regex(., "a")' },
+        { type: 'begin_group', name: 'g', label: 'G', relevant: 'regex(., "b")' },
+        { type: 'text', name: 'inner', label: 'Inner', required: '${n} > 3' },
+        { type: 'end_group', name: 'g' },
+      ]),
+      { itemId: 'f' },
+    );
+    expect((find(out.schema.questions, 'q') as unknown as { required: unknown }).required).toBe(false);
+    expect((find(out.schema.questions, 'inner') as unknown as { required: unknown }).required).toBe(false);
+  });
+
+  it('refuses text comparisons on types it has not proven', () => {
+    const out = importXlsForm(
+      wb([
+        { type: 'geopoint', name: 'gp', label: 'GP' },
+        { type: 'time', name: 'tm', label: 'T' },
+        { type: 'text', name: 'a', label: 'A', relevant: "${gp} = 'x'" },
+        { type: 'text', name: 'b', label: 'B', relevant: "${tm} = '10:00'" },
+      ]),
+      { itemId: 'f' },
+    );
+    expect(out.logic.filter((l) => l.status === 'not-carried' && l.column === 'relevant').length).toBe(2);
+  });
+
+  it('survives hostile cells and lists untranslated triggers', () => {
+    const deep = `${'('.repeat(100000)}1${')'.repeat(100000)} = 1`;
+    const long = `${'${n} = 1 or '.repeat(1000)}\${n} = 2`;
+    const out = importXlsForm(
+      wb([
+        { type: 'integer', name: 'n', label: 'N', trigger: '${m}' },
+        { type: 'text', name: 'a', label: 'A', relevant: deep },
+        { type: 'text', name: 'b', label: 'B', relevant: long },
+      ]),
+      { itemId: 'f' },
+    );
+    expect(out.logic.find((l) => l.questionId === 'a')!.reason).toMatch(/too long or too deeply/i);
+    expect(out.logic.find((l) => l.questionId === 'b')!.reason).toMatch(/too long or too deeply/i);
+    expect(out.logic.find((l) => l.column === 'trigger')!.status).toBe('not-carried');
+  });
+});
