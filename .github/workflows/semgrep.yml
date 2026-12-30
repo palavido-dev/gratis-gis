@@ -76,6 +76,14 @@ jobs:
           for (rule, level), n in c.most_common(30):
               print("- %s (%s): %d" % (rule, level, n))
           PY
+          # Also print each finding in the job log (rule, place, the rule's own message; never code), so
+          # a failure can be read without downloading the report.
+          python3 - <<'PY'
+          import json
+          for x in json.load(open("semgrep-registry.sarif"))["runs"][0]["results"]:
+              loc = x["locations"][0]["physicalLocation"]
+              print("%s %s:%s %s" % (x["ruleId"], loc["artifactLocation"]["uri"], loc["region"]["startLine"], x["message"]["text"][:300].replace("\n", " ")))
+          PY
           exit "$rc"
       - name: Upload report
         if: always()

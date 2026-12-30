@@ -37,6 +37,23 @@ describe('AdminSecurityController.createSaml', () => {
     return { ctrl, kc, signIns, pins, audit };
   }
 
+  it('identifies people by the chosen attribute, refuses an email, and records the choice', async () => {
+    const { ctrl, kc, pins } = build();
+    const attr = 'urn:oasis:names:tc:SAML:attribute:pairwise-id';
+    await expect(ctrl.createSaml(user, { ...(dto as object), identifyAttribute: attr } as never)).resolves.toMatchObject({ ok: true });
+    expect(kc.createSamlProvider).toHaveBeenCalledWith(expect.objectContaining({ identifyAttribute: attr }));
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra', null, attr);
+    const b = build();
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'mail' } as never)).rejects.toBeInstanceOf(BadRequestException);
+    expect(b.kc.createSamlProvider).not.toHaveBeenCalled();
+    // Any attribute outside the listed ones needs the admin's confirmation, and an editable one is refused even then.
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'customUserId' } as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'displayName', identifyAttributeConfirmed: true } as never)).rejects.toBeInstanceOf(BadRequestException);
+    expect(b.kc.createSamlProvider).not.toHaveBeenCalled();
+    await expect(b.ctrl.createSaml(user, { ...(dto as object), identifyAttribute: 'customUserId', identifyAttributeConfirmed: true } as never)).resolves.toMatchObject({ ok: true });
+    expect(b.kc.createSamlProvider).toHaveBeenCalledWith(expect.objectContaining({ identifyAttribute: 'customUserId' }));
+  });
+
   it('is refused unless the SAML switch is on', async () => {
     delete process.env.GRATIS_SAML;
     const { ctrl, kc } = build();
@@ -47,7 +64,7 @@ describe('AdminSecurityController.createSaml', () => {
   it('writes nothing in the portal until the method is saved, then records it', async () => {
     const { ctrl, signIns, pins, audit } = build();
     await expect(ctrl.createSaml(user, dto)).resolves.toMatchObject({ ok: true });
-    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra', null);
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra', null, null);
     expect(signIns.markChanged).toHaveBeenCalledWith('o', 'campus');
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'succeeded', targetType: 'saml' }));
   });

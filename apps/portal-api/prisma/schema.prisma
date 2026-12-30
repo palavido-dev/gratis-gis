@@ -3598,6 +3598,8 @@ model ProviderSamlPin {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Where the metadata was fetched from when it was added or replaced (https), so a daily pass can look for a new
   /// signing certificate. Null when it came from a file.
+  /// The attribute people are identified by instead of the NameID, chosen when the method was added. Null: the NameID.
+  identifyAttribute   String?   @map("identify_attribute")
   metadataUrl         String?   @map("metadata_url")
   /// The last day the address answered with usable metadata.
   fetchOkAt           DateTime? @map("fetch_ok_at") @db.Timestamptz(6)

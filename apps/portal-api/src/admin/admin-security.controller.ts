@@ -45,7 +45,7 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, assertIdentifyAttribute, type SamlPreset } from './saml-metadata.js';
 import { certDelta, lastValidDay, trustDigest, withTrusted, withoutCertificate } from './saml-certificates.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
@@ -97,6 +97,10 @@ class CreateSamlDto {
   /** The provider's metadata file, as text. */
   @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
+  /** Identify people by this attribute instead of the ID the provider sends with the sign-in. Chosen once, here. */
+  @IsOptional() @IsString() @MaxLength(255) identifyAttribute?: string;
+  /** The admin's confirmation that an attribute outside the listed ones is unique, never reused and not editable by people. */
+  @IsOptional() @IsBoolean() identifyAttributeConfirmed?: boolean;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
@@ -846,6 +850,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
+    const identifyAttribute = dto.identifyAttribute && dto.identifyAttribute.trim() !== '' ? assertIdentifyAttribute(dto.identifyAttribute, dto.identifyAttributeConfirmed === true) : null;
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
@@ -883,13 +888,14 @@ export class AdminSecurityController {
         orgSlug: user.orgSlug,
         domain,
         defaultRole: dto.defaultRole ?? 'viewer',
+        identifyAttribute,
       });
     } catch (e) {
       record('failed', { op: 'create', preset: dto.preset, reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null);
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null, identifyAttribute);
       await this.noteCertDate(user.orgId, newAlias, made.certificates);
       await this.signIns?.markChanged(user.orgId, newAlias);
     } catch (e) {
@@ -904,7 +910,7 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
+    record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
   }
 
@@ -953,6 +959,8 @@ export class AdminSecurityController {
         ...samlPinReport(pins[alias] ?? null, method),
         entityId: method?.config.idpEntityId ?? null,
         preset: pins[alias]?.preset ?? null,
+        // The attribute people are identified by instead of the ID sent with the sign-in; null for that ID.
+        identifyAttribute: pins[alias]?.identifyAttribute ?? null,
         // True when the method's stored settings require signed assertions (the Entra rule).
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
@@ -1074,7 +1082,7 @@ export class AdminSecurityController {
     await record('succeeded', { phase: 'started' });
     let replaced: { undo: () => Promise<boolean> };
     try {
-      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
+      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset, identifyAttribute: pin?.identifyAttribute ?? null });
     } catch (e) {
       void record('failed', { phase: 'finished', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
@@ -1188,7 +1196,7 @@ export class AdminSecurityController {
       const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
       await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
       try {
-        await this.keycloak.replaceSamlMetadata({ alias: target, preset, certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: merged.join(',') } });
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: merged.join(',') } });
       } catch (e) {
         void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
         throw e;
@@ -1232,7 +1240,7 @@ export class AdminSecurityController {
       const detail = { op: 'stop-trusting-certificate', fingerprint: dto.fingerprint, remaining: next.length };
       await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
       try {
-        await this.keycloak.replaceSamlMetadata({ alias: target, preset, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: next.join(',') } });
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: next.join(',') } });
       } catch (e) {
         void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
         throw e;
@@ -1366,7 +1374,7 @@ export class AdminSecurityController {
     // A repin keeps the preset the method was added with, so the Entra signed-assertion rule cannot be dropped.
     const before = await this.pins?.get(user.orgId, target);
     const preset = before?.preset ?? dto.preset;
-    const problems = samlSafetyProblems(method.config, undefined, preset);
+    const problems = samlSafetyProblems(method.config, undefined, preset, before?.identifyAttribute ?? null);
     if (problems.length > 0) {
       throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
     }

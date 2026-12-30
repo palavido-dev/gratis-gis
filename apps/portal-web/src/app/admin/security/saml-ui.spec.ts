@@ -99,3 +99,19 @@ describe('certificates that start later', () => {
     expect(samlCertsTone([{ notAfter: '2100-01-01T00:00:00Z', notBefore: '2099-01-01T00:00:00Z' }, { notAfter: '2030-01-01T00:00:00Z', notBefore: '2020-01-01T00:00:00Z' }], now)).toBe('ok');
   });
 });
+
+describe('how people are recognised', () => {
+  it('sends the listed attribute names, nothing for the usual ID, and refuses an email or a blank name', async () => {
+    const { samlIdentifyValue, samlLooksLikeEmail, samlIdentifyLabelKey } = await import('./saml-ui');
+    expect(samlIdentifyValue('nameid', '')).toBeNull();
+    expect(samlIdentifyValue('pairwise-id', '')).toBe('urn:oasis:names:tc:SAML:attribute:pairwise-id');
+    expect(samlIdentifyValue('eduPersonPrincipalName', '')).toBe('urn:oid:1.3.6.1.4.1.5923.1.1.1.6');
+    expect(samlIdentifyValue('other', '  customId ')).toBe('customId');
+    expect(samlIdentifyValue('other', '')).toBeUndefined();
+    expect(samlIdentifyValue('other', 'mail')).toBeUndefined();
+    expect(samlIdentifyValue('other', 'a b')).toBeUndefined();
+    expect(samlLooksLikeEmail('urn:oid:0.9.2342.19200300.100.1.3')).toBe(true);
+    expect(samlIdentifyLabelKey('urn:oasis:names:tc:SAML:attribute:subject-id')).toBe('adminSignIn.samlIdentifySubject');
+    expect(samlIdentifyLabelKey('customId')).toBeNull();
+  });
+});

@@ -1518,6 +1518,8 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     orgSlug: string;
     domain: string | null;
     defaultRole?: 'viewer' | 'contributor';
+    /** Identify people by this attribute instead of the NameID (chosen once, when the method is added). */
+    identifyAttribute?: string | null;
   }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }>; entityId: string }> {
     assertSafeMetadataText(input.metadataXml);
     const imported = await this.importSamlMetadata(input.metadataXml);
@@ -1525,7 +1527,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     imported.signingCertificate = checked.keptB64.join(',');
     const config: Record<string, string> = {
       ...imported,
-      ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
       syncMode: 'IMPORT',
     };
     delete config.metadataDescriptorUrl;
@@ -1569,7 +1571,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       const back = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), { headers });
       if (!back.ok) throw new BadGatewayException(`Could not read the sign-in method back (${back.status}).`);
       const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
+      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
       if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
       if (problems.length > 0) {
         this.logger.error(`SAML method ${input.alias} did not read back as safe: ${problems.join('; ')}`);
@@ -1627,6 +1629,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     alias: string;
     imported?: Record<string, string>;
     preset: SamlPreset;
+    identifyAttribute?: string | null;
     /**
      * Change only the signing certificates: the current settings are read here, and the change is refused when the
      * certificates are not the ones the caller saw (another admin, or the daily pass, changed the method meanwhile).
@@ -1654,7 +1657,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const next: Record<string, string> = {
       ...kept,
       ...imported,
-      ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
       syncMode: before.config?.syncMode ?? 'IMPORT',
     };
     delete next.metadataDescriptorUrl;
@@ -1677,7 +1680,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const back = await keycloakFetch(url, { headers }).catch(() => null);
     if (back === null || !back.ok) return restore();
     const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-    const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
+    const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
     if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
     if (problems.length > 0) {
       this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);

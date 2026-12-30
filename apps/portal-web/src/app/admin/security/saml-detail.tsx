@@ -7,7 +7,7 @@ import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFo
 import { SamlReplace } from './saml-replace';
 import { SamlLimitsCard } from './saml-limits';
 import { SamlCertificatesCard } from './saml-certificates';
-import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
+import { samlIdentifyLabelKey, samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -166,6 +166,17 @@ export function SamlDetail({
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      {check && check.state !== 'missing_method' ? (
+        <section className="mt-4 rounded-md border border-border p-4">
+          <h3 className="text-sm font-medium text-ink-0">{t('adminSignIn.samlIdentifyTitle')}</h3>
+          <p className="mt-1 text-sm text-ink-0">
+            {check.identifyAttribute
+              ? t('adminSignIn.samlIdentifyBy', { name: samlIdentifyLabelKey(check.identifyAttribute) ? t(samlIdentifyLabelKey(check.identifyAttribute)!) : check.identifyAttribute })
+              : t('adminSignIn.samlIdentifyByNameId')}
+          </p>
+          <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlIdentifyLocked')}</p>
+        </section>
+      ) : null}
       {check?.certificates && check.state !== 'missing_method' ? (
         <SamlCertificatesCard alias={alias} certificates={check.certificates} watch={check.certWatch} onTrusted={() => { setCheck(undefined); void load(); }} />
       ) : null}

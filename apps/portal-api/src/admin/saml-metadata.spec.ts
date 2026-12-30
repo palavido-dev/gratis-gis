@@ -7,6 +7,8 @@ import {
   SAML_PRESET_ATTRIBUTES,
   assertSafeMetadataText,
   checkImportedSaml,
+  assertIdentifyAttribute,
+  SAML_ID_ATTRIBUTES,
   decodeMetadata,
   enforcedSamlSettings,
   nameIdFormatsOf,
@@ -169,5 +171,47 @@ describe('firstElementName', () => {
     const t0 = Date.now();
     firstElementName(text);
     expect(Date.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe('identifying people by an attribute', () => {
+  const PAIRWISE = 'urn:oasis:names:tc:SAML:attribute:pairwise-id';
+  it('offers stable attributes by name, never an email, and marks the one a university may give to someone else', () => {
+    expect(SAML_ID_ATTRIBUTES.map((a) => a.key)).toEqual(['pairwise-id', 'subject-id', 'eduPersonUniqueId', 'eduPersonPrincipalName']);
+    expect(SAML_ID_ATTRIBUTES.filter((a) => a.reusable).map((a) => a.key)).toEqual(['eduPersonPrincipalName']);
+    for (const a of SAML_ID_ATTRIBUTES) expect(() => assertIdentifyAttribute(a.name)).not.toThrow();
+  });
+  it('refuses an email-like or malformed attribute name', () => {
+    for (const bad of ['mail', 'email', 'emailAddress', 'urn:oid:0.9.2342.19200300.100.1.3', 'a b', '', 'x'.repeat(256)]) {
+      expect(() => assertIdentifyAttribute(bad)).toThrow(BadRequestException);
+    }
+    expect(assertIdentifyAttribute('  customUserId ', true)).toBe('customUserId');
+  });
+  it('refuses attributes people can edit or that are shared, in every form, whatever the case', () => {
+    for (const bad of [
+      'displayName', 'DISPLAYNAME', 'givenName', 'sn', 'cn', 'title', 'department', 'telephoneNumber', 'nickname',
+      'http://schemas.microsoft.com/identity/claims/displayname', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+      'urn:oid:2.16.840.1.113730.3.1.241', 'urn:oid:2.5.4.3', 'urn:oid:2.5.4.42', 'urn:oid:2.5.4.4', '2.5.4.20',
+    ]) {
+      expect(() => assertIdentifyAttribute(bad, true)).toThrow(BadRequestException);
+    }
+  });
+  it('needs the admin to confirm any attribute outside the listed ones', () => {
+    expect(() => assertIdentifyAttribute('customUserId')).toThrow(/Confirm/);
+    expect(assertIdentifyAttribute('customUserId', true)).toBe('customUserId');
+    expect(assertIdentifyAttribute('urn:oasis:names:tc:SAML:attribute:pairwise-id')).toBe('urn:oasis:names:tc:SAML:attribute:pairwise-id');
+  });
+  it('sets the attribute as the person identity, or the NameID when none is chosen', () => {
+    expect(enforcedSamlSettings('other', 'https://idp', PAIRWISE)).toMatchObject({ principalType: 'ATTRIBUTE', principalAttribute: PAIRWISE });
+    expect(enforcedSamlSettings('other', 'https://idp')).toMatchObject({ principalType: 'SUBJECT', principalAttribute: '' });
+  });
+  it('holds a stored method to the choice made when it was added', () => {
+    const attr = { ...enforcedSamlSettings('other', 'https://idp', PAIRWISE), signingCertificate: CERT_RSA_2048 };
+    expect(samlSafetyProblems(attr, 'https://idp', 'other', PAIRWISE)).toEqual([]);
+    expect(samlSafetyProblems(attr, 'https://idp', 'other', null).join(' ')).toMatch(/NameID/);
+    const nameId = { ...enforcedSamlSettings('other', 'https://idp'), signingCertificate: CERT_RSA_2048 };
+    expect(samlSafetyProblems(nameId, 'https://idp', 'other', PAIRWISE).join(' ')).toMatch(/attribute chosen/);
+    expect(samlSafetyProblems({ ...attr, principalAttribute: 'something-else' }, 'https://idp', 'other', PAIRWISE).join(' ')).toMatch(/attribute chosen/);
   });
 });

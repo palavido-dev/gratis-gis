@@ -86,6 +86,7 @@ export class SamlCertificatesService {
           await this.keycloak.replaceSamlMetadata({
             alias: w.alias,
             preset: pin?.preset ?? 'other',
+            identifyAttribute: pin?.identifyAttribute ?? null,
             certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: keep.join(',') },
           });
           return { config: { ...cur.config, signingCertificate: keep.join(',') }, remaining: keep.length };
