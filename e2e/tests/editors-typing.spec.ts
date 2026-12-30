@@ -97,3 +97,47 @@ test('a field goes in the middle of a word, in the text box and in the chip inpu
   await expect(titleBox(page).locator('[data-raw]')).toHaveCount(1);
   await expect(stored(page, 'title')).toHaveText(saved);
 });
+
+test('links: a typed address links the selected text, an empty selection adds the address, an edit changes it, a bad one is refused', async ({ page }) => {
+  await open(page);
+  await bodyBox(page).click();
+  await page.keyboard.type('See the record now');
+  // Select "record" (6 letters) and link it.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  const url = page.getByRole('textbox', { name: 'Web address (https://...)' });
+  await url.fill('example.com/a');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(stored(page, 'body')).toHaveText('See the <a href="https://example.com/a">record</a> now');
+
+  // A bad address is refused and nothing is written.
+  await bodyBox(page).click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await url.fill('javascript:alert(1)');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('Enter a web address that starts with http or https.')).toBeVisible();
+  await expect(stored(page, 'body')).toHaveText('See the <a href="https://example.com/a">record</a> now');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  // Nothing selected: the address becomes the link text.
+  await bodyBox(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await url.fill('https://example.org/x');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(stored(page, 'body')).toContainText('<a href="https://example.org/x">https://example.org/x</a>');
+
+  // Editing an existing link changes its address, and does not nest a second link.
+  await bodyBox(page).locator('a', { hasText: 'record' }).click();
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await expect(url).toHaveValue('https://example.com/a');
+  await url.fill('https://example.com/b');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  const saved = (await stored(page, 'body').textContent()) ?? '';
+  expect(saved).toContain('<a href="https://example.com/b">record</a>');
+  expect(saved).not.toContain('example.com/a');
+  expect((saved.match(/<a /g) ?? []).length).toBe(2);
+});

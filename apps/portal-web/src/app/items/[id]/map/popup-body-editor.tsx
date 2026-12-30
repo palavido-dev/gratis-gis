@@ -413,13 +413,23 @@ function SimpleBody({
     }
     const a = currentLink();
     const r = restoreRange();
-    if (a) a.setAttribute('href', url);
-    else if (r && r.collapsed) {
-      const el = document.createElement('a');
-      el.setAttribute('href', url);
-      el.textContent = url;
-      insertNode(el);
-    } else document.execCommand('createLink', false, url);
+    const sel = window.getSelection();
+    if (a) {
+      // Edit: select the whole link text, then the browser rewrites that link's address.
+      const all = document.createRange();
+      all.selectNodeContents(a);
+      sel?.removeAllRanges();
+      sel?.addRange(all);
+    } else if (r && r.collapsed) {
+      // Nothing selected: add the address as the link text, select it, then link it.
+      const text = document.createTextNode(url);
+      insertNode(text);
+      const all = document.createRange();
+      all.selectNodeContents(text);
+      sel?.removeAllRanges();
+      sel?.addRange(all);
+    }
+    document.execCommand('createLink', false, url);
     setLinkForm(null);
     emit();
   }
