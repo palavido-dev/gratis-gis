@@ -264,11 +264,11 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
 # ---- the sign-in, as a browser would do it ------------------------------------------------------------------------
 
 
-def begin(jar=None) -> tuple[dict, object]:
+def begin(jar=None, scope: str = "openid") -> tuple[dict, object]:
     """Start a sign-in through the method; return the pending request (id, audience, acs, relay state) and the cookie jar."""
     op, jar = _opener(jar)
     url = f"{BASE}/realms/{SP}/protocol/openid-connect/auth?" + urllib.parse.urlencode(
-        {"client_id": "web", "response_type": "code", "scope": "openid", "redirect_uri": REDIRECT, "kc_idp_hint": "campus"}
+        {"client_id": "web", "response_type": "code", "scope": scope, "redirect_uri": REDIRECT, "kc_idp_hint": "campus"}
     )
     for _ in range(5):
         st, headers, body = _call(op, urllib.request.Request(url))
@@ -319,8 +319,9 @@ def deliver(req: dict, jar, saml_b64: str) -> dict:
                 st2, _, out = _call(_opener()[0], urllib.request.Request(f"{BASE}/realms/{SP}/protocol/openid-connect/token", data=tok))
                 if st2 != 200:
                     return {"kind": "ERROR", "detail": "token exchange failed"}
-                idt = json.loads(base64.urlsafe_b64decode(json.loads(out)["id_token"].split(".")[1] + "=="))
-                return {"kind": "TOKEN", "detail": {k: idt.get(k) for k in ("sub", "preferred_username", "email")}}
+                body_out = json.loads(out)
+                idt = json.loads(base64.urlsafe_b64decode(body_out["id_token"].split(".")[1] + "=="))
+                return {"kind": "TOKEN", "detail": {k: idt.get(k) for k in ("sub", "preferred_username", "email")}, "refresh": body_out.get("refresh_token")}
             continue
         text = body.decode("utf-8", "replace")
         forms = _forms(text)
@@ -652,6 +653,63 @@ def run_attribute_suite() -> tuple[list[str], list[str]]:
     return results, failures
 
 
+def portal_sign_out(user_id: str) -> None:
+    """What the portal does to sign a person out (auth/provider-check.gateway.ts, endSessions): end the browser sessions,
+    then delete the consent of each client, which revokes that client's offline tokens."""
+    api("POST", f"/{SP}/users/{user_id}/logout", expect=(200, 204))
+    for row in api("GET", f"/{SP}/users/{user_id}/consents")[1]:
+        api("DELETE", f"/{SP}/users/{user_id}/consents/{row['clientId']}", expect=(200, 204, 404))
+
+
+def run_signout_suite() -> tuple[list[str], list[str]]:
+    """'Sign out everyone' really ends a browser sign-in and an offline (phone or QGIS style) sign-in made through the method."""
+    good = Signer("forge-idp")
+    setup(good, "other")
+    tag = "[sign-out] "
+    results: list[str] = []
+    failures: list[str] = []
+
+    def check(label: str, ok: bool, detail: str) -> None:
+        results.append(f"{'ok  ' if ok else 'FAIL'} {tag}{label}: {detail}")
+        if not ok:
+            failures.append(tag + label)
+
+    def sign_in(scope: str):
+        req, jar = begin(scope=scope)
+        out = deliver(req, jar, make_response(req, good, name_id="nid-so1", email="so@campus.test"))
+        return out, jar
+
+    browser, jar_b = sign_in("openid")
+    phone, _ = sign_in("openid offline_access")
+    check("both sign-ins work", browser["kind"] == "TOKEN" and phone["kind"] == "TOKEN" and bool(phone.get("refresh")), f"{browser['kind']} {phone['kind']}")
+    if browser["kind"] != "TOKEN" or phone["kind"] != "TOKEN" or not phone.get("refresh"):
+        return results, failures
+    sub = browser["detail"]["sub"]
+
+    def refresh() -> int:
+        data = urllib.parse.urlencode({"grant_type": "refresh_token", "client_id": "web", "refresh_token": phone["refresh"]}).encode()
+        return _call(_opener()[0], urllib.request.Request(f"{BASE}/realms/{SP}/protocol/openid-connect/token", data=data))[0]
+
+    def silent() -> str:
+        """Ask for a new code with the browser's cookies and no page (prompt=none): a code means the browser session lives."""
+        op, _ = _opener(jar_b)
+        url = f"{BASE}/realms/{SP}/protocol/openid-connect/auth?" + urllib.parse.urlencode(
+            {"client_id": "web", "response_type": "code", "scope": "openid", "redirect_uri": REDIRECT, "prompt": "none"}
+        )
+        st, headers, _ = _call(op, urllib.request.Request(url))
+        loc = headers.get("Location") or headers.get("location") or ""
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)
+        return "code" if "code" in q else (q.get("error", ["?"])[0])
+
+    before_r, before_s = refresh(), silent()
+    check("before the sign-out the offline token refreshes and the browser session is alive", before_r == 200 and before_s == "code", f"refresh {before_r}, browser {before_s}")
+    portal_sign_out(sub)
+    after_r, after_s = refresh(), silent()
+    check("after the sign-out the offline token no longer refreshes", after_r in (400, 401), f"refresh {after_r}")
+    check("after the sign-out the browser session is gone", after_s != "code", f"browser {after_s}")
+    return results, failures
+
+
 def run() -> int:
     results: list[str] = []
     failures: list[str] = []
@@ -660,6 +718,9 @@ def run() -> int:
         results += r
         failures += f
     r, f = run_attribute_suite()
+    results += r
+    failures += f
+    r, f = run_signout_suite()
     results += r
     failures += f
     print("\n".join(results))

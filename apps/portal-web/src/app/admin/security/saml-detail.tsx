@@ -46,6 +46,8 @@ export function SamlDetail({
   const [signingOut, setSigningOut] = useState(false);
   // The replace went through but signing people out failed, stopped partway or is not available.
   const [signOutError, setSignOutError] = useState(false);
+  // Signing people out is not offered on this install, so trying again cannot help.
+  const [signOutUnavailable, setSignOutUnavailable] = useState(false);
 
   async function signOutAgain() {
     setSigningOut(true);
@@ -172,6 +174,7 @@ export function SamlDetail({
         </Notice>
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
+      {check?.aliasClaimMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAliasClaim')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
       {check && check.state !== 'missing_method' ? (
         <section className="mt-4 rounded-md border border-border p-4">
@@ -195,7 +198,10 @@ export function SamlDetail({
         <Notice tone={signOutError ? 'bad' : replacedWarnings.length > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
           {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
-          {signOutError ? (
+          {signOutError && signOutUnavailable ? (
+            <p className="mt-1 font-medium">{t('adminSignIn.samlReplaceSignOutUnavailable')}</p>
+          ) : null}
+          {signOutError && !signOutUnavailable ? (
             <p className="mt-1 font-medium">
               {t('adminSignIn.samlReplaceSignOutError')}{' '}
               <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
@@ -215,8 +221,9 @@ export function SamlDetail({
           <SamlReplace
             alias={alias}
             onCancel={() => setReplacing(false)}
-            onDone={(w, out, err) => {
+            onDone={(w, out, err, unavailable) => {
               setSignOutError(err);
+              setSignOutUnavailable(unavailable);
               setReplacing(false);
               setReplacedWarnings(w);
               setSignedOut(out);

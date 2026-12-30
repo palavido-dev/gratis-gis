@@ -676,6 +676,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      RETURNING alias AS id`,
     [id],
   );
+  // When everyone on that method was last signed out.
+  await ins(
+    `INSERT INTO provider_saml_sign_out (org_id, alias, signed_out_at) VALUES ($1, 'seed-idp', '2030-01-01T00:00:00Z')
+     RETURNING alias AS id`,
+    [id],
+  );
   fx.jobs.export = await ins(
     `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,

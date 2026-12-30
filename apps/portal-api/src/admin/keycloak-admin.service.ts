@@ -1693,6 +1693,25 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * The time on Keycloak's own clock: the issue time of a token it has just issued, plus one second so a sign-in made in
+   * the same second still counts as older. Sign-in times in tokens come from this clock, so a cut made on the portal's
+   * would drift by the difference. Throws when no fresh token can be had; the caller must show that, not use its own clock.
+   */
+  async serverTime(): Promise<Date> {
+    this.tokenCache = null;
+    const token = await this.getAccessToken();
+    const part = token.split('.')[1];
+    let iat = Number.NaN;
+    try {
+      iat = Number((JSON.parse(Buffer.from(part ?? '', 'base64url').toString('utf8')) as { iat?: unknown }).iat);
+    } catch {
+      // Falls through to the error below.
+    }
+    if (!Number.isFinite(iat) || iat <= 0) throw new BadGatewayException('Keycloak\'s clock could not be read.');
+    return new Date((iat + 1) * 1000);
+  }
+
+  /**
    * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
    * signed in through the method and never opened the portal.
    */
@@ -2276,6 +2295,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     for (const clientId of GROUP_CLAIM_CLIENTS) {
       await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
     }
+  }
+
+  /** The sign-in clients whose tokens do not carry the sign-in method (`idp_alias`). A client the realm does not have is not listed. */
+  async aliasClaimMissingClients(): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const missing: string[] = [];
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      const found = await keycloakFetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), { headers });
+      if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
+      const client = ((await found.json()) as Array<{ protocolMappers?: Array<{ config?: Record<string, string> }>; id?: string }>)[0];
+      if (!client?.id) continue;
+      const has = (client.protocolMappers ?? []).some(
+        (m) => m.config?.['claim.name'] === 'idp_alias' && m.config?.['access.token.claim'] === 'true',
+      );
+      if (!has) missing.push(clientId);
+    }
+    return missing;
   }
 
   private async ensureClientClaim(

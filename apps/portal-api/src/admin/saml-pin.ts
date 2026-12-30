@@ -85,6 +85,19 @@ export class SamlPinStore {
     );
   }
 
+  /**
+   * Everyone on the method was signed out at this moment: a token of the method issued before it is refused from now on.
+   * Kept in its own table, never in the trust record, so a method that was not pinned can be signed out too and nothing
+   * here makes or changes a pin.
+   */
+  async markSignedOut(orgId: string, alias: string, at: Date): Promise<void> {
+    await this.prisma.providerSamlSignOut.upsert({
+      where: { orgId_alias: { orgId, alias } },
+      create: { orgId, alias, signedOutAt: at },
+      update: { signedOutAt: at },
+    });
+  }
+
   /** The certificate watch of one method, or null when it has no row. */
   async watch(orgId: string, alias: string): Promise<SamlWatch | null> {
     const row = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null } });

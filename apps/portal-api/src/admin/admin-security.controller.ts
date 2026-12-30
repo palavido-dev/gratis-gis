@@ -912,6 +912,8 @@ export class AdminSecurityController {
       }
       throw e;
     }
+    // Every client's token must say which method the person used, or SAML sessions look like password sessions.
+    await this.keycloak.ensureAliasClaim().catch(() => undefined);
     record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, identifyAttributeConfirmed: dto.identifyAttributeConfirmed === true, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
     });
@@ -955,6 +957,9 @@ export class AdminSecurityController {
     const live = mine.filter((p) => p.providerId === 'saml').map((p) => p.alias);
     const aliases = [...new Set([...live, ...Object.keys(pins)])].sort();
     const methods = [];
+    // Tokens say which method the person used only when every client carries the idp_alias claim; without it a SAML
+    // session looks like a password session and is not limited. Read once for all methods; a failed read says nothing.
+    const aliasClaimMissing = aliases.length > 0 ? await this.keycloak.aliasClaimMissingClients().then((c) => c.length > 0, () => false) : false;
     for (const alias of aliases) {
       const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
       methods.push({
@@ -970,6 +975,8 @@ export class AdminSecurityController {
         spEntityId: method?.config.entityId ? method.config.entityId : null,
         // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
         authTimeMissing: this.checks?.authTimeMissing(alias) === true,
+        // True when a sign-in client does not put the sign-in method in its tokens, so SAML sessions are not limited.
+        aliasClaimMissing,
         limits: await this.samlLimits(user.orgId, alias),
         ...(await this.samlCertView(user.orgId, alias, method?.config ?? null)),
       });
@@ -1144,7 +1151,7 @@ export class AdminSecurityController {
       detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
     });
     // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
-    if (signedOut === null) return { ...reply, signOutError: true as const };
+    if (signedOut === null) return { ...reply, signOutError: true as const, signOutUnavailable: true as const };
     return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
   }
 
@@ -1306,11 +1313,23 @@ export class AdminSecurityController {
     } catch {
       lookupFailed = 1;
     }
+    // The time is written first: from then on a token of the method issued before it is refused, even for a person the
+    // portal has no row for, while the sessions are being ended below. It comes from Keycloak's clock, as sign-in times do.
+    // A time that could not be kept counts as a failure (it never makes or changes a trust record), so the page never says everyone was signed out when it was not.
+    let cutFailed = 0;
+    try {
+      // The time is Keycloak's own, from a token it just issued. Without it nothing is written and the result is red.
+      if (!this.pins) throw new Error('no store');
+      await this.pins.markSignedOut(orgId, alias, await this.keycloak.serverTime());
+    } catch {
+      cutFailed = 1;
+    }
+    this.checks?.invalidateSaml();
     try {
       const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
-      return { total: out.total + lookupFailed, failed: out.failed + lookupFailed };
+      return { total: out.total + lookupFailed + cutFailed, failed: out.failed + lookupFailed + cutFailed };
     } catch {
-      return { total: lookupFailed, failed: 1 };
+      return { total: lookupFailed + cutFailed, failed: 1 + cutFailed };
     }
   }
 

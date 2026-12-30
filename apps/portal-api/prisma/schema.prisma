@@ -3585,6 +3585,18 @@ model ProviderSecretExpiry {
   @@map("provider_secret_expiry")
 }
 
+/// When an admin last signed everyone out of a SAML method. A token of the method issued before it is refused, whether
+/// or not the person has a portal row yet. Kept apart from the trust record (provider_saml_pin) on purpose: a method
+/// that was never pinned can still be signed out, and writing this never makes or changes a pin.
+model ProviderSamlSignOut {
+  orgId       String   @map("org_id") @db.Uuid
+  alias       String
+  signedOutAt DateTime @map("signed_out_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_saml_sign_out_pkey")
+  @@map("provider_saml_sign_out")
+}
+
 /// What the portal expects a SAML sign-in method to be (the provider's entity ID), kept here and not only in
 /// Keycloak so that a change made in Keycloak is noticed by the nightly check. One row per method.
 model ProviderSamlPin {

@@ -21,7 +21,7 @@ export function SamlReplace({
   onCancel,
 }: {
   alias: string;
-  onDone: (warnings: string[], signedOut: { total: number; failed: number } | null, signOutError: boolean) => void;
+  onDone: (warnings: string[], signedOut: { total: number; failed: number } | null, signOutError: boolean, signOutUnavailable: boolean) => void;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -66,7 +66,7 @@ export function SamlReplace({
       return;
     }
     if (out.kind === 'done') {
-      onDone(out.warnings, out.signedOut, out.signOutError);
+      onDone(out.warnings, out.signedOut, out.signOutError, out.signOutUnavailable);
       return;
     }
     setConfirm(null);
