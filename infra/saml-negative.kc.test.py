@@ -8,11 +8,17 @@ holds the signing key, starts a sign-in through the method, and posts its own SA
 each response can be made wrong in one way. A control response, correct in every way, must get a person in; every
 wrong one must not. A refused response must also leave no person behind.
 
+Every refusal must end on Keycloak's own error page AND match the error Keycloak recorded for that attempt (realm events),
+so a case cannot pass for another reason. Signature wrapping (three variants) and comments inside the NameID and e-mail are
+covered. The whole run is made twice: for a method that does not require signed assertions and for one that does (the Entra
+preset). The method is read back from Keycloak and held to what samlSafetyProblems requires.
+
 Needs `cryptography` and `lxml` (pip install cryptography lxml). Everything else is the standard library.
 """
 from __future__ import annotations
 
 import base64
+import copy
 import datetime as dt
 import http.cookiejar
 import html
@@ -20,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,12 +74,18 @@ def _call(opener, req):
         return e.code, dict(e.headers), e.read()
 
 
+_TOKEN: dict = {"t": "", "at": 0.0}
+
+
 def admin_token() -> str:
+    if _TOKEN["t"] and time.time() - _TOKEN["at"] < 30:
+        return _TOKEN["t"]
     data = urllib.parse.urlencode({"client_id": "admin-cli", "username": ADMIN_USER, "password": ADMIN_PASS, "grant_type": "password"}).encode()
     st, _, body = _call(_opener()[0], urllib.request.Request(f"{BASE}/realms/master/protocol/openid-connect/token", data=data))
     if st != 200:
         raise SystemExit(f"FAIL: admin token {st}")
-    return json.loads(body)["access_token"]
+    _TOKEN.update(t=json.loads(body)["access_token"], at=time.time())
+    return _TOKEN["t"]
 
 
 def api(method: str, path: str, body=None, expect=(200, 201, 204), raw: bytes | None = None, ctype: str | None = None):
@@ -134,7 +147,7 @@ class Signer:
         """Enveloped signature (exclusive c14n, RSA-SHA256) placed after the assertion's Issuer."""
         sid = assertion.get("ID")
         digest = hashes.Hash(hashes.SHA256())
-        digest.update(etree.tostring(assertion, method="c14n", exclusive=True))
+        digest.update(etree.tostring(assertion, method="c14n", exclusive=True, with_comments=False))
         dv = base64.b64encode(digest.finalize()).decode()
         sig = etree.fromstring(
             f'<ds:Signature xmlns:ds="{NS["ds"]}"><ds:SignedInfo>'
@@ -149,7 +162,7 @@ class Signer:
         )
         assertion.insert(1, sig)
         info = sig.find("ds:SignedInfo", NS)
-        value = self.key.sign(etree.tostring(info, method="c14n", exclusive=True), padding.PKCS1v15(), hashes.SHA256())
+        value = self.key.sign(etree.tostring(info, method="c14n", exclusive=True, with_comments=False), padding.PKCS1v15(), hashes.SHA256())
         sig.find("ds:SignatureValue", NS).text = base64.b64encode(value).decode()
 
 
@@ -189,7 +202,8 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
     root = etree.fromstring(xml)
     assertion = root.find("saml:Assertion", NS)
     if signer is not None:
-        signer.sign(assertion)
+        # sign_response: only the Response is signed (what many universities do), not the assertion inside it.
+        signer.sign(root if o.get("sign_response") else assertion)
     if o.get("tamper"):
         # Changed after signing: the person named in the signed assertion is no longer the one that was signed.
         assertion.find("saml:Subject/saml:NameID", NS).text = "forge-mallory"
@@ -197,6 +211,48 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
             v.text = "mallory@campus.test"
     if o.get("strip") and signer is not None:
         assertion.remove(assertion.find("ds:Signature", NS))
+    if o.get("comment"):
+        # The signed value is "<name>.evil"; a comment splits it afterwards. Exclusive c14n drops comments, so the signature
+        # still holds, but a reader that stops at the first text node sees only "<name>".
+        nid = assertion.find("saml:Subject/saml:NameID", NS)
+        full = nid.text
+        head, _, tail = full.partition(".evil")
+        nid.text = head
+        c = etree.Comment("")
+        c.tail = ".evil" + tail
+        nid.append(c)
+        for v in assertion.iterfind(".//saml:Attribute[@Name='email']/saml:AttributeValue", NS):
+            head, _, tail = v.text.rpartition(".evil")
+            v.text = head
+            c2 = etree.Comment("")
+            c2.tail = ".evil" + tail
+            v.append(c2)
+    if o.get("xsw"):
+        evil = copy.deepcopy(assertion)
+        sig = evil.find("ds:Signature", NS)
+        if sig is not None:
+            evil.remove(sig)
+        evil.find("saml:Subject/saml:NameID", NS).text = "forge-mallory"
+        for v in evil.iterfind(".//saml:Attribute[@Name='email']/saml:AttributeValue", NS):
+            v.text = "mallory@campus.test"
+        kind = o["xsw"]
+        if kind == "first":
+            # 1: an unsigned assertion for someone else comes first; the signed one follows.
+            evil.set("ID", "_e" + uuid.uuid4().hex)
+            root.insert(list(root).index(assertion), evil)
+        elif kind == "same-id":
+            # 3: two assertions with the same ID, the unsigned one first.
+            root.insert(list(root).index(assertion), evil)
+        elif kind == "wrapped":
+            # 2: the signed assertion is moved inside the unsigned one (Advice), so its signature still resolves by ID.
+            evil.set("ID", "_e" + uuid.uuid4().hex)
+            root.remove(assertion)
+            advice = etree.SubElement(evil, f"{{{NS['saml']}}}Advice")
+            advice.append(assertion)
+            # Advice sits after Conditions in the schema; move it there.
+            evil.remove(advice)
+            evil.insert(list(evil).index(evil.find("saml:Conditions", NS)) + 1, advice)
+            root.append(evil)
     return base64.b64encode(etree.tostring(root)).decode()
 
 
@@ -273,7 +329,7 @@ def deliver(req: dict, jar, saml_b64: str) -> dict:
             if n:
                 fields[n.group(1)] = html.unescape(v.group(1)) if v else ""
         if any(k in fields for k in ("username", "password", "email")) and "SAMLResponse" not in fields:
-            return {"kind": "PAGE", "detail": "a page that wants a person to act (" + ",".join(sorted(fields)) + ")"}
+            return {"kind": "PAGE", "detail": f"{_page_words(text)} (a page that wants a person to act: " + ",".join(sorted(fields)) + ")"}
         url, method, data = urllib.parse.urljoin(url, html.unescape(action)), "POST", urllib.parse.urlencode(fields).encode()
     return {"kind": "ERROR", "detail": "too many redirects"}
 
@@ -281,9 +337,10 @@ def deliver(req: dict, jar, saml_b64: str) -> dict:
 # ---- setup and cases -----------------------------------------------------------------------------------------------
 
 
-def setup(signer: Signer) -> None:
+def setup(signer: Signer, preset: str) -> None:
     api("DELETE", f"/{SP}", expect=(204, 404))
-    api("POST", "", {"realm": SP, "enabled": True, "sslRequired": "none"})
+    api("POST", "", {"realm": SP, "enabled": True, "sslRequired": "none", "eventsEnabled": True, "eventsExpiration": 3600,
+                     "enabledEventTypes": ["IDENTITY_PROVIDER_RESPONSE_ERROR", "IDENTITY_PROVIDER_LOGIN_ERROR", "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR", "LOGIN_ERROR"]})
     prof = api("GET", f"/{SP}/users/profile")[1]
     for a in prof["attributes"]:
         a.pop("required", None)
@@ -291,11 +348,14 @@ def setup(signer: Signer) -> None:
     api("POST", f"/{SP}/clients", {"clientId": "web", "publicClient": True, "redirectUris": [f"{REDIRECT}*"], "standardFlowEnabled": True})
     body, ctype = multipart({"providerId": "saml"}, "m.xml", signer.metadata())
     cfg = dict(api("POST", f"/{SP}/identity-provider/import-config", raw=body, ctype=ctype)[1])
-    # The settings the portal gives every method (apps/portal-api/src/admin/saml-metadata.ts, samlFixedSettings).
+    # The settings the portal gives every method (apps/portal-api/src/admin/saml-metadata.ts, enforcedSamlSettings),
+    # the entity ID set explicitly from the metadata as the portal does, and no metadata address kept.
     cfg.update(
-        validateSignature="true", wantAssertionsSigned="false", useMetadataDescriptorUrl="false", allowedClockSkew="60", postBindingResponse="true",
+        validateSignature="true", wantAssertionsSigned="true" if preset == "entra" else "false", idpEntityId=ENTITY,
+        useMetadataDescriptorUrl="false", allowedClockSkew="60", postBindingResponse="true",
         forceAuthn="false", principalType="SUBJECT", nameIDPolicyFormat=PERSISTENT, backchannelSupported="false", syncMode="IMPORT", gratisDomain="campus.test",
     )
+    cfg.pop("metadataDescriptorUrl", None)
     api("POST", f"/{SP}/identity-provider/instances", {
         "alias": "campus", "displayName": "Campus", "providerId": "saml", "enabled": True, "trustEmail": True, "storeToken": False,
         "firstBrokerLoginFlowAlias": "first broker login", "config": cfg,
@@ -307,104 +367,184 @@ def setup(signer: Signer) -> None:
         })
 
 
+def read_back_problems(preset: str) -> list[str]:
+    """The method as Keycloak holds it, held to what samlSafetyProblems (saml-metadata.ts) requires. Empty when it matches."""
+    c = api("GET", f"/{SP}/identity-provider/instances/campus")[1]["config"]
+    isTrue = lambda v: str(v or "").lower() == "true"  # noqa: E731
+    bad = []
+    if not isTrue(c.get("validateSignature")):
+        bad.append("signature checking is off")
+    if not (c.get("signingCertificate") or "").strip():
+        bad.append("no signing certificate is stored")
+    if c.get("idpEntityId") != ENTITY:
+        bad.append("the entity ID is not the one in the metadata")
+    if isTrue(c.get("useMetadataDescriptorUrl")) or (c.get("metadataDescriptorUrl") or "") != "":
+        bad.append("Keycloak is set to fetch the metadata itself")
+    if c.get("principalType") != "SUBJECT":
+        bad.append("the person is not identified by the NameID")
+    if c.get("nameIDPolicyFormat") != PERSISTENT:
+        bad.append("the NameID format is not persistent")
+    if isTrue(c.get("forceAuthn")):
+        bad.append("a password is asked for on every sign-in")
+    if c.get("allowedClockSkew") != "60":
+        bad.append("the allowed clock difference is not 60 seconds")
+    if not isTrue(c.get("postBindingResponse")):
+        bad.append("responses are not required to use the POST binding")
+    if isTrue(c.get("backchannelSupported")):
+        bad.append("back-channel logout is on")
+    if isTrue(c.get("wantAssertionsSigned")) != (preset == "entra"):
+        bad.append("signed assertions setting is not the preset's")
+    return bad
+
+
 def usernames() -> list[str]:
     return sorted(u["username"] for u in api("GET", f"/{SP}/users?max=100")[1])
 
 
-def run() -> int:
+def event_count() -> int:
+    return len(api("GET", f"/{SP}/events?max=1000")[1])
+
+
+def new_errors(before: int) -> list[str]:
+    """What Keycloak recorded as wrong since `before` events: its own error code for each failed sign-in."""
+    evs = api("GET", f"/{SP}/events?max=1000")[1]
+    fresh = evs[: max(0, len(evs) - before)]
+    out = []
+    for e in fresh:
+        if e.get("error"):
+            why = (e.get("details") or {}).get("reason", "")
+            out.append(f"{e['type'].replace('IDENTITY_PROVIDER_', '')}:{e['error']}" + (f" ({why})" if why else ""))
+    return out
+
+
+def run_suite(preset: str) -> tuple[list[str], list[str]]:
     good, other = Signer("forge-idp"), Signer("someone-else")
-    setup(good)
+    setup(good, preset)
     failures: list[str] = []
     results: list[str] = []
+    tag = f"[{preset}] "
 
-    def check(label: str, want_in: bool, outcome: dict, before: list[str], extra=None) -> None:
-        got_in = outcome["kind"] == "TOKEN"
-        after = usernames()
-        ok = got_in == want_in
-        # A refused response must also leave no person behind.
-        if not want_in and after != before:
-            ok = False
-            outcome = {**outcome, "detail": f"{outcome['detail']} (new people: {sorted(set(after) - set(before))})"}
-        if ok and extra is not None:
-            ok = bool(extra(outcome))
-        results.append(f"{'ok  ' if ok else 'FAIL'} {label}: {outcome['kind']} {outcome['detail']}")
+    problems = read_back_problems(preset)
+    results.append(f"{'FAIL' if problems else 'ok  '} {tag}the method as stored matches what the portal requires: {problems or 'no problems'}")
+    if problems:
+        failures.append(tag + "read-back")
+
+    def check(label: str, want: str, outcome: dict, before: list[str], reason: str | None = None, ev_before: int = 0) -> None:
+        """want: IN (a token), ERROR[:text] (Keycloak's error page, no person made) or PAGE:text (a named page, no person made).
+        `reason` is the error Keycloak recorded for this attempt (its own event), so a case cannot pass for another cause."""
+        label = tag + label
+        ok = outcome["kind"] == ("TOKEN" if want == "IN" else "PAGE" if want.startswith("PAGE") else "ERROR")
+        if ok and ":" in want:
+            ok = want.split(":", 1)[1].lower() in str(outcome["detail"]).lower()
+        errs = new_errors(ev_before)
+        if want != "IN":
+            after = usernames()
+            if after != before:
+                ok = False
+                outcome = {**outcome, "detail": f"{outcome['detail']} (new people: {sorted(set(after) - set(before))})"}
+            if reason is not None and not any(reason in e for e in errs):
+                ok = False
+                outcome = {**outcome, "detail": f"{outcome['detail']} (expected the reason {reason!r}, Keycloak recorded {errs})"}
+        results.append(f"{'ok  ' if ok else 'FAIL'} {label}: {outcome['kind']} {outcome['detail']} | {errs}")
         if not ok:
             failures.append(label)
 
-    def attempt(label: str, want_in: bool, signer: Signer | None, **o):
-        before = usernames()
+    def attempt(label: str, want: str, signer: Signer | None, reason: str | None = None, **o):
+        before, ev = usernames(), event_count()
         req, jar = begin()
-        check(label, want_in, deliver(req, jar, make_response(req, signer, **o)), before)
+        check(label, want, deliver(req, jar, make_response(req, signer, **o)), before, reason, ev)
 
     # The control: everything right. If this fails, the forging is wrong and no refusal below means anything.
-    attempt("control: a correct, signed response gets the person in", True, good)
-    # One thing wrong at a time.
-    attempt("signed with a certificate the method does not hold", False, other, name_id="forge-w1", email="w1@campus.test")
-    attempt("signature removed", False, good, strip=True, name_id="forge-s1", email="s1@campus.test")
-    attempt("not signed at all", False, None, name_id="forge-s2", email="s2@campus.test")
-    attempt("changed after it was signed", False, good, tamper=True, name_id="forge-t1", email="t1@campus.test")
-    attempt("for another audience", False, good, audience="https://other.example/realms/x", name_id="forge-a1", email="a1@campus.test")
-    attempt("expired", False, good, not_before=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2), not_after=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1), name_id="forge-e1", email="e1@campus.test")
-    attempt("not yet valid", False, good, not_before=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1), not_after=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2), name_id="forge-n1", email="n1@campus.test")
-    attempt("answers another request", False, good, in_response_to="_not-the-request", name_id="forge-i1", email="i1@campus.test")
-    attempt("meant for another address", False, good, recipient="https://elsewhere.example/endpoint", name_id="forge-r1", email="r1@campus.test")
-    attempt("from another provider ID", False, good, issuer="https://evil.example/metadata", name_id="forge-p1", email="p1@campus.test")
+    attempt("control: a correct, signed response gets the person in", "IN", good)
+    # One thing wrong at a time. Each must end on Keycloak's error page, never on a page that asks the person for more.
+    attempt("signed with a certificate the method does not hold", "ERROR", other, "invalid_signature", name_id="forge-w1", email="w1@campus.test")
+    attempt("signature removed", "ERROR", good, "invalid_signature", strip=True, name_id="forge-s1", email="s1@campus.test")
+    attempt("not signed at all", "ERROR", None, "invalid_signature", name_id="forge-s2", email="s2@campus.test")
+    attempt("changed after it was signed", "ERROR", good, "invalid_signature", tamper=True, name_id="forge-t1", email="t1@campus.test")
+    attempt("for another audience", "ERROR", good, "audience mismatch", audience="https://other.example/realms/x", name_id="forge-a1", email="a1@campus.test")
+    attempt("expired", "ERROR", good, "invalid_saml_response", not_before=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2), not_after=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1), name_id="forge-e1", email="e1@campus.test")
+    attempt("not yet valid", "ERROR", good, "audience mismatch", not_before=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1), not_after=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2), name_id="forge-n1", email="n1@campus.test")
+    attempt("answers another request", "ERROR", good, "invalid_saml_response", in_response_to="_not-the-request", name_id="forge-i1", email="i1@campus.test")
+    attempt("meant for another address", "ERROR", good, "invalid_saml_response", recipient="https://elsewhere.example/endpoint", name_id="forge-r1", email="r1@campus.test")
+    attempt("from another provider ID", "ERROR", good, "invalid_saml_response", issuer="https://evil.example/metadata", name_id="forge-p1", email="p1@campus.test")
+    # Signature wrapping: a second assertion for someone else placed so that a careless reader might take it.
+    attempt("wrapping 1: an unsigned assertion for someone else comes first", "ERROR", good, "invalid_signature", xsw="first", name_id="forge-x1", email="x1@campus.test")
+    attempt("wrapping 2: the signed assertion hidden inside an unsigned one", "ERROR", good, "invalid_signature", xsw="wrapped", name_id="forge-x2", email="x2@campus.test")
+    attempt("wrapping 3: two assertions with the same ID, the unsigned one first", "ERROR", good, "invalid_signature", xsw="same-id", name_id="forge-x3", email="x3@campus.test")
+    # Only the Response is signed. Allowed for a method that does not require signed assertions, refused when it does.
+    attempt("only the response is signed, not the assertion", "ERROR" if preset == "entra" else "IN", good, "invalid_signature" if preset == "entra" else None, sign_response=True, name_id="forge-sr", email="sr@campus.test")
 
     # Unsolicited: no sign-in was started, so there is no request to answer.
-    before = usernames()
+    before, ev = usernames(), event_count()
     req, _ = begin()
-    check("unsolicited, no sign-in started (no cookies)", False, deliver(req, _opener()[1], make_response(req, good, in_response_to="", name_id="forge-u1", email="u1@campus.test")), before)
+    check("unsolicited, no sign-in started (no cookies)", "ERROR", deliver(req, _opener()[1], make_response(req, good, in_response_to="", name_id="forge-u1", email="u1@campus.test")), before, "cookie_not_found", ev)
 
     # Replay: the same response posted again, in the same browser and in another one.
     before = usernames()
     req, jar = begin()
     saml = make_response(req, good, name_id="forge-rp", email="rp@campus.test")
     first = deliver(req, jar, saml)
-    check("replay: first delivery is accepted", True, first, before)
-    again = usernames()
-    check("replay: the same response again, same browser", False, deliver(req, jar, saml), again)
-    check("replay: the same response again, another browser", False, deliver(req, _opener()[1], saml), again)
+    check("replay: first delivery is accepted", "IN", first, before)
+    again, ev = usernames(), event_count()
+    check("replay: the same response again, same browser", "ERROR", deliver(req, jar, saml), again, "already_logged_in", ev)
+    ev = event_count()
+    check("replay: the same response again, another browser", "ERROR", deliver(req, _opener()[1], saml), again, "cookie_not_found", ev)
+
+    # Comments inside the signed values. The signed NameID is "forge-alice.evil"; a comment splits it after signing. A reader
+    # that stops at the first text node would see "forge-alice", the control person. It may get in as someone else or be
+    # refused; it must never become that person.
+    alice = api("GET", f"/{SP}/users?username=alice@campus.test&exact=true")[1][0]
+    req, jar = begin()
+    out = deliver(req, jar, make_response(req, good, comment=True, name_id="forge-alice.evil", email="alice@campus.test.evil"))
+    became = out["kind"] == "TOKEN" and out["detail"].get("sub") == alice["id"]
+    results.append(f"{'FAIL' if became else 'ok  '} {tag}a comment inside the NameID and the e-mail does not turn it into the person before the comment: {out['kind']} {out['detail']}")
+    if became:
+        failures.append(tag + "comment")
 
     # A transient NameID, which the method does not ask for. Keycloak 26 does not check the format of the NameID in a
     # response against the one it asked for (a response with a fresh address is let in as a new person), so what is pinned
-    # here is the part that matters: it never becomes someone already signed in. A provider that sends transient IDs gives
-    # one new person per sign-in, which shows plainly in the people list.
-    before = usernames()
+    # here is the part that matters: it never becomes someone already signed in.
     req, jar = begin()
     out = deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="forge-x1", email="alice@campus.test"))
-    alice = api("GET", f"/{SP}/users?username=alice@campus.test&exact=true")[1][0]
     merged = out["kind"] == "TOKEN" and out["detail"].get("sub") == alice["id"]
-    results.append(f"{'FAIL' if merged else 'ok  '} transient NameID with an existing person's e-mail does not become that person ({out['kind']})")
+    results.append(f"{'FAIL' if merged else 'ok  '} {tag}transient NameID with an existing person's e-mail does not become that person ({out['kind']})")
     if merged:
-        failures.append("transient NameID merged")
+        failures.append(tag + "transient NameID merged")
 
     # The same person through a provider that sends a transient NameID (a new one at every sign-in): the first sign-in works,
     # every later one is refused by Keycloak with its generic "Invalid username or password" page, and no second person is
-    # made. The portal cannot tell a transient NameID from a persistent one, so this is what a provider that ignores the
-    # persistent request looks like; the admin help names the symptom.
+    # made. The admin help names this symptom.
     req, jar = begin()
     first = deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="_t-one-7919", email="tina@campus.test"))
-    results.append(f"{'ok  ' if first['kind'] == 'TOKEN' else 'FAIL'} transient NameID: the first sign-in works ({first['kind']})")
+    results.append(f"{'ok  ' if first['kind'] == 'TOKEN' else 'FAIL'} {tag}transient NameID: the first sign-in works ({first['kind']})")
     if first["kind"] != "TOKEN":
-        failures.append("transient first")
-    before = usernames()
+        failures.append(tag + "transient first")
+    before, ev = usernames(), event_count()
     req, jar = begin()
-    check("transient NameID: the same person's next sign-in (new NameID) is refused and makes no second person", False, deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="_t-two-15838", email="tina@campus.test")), before)
+    check("transient NameID: the same person's next sign-in (new NameID) is refused and makes no second person", "ERROR:Invalid username or password", deliver(req, jar, make_response(req, good, format=TRANSIENT, name_id="_t-two-15838", email="tina@campus.test")), before, "invalid_user_credentials", ev)
 
     # Reused e-mail: a different NameID that carries the address of someone already signed in must not become them.
     before = usernames()
     req, jar = begin()
     out = deliver(req, jar, make_response(req, good, name_id="forge-attacker", email="alice@campus.test"))
-    owner = next(u for u in api("GET", f"/{SP}/users?username=alice@campus.test&exact=true")[1])
-    became_alice = out["kind"] == "TOKEN" and out["detail"].get("sub") == owner["id"]
-    results.append(f"{'FAIL' if became_alice else 'ok  '} a new NameID with an existing person's e-mail does not become that person: {out['kind']} {out['detail']}")
+    became_alice = out["kind"] == "TOKEN" and out["detail"].get("sub") == alice["id"]
+    results.append(f"{'FAIL' if became_alice else 'ok  '} {tag}a new NameID with an existing person's e-mail does not become that person: {out['kind']} {out['detail']}")
     if became_alice:
-        failures.append("reused e-mail")
+        failures.append(tag + "reused e-mail")
     after = usernames()
     if after != before and out["kind"] != "TOKEN":
-        results.append(f"FAIL the reused-e-mail attempt left new people: {sorted(set(after) - set(before))}")
-        failures.append("reused e-mail left people")
+        results.append(f"FAIL {tag}the reused-e-mail attempt left new people: {sorted(set(after) - set(before))}")
+        failures.append(tag + "reused e-mail left people")
+    return results, failures
 
+
+def run() -> int:
+    results: list[str] = []
+    failures: list[str] = []
+    for preset in ("other", "entra"):
+        r, f = run_suite(preset)
+        results += r
+        failures += f
     print("\n".join(results))
     print(("PASS" if not failures else "FAIL") + f": SAML sign-ins that must be refused ({len(results)} checks)")
     return 1 if failures else 0
