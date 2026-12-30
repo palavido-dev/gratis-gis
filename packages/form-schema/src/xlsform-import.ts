@@ -492,12 +492,23 @@ export function importXlsForm(
     return r;
   };
   const isRequiredOn = (q: Question): boolean => (q as { required?: unknown }).required !== undefined && (q as { required?: unknown }).required !== false;
+  const pendingOf = new Map<string, Pending>();
+  for (const pp of pending) pendingOf.set(pp.q.id, pp);
   const dropRequiredOf = (p: Pending, k: Question, why: string): void => {
     if (!isRequiredOn(k)) return;
     (k as { required?: unknown }).required = false;
     const kl = (k as { label?: string }).label ?? k.id;
-    logic.push({ row: p.rowNo, questionId: k.id, label: kl, column: 'required', original: k === p.q ? (text(p.row.required) || 'yes') : 'yes', status: 'not-carried', reason: why, effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
+    const original = text(pendingOf.get(k.id)?.row.required) || 'yes';
+    const effect = 'Required was turned off for now, otherwise a collector could not submit the form.';
+    logic.push({ row: p.rowNo, questionId: k.id, label: kl, column: 'required', original, status: 'not-carried', reason: why, effect });
     warnings.push(`Row ${p.rowNo} ("${kl}"): Required was turned off because ${why}`);
+    // Saved on the question, so the review panel and the share warning list it after a reload.
+    const meta = (k.meta ?? {}) as { xlsform?: Record<string, string>; xlsformNotes?: Record<string, unknown> };
+    k.meta = {
+      ...(k.meta ?? {}),
+      xlsform: { ...(meta.xlsform ?? {}), required: original },
+      xlsformNotes: { ...(meta.xlsformNotes ?? {}), required: { reason: why, effect } },
+    };
   };
 
   // Stage A: expression-valued required and read_only, before anything can
@@ -598,7 +609,7 @@ export function importXlsForm(
     if (Object.keys(raw).length > 0) {
       const q = p.q;
       const prev = ((q.meta as { xlsform?: Record<string, string> } | undefined)?.xlsform) ?? {};
-      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw }, xlsformNotes: notesOf(p) };
+      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw }, xlsformNotes: { ...((q.meta as { xlsformNotes?: Record<string, unknown> } | undefined)?.xlsformNotes ?? {}), ...notesOf(p) } };
     }
   }
 

@@ -42,3 +42,33 @@ describe('unresolved imported logic', () => {
     expect(markLogicHandled(next, 'code', 'relevant') && unresolvedLogic(markLogicHandled(next, 'code', 'relevant'))).toEqual([]);
   });
 });
+
+describe('what the review list must not miss', () => {
+  const wb2 = {
+    survey: [
+      { type: 'text', name: 'id', label: 'Id' },
+      { type: 'calculate', name: 'band', label: 'Band', calculation: "pulldata('f', 'b', 'k', ${id})", required: 'yes' },
+      { type: 'text', name: 'why', label: 'Why', required: 'yes', relevant: "regex(., '[0-9]+')" },
+      { type: 'begin_group', name: 'g', label: 'G', relevant: "regex(., '[0-9]+')" },
+      { type: 'text', name: 'inner', label: 'Inner', required: 'yes' },
+      { type: 'end_group', name: 'g' },
+    ],
+    choices: [],
+    settings: [],
+  } as unknown as XlsFormWorkbook;
+  const { schema } = importXlsForm(wb2, { itemId: 'f' });
+
+  it('lists a calculation that did not carry on a calculate question', () => {
+    expect(unresolvedLogic(schema).some((l) => l.questionId === 'band' && l.column === 'calculation')).toBe(true);
+  });
+
+  it('lists required switched off, and stops when the author turns it back on', () => {
+    const cols = unresolvedLogic(schema).filter((l) => l.column === 'required').map((l) => l.questionId).sort();
+    expect(cols).toEqual(['band', 'inner', 'why']);
+    const on = {
+      ...schema,
+      questions: schema.questions.map((q) => (q.id === 'why' ? ({ ...q, required: true } as never) : q)),
+    };
+    expect(unresolvedLogic(on).some((l) => l.questionId === 'why' && l.column === 'required')).toBe(false);
+  });
+});

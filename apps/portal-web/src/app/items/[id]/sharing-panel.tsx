@@ -58,8 +58,7 @@ import {
   type AccessAnswers,
 } from '@/lib/principal-access';
 import { getItemTypeLabel } from '@/lib/item-type-icon';
-import { useConfirm } from '@/components/dialog-provider';
-import type { LogicWarning } from './logic-share-warning';
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { ItemAccessMatrix } from '@/components/item-access-matrix';
 import { PublicCascadeDialog } from '@/components/public-cascade-dialog';
 import { PublicCascadeRevertDialog } from '@/components/public-cascade-revert-dialog';
@@ -124,8 +123,6 @@ interface Props {
   orgLabel?: string;
   /** For a data collection: what its saved collector setting lets crews do. Decides the note under the picker. */
   collectionNote?: CollectionNote | undefined;
-  /** Forms behind this item with imported survey logic that does nothing yet. Asks before the item is shared. */
-  logicWarnings?: LogicWarning[] | undefined;
 }
 
 /**
@@ -152,29 +149,12 @@ export function SharingPanel({
   geoBoundaryItems = [],
   orgLabel = 'Your organization',
   collectionNote,
-  logicWarnings,
 }: Props) {
   const t = useT();
-  const confirmDialog = useConfirm();
-  const logicAsked = useRef(false);
+  const logicGuard = useLogicShareGuard();
 
-  /**
-   * Imported survey logic that does nothing yet is the author's to know about before people can open the
-   * form. Asked once while this page is open; it stops asking when the pieces are written or marked handled.
-   */
-  async function okToShare(): Promise<boolean> {
-    if (!logicWarnings || logicWarnings.length === 0 || logicAsked.current) return true;
-    const count = logicWarnings.reduce((n, w) => n + w.count, 0);
-    const ok = await confirmDialog({
-      title: t('sharing.logicWarning.title'),
-      message: t('sharing.logicWarning.message', { count, forms: logicWarnings.map((w) => w.title).join(', ') }),
-      confirmLabel: t('sharing.logicWarning.confirm'),
-      cancelLabel: t('sharing.logicWarning.cancel'),
-      variant: 'default',
-    });
-    if (ok) logicAsked.current = true;
-    return ok;
-  }
+  /** Imported survey logic that does nothing yet is the author's to know about before people can open the form. */
+  const okToShare = () => logicGuard.confirmBefore([itemId]);
   const router = useRouter();
   const [access, setAccess] = useState<ItemAccess>(initialAccess);
   const [accessSaveState, setAccessSaveState] = useState<RowSaveState>('idle');
@@ -578,8 +558,9 @@ export function SharingPanel({
         );
       }
       setDepAccess((prev) => withGrant(prev, depItemId, principal));
+      void logicGuard.noticeAbout([depItemId]);
     },
-    [],
+    [logicGuard],
   );
 
   async function updateSharePermission(
@@ -587,6 +568,8 @@ export function SharingPanel({
     nextPermission: SharePermission,
   ) {
     if (nextPermission === share.permission) return;
+    // Raising a share to collect or edit puts the form in front of more people.
+    if (nextPermission !== 'view' && !(await okToShare())) return;
     const k = keyOf(share);
     setRowState((m) => ({ ...m, [k]: 'saving' }));
     // Optimistic update so the dropdown stays on the new value while the
@@ -950,6 +933,8 @@ export function SharingPanel({
           );
         }
       }
+      // The grants above reach forms and collections behind this item; say so once, without blocking.
+      void logicGuard.noticeAbout(pendingShare.missing.filter((n) => n.canAdmin !== false).map((n) => n.id));
       await addShare(
         pendingShare.principalType,
         pendingShare.principalId,

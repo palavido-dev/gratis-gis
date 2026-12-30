@@ -187,6 +187,7 @@ const PROVEN_CALC: Array<[string, Case]> = [
   ['if copy', { xpath: "if(${s} = 'a', ${t}, 'none')", ...T({ s: 'select-one', t: 'text' }) }],
   ['copy', { xpath: '${t}', ...T({ t: 'text' }) }],
 
+  ['abs', { xpath: 'abs(${a})', ...T({ a: 'number' }) }],
   ['floor', { xpath: 'floor(${a})', ...T({ a: 'number' }) }],
   ['ceiling', { xpath: 'ceiling(${a})', ...T({ a: 'number' }) }],
   ['string-length', { xpath: 'string-length(${t})', ...T({ t: 'text' }) }],
@@ -194,6 +195,10 @@ const PROVEN_CALC: Array<[string, Case]> = [
 ];
 
 const REFUSED_CALC: Array<[string, Case, RegExp]> = [
+  // The reference rounds -2.5 to -3; our engine rounds it to -2 and must not change for existing forms.
+  ['round', { xpath: 'round(${a})', ...T({ a: 'number' }) }, /round\(\) rounds negative halves differently/],
+  ['text into a number question', { xpath: "if(${s} = 'a', '10', '9')", ...T({ n: 'integer', s: 'select-one' }, 'n') }, /only produce a number/],
+  ['concat into a number question', { xpath: "concat(${s}, '1')", ...T({ n: 'integer', s: 'select-one' }, 'n') }, /only produce a number/],
   ['div by answer', { xpath: '${a} div ${b}', ...T({ a: 'integer', b: 'integer' }) }, /Division/],
   ['nested arithmetic', { xpath: '(${a} + ${b}) * 2', ...T({ a: 'integer', b: 'integer' }) }, /nested|no nesting/i],
   ['arithmetic on text', { xpath: '${t} + 1', ...T({ t: 'text' }) }, /not a number/],
@@ -201,7 +206,7 @@ const REFUSED_CALC: Array<[string, Case, RegExp]> = [
   ['pulldata', { xpath: "pulldata('f', 'c', 'k', ${t})", ...T({ t: 'text' }) }, /CSV file/],
   ['indexed-repeat', { xpath: "indexed-repeat(${t}, ${g}, 1)", ...T({ t: 'text' }) }, /not translated|not at the same level/i],
   ['once', { xpath: "once(${t})", ...T({ t: 'text' }) }, /not translated/],
-  ['round with places', { xpath: 'round(${a}, 2)', ...T({ a: 'number' }) }, /places/],
+  ['round with places', { xpath: 'round(${a}, 2)', ...T({ a: 'number' }) }, /round\(\)/],
 ];
 
 describe('the comparison itself', () => {

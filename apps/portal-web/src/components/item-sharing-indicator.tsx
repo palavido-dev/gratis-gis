@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import {
   useCallback,
   useEffect,
@@ -174,6 +175,7 @@ export function ItemSharingIndicator({
   stopParentLink,
 }: Props) {
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [currentAccess, setCurrentAccess] = useState<ItemAccess>(access);
@@ -301,6 +303,7 @@ export function ItemSharingIndicator({
   const setAccess = useCallback(
     async (next: ItemAccess, opts: { undoingCascadeFlip?: boolean } = {}) => {
       if (next === currentAccess) return;
+      if (next !== 'private' && !opts.undoingCascadeFlip && !(await logicGuard.confirmBefore([itemId]))) return;
       setError(null);
       const prev = currentAccess;
       setCurrentAccess(next); // optimistic
@@ -360,7 +363,7 @@ export function ItemSharingIndicator({
       }
       router.refresh();
     },
-    [currentAccess, itemId, router, t],
+    [currentAccess, itemId, logicGuard, router, t],
   );
 
   const removeShare = useCallback(

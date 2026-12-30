@@ -288,9 +288,9 @@ function makeTools(env: TranslateEnv) {
     }
     if (n.t === 'ref') {
       const id = env.idOf(n.name);
-      if (!id) return refuse(`\${${n.name}} is not a question at the same level (a question in a repeat, an unknown name, or one the import skipped).`);
+      if (!id) return refuse(`The answer to "${n.name}" is not a question at the same level (a question in a repeat, an unknown name, or one the import skipped).`);
       const why = env.blocked?.(id);
-      if (why) return refuse(`\${${n.name}} cannot be relied on here: ${why}`);
+      if (why) return refuse(`The answer to "${n.name}" cannot be relied on here: ${why}`);
       return id;
     }
     return undefined;
@@ -335,12 +335,12 @@ function makeTools(env: TranslateEnv) {
           if (NUMERIC.has(ty) && !/^-?[0-9]+$/.test(lit)) return refuse('A number answer compared with text that is not a whole number.');
           return { op: OPNAME[op]!, left: refOp(l), right: { value: NUMERIC.has(ty) ? lit : lit } };
         }
-        if (!NUMERIC.has(ty)) return refuse('A text answer compared as a number (XPath turns the text into a number, which can differ).');
+        if (!NUMERIC.has(ty)) return refuse('A text answer compared as a number (the spreadsheet turns the text into a number, which can differ).');
         return { op: OPNAME[op]!, left: refOp(l), right: { value: lit } };
       }
       // Ordering.
       if (typeof lit !== 'number') return refuse('An ordering against text.');
-      if (!NUMERIC.has(ty)) return refuse('An ordering on a text answer (XPath compares it as a number, which can differ).');
+      if (!NUMERIC.has(ty)) return refuse(ty === 'calculated' ? 'An ordering on a calculated value (it can hold text or a number, and the two compare differently).' : 'An ordering on a text answer (the spreadsheet compares it as a number, which can differ).');
       return { op: 'and', operands: [notEmpty(l), { op: OPNAME[op]!, left: refOp(l), right: { value: lit } }] };
     }
     if (isRef(l) && isRef(r) && ['<', '<=', '>', '>='].includes(op)) {
@@ -489,12 +489,28 @@ export function translateCalculation(src: string, env: TranslateEnv): Translated
     if (tools.isRef(n)) return tools.refOp(n);
     return refuse('A nested expression.');
   };
+  // A number question must only ever hold numbers: text in it would be
+  // compared as text by the engine and as a number by the spreadsheet.
+  const selfTy = env.selfId ? env.typeOf(env.selfId) : undefined;
+  const numbersOnly = selfTy !== undefined && NUMERIC.has(selfTy);
+  const producesNumber = (n: Node): boolean => {
+    if (n.t === 'num') return true;
+    if (n.t === 'neg') return producesNumber(n.e);
+    if (n.t === 'bin') return ['+', '-', '*', 'div'].includes(n.op);
+    if (tools.isRef(n)) return NUMERIC.has(tools.typeOfRef(n));
+    if (n.t === 'call') {
+      if (['floor', 'ceiling', 'abs', 'string-length', 'count-selected'].includes(n.name)) return true;
+      if (n.name === 'if' && n.args.length === 3) return producesNumber(n.args[1]!) && producesNumber(n.args[2]!);
+    }
+    return false;
+  };
   const go = (n: Node): Expression => {
+    if (numbersOnly && !producesNumber(n)) return refuse('A calculation on a number question can only produce a number here (text in a number answer would be compared as text).');
     if (n.t === 'bin' && ['+', '-', '*', 'div'].includes(n.op)) {
       const op = n.op === '+' ? 'add' : n.op === '-' ? 'sub' : n.op === '*' ? 'mul' : 'div';
       if (op === 'div') {
         const d = tools.literal(n.r);
-        if (typeof d !== 'number' || d === 0) return refuse('Division by an answer or by zero. XPath gives Infinity or NaN where GratisGIS gives blank.');
+        if (typeof d !== 'number' || d === 0) return refuse('Division by an answer or by zero. The spreadsheet gives no number where GratisGIS gives blank.');
       }
       return { op, left: numericOperand(n.l), right: numericOperand(n.r) };
     }
@@ -509,7 +525,9 @@ export function translateCalculation(src: string, env: TranslateEnv): Translated
           const cond = translateBooleanNode(a[0]!);
           return { op: 'if', condition: cond, then: operandOf(a[1]!), else: operandOf(a[2]!) };
         }
-        case 'round': case 'floor': case 'ceiling': case 'abs': {
+        case 'round':
+          return refuse('round() rounds negative halves differently here (-2.5 becomes -2, not -3), so it is not translated.');
+        case 'floor': case 'ceiling': case 'abs': {
           if (a.length !== 1) return refuse(`${n.name}() with places is not translated.`);
           const call: BuiltinName = n.name === 'ceiling' ? 'ceil' : (n.name as BuiltinName);
           return asExpression({ call, args: [numericOperand(a[0]!)] });
@@ -568,9 +586,9 @@ export function translateChoiceFilter(
   try {
     const rules: ChoiceFilter['rules'] = [];
     const sourceOf = (name: string): string => {
-      const id = env.idOf(name.trim()) ?? refuse(`\${${name.trim()}} is not a question at the same level.`);
+      const id = env.idOf(name.trim()) ?? refuse(`The answer to "${name.trim()}" is not a question at the same level.`);
       const why = env.blocked?.(id);
-      if (why) refuse(`\${name.trim()} cannot be relied on here: ${why}`);
+      if (why) refuse(`The answer to "${name.trim()}" cannot be relied on here: ${why}`);
       return id;
     };
     const colOf = (col: string): string => (columns.has(col) ? col : refuse(`The choice list has no "${col}" column.`));

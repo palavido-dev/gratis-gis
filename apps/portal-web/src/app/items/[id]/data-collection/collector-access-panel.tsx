@@ -9,6 +9,7 @@ import { resolveCollectorAccess, resolveOwnEditWindow } from '@gratis-gis/shared
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { SavedMark, useSavedFlash } from './saved-mark';
 
 /** The stored value for "never": a collector cannot edit after submitting. */
@@ -86,6 +87,7 @@ export function CollectorAccessPanel({
   layerList?: ReactNode;
 }) {
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   const router = useRouter();
   const shownRefs = waitingLayers.map((l) => l.ref);
   const shownKey = shownRefs.join(',');
@@ -159,7 +161,9 @@ export function CollectorAccessPanel({
     }
   }
 
-  function changeAccess(next: { actions?: CollectorActions; rows?: CollectorRows }) {
+  async function changeAccess(next: { actions?: CollectorActions; rows?: CollectorRows }) {
+    // Letting collectors add or edit opens the forms behind this collection to people.
+    if (next.actions !== undefined && next.actions !== 'none' && !(await logicGuard.confirmBefore([itemId]))) return;
     const prevActions = actions;
     const prevRows = rows;
     const a = next.actions ?? actions;

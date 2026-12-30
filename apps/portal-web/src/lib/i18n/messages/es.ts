@@ -4636,6 +4636,10 @@ export const es: Partial<CatalogShape> = {
     done: 'Hecho',
   },
   sharing: {
+    logicNotice: {
+      title: "Parte de la lógica importada aún no funciona",
+      message: "La lógica importada de estos formularios aún no funciona. Revise la lista antes de que las personas los usen:",
+    },
     logicWarning: {
       title: "Parte de la lógica importada aún no hace nada",
       message: "{count, plural, one {# regla de la encuesta importada aún no funciona} other {# reglas de la encuesta importada aún no funcionan}}: {forms}. La gente verá el formulario sin esas reglas. ¿Compartir de todos modos?",
@@ -6845,6 +6849,7 @@ export const es: Partial<CatalogShape> = {
       col_read_only: "Regla de solo lectura",
       col_choice_filter: "Reducir la lista",
       col_repeat_count: "Número de repeticiones",
+      col_trigger: "Disparador de recálculo",
     },
     shell: {
       title: "Diseñador de formularios",
