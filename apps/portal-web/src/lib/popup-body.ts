@@ -31,9 +31,15 @@ export type BodyNode = BodyKid | { k: 'br' };
 /** A `<` that starts something tag-like. Such a `<` the simple editor cannot represent is a reason for Advanced. */
 const TAGLIKE = /^<[A-Za-z/!?]/;
 
+/** The few entities the sanitizer decodes in text. Typed `&`, `<` and `>` are stored as `&amp;`, `&lt;`, `&gt;`. */
+const ENTITY = /&(?:amp|lt|gt|quot|#39);/g;
+const DECODED: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+export const decodeBodyText = (s: string): string => s.replace(ENTITY, (m) => DECODED[m]!);
+export const encodeBodyText = (s: string): string => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+
 function inlinesOf(text: string): BodyInline[] {
   return parseFieldTemplate(text, 'double').map((p) =>
-    p.kind === 'text' ? { k: 'text', text: p.text } : { k: 'field', raw: p.raw, name: p.name, format: p.format },
+    p.kind === 'text' ? { k: 'text', text: decodeBodyText(p.text) } : { k: 'field', raw: p.raw, name: p.name, format: p.format },
   );
 }
 
@@ -118,7 +124,7 @@ export function parsePopupBody(text: string): BodyNode[] | null {
 }
 
 function kidText(n: BodyKid): string {
-  if (n.k === 'text') return n.text;
+  if (n.k === 'text') return encodeBodyText(n.text);
   if (n.k === 'field') return n.raw;
   const inner = n.kids.map(kidText).join('');
   return n.k === 'bold' ? `<strong>${inner}</strong>` : `<a href="${n.href}">${inner}</a>`;

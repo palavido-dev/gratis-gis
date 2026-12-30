@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { normalizeLinkUrl, parsePopupBody, serializePopupBody } from './popup-body';
+import { decodeBodyText, encodeBodyText, normalizeLinkUrl, parsePopupBody, serializePopupBody } from './popup-body';
 
 const roundTrips = [
   '',
@@ -9,13 +9,17 @@ const roundTrips = [
   '<strong>Notes</strong><br>{{notes}}',
   'See <a href="https://example.com/a?b=1&c=2">the record</a> for {{owner}}',
   '<strong>{{a}} and {{b}}</strong>',
-  'a < b and 5 > 3 &amp; more',
+  'a &lt; b and 5 &gt; 3 &amp; more',
+  'Depth &lt;unknown&gt; and Smith &amp;amp; Sons',
   '{{unclosed and {single} braces',
   '<br><br>',
   '<strong>bold <a href="https://e.com">link</a> more</strong>',
   '<a href="https://e.com">see <strong>{{owner}}</strong></a>',
 ];
 const advanced = [
+  'a < b and 5 > 3 & more',
+  'Smith & Sons',
+  'quote &quot;x&quot;',
   'line one\nline two',
   '<b>old bold</b>',
   '<ul><li>x</li></ul>',
@@ -75,6 +79,25 @@ describe('parsePopupBody', () => {
     parsePopupBody('{{'.repeat(100000));
     parsePopupBody('<'.repeat(100000));
     expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe('typed characters', () => {
+  it('stores & < > as entities and reads them back as typed', () => {
+    for (const typed of ['<b>', '<unknown>', '&', '&amp;', 'a < b', '5 > 3', 'x &lt; y']) {
+      const stored = encodeBodyText(typed);
+      expect(stored).not.toMatch(/[<>]|&(?!amp;|lt;|gt;)/);
+      expect(decodeBodyText(stored)).toBe(typed);
+      const nodes = parsePopupBody(stored);
+      expect(nodes).toEqual([{ k: 'text', text: typed }]);
+      expect(serializePopupBody(nodes!)).toBe(stored);
+    }
+  });
+  it('shows the same words in the popup after the sanitizer', () => {
+    const { sanitizePopupHtml } = require('@gratis-gis/shared-types');
+    const stored = encodeBodyText('Depth <unknown> & <b>');
+    const html: string = sanitizePopupHtml(stored);
+    expect(html.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).toBe('Depth <unknown> & <b>');
   });
 });
 

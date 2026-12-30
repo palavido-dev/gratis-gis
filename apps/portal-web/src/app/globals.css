@@ -312,6 +312,11 @@
   font: 500 13px/1.4 ui-sans-serif, system-ui, sans-serif;
   color: hsl(var(--surface-1-ink));
 }
+.gg-popup a {
+  /* The page reset makes links look like plain text; in a popup they must look like links. */
+  color: hsl(var(--accent));
+  text-decoration: underline;
+}
 .gg-popup-title {
   font-weight: 600;
   font-size: 14px;

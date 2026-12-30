@@ -14,7 +14,7 @@ import { sanitizePopupHtml } from '@gratis-gis/shared-types';
 import { FieldPicker } from '@/components/field-chip-input';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import { renderLabelTemplate } from '@/lib/label-template';
-import { normalizeLinkUrl, parsePopupBody, type BodyInline, type BodyKid, type BodyNode } from '@/lib/popup-body';
+import { encodeBodyText, normalizeLinkUrl, parsePopupBody, type BodyInline, type BodyKid, type BodyNode } from '@/lib/popup-body';
 import { fieldDisplayName } from '@/lib/use-field-labels';
 import { TemplateInput } from './template-input';
 
@@ -84,9 +84,11 @@ function chipClass(): string {
  * A line break is a small non-editable mark that also breaks the line. A real <br> at the end of an editable
  * box is something browsers add, move and delete on their own; this one they leave alone.
  */
-function makeBreak(): HTMLElement {
+function makeBreak(label: string): HTMLElement {
   const el = document.createElement('span');
   el.contentEditable = 'false';
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', label);
   el.dataset.br = '1';
   el.className = 'select-none text-muted/60';
   el.textContent = '\u21b5\n';
@@ -97,6 +99,13 @@ function makeBreak(): HTMLElement {
 function endGuard(root: HTMLElement): void {
   const last = root.lastChild;
   if (last instanceof HTMLElement && last.dataset.br === '1') root.append(document.createTextNode('\u200b'));
+}
+
+/** Safari can make bold as a styled span instead of a bold tag. */
+function isBoldSpan(n: HTMLElement): boolean {
+  if (n.tagName !== 'SPAN') return false;
+  const w = n.style.fontWeight;
+  return w === 'bold' || w === 'bolder' || (/^\d+$/.test(w) && Number(w) >= 600);
 }
 
 function SimpleBody({
@@ -111,6 +120,7 @@ function SimpleBody({
   const t = useT();
   const locale = useLocale();
   const uid = useId();
+  const breakLabel = t('popupBody.lineBreak');
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastEmitted = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
@@ -119,6 +129,7 @@ function SimpleBody({
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
   const history = useRef<{ list: string[]; at: number }>({ list: [value], at: 0 });
+  const lastTypedAt = useRef(0);
   const [empty, setEmpty] = useState(value === '');
   const [picker, setPicker] = useState(false);
   const [bold, setBold] = useState(false);
@@ -157,11 +168,11 @@ function SimpleBody({
       if (!root) return;
       root.replaceChildren();
       const nodes: BodyNode[] = parsePopupBody(text) ?? [];
-      for (const n of nodes) root.append(n.k === 'br' ? makeBreak() : kidNode(n));
+      for (const n of nodes) root.append(n.k === 'br' ? makeBreak(breakLabel) : kidNode(n));
       endGuard(root);
       setEmpty(text === '');
     },
-    [kidNode],
+    [kidNode, breakLabel],
   );
 
   /** The stored text, read back from the elements at any depth. Chips come from data-raw only. */
@@ -176,14 +187,14 @@ function SimpleBody({
     const walk = (node: Node): void => {
       node.childNodes.forEach((n) => {
         if (n.nodeType === Node.TEXT_NODE) {
-          out += (n.textContent ?? '').replace(/\u00a0/g, ' ').replace(/[\u200b\r\n]+/g, (m) => (m.includes('\u200b') ? '' : ' '));
+          out += encodeBodyText((n.textContent ?? '').replace(/\u00a0/g, ' ').replace(/[\u200b\r\n]+/g, (m) => (m.includes('\u200b') ? '' : ' ')));
         } else if (n instanceof HTMLElement) {
           if (n.dataset.raw !== undefined) out += n.dataset.raw;
           else if (n.dataset.br === '1' || n.tagName === 'BR') {
             for (let i = open.length - 1; i >= 0; i--) out += closeTag(open[i]!);
             out += '<br>';
             open.forEach((t) => (out += t));
-          } else if (n.tagName === 'STRONG' || n.tagName === 'B') {
+          } else if (n.tagName === 'STRONG' || n.tagName === 'B' || isBoldSpan(n)) {
             if (open.some((t) => t.startsWith('<strong'))) walk(n);
             else {
               open.push('<strong>');
@@ -225,17 +236,24 @@ function SimpleBody({
   }, []);
 
   const emit = useCallback(
-    (push = true) => {
+    (push = true, typing = false) => {
       const text = read();
       setEmpty(text === '' && (rootRef.current?.textContent ?? '') === '');
       if (text === lastEmitted.current) return;
       lastEmitted.current = text;
       if (push) {
         const h = history.current;
+        const now = Date.now();
+        const merge = typing && now - lastTypedAt.current < 1000 && h.at === h.list.length - 1 && h.at > 0;
+        lastTypedAt.current = typing ? now : 0;
         h.list = h.list.slice(0, h.at + 1);
-        h.list.push(text);
-        if (h.list.length > 100) h.list.shift();
-        h.at = h.list.length - 1;
+        // A run of typing is one undo step, so undo goes back by a burst, not a letter.
+        if (merge) h.list[h.at] = text;
+        else {
+          h.list.push(text);
+          if (h.list.length > 100) h.list.shift();
+          h.at = h.list.length - 1;
+        }
       }
       onChange(text);
     },
@@ -316,6 +334,10 @@ function SimpleBody({
     const root = rootRef.current;
     const sel = window.getSelection();
     if (!root || !sel) return null;
+    // The live selection wins: the saved one lags a keystroke behind (selectionchange is asynchronous).
+    // Read it before focusing, which can move it.
+    const live = selectionInside();
+    if (live) savedRange.current = live.cloneRange();
     root.focus();
     const r = savedRange.current;
     if (r && root.contains(r.startContainer)) {
@@ -344,7 +366,7 @@ function SimpleBody({
   }
   function insertBreak() {
     const root = rootRef.current;
-    insertNode(makeBreak());
+    insertNode(makeBreak(breakLabel));
     if (root) endGuard(root);
     emit();
   }
@@ -434,7 +456,7 @@ function SimpleBody({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label={t('popupBody.toolbar')}>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('popupBody.toolbar')}>
         <button type="button" aria-pressed={bold} onMouseDown={noMouseFocus} onClick={toggleBold} className={`${btn} font-bold`}>
           {t('popupBody.bold')}
         </button>
@@ -533,10 +555,21 @@ function SimpleBody({
           aria-multiline="true"
           aria-label={t('popupBody.label')}
           spellCheck
-          onInput={() => emit()}
+          onInput={() => emit(true, true)}
+          onFocus={() => document.execCommand('styleWithCSS', false, 'false')}
           onBlur={() => emit(false)}
           onKeyDown={(e) => {
             const mod = e.ctrlKey || e.metaKey;
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              insertBreak();
+              return;
+            }
+            if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
+              e.preventDefault();
+              toggleBold();
+              return;
+            }
             if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') {
               e.preventDefault();
               undo();
@@ -553,14 +586,14 @@ function SimpleBody({
             const text = e.clipboardData.getData('text/plain');
             const lines = text.replace(/\r\n?/g, '\n').split('\n');
             lines.forEach((line, i) => {
-              if (i > 0) insertNode(makeBreak());
+              if (i > 0) insertNode(makeBreak(breakLabel));
               if (line) insertNode(document.createTextNode(line));
             });
             if (rootRef.current) endGuard(rootRef.current);
             emit();
           }}
           onDrop={(e) => e.preventDefault()}
-          className="min-h-24 w-full whitespace-pre-wrap break-words rounded border border-border bg-surface-1 px-2 py-1.5 text-sm leading-6 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30 [&_a]:text-accent [&_a]:underline"
+          className="min-h-24 w-full whitespace-pre-wrap break-words rounded border border-border bg-surface-1 px-2 py-1.5 text-[13px] font-medium leading-[1.4] focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30 [&_a]:text-accent [&_a]:underline [&_strong]:font-bold"
         />
         {empty && placeholder ? (
           <span aria-hidden className="pointer-events-none absolute left-2 right-2 top-1.5 truncate text-sm leading-6 text-muted">
