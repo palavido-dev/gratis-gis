@@ -5787,6 +5787,8 @@ export const en = {
     addThen: "Then fill in:",
     redirectLabel: "Redirect address",
     redirectKeep: "Keep this address registered at the provider, or sign-in stops working.",
+    redirectMissing: "Could not work out this portal's sign-in address, so the redirect address cannot be shown. Reload the page. If it stays this way, check the sign-in server address in the portal's settings (KEYCLOAK_URL).",
+    redirectHttp: "This address is not https. Microsoft accepts only https redirect addresses, apart from localhost.",
     tenantLabel: "Directory (tenant) ID",
     tenantHint: "On the app registration’s Overview page. It is a different ID from the application ID next to it. A long ID, not “common” or “organizations”.",
     errTenant: "Enter the directory (tenant) ID, a long ID. “common”, “organizations” and “consumers” are not accepted.",

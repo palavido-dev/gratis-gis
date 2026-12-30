@@ -5423,6 +5423,8 @@ export const de: Partial<CatalogShape> = {
     addThen: "Füllen Sie dann aus:",
     redirectLabel: "Weiterleitungsadresse",
     redirectKeep: "Lassen Sie diese Adresse beim Anbieter registriert, sonst funktioniert die Anmeldung nicht mehr.",
+    redirectMissing: "Die Anmeldeadresse dieses Portals konnte nicht ermittelt werden, daher kann die Weiterleitungsadresse nicht angezeigt werden. Laden Sie die Seite neu. Bleibt es dabei, prüfen Sie die Adresse des Anmeldeservers in den Einstellungen des Portals (KEYCLOAK_URL).",
+    redirectHttp: "Diese Adresse ist nicht https. Microsoft akzeptiert nur https-Weiterleitungsadressen, außer für localhost.",
     tenantLabel: "Verzeichnis-ID (Mandanten-ID)",
     tenantHint: "Auf der Übersichtsseite der App-Registrierung. Es ist eine andere ID als die Anwendungs-ID daneben. Eine lange ID, nicht „common“ oder „organizations“.",
     errTenant: "Geben Sie die Verzeichnis-ID (Mandanten-ID) ein, eine lange ID. „common“, „organizations“ und „consumers“ werden nicht akzeptiert.",
