@@ -71,6 +71,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": true,
   "source": {
    "kind": "source",
@@ -148,6 +149,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "newest",
   "showTabBar": false,
   "source": null,
   "edited": {
@@ -174,6 +176,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": {
    "kind": "imported",
@@ -204,6 +207,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "none",
   "showTabBar": false,
   "source": null,
   "edited": null
@@ -239,6 +243,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": {
    "kind": "source",
@@ -266,6 +271,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": null,
   "edited": null
@@ -349,6 +355,7 @@
     "previewCount": 8
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": null,
   "edited": {
@@ -361,6 +368,7 @@
   "subtitle": null,
   "keyFacts": [],
   "tabs": [],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": null,
   "edited": null
@@ -400,6 +408,7 @@
     "previewCount": null
    }
   ],
+  "headerPhoto": "first",
   "showTabBar": false,
   "source": null,
   "edited": null

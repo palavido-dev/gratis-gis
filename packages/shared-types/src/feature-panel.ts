@@ -84,7 +84,19 @@ export interface PanelSource {
   dateField?: string;
 }
 
+/**
+ * Which attachment photo fills the header. `first` is the oldest, so the header does not change when crews
+ * add photos (a reference picture of the asset); `newest` shows the latest (current condition); `none` leaves
+ * the header image out.
+ */
+export type PanelHeaderPhoto = 'first' | 'newest' | 'none';
+
+/** What a panel with no `headerPhoto` set uses. */
+export const DEFAULT_PANEL_HEADER_PHOTO: PanelHeaderPhoto = 'first';
+
 export interface PopupPanelConfig {
+  /** Which photo fills the header. Unset means DEFAULT_PANEL_HEADER_PHOTO. */
+  headerPhoto?: PanelHeaderPhoto;
   /** Second line under the title, `{{field}}` placeholders. */
   subtitleTemplate?: string;
   keyFacts: PanelKeyFact[];
@@ -169,6 +181,8 @@ export interface PanelModel {
   subtitle: string | null;
   keyFacts: PanelKeyFactModel[];
   tabs: PanelTabModel[];
+  /** Which attachment photo the app puts in the header; attachments are loaded by each app, not here. */
+  headerPhoto: PanelHeaderPhoto;
   /** False when there is one tab or none: draw no tab bar. */
   showTabBar: boolean;
   source: PanelSourceModel | null;
@@ -269,6 +283,7 @@ export function buildPanelModel(input: BuildPanelInput): PanelModel {
     subtitle,
     keyFacts,
     tabs,
+    headerPhoto: panel.headerPhoto && ['first', 'newest', 'none'].includes(panel.headerPhoto) ? panel.headerPhoto : DEFAULT_PANEL_HEADER_PHOTO,
     showTabBar: tabs.length > 1,
     source: sourceModel(panel.source, props, input.imported, locale, fmt),
     edited: editedModel(props, locale, input.timeZone, input.userName),
