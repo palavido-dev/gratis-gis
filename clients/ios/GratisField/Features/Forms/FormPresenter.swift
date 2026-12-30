@@ -58,6 +58,14 @@ final class FormPresenter: ObservableObject {
         }
     }
 
+    /// What a slow result must remember when it is asked for, to be checked when it arrives (a gallery picture still being
+    /// saved when its repeat entry is removed).
+    func entryKeys(for path: String) -> [String: String] { LateClips.entryKeys(snapshot().entryIds, path: path) }
+
+    func isStillThere(path: String, keys: [String: String]) -> Bool {
+        Self.stillThere(path: path, keys: keys, in: snapshot())
+    }
+
     /// Whether a question is still the same one it was when its screen opened: shown, and in the same repeat entries.
     static func stillThere(path: String, keys: [String: String], in snapshot: FormSnapshot) -> Bool {
         if snapshot.states[path]?.visible == false { return false }

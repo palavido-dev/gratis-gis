@@ -69,10 +69,12 @@ struct PhotoQuestionView: View {
 
     private func openLibrary() {
         let limit = Self.pickLimit(remaining: remaining)
+        // Where the pictures belong, remembered now: saving them takes time, and the entry may be gone by then.
+        let scope = path.flatMap { p in presenter.map { (path: p, keys: $0.entryKeys(for: p)) } }
         presenter?.present(fullScreen: false, path: path) { close in
             AnyView(LibraryPicker(selectionLimit: limit) { results in
                 close()
-                if !results.isEmpty { Task { await addPicked(results) } }
+                if !results.isEmpty { Task { await addPicked(results, scope: scope) } }
             })
         }
     }
@@ -115,7 +117,7 @@ struct PhotoQuestionView: View {
 
     /// Library picks are read and kept one at a time, so a dozen large pictures are never in memory together, and a
     /// picture that cannot be read is reported instead of dropped silently.
-    private func addPicked(_ results: [PHPickerResult]) async {
+    private func addPicked(_ results: [PHPickerResult], scope: (path: String, keys: [String: String])? = nil) async {
         message = nil
         var next = ids
         var facts: [String: BlobFacts] = [:]
@@ -131,6 +133,11 @@ struct PhotoQuestionView: View {
             }
         }
         if failed > 0 { message = String(localized: "form_photo_unreadable") }
+        // The question's entry was removed while the pictures were being saved: they must not land in another entry.
+        if let scope, let presenter, !presenter.isStillThere(path: scope.path, keys: scope.keys) {
+            for id in facts.keys { await photos.remove(id) }
+            return
+        }
         if next != ids { onChange(next, facts) }
     }
 
