@@ -399,7 +399,7 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     {
       name: 'kind',
       label: 'Kind',
-      description: 'sign_in_address, sign_in_address_cannot_check, sign_in_address_ok or provider_check_misconfigured.',
+      description: 'sign_in_address, sign_in_address_cannot_check, sign_in_address_ok, provider_check_misconfigured or secret_expiry.',
     },
     { name: 'alias', label: 'Sign-in method' },
     { name: 'host', label: 'Sign-in address host' },
@@ -742,13 +742,54 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     return { subject, text, html };
   }) as Renderer<unknown>,
 
-  sign_in_address: ((payload: { kind?: string; alias?: string; host?: string; turnedOff?: boolean }) => {
+  sign_in_address: ((payload: {
+    kind?: string;
+    alias?: string;
+    host?: string;
+    turnedOff?: boolean;
+    reason?: string;
+    aboutSecret?: boolean;
+    secretKind?: string;
+    expiresOn?: string;
+    daysLeft?: number;
+    step?: string;
+  }) => {
     const alias = typeof payload.alias === 'string' ? payload.alias : '';
     const host = typeof payload.host === 'string' ? payload.host : '';
+    if (payload.kind === 'secret_expiry') {
+      const when = typeof payload.expiresOn === 'string' ? payload.expiresOn.slice(0, 10) : '';
+      const days = typeof payload.daysLeft === 'number' ? payload.daysLeft : 0;
+      const expired = payload.step === 'expired';
+      const check = payload.secretKind === 'check';
+      // What stops, in plain words, and when.
+      const stops = check
+        ? `the provider check for ${alias} (a person turned off at the provider is no longer cut off quickly)`
+        : `sign-in with ${alias} (nobody can sign in through it)`;
+      const subject = expired
+        ? check
+          ? `The client secret of the provider check for ${alias} ended on ${when}`
+          : `Sign-in with ${alias} stopped working: its client secret ended on ${when}`
+        : check
+          ? `The provider check for ${alias} stops working on ${when} unless you replace its client secret`
+          : `Sign-in with ${alias} stops working on ${when} unless you replace its client secret`;
+      const lead = expired
+        ? `The client secret entered for ${alias} ended on ${when}, so ${stops} has stopped working.`
+        : `The client secret entered for ${alias} ends on ${when} (${days} ${days === 1 ? 'day' : 'days'} from now). After that, ${stops} stops working.`;
+      const how = check
+        ? `Make a new client secret at your provider, then enter it and its end date in Admin, Sign-in, on the method's page under the provider check.`
+        : `Make a new client secret at your provider (in Microsoft Entra: App registrations, Certificates and secrets, New client secret, and copy the Value). Then enter it and its end date in Admin, Sign-in, on the method's page. If everyone is required to sign in through it, only the emergency admin can get in meanwhile.`;
+      const line = `${lead} ${how} This notice was based on the end date entered in the portal; if you replaced the secret already, enter the new end date to stop these notices.`;
+      return { subject, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
+    }
     if (payload.kind === 'provider_check_misconfigured') {
+      const reason = typeof payload.reason === 'string' ? payload.reason.slice(0, 300) : '';
       const line =
         `People who sign in with ${alias} cannot be checked against your identity provider, so the check is not working. ` +
-        `The sign-in app's client secret may have expired or been replaced. Enter the current one in Admin, Sign-in. ` +
+        `A person who is disabled at the provider is NOT cut off quickly until it works. ` +
+        (reason !== '' ? `What happened: ${reason}. ` : `The reason was not recorded. `) +
+        (payload.aboutSecret === true
+          ? `This looks like a problem with the sign-in app's client secret: enter the current one in Admin, Sign-in. `
+          : `Open the method's page in Admin, Sign-in to see the latest answer. `) +
         `Nobody is locked out until their time limit passes, and signing in again always works.`;
       return { subject: `The provider check for ${alias} is not working`, text: `${line}\n`, html: `<p>${escapeHtml(line)}</p>` };
     }

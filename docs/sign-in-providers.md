@@ -80,8 +80,16 @@ Someone who signs in this way for the first time gets a GratisGIS
 account in your organization with the role you pick in **Role for new
 people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
-addresses you control. A person whose provider reports no email address is
-asked to type one at their first sign-in; there is no setting for this.
+addresses you control. A person whose provider reports no email address
+(for example a Microsoft Entra account that has a sign-in name but no
+mailbox) goes straight in and has no address on their account. Nothing is
+made up for them: they get no emails from the portal until an administrator
+adds one in **Admin -> Users**. Invitations and local accounts made in
+**Admin -> Users** still need an email address. Upgrading makes the email
+optional in the sign-in realm for you, and the first and last name too (a
+one-word display name has no last name); nobody has to do anything. A rule
+you set in Keycloak to make email or the names required again is removed at
+each deploy.
 
 Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first
@@ -127,9 +135,15 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Limit the claim to groups
-  assigned to the application. Entra sends no groups at all for a person in
-  more than about 200 (and points to them instead). GratisGIS notices that:
+  setting, so enter the IDs in the mapping, or pick the groups by name (see
+  "Pick Entra groups by name" below). Choose which groups the claim
+  carries: **Security groups** needs no group assignment and is the choice
+  on a free Entra plan. **Groups assigned to the application** keeps the
+  list short, but it only sends groups that are assigned to the app, and
+  Microsoft says assigning groups to an app needs Entra ID P1 or P2 (see
+  "Assign users and groups to an application" on Microsoft Learn). Entra
+  sends no groups at all for a person in more than about 200 (and points to
+  them instead). GratisGIS notices that:
   the person keeps the role they already have, someone new gets the default
   role, and administrators see a note in the audit log (once a day per
   person). The upgrade adds this notice to every method that has a group
@@ -137,10 +151,30 @@ Where to set up the groups entry:
   administrator with too many groups to list, who is then removed from
   the admin group at the provider, keeps admin until someone lowers them
   by hand in **Admin -> Users**, because the portal cannot see the
-  groups. The real fix is Entra's "Groups assigned to the application"
-  setting, which keeps the list short enough to be sent. The group
+  groups. On a plan that has it, the fix is Entra's "Groups assigned to the
+  application" setting, which keeps the list short enough to be sent. The group
   mapping preview shows such a person as "groups unknown (too many),
   role kept".
+- **Microsoft Entra, picking groups by name (optional):** in the roles step,
+  **Look up groups from Microsoft** lists the directory's security groups by
+  name, with a search box and **Show more** for a large directory. Choosing one
+  puts its ID in the mapping and keeps its name, so the list shows the name
+  instead of the code. Pasting an ID still works, and nothing else changes if
+  you skip this. It needs two things:
+  1. The method's client secret saved under **Keep checking with the provider**
+     on its page. The portal reads it on the server only. The browser is
+     never sent the secret, nor the token Microsoft gives back.
+  2. In the Entra app registration, **API permissions**, **Add a permission**,
+     **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
+     If your organization already grants
+     **Group.Read.All** or **GroupMember.Read.All**, either also works, but
+     they allow more than this needs.
+  When the permission or the secret is missing, the button says so in plain
+  words and you can carry on by pasting IDs. Only security groups are listed.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim
@@ -189,7 +223,16 @@ registration**.
 - Redirect URI: platform **Web**, with the address from step 2.
 - Under **Certificates & secrets**, create a client secret and copy its
   **value** straight away. It is shown once.
+  Write down its expiry date: when it passes, nobody can sign in through
+  the method. Entra's longest choice is 24 months, and your organization may
+  allow less. Enter that date in Admin > Sign-in when you add the method
+  (see "Client secret end dates" below), so GratisGIS can warn you.
 - The client ID is the **Application (client) ID**.
+  The tenant ID in the addresses below is the **Directory (tenant) ID**, a
+  different value on the same Overview page. When you add Microsoft Entra
+  in Admin > Sign-in, the portal checks both with Microsoft before saving
+  and says if they are the same, swapped, or if the secret is a secret ID
+  (copy the **Value**, not the ID) or is not accepted.
 - Discovery address:
   `https://login.microsoftonline.com/<tenant-id>/v2.0`
 - Authorize URL:
@@ -200,6 +243,25 @@ registration**.
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept
 accounts from any tenant.
+
+#### Client secret end dates
+
+A client secret stops working on its end date, and then nobody can sign in
+through that method (with "Require it" on, only the emergency admin can).
+GratisGIS cannot read the date from Microsoft, so you enter it: the **Client
+secret ends** box when you add a Microsoft method, in the box that appears
+when you replace the secret, or on the method's page (**Enter the end date**).
+The provider check keeps its own copy of the secret, with its own date box.
+
+From 30 days before the date, the method shows an amber badge in the list.
+Every admin is emailed 30 days before, 7 days before, and once when it has
+ended. The subject says what stops and when. Each email goes once per end
+date. Enter the new date when you replace the secret and the notices start
+again for it. Replacing a secret without entering a new date removes the old
+date, because it no longer applies. A method with no date recorded is never
+blocked or warned about. The date is a note you keep in GratisGIS: if you
+enter the wrong one, the warnings follow it. The day is counted in UTC, and a
+secret counts as working through its end date.
 
 ### Okta
 

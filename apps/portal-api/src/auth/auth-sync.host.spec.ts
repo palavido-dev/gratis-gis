@@ -166,6 +166,15 @@ describe('principal by address', () => {
     expect(byId.rows[0]!.subject).toBe(UUID);
   });
 
+  it('does not take over a row by username on the stand-in address, even when verified', async () => {
+    const stand = 'pat@example.org@local.gratisgis';
+    const placeholder = build([row({ id: 'seed-1', subject: null, email: stand })]);
+    await expect(
+      runWithHost(HOST_A, () => placeholder.svc.upsertFromClaims(claims({ email: stand, email_verified: true }))),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(placeholder.rows[0]!.subject).toBeNull();
+  });
+
   it('does not take over by username when the e-mail is not verified, but still by id', async () => {
     const byName = build([row({ id: 'seed-1', subject: null })]);
     await expect(
@@ -203,6 +212,19 @@ describe('principal by address', () => {
       own.svc.upsertFromClaims(claims({ email_verified: true, idp_alias: 'acme-sso', org: 'acme' })),
     );
     expect(own.rows[0]!.subject).toBe('sub-pat');
+  });
+
+  it('does not take over an administrator row by name for a provider login, but a password login still can', async () => {
+    const viaProvider = build([row({ id: 'seed-1', subject: null, orgRole: 'admin' })]);
+    await expect(
+      runWithHost(HOST_A, () =>
+        viaProvider.svc.upsertFromClaims(claims({ email_verified: true, idp_alias: 'acme-sso', org: 'acme' })),
+      ),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(viaProvider.rows[0]!.subject).toBeNull();
+    const viaPassword = build([row({ id: 'seed-1', subject: null, orgRole: 'admin' })]);
+    await runWithHost(HOST_A, () => viaPassword.svc.upsertFromClaims(claims({ email_verified: true })));
+    expect(viaPassword.rows[0]!.subject).toBe('sub-pat');
   });
 
   it('loses a takeover race: the row was taken by another login between the read and the write', async () => {

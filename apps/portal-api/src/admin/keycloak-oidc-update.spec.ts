@@ -222,4 +222,23 @@ describe('KeycloakAdminService.updateOidcProvider', () => {
       svc.updateOidcProvider('microsoft', { clientId: 'c1', authorizationUrl: 'https://x.example.com/a' }),
     ).resolves.toEqual({ identityChanged: false });
   });
+
+  it('keeps the button type in step with the sign-in address', async () => {
+    row.config = { clientId: 'c1', clientSecret: '**********', tokenUrl: 'https://x.example.com/t', authorizationUrl: 'https://x.example.com/a', 'kcTheme-kind': 'microsoft' } as never;
+    const { svc, calls } = build();
+    await svc.updateOidcProvider('microsoft', { displayName: 'Work' });
+    const body = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!);
+    // The address is not Microsoft's, so a stale type does not stay.
+    expect(body.config).not.toHaveProperty('kcTheme-kind');
+
+    row.config = {
+      clientId: 'c1',
+      clientSecret: '**********',
+      tokenUrl: 'https://accounts.google.com/o/oauth2/token',
+      authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    } as never;
+    const second = build();
+    await second.svc.updateOidcProvider('microsoft', { displayName: 'Work' });
+    expect(JSON.parse(second.calls.find((c) => c.method === 'PUT')!.body!).config['kcTheme-kind']).toBe('google');
+  });
 });

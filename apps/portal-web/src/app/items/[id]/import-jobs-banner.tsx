@@ -60,6 +60,9 @@ interface ImportJobWire {
   warning?: string | null;
 }
 
+/** The fixed notice the server writes when the steps after a copy did not finish (import-jobs.worker.ts). */
+const COMMITTED_WARNING_TEXT = "The data is in. Updating the layer's details didn't finish.";
+
 const POLL_MS = 2500;
 // With no job running there is little to watch for: an import is
 // started from the wizard, which lands here and polls on mount. The
@@ -305,7 +308,10 @@ function ImportJobRow({ job, onCancel, terminal = false }: RowProps) {
   } else if (job.status === 'succeeded') {
     statusEl = <CheckCircle2 className="h-3.5 w-3.5 text-success" />;
     detail = `Done — loaded ${fmt.number(inserted)} features`;
-    if (job.warning) detail += ` ${t('importJobs.committedWarning')}`;
+    // The server's own wording, except for the one fixed notice that has a translation.
+    if (job.warning) {
+      detail += ` ${job.warning === COMMITTED_WARNING_TEXT ? t('importJobs.committedWarning') : job.warning}`;
+    }
   } else if (job.status === 'failed') {
     statusEl = <AlertTriangle className="h-3.5 w-3.5 text-danger" />;
     detail = `Failed: ${job.errorMessage ?? 'unknown error'}`;

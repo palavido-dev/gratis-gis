@@ -5,6 +5,8 @@ import { decryptCredential, encryptCredential } from '../items/credential-cipher
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   classifyRefresh,
+  describeAnswer,
+  HELD_STATE,
   groupsFromIdToken,
   type ProviderGroups,
   type ProviderVerdict,
@@ -33,11 +35,17 @@ export interface StoredToken {
   lastOkAt: Date | null;
   lastTryAt: Date | null;
   lastState: string;
+  /** A short summary of the last answer that was not a plain yes (see `describeAnswer`), or null. */
+  lastAnswer?: string | null;
+  /** The provider sign-in (its auth_time) the token was taken for; null when that was not known. */
+  capturedSignInAt?: Date | null;
+  /** Sessions that began before this time were ended (the provider revoked them); null when none were. */
+  sessionsCutBefore?: Date | null;
 }
 
 export interface ProviderCheckStore {
   getToken(userId: string): Promise<StoredToken | null>;
-  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void>;
+  putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void>;
   /** Replace the stored token after the provider rotated it, only if it is still the one that was redeemed. */
   rotateToken(userId: string, expectedCiphertext: string, ciphertext: string, iv: string): Promise<void>;
   /**
@@ -45,7 +53,16 @@ export interface ProviderCheckStore {
    * was redeemed (`expectedCiphertext`; null when the person had none), so a slow check cannot mark a person who
    * just signed in again.
    */
-  recordResult(userId: string, state: string, at: Date, ok: boolean, expectedCiphertext: string | null): Promise<void>;
+  recordResult(
+    userId: string,
+    state: string,
+    at: Date,
+    ok: boolean,
+    expectedCiphertext: string | null,
+    answer?: string | null,
+  ): Promise<void>;
+  /** Note that sessions that began before this time were ended, so an access token from one is refused. */
+  markSessionsCut(userId: string, before: Date): Promise<void>;
   /** A row with no token, so the person's clock has a start. Does nothing when a row exists. */
   ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void>;
   /** The method of the person's last accepted provider sign-in (the portal's own record), or null. */
@@ -87,6 +104,8 @@ export interface ProviderCheckGateway {
   fetchStoredToken(alias: string, bearer: string): Promise<{ refreshToken: string } | null>;
   /** End the person's sessions in Keycloak so they must sign in again. The account stays on. */
   endSessions(keycloakUserId: string): Promise<void>;
+  /** End only the sessions that began before this time (milliseconds), online and offline. The account stays on. */
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void>;
   /** Let Keycloak store the provider's tokens for a sign-in method and let people read their own. */
   prepareProvider(alias: string): Promise<void>;
   releaseProvider(alias: string): Promise<void>;
@@ -138,16 +157,30 @@ export class ProviderCheckService {
   }
 
   /**
+   * The stored copy of the sign-in app's client secret, or null when none is kept or it cannot be read. For server
+   * side calls to the provider only: it is never sent to a browser.
+   */
+  async readClientSecret(orgId: string, alias: string): Promise<string | null> {
+    const row = await this.store.getSecret(orgId, alias);
+    if (row === null) return null;
+    try {
+      return decryptCredential(row.ciphertext, row.iv, secretAad(orgId, alias));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Take the person's provider refresh token from Keycloak, using the
    * person's own Keycloak access token, and keep an encrypted copy.
    * Returns false when Keycloak has none (the person needs the read-token role,
    * or signed in before stored tokens were turned on).
    */
-  async capture(input: { userId: string; orgId: string; alias: string; bearer: string }): Promise<boolean> {
+  async capture(input: { userId: string; orgId: string; alias: string; bearer: string; signInAt?: Date | null }): Promise<boolean> {
     const found = await this.gateway.fetchStoredToken(input.alias, input.bearer);
     if (found === null || found.refreshToken === '') return false;
     const enc = encryptCredential(found.refreshToken, tokenAad(input.userId, input.alias));
-    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc });
+    await this.store.putToken({ userId: input.userId, orgId: input.orgId, alias: input.alias, ...enc, capturedSignInAt: input.signInAt ?? null });
     return true;
   }
 
@@ -183,8 +216,21 @@ export class ProviderCheckService {
     return this.store.recordResult(userId, 'reauth', this.now(), false, expectedCiphertext);
   }
 
+  /** Hold an answer that asked for a new sign-in (the sessions stay, the provider is asked again only every 15 minutes), with a note for the card. */
+  markUnclear(userId: string, expectedCiphertext: string | null, note: string): Promise<void> {
+    return this.store.recordResult(userId, HELD_STATE, this.now(), false, expectedCiphertext, note);
+  }
+
   endSessions(keycloakUserId: string): Promise<void> {
     return this.gateway.endSessions(keycloakUserId);
+  }
+
+  endSessionsBefore(keycloakUserId: string, beforeMs: number): Promise<void> {
+    return this.gateway.endSessionsBefore(keycloakUserId, beforeMs);
+  }
+
+  markSessionsCut(userId: string, before: Date): Promise<void> {
+    return this.store.markSessionsCut(userId, before);
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -217,19 +263,32 @@ export class ProviderCheckService {
     const hit = this.endpoints.get(alias);
     const t = this.now().getTime();
     if (hit && t - hit.at < ProviderCheckService.ENDPOINT_TTL_MS) return hit.value;
+    // Only an answer is kept. A lookup that throws is not cached, so the next request asks again (after the backoff).
     const value = await this.gateway.endpoint(alias);
-    this.endpoints.set(alias, { at: t, value });
+    if (value !== null) this.endpoints.set(alias, { at: t, value });
     return value;
   }
 
   private static readonly LEASE_MS = 30_000;
+  private readonly warned = new Map<string, number>();
+
+  /** One warning per method and reason every ten minutes, so a systematic problem is in the log without flooding it. */
+  private warnOnce(alias: string, why: string): void {
+    const key = `${alias}|${why}`;
+    const t = this.now().getTime();
+    const last = this.warned.get(key);
+    if (last !== undefined && t - last < 10 * 60_000) return;
+    this.warned.set(key, t);
+    this.log.warn(`Provider check for "${alias}" is not working: ${why}.`);
+  }
 
   /** Any failure while asking counts as "could not reach the provider", never an error for the request. */
   private async run(input: { userId: string; orgId: string }): Promise<CheckResult> {
     try {
       return await this.runOnce(input);
     } catch (e) {
-      this.log.warn(`A provider check failed unexpectedly: ${String(e)}`);
+      // The error name only: a database error can quote the values it was given.
+      this.log.warn(`A provider check failed unexpectedly: ${e instanceof Error ? e.name : 'unknown error'}`);
       return { kind: 'verdict', verdict: { kind: 'unreachable' }, lastOkAt: null, groups: NO_GROUPS };
     }
   }
@@ -240,7 +299,13 @@ export class ProviderCheckService {
 
     // Everything that waits on another service happens before the lease and without a database connection held.
     const secretRow = await this.store.getSecret(first.orgId, first.alias);
-    const endpoint = await this.endpointFor(first.alias);
+    let endpoint: ProviderEndpoint | null = null;
+    let lookupFailed: string | null = null;
+    try {
+      endpoint = await this.endpointFor(first.alias);
+    } catch (e) {
+      lookupFailed = String(e instanceof Error ? e.message : e).slice(0, 200);
+    }
     let clientSecret = '';
     if (secretRow !== null) {
       try {
@@ -270,9 +335,26 @@ export class ProviderCheckService {
         return { kind: 'no_token' };
       }
 
+      if (lookupFailed !== null) {
+        // Keycloak could not be asked. That says nothing about the person or the settings: keep the last state, try again
+        // after the short backoff, and say so in the log and on the card.
+        const why = `the portal could not read the sign-in method from Keycloak (${lookupFailed})`;
+        this.warnOnce(first.alias, why);
+        await this.store.recordResult(rec.userId, 'unreachable', at, false, rec.ciphertext, why);
+        return { kind: 'verdict', verdict: { kind: 'unreachable' }, lastOkAt: rec.lastOkAt, groups: NO_GROUPS };
+      }
       if (endpoint === null || clientSecret === '' || rec.alias !== first.alias) {
         const verdict: ProviderVerdict = { kind: 'misconfigured', code: null };
-        await this.store.recordResult(rec.userId, verdict.kind, at, false, rec.ciphertext);
+        const why =
+          endpoint === null
+            ? 'the sign-in method has no client id or token address in Keycloak (or does not exist)'
+            : clientSecret === ''
+              ? secretRow === null
+                ? 'no client secret is saved for this method'
+                : 'the saved client secret could not be read'
+              : 'the person changed sign-in method during the check';
+        this.warnOnce(first.alias, why);
+        await this.store.recordResult(rec.userId, verdict.kind, at, false, rec.ciphertext, why);
         return { kind: 'verdict', verdict, lastOkAt: rec.lastOkAt, groups: NO_GROUPS };
       }
 
@@ -288,7 +370,20 @@ export class ProviderCheckService {
           await this.store.rotateToken(rec.userId, rec.ciphertext, enc.ciphertext, enc.iv);
         }
       }
-      await this.store.recordResult(rec.userId, verdict.kind, at, ok, rec.ciphertext);
+      // Say plainly what the provider answered whenever it was not a clear yes, so an admin (and the log) can see why a
+      // check is not working. The summary holds the status, the error word and the AADSTS number only.
+      const summary = ok ? null : describeAnswer(res.status, res.body);
+      if (verdict.kind === 'misconfigured' || verdict.kind === 'expired') {
+        // The scope and the host are settings, not secrets; they are what a hand-made call most often differs in.
+        let host = 'unknown host';
+        try {
+          host = new URL(endpoint.tokenUrl).host;
+        } catch {
+          /* keep the placeholder */
+        }
+        this.warnOnce(rec.alias, `the provider's answer was not understood: ${summary} (asked ${host} with scope "${endpoint.scope}")`);
+      }
+      await this.store.recordResult(rec.userId, verdict.kind, at, ok, rec.ciphertext, summary);
       // Groups come only from a good answer, so a caller never syncs on an unclear one.
       const groups = ok ? groupsFromIdToken((res.body as { id_token?: unknown } | null)?.id_token, this.groupsClaim) : NO_GROUPS;
       return { kind: 'verdict', verdict, lastOkAt, groups };
@@ -309,10 +404,10 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     return this.prisma.providerToken.findFirst({ where: { userId } });
   }
 
-  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
+  async putToken(rec: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void> {
     await this.prisma.providerToken.upsert({
       where: { userId: rec.userId },
-      create: { ...rec },
+      create: { ...rec, capturedSignInAt: rec.capturedSignInAt ?? null },
       update: {
         orgId: rec.orgId,
         alias: rec.alias,
@@ -321,6 +416,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         // A newly captured token has not been asked about yet, so the next request checks it first.
         lastOkAt: null,
         lastState: 'new',
+        capturedSignInAt: rec.capturedSignInAt ?? null,
       },
     });
   }
@@ -337,11 +433,20 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
     at: Date,
     ok: boolean,
     expectedCiphertext: string | null,
+    answer?: string | null,
   ): Promise<void> {
     await this.prisma.providerToken.updateMany({
       where: ok ? { userId } : { userId, ciphertext: expectedCiphertext },
-      data: { lastState: state, lastTryAt: at, ...(ok ? { lastOkAt: at } : {}) },
+      data: {
+        lastState: state,
+        lastTryAt: at,
+        ...(ok ? { lastOkAt: at, lastAnswer: null } : answer !== undefined ? { lastAnswer: answer } : {}),
+      },
     });
+  }
+
+  async markSessionsCut(userId: string, before: Date): Promise<void> {
+    await this.prisma.providerToken.updateMany({ where: { userId }, data: { sessionsCutBefore: before } });
   }
 
   async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
@@ -378,6 +483,7 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
         lastState: 'none',
         createdAt: at,
         checkingUntil: null,
+        sessionsCutBefore: null,
       },
     });
   }

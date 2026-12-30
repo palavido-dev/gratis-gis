@@ -12,7 +12,7 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** [v2.7.2](./CHANGELOG.md) (see the
+**Status:** [v2.7.3](./CHANGELOG.md) (see the
 [latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
 The public surface follows [semantic versioning](./docs/VERSIONING.md).
 Releases are moving to a monthly schedule on the second Tuesday of each

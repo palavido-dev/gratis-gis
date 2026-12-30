@@ -14,6 +14,7 @@ import type { AddressInfo } from 'node:net';
 import {
   _setSafeFetchTransportForTests,
   connectHost,
+  bodyPayload,
   pinnedRequest,
   safeFetch,
   UnsafeOutboundUrlError,
@@ -395,5 +396,57 @@ describe('safeFetch time limit', () => {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe('request bodies on the real dial', () => {
+  afterEach(() => {
+    _setSafeFetchTransportForTests(null);
+  });
+
+  async function echo(send: (url: string) => Promise<Response>): Promise<{ body: string; type: string | undefined }> {
+    let got = { body: '', type: undefined as string | undefined };
+    const server = createHttpServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        got = { body: Buffer.concat(chunks).toString(), type: req.headers['content-type'] };
+        res.end('ok');
+      });
+    });
+    const port = await listen(server);
+    try {
+      await send(`http://tiles.example:${port}/p`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    return got;
+  }
+
+  it('sends a URLSearchParams body (a form post) with its content type', async () => {
+    const got = await echo((url) =>
+      pinnedRequest(new URL(url), { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', a: 'b c' }) }, '127.0.0.1'),
+    );
+    expect(got.body).toBe('grant_type=refresh_token&a=b+c');
+    expect(got.type).toBe('application/x-www-form-urlencoded;charset=UTF-8');
+  });
+
+  it('sends a URLSearchParams body through safeFetch without following redirects', async () => {
+    _setSafeFetchTransportForTests((url, init) => pinnedRequest(url, init, '127.0.0.1'));
+    const got = await echo((url) =>
+      safeFetch(url, { method: 'POST', redirect: 'error', body: new URLSearchParams({ x: '1' }) }),
+    );
+    expect(got.body).toBe('x=1');
+  });
+
+  it('sends bytes and array buffers, and refuses a body type it cannot send instead of dropping it', async () => {
+    expect(bodyPayload(new Uint8Array([1, 2]))).toEqual(new Uint8Array([1, 2]));
+    expect(bodyPayload(new Uint8Array([7, 8]).buffer)).toEqual(new Uint8Array([7, 8]));
+    expect(bodyPayload(undefined)).toBeNull();
+    expect(() => bodyPayload(new Blob(['x']))).toThrow(/cannot send a request body/);
+    expect(() => bodyPayload(new FormData())).toThrow(/cannot send a request body/);
+    await expect(
+      pinnedRequest(new URL('http://tiles.example/p'), { method: 'POST', body: new Blob(['x']) }, '127.0.0.1'),
+    ).rejects.toThrow(/cannot send a request body/);
   });
 });

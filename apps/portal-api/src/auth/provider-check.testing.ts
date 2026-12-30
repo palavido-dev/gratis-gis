@@ -27,7 +27,7 @@ export class MemStore implements ProviderCheckStore {
   async getToken(userId: string): Promise<StoredToken | null> {
     return this.rows.get(userId) ?? null;
   }
-  async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string }): Promise<void> {
+  async putToken(r: { userId: string; orgId: string; alias: string; ciphertext: string; iv: string; capturedSignInAt?: Date | null }): Promise<void> {
     const old = this.rows.get(r.userId);
     this.rows.set(r.userId, {
       createdAt: old?.createdAt ?? this.clock(),
@@ -35,17 +35,29 @@ export class MemStore implements ProviderCheckStore {
       ...r,
       lastOkAt: null,
       lastState: 'new',
+      capturedSignInAt: r.capturedSignInAt ?? null,
+      sessionsCutBefore: old?.sessionsCutBefore ?? null,
     });
+  }
+  async markSessionsCut(u: string, before: Date): Promise<void> {
+    const t = this.rows.get(u);
+    if (t) this.rows.set(u, { ...t, sessionsCutBefore: before });
   }
   async rotateToken(u: string, expected: string, ciphertext: string, iv: string): Promise<void> {
     const t = this.rows.get(u);
     if (t && t.ciphertext === expected) this.rows.set(u, { ...t, ciphertext, iv });
   }
-  async recordResult(u: string, state: string, at: Date, ok: boolean, expected: string | null): Promise<void> {
+  async recordResult(u: string, state: string, at: Date, ok: boolean, expected: string | null, answer?: string | null): Promise<void> {
     const t = this.rows.get(u);
     if (!t) return;
     if (!ok && t.ciphertext !== expected) return;
-    this.rows.set(u, { ...t, lastState: state, lastTryAt: at, lastOkAt: ok ? at : t.lastOkAt });
+    this.rows.set(u, {
+      ...t,
+      lastState: state,
+      lastTryAt: at,
+      lastOkAt: ok ? at : t.lastOkAt,
+      lastAnswer: ok ? null : answer !== undefined ? answer : t.lastAnswer ?? null,
+    });
   }
   async deleteTokens(orgId: string, alias: string): Promise<number> {
     let n = 0;
@@ -62,11 +74,11 @@ export class MemStore implements ProviderCheckStore {
   }
   async ensurePending(userId: string, orgId: string, alias: string, createdAt?: Date): Promise<void> {
     if (!this.rows.has(userId)) {
-      this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: createdAt ?? this.clock(), lastOkAt: null, lastTryAt: null, lastState: 'none' });
+      this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: createdAt ?? this.clock(), lastOkAt: null, lastTryAt: null, lastState: 'none', lastAnswer: null });
     }
   }
   async resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
-    this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: at, lastOkAt: null, lastTryAt: null, lastState: 'none' });
+    this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: at, lastOkAt: null, lastTryAt: null, lastState: 'none', lastAnswer: null });
   }
   async touchTry(u: string, at: Date): Promise<void> {
     const t = this.rows.get(u);
@@ -104,6 +116,7 @@ export function makeGateway(refresh: () => Promise<RefreshResult>) {
     })),
     refresh: jest.fn(refresh),
     endSessions: jest.fn(async () => undefined),
+    endSessionsBefore: jest.fn(async (_u: string, _b: number) => undefined),
     disableUser: jest.fn(async () => undefined),
     prepareProvider: jest.fn(async () => undefined),
     releaseProvider: jest.fn(async () => undefined),

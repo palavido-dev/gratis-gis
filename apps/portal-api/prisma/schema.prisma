@@ -3498,6 +3498,12 @@ model ProviderToken {
   lastState  String    @default("new") @map("last_state")
   /// A short lease so one server at a time asks the provider about this person. Holds no database connection.
   checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
+  /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
+  lastAnswer String?   @map("last_answer")
+  /// The provider sign-in (its auth_time, Keycloak's clock) the stored token was taken for. A newer sign-in gets a fresh copy first.
+  capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
+  /// Sessions that began before this time were ended after the provider revoked them; their access tokens are refused until they expire.
+  sessionsCutBefore DateTime? @map("sessions_cut_before") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -3518,6 +3524,24 @@ model ProviderCheckSecret {
 
   @@id([orgId, alias], map: "provider_check_secret_pkey")
   @@map("provider_check_secret")
+}
+
+/// When a sign-in app's client secret ends, as the admin entered it (the portal cannot read it from the
+/// provider). `kind` is "signin" for the secret the sign-in itself uses and "check" for the copy the provider
+/// check keeps. The warned_* columns hold the end date a notice was last sent for, so each notice goes once per
+/// date and starts again when the date changes.
+model ProviderSecretExpiry {
+  orgId            String    @map("org_id") @db.Uuid
+  alias            String
+  kind             String
+  expiresOn        DateTime  @map("expires_on") @db.Date
+  warned30For      DateTime? @map("warned_30_for") @db.Date
+  warned7For       DateTime? @map("warned_7_for") @db.Date
+  warnedExpiredFor DateTime? @map("warned_expired_for") @db.Date
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias, kind], map: "provider_secret_expiry_pkey")
+  @@map("provider_secret_expiry")
 }
 
 /// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in

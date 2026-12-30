@@ -161,6 +161,17 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     expect(prisma.organization.upsert).not.toHaveBeenCalled();
   });
 
+  it('names a new person with no first or last name after their username', async () => {
+    // Keycloak sends no `name` claim when both parts are empty, and the row's full name cannot be empty.
+    const prisma = makePrisma();
+    prisma.user.findFirst.mockImplementation(async () => null as never);
+    const { name: _name, email: _email, ...noNameNoEmail } = makeClaims({ preferred_username: 'ana@palavido.org' });
+    await svc(prisma).upsertFromClaims(noNameNoEmail as KeycloakClaims);
+    const call = prisma.user.upsert.mock.calls[0]![0] as unknown as { create: { fullName: string; email: string } };
+    expect(call.create.fullName).toBe('ana@palavido.org');
+    expect(call.create.email).toBe('ana@palavido.org@local.gratisgis');
+  });
+
   it('creates the org only when the read misses', async () => {
     const prisma = makePrisma({ org: null });
     await svc(prisma).upsertFromClaims(makeClaims());
@@ -840,6 +851,27 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     const allowed = mapped(makeUserRow({ subject: null }));
     await expect(
       svc(allowed).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).resolves.toBeDefined();
+  });
+
+  it('does not hand an administrator row with no login yet to a provider login on a matching name and e-mail', async () => {
+    const admin = mapped(makeUserRow({ orgRole: 'admin', subject: null }));
+    await expect(
+      svc(admin).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).rejects.toThrow();
+    expect(admin.user.upsert).not.toHaveBeenCalled();
+    const protectedRow = mapped(makeUserRow({ orgRole: 'viewer', isProtected: true, subject: null }));
+    await expect(
+      svc(protectedRow).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).rejects.toThrow();
+  });
+
+  it('still lets an administrator row with no login yet sign in by password, or by a provider whose login id is the row id', async () => {
+    const byPassword = mapped(makeUserRow({ orgRole: 'admin', subject: null }));
+    await expect(svc(byPassword).upsertFromClaims(makeClaims({ org_role: 'admin' }))).resolves.toBeDefined();
+    const byId = mapped(makeUserRow({ id: 'sub-provider', orgRole: 'admin', subject: null }));
+    await expect(
+      svc(byId).upsertFromClaims(makeClaims({ sub: 'sub-provider', org_role: 'admin', idp_alias: 'corp' })),
     ).resolves.toBeDefined();
   });
 

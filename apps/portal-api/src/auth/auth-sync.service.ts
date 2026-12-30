@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isPlaceholderEmail, placeholderEmail } from './placeholder-email.js';
 import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { Organization, OrgRole } from '@prisma/client';
@@ -237,6 +238,11 @@ export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right no
 /** The 401 for an organization whose state does not allow sign-in right now. */
 export function orgUnavailableError(): UnauthorizedException {
   return new UnauthorizedException({ statusCode: 401, code: 'org_unavailable', message: ORG_UNUSABLE_MESSAGE });
+}
+
+/** True for a row that holds admin rights (the role, or the protected master account). */
+function isAdminRow(row: { orgRole: string; isProtected?: boolean | null }): boolean {
+  return row.orgRole === 'admin' || row.isProtected === true;
 }
 
 @Injectable()
@@ -624,8 +630,10 @@ export class AuthSyncService {
     // authed request from that user. Synthesize a deterministic
     // placeholder so the write always succeeds; if Keycloak later
     // starts sending a real email the next request overwrites it.
+    // A token email that is itself the placeholder counts as no email.
     const email =
-      claims.email ?? `${claims.preferred_username}@local.gratisgis`;
+      (isPlaceholderEmail(claims.email) ? undefined : claims.email) ??
+      placeholderEmail(claims.preferred_username);
 
     // Read-first sync. The previous shape was an unconditional
     // upsert whose update branch rewrote email/fullName/orgRole/
@@ -659,13 +667,18 @@ export class AuthSyncService {
       existing.id !== claims.sub &&
       !(
         existing.subject === null &&
+        // A row that carries admin rights is never handed to a provider sign-in on a matching name and e-mail alone.
+        !isAdminRow(existing) &&
         claims.email_verified === true &&
         typeof claims.email === 'string' &&
+        !isPlaceholderEmail(claims.email) &&
         existing.email.toLowerCase() === claims.email.trim().toLowerCase()
       )
     ) {
       this.log.error(
-        `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
+        existing.subject === null && isAdminRow(existing)
+          ? `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} matches an administrator row that has never signed in. Have that administrator sign in once with their portal password first.`
+          : `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
       );
       throw notAttachedError();
     }
@@ -792,7 +805,9 @@ export class AuthSyncService {
               orgId: org.id,
               username: claims.preferred_username,
               email,
-              fullName: claims.name,
+              // A person with no first or last name at the provider has no
+              // `name` claim: the row still needs one, so use the username.
+              fullName: claims.name ?? claims.preferred_username,
               orgRole: normalisedRole,
               lastProviderAlias: providerAlias,
               isProtected: protectNow,
@@ -974,11 +989,13 @@ export class AuthSyncService {
               where: { orgId: org.id, subject: null, id: claims.sub },
             })
           : null) ?? null;
-      if (!member && claims.email_verified === true && claims.email) {
+      if (!member && claims.email_verified === true && claims.email && !isPlaceholderEmail(claims.email)) {
         const byName = await this.prisma.user.findFirst({
           where: { orgId: org.id, subject: null, username: claims.preferred_username },
         });
-        if (byName && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
+        // An administrator row is not handed to a provider sign-in on name and e-mail alone.
+        const providerOnAdmin = typeof claims.idp_alias === 'string' && byName !== null && isAdminRow(byName);
+        if (byName && !providerOnAdmin && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
       }
     }
     if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
@@ -997,7 +1014,7 @@ export class AuthSyncService {
     const now = Date.now();
     const lastWrite = this.lastSeenWrittenAt.get(key) ?? 0;
     const writeLastSeen = now - lastWrite >= AuthSyncService.LAST_SEEN_THROTTLE_MS;
-    const email = claims.email ?? member.email;
+    const email = (isPlaceholderEmail(claims.email) ? undefined : claims.email) ?? member.email;
     const changed =
       member.subject !== claims.sub ||
       member.email !== email ||

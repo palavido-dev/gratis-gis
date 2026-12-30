@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { SecretEndField, SecretEndRow, type SecretExpiry } from './secret-expiry-ui';
 
 /** What the server says about one method's provider check (GET /admin/security/oidc/:alias/recheck). */
 export interface ProviderRecheckState {
@@ -14,12 +15,18 @@ export interface ProviderRecheckState {
   minLimitHours: number;
   maxLimitHours: number;
   hasClientSecret: boolean;
+  /** When the stored copy of the client secret ends, as an admin entered it, or null. */
+  secretExpiry?: SecretExpiry | null;
   forcedByOperator: 'off' | null;
   people: Record<string, number>;
   capturedPeople?: number;
   keyOwnersWithoutToken?: number;
   lastGoodAnswerAt: string | null;
   lastAttemptAt: string | null;
+  /** What the provider last said when it was not a plain yes (status, error word, AADSTS number), or null. */
+  lastProblem?: string | null;
+  lastProblemAt?: string | null;
+  problemPeople?: number;
 }
 
 const field = 'mt-1 block w-full rounded-md border border-border bg-surface-0 px-3 py-2 text-sm text-ink-0';
@@ -36,8 +43,11 @@ export function ago(iso: string | null, now: number): { minutes: number } | null
 export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'amber' | 'red' | 'none' {
   if (!state.enabled) return 'none';
   const last = ago(state.lastGoodAnswerAt, now);
-  if (last === null) return 'none';
-  return last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
+  // Switched on and tried, but the provider never gave a good answer: that is broken, not neutral.
+  if (last === null) return state.lastAttemptAt !== null ? 'red' : 'none';
+  const base = last.minutes >= 60 ? 'red' : last.minutes >= 15 ? 'amber' : 'ok';
+  // Someone recently got a good answer but others are getting problems: not healthy.
+  return base === 'ok' && (state.problemPeople ?? 0) > 0 ? 'amber' : base;
 }
 
 /**
@@ -50,6 +60,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [state, setState] = useState<ProviderRecheckState | null>(initial ?? null);
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
   const [secret, setSecret] = useState('');
+  const [secretEnds, setSecretEnds] = useState('');
   const [changeSecret, setChangeSecret] = useState(false);
   const [noLimit, setNoLimit] = useState(initial ? initial.limitHours === null : false);
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
@@ -94,7 +105,10 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     // Leave the limit out unless the admin changed it, so the default is not turned into a choice.
     const body: Record<string, unknown> = { enabled };
     if (limitTouched || state?.limitSaved === true) body.limitHours = noLimit ? null : Number.parseInt(hours, 10);
-    if (secret.trim() !== '') body.clientSecret = secret.trim();
+    if (secret.trim() !== '') {
+      body.clientSecret = secret.trim();
+      if (secretEnds !== '') body.clientSecretExpiresOn = secretEnds;
+    }
     if (!enabled && state?.enabled === true && clearTokens) body.clearStoredTokens = true;
     const res = await fetch(base, {
       method: 'PUT',
@@ -108,6 +122,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       setStorageWarn(out.tokenStorageStillOn === true);
       setDeleteWarn(out.deleteFailed === true);
       setSecret('');
+      setSecretEnds('');
       setChangeSecret(false);
       // The box stays ticked when the delete failed, so saving again tries it again.
       setClearTokens(out.deleteFailed === true);
@@ -144,6 +159,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       </label>
 
       {needSecret ? (
+        <>
         <label className="mt-3 block text-sm text-ink-0">
           {t('adminSecurity.rcSecretLabel')}
           <input
@@ -155,13 +171,23 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           />
           <span className="mt-1 block text-xs text-muted">{t('adminSecurity.rcSecretNeeded')}</span>
         </label>
+        {secret.trim() !== '' ? <SecretEndField value={secretEnds} onChange={setSecretEnds} hint={t('adminSignIn.expRenew')} /> : null}
+        </>
       ) : (
-        <p className="mt-3 text-sm text-ink-1">
-          {t('adminSecurity.rcSecretSaved')}{' '}
-          <button type="button" className="underline" onClick={() => setChangeSecret(true)}>
-            {t('adminSecurity.rcSecretChange')}
-          </button>
-        </p>
+        <>
+          <p className="mt-3 text-sm text-ink-1">
+            {t('adminSecurity.rcSecretSaved')}{' '}
+            <button type="button" className="underline" onClick={() => setChangeSecret(true)}>
+              {t('adminSecurity.rcSecretChange')}
+            </button>
+          </p>
+          <SecretEndRow
+            url={`${base.replace(/\/recheck$/, '')}/secret-expiry`}
+            kind="check"
+            value={state.secretExpiry ?? null}
+            onChanged={(n) => setState((cur) => (cur ? { ...cur, secretExpiry: n } : cur))}
+          />
+        </>
       )}
       <p className="mt-2 text-xs text-muted">{t('adminSecurity.rcStoredNote')}</p>
       {state.enabled && !enabled ? (
@@ -211,7 +237,17 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           : t('adminSecurity.rcLastChecked', { when: `${last.minutes} min` })}
         {health === 'amber' ? ` ${t('adminSecurity.rcAmber')}` : health === 'red' ? ` ${t('adminSecurity.rcRed')}` : ''}
       </p>
-      {(state.people.misconfigured ?? 0) > 0 ? (
+      {health === 'red' && last === null ? (
+        <p className="mt-1 text-sm text-danger" role="alert">
+          {t('adminSecurity.rcNeverWorked')}
+        </p>
+      ) : null}
+      {state.enabled && state.lastProblem ? (
+        <p className="mt-1 text-xs text-ink-1" role="status">
+          {t('adminSecurity.rcLastAnswer', { answer: state.lastProblem })}
+        </p>
+      ) : null}
+      {(state.people.misconfigured ?? 0) + (state.people.held ?? 0) > 0 ? (
         <p className="mt-1 text-sm text-danger" role="alert">
           {t('adminSecurity.rcMisconfigured')}
         </p>

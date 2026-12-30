@@ -47,6 +47,35 @@ class NasInitTests(unittest.TestCase):
                 self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
 
 
+    def test_reconcile_marks_microsoft_and_google_methods_only(self):
+        """reconcile-sign-in.py marks Microsoft and Google methods by address, and nobody else."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in2", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        ms = {"alias": "staff", "providerId": "oidc", "config": {"authorizationUrl": "https://login.microsoftonline.com/t/oauth2/v2.0/authorize"}}
+        go = {"alias": "g", "providerId": "oidc", "config": {"authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth"}}
+        other = {"alias": "microsoft", "providerId": "oidc", "config": {"authorizationUrl": "https://idp.example.org/authorize", "kcTheme-kind": "microsoft"}}
+        saml = {"alias": "s", "providerId": "saml", "config": {}}
+        puts = {}
+
+        def api(method, path, body=None):
+            if method == "GET":
+                return 200, [ms, go, other, saml]
+            puts[path.rsplit("/", 1)[1]] = body["config"].get("kcTheme-kind")
+            return 204, None
+
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, True, rep)
+        self.assertEqual(puts, {"staff": "microsoft", "g": "google", "microsoft": None})
+        self.assertEqual(rep.failed, 0)
+        # --check changes nothing and counts what is wrong.
+        puts.clear()
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, False, rep)
+        self.assertEqual((puts, rep.wrong), ({}, 3))
+
     def _fake_keycloak(self, methods):
         """Patch the HTTP helper with a tiny realm that holds sign-in methods and their mappers."""
         calls = []
@@ -545,6 +574,43 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
         self.assertEqual(names, ["username", "org", "org_role", "idp_groups", "idp_groups_overage"])
+
+    def test_email_is_not_required(self):
+        result = self.run_filter({"attributes": [{"name": "email", "required": {"roles": ["user"]}, "validations": {"email": {}}}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        email = next(a for a in json.loads(result.stdout)["attributes"] if a["name"] == "email")
+        self.assertNotIn("required", email)
+        self.assertEqual(email["validations"], {"email": {}})  # a given address is still checked
+
+    def test_email_already_optional_is_left_alone(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
+        schema = {
+            "attributes": [
+                {"name": "email", "validations": {"email": {}}},
+                {"name": "org", "displayName": "Organization", "permissions": admin_only, "multivalued": False},
+                {"name": "org_role", "displayName": "Org role", "permissions": admin_only, "multivalued": False},
+                {"name": "idp_groups", "displayName": "Provider groups", "permissions": admin_only, "multivalued": True},
+                {"name": "idp_groups_overage", "displayName": "Provider groups, too many to list", "permissions": admin_only, "multivalued": False},
+            ]
+        }
+        self.assertEqual(self.run_filter(schema).returncode, 3)
+
+    def test_nas_init_makes_email_optional_too(self):
+        mod = load()
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("email", "firstName", "lastName", "username")]}
+        self.assertTrue(mod.ensure_org_attributes(schema))
+        by_name = {a["name"]: a for a in schema["attributes"]}
+        for name in ("email", "firstName", "lastName"):
+            self.assertNotIn("required", by_name[name], name)
+        self.assertIn("required", by_name["username"])  # only the three are relaxed
+        self.assertFalse(mod.ensure_org_attributes(schema))
+
+    def test_names_are_not_required(self):
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("firstName", "lastName")]}
+        result = self.run_filter(schema)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for attr in json.loads(result.stdout)["attributes"][:2]:
+            self.assertNotIn("required", attr, attr["name"])
 
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})
