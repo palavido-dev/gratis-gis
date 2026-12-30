@@ -20,6 +20,7 @@ import type {
   Item,
 } from '@gratis-gis/shared-types';
 import { useFormat } from '@/lib/i18n/format';
+import { FieldChipInput } from '@/components/field-chip-input';
 
 /**
  * Detail-page editor for geocoding_service items (#74). Lets the
@@ -951,31 +952,30 @@ export function GeocodingServiceEditor({
                   </option>
                 </select>
               </label>
-              <label className="block sm:col-span-2">
-                <span className="text-muted">
-                  Label template (use{' '}
-                  <span className="font-mono">{'{fieldName}'}</span> placeholders)
-                </span>
-                <input
-                  type="text"
-                  value={draft.labelTemplate ?? ''}
-                  disabled={!canEdit}
-                  placeholder="{owner_name} ({street_address})"
-                  onChange={(e) => {
-                    const next = { ...draft };
-                    if (e.target.value) {
-                      next.labelTemplate = e.target.value;
-                    } else {
-                      delete next.labelTemplate;
-                    }
-                    setDraft(next);
-                  }}
-                  className="mt-0.5 h-8 w-full rounded-md border border-border bg-surface-1 px-2 font-mono"
-                />
+              <div className="block sm:col-span-2">
+                <span className="text-muted">Result label</span>
+                <div className="mt-0.5">
+                  <FieldChipInput
+                    style="single"
+                    ariaLabel="Result label"
+                    value={draft.labelTemplate ?? ''}
+                    disabled={!canEdit}
+                    fields={(schemaFields ?? []).map((f) => f.name)}
+                    onChange={(value) => {
+                      const next = { ...draft };
+                      if (value) {
+                        next.labelTemplate = value;
+                      } else {
+                        delete next.labelTemplate;
+                      }
+                      setDraft(next);
+                    }}
+                  />
+                </div>
                 <span className="mt-1 block text-2xs text-muted">
                   Leave blank to join the search-field values with commas.
                 </span>
-              </label>
+              </div>
             </>
           ) : (
             <p className="text-2xs text-muted sm:col-span-2">

@@ -65,6 +65,24 @@ final class PickAnswerTests: XCTestCase {
         XCTAssertEqual(found[1].at?.lat, 36)
     }
 
+    func testEverySharedSearchTextCaseGivesTheSameTextAsAndroid() throws {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { url.deleteLastPathComponent() }
+        let text = try String(contentsOf: url.appendingPathComponent("fixtures/pick-search-text-cases.json"), encoding: .utf8)
+        guard case .array(let cases)? = JSONValue.parse(text)?["cases"] else { return XCTFail("no cases") }
+        XCTAssertGreaterThanOrEqual(cases.count, 6)
+        for c in cases {
+            var fields: [String] = []
+            if case .array(let names)? = c["fields"] { fields = names.compactMap { $0.stringValue } }
+            let why = c["why"]?.stringValue ?? ""
+            XCTAssertEqual(PickAnswer.searchText(c["properties"], order: fields), c["expected"]?.stringValue, why)
+            // The index and the portal's answer both use the same rule.
+            guard let props = c["properties"] else { continue }
+            let feature = JSONValue.object(["type": .string("Feature"), "geometry": .null, "properties": props]).jsonString
+            XCTAssertEqual(PickSource.localCandidate("id", feature, fields)?.haystack, c["expected"]?.stringValue, why)
+        }
+    }
+
     func testEverySharedNameCaseGivesTheSameNameAsTheWebAndAndroid() throws {
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { url.deleteLastPathComponent() }

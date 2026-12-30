@@ -29,6 +29,7 @@ enum FeatureReadout {
                      drawing: String(localized: "form_sketch_desc"),
                      shape: { type, answer in
                          if type == "pick-feature" { return PickAnswer.describe(answer) }
+                         if type == "route" { return RouteAnswer.describe(answer) }
                          return type == "area-buffer" ? BufferAnswer.describe(answer) : ShapeAnswer.describe(type: type, answer: answer)
                      },
                      shapeUnreadable: String(localized: "form_shape_unreadable"),

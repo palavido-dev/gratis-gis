@@ -139,7 +139,7 @@ object FormReadout {
       QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
       QuestionKind.MATRIX_SINGLE, QuestionKind.MATRIX_RATING, QuestionKind.MATRIX_MULTI, QuestionKind.MATRIX_DROPDOWN -> matrixText(q, answer)
       QuestionKind.IMAGE_HOTSPOT -> HotspotPoints.read(answer).let { if (it.isEmpty()) "" else words.points(it.size, HotspotPoints.limit(q)) }
-      QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE, QuestionKind.AREA_BUFFER, QuestionKind.PICK_FEATURE -> words.shape(q.type, answer) ?: words.shapeUnreadable
+      QuestionKind.GEOTRACE, QuestionKind.GEOSHAPE, QuestionKind.AREA_BUFFER, QuestionKind.ROUTE, QuestionKind.PICK_FEATURE -> words.shape(q.type, answer) ?: words.shapeUnreadable
       QuestionKind.SKETCH -> if ((answer as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) "" else words.drawing
       QuestionKind.IMAGE_CHOICE ->
         if (q.multi) AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) } else label(q, AnswerCodec.toText(answer))

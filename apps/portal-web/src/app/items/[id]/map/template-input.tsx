@@ -26,7 +26,8 @@
 import { useMemo, useRef } from 'react';
 import { sanitizePopupHtml } from '@gratis-gis/shared-types';
 import { renderLabelTemplate } from '@/lib/label-template';
-import { useLocale } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { FieldChipInput } from '@/components/field-chip-input';
 
 interface ExtraInsert {
   /** Button label, e.g. "+line break". */
@@ -57,6 +58,8 @@ interface Props {
   previewAsHtml?: boolean;
   /** Extra "+line break"-style buttons (HTML body templates only). */
   extraInserts?: ExtraInsert[];
+  /** Friendly names by field name, shown on chips and in the field list. */
+  labels?: Readonly<Record<string, string>> | undefined;
   /** Aria label / form-field id. */
   inputId?: string;
 }
@@ -81,9 +84,11 @@ export function TemplateInput({
   showFormatters = true,
   previewAsHtml = false,
   extraInserts,
+  labels,
   inputId,
 }: Props) {
   const locale = useLocale();
+  const t = useT();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const areaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -124,6 +129,32 @@ export function TemplateInput({
     });
     return previewAsHtml ? sanitizePopupHtml(rendered) : rendered;
   }, [value, sampleProperties, locale, previewAsHtml]);
+
+  // One-line templates (popup title, search result label) are built with chips: nobody types a placeholder.
+  if (!multiline) {
+    return (
+      <div className="space-y-2">
+        <FieldChipInput
+          id={inputId}
+          value={value}
+          onChange={onChange}
+          fields={fields}
+          labels={labels}
+          formats={showFormatters}
+          placeholder={placeholder}
+          ariaLabel={inputId ? undefined : t('fieldChips.placeholder')}
+        />
+        {preview !== null ? (
+          <div>
+            <p className="mb-1 text-2xs uppercase tracking-wide text-muted">Preview</p>
+            <p className="truncate rounded border border-dashed border-border bg-surface-1 p-2 text-xs text-ink-1">
+              {preview || <span className="italic text-muted">(empty)</span>}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -185,27 +216,15 @@ export function TemplateInput({
         </div>
       )}
 
-      {multiline ? (
-        <textarea
-          ref={areaRef}
-          id={inputId}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          rows={rows}
-          className="w-full rounded border border-border bg-surface-0 px-2 py-1.5 font-mono text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-        />
-      ) : (
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="h-8 w-full rounded border border-border bg-surface-1 px-2 font-mono text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-        />
-      )}
+      <textarea
+        ref={areaRef}
+        id={inputId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={rows}
+        className="w-full rounded border border-border bg-surface-0 px-2 py-1.5 font-mono text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+      />
 
       {preview !== null ? (
         <div>

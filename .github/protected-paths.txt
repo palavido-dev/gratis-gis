@@ -23,6 +23,7 @@ packages/form-schema/src/xlsform-import.ts
 packages/form-schema/src/xpath-translate.ts
 packages/shared-types/src/data-layer.ts
 packages/shared-types/src/delta-sync.ts
+packages/shared-types/src/feature-panel.ts
 packages/shared-types/src/feature-validate.ts
 packages/shared-types/src/filter-date.ts
 packages/shared-types/src/filter-match.ts

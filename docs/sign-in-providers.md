@@ -135,7 +135,8 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Choose which groups the claim
+  setting, so enter the IDs in the mapping, or pick the groups by name (see
+  "Pick Entra groups by name" below). Choose which groups the claim
   carries: **Security groups** needs no group assignment and is the choice
   on a free Entra plan. **Groups assigned to the application** keeps the
   list short, but it only sends groups that are assigned to the app, and
@@ -154,6 +155,26 @@ Where to set up the groups entry:
   application" setting, which keeps the list short enough to be sent. The group
   mapping preview shows such a person as "groups unknown (too many),
   role kept".
+- **Microsoft Entra, picking groups by name (optional):** in the roles step,
+  **Look up groups from Microsoft** lists the directory's security groups by
+  name, with a search box and **Show more** for a large directory. Choosing one
+  puts its ID in the mapping and keeps its name, so the list shows the name
+  instead of the code. Pasting an ID still works, and nothing else changes if
+  you skip this. It needs two things:
+  1. The method's client secret saved under **Keep checking with the provider**
+     on its page. The portal reads it on the server only. The browser is
+     never sent the secret, nor the token Microsoft gives back.
+  2. In the Entra app registration, **API permissions**, **Add a permission**,
+     **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
+     If your organization already grants
+     **Group.Read.All** or **GroupMember.Read.All**, either also works, but
+     they allow more than this needs.
+  When the permission or the secret is missing, the button says so in plain
+  words and you can carry on by pasting IDs. Only security groups are listed.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim
@@ -171,6 +192,51 @@ has one). Another provider that marks the address as verified may link
 without a mail. Tell
 people to expect it. If the first sign-in is a fresh install with no mail
 server, the password is the only way.
+
+### When the same email comes back with a new identity
+
+A provider can send the same email address for someone Keycloak has not seen before: a person whose
+provider account was deleted and made again, a name change that gave them a new permanent id, or a
+new hire given a former employee's mailbox. GratisGIS never links that new identity to the existing
+account on the email alone. The person sees "Account already exists" and can only go on by proving
+they own the old account: through the email link sent to the old account's address, or with the old
+account's password (or its other linked provider). So:
+
+- **Same person, new id, mail set up.** They choose "Add to existing account" and open the link sent
+  to the old address. Their work stays on the account.
+- **Same person, new id, no mail server, or an old account with no password** (it was only ever used
+  through the provider). They are stuck on that page, and changing only the email on the old account
+  does not free them: the old account's username is also the email, and Keycloak checks both. Do this
+  instead:
+  0. Before anything else, ask the person to open the phone app and send all waiting work, and note
+     down what the old account has that will not carry over (see below).
+  1. In **Admin -> Items**, change the owner of everything the old account owns (items and groups,
+     including items in the trash) to someone else. Removing an account that still owns any is refused.
+  2. In **Admin -> Users**, remove the old account.
+  3. Ask the person to sign in again. They get a fresh account. Items you reassigned stay with the
+     person you gave them to, and an admin can reassign them to the new account. Records the old
+     account created remain, labelled as from a removed user.
+  A removed account takes more with it than its items: group memberships, role, direct shares, API
+  keys, connected apps and notification settings. Note the groups, role and shares first and add them
+  to the new account, and have the person make new API keys (the old ones stop working). In rare
+  cases the person's phone shows "account deleted" if it still holds unsent work from the old account.
+  Signing out and in does not clear it. The operator has to clear the leftover record on the server,
+  and the unsent work has to be entered again, which is why sending first matters.
+  Do not rename the old address to something like `-old` and leave the account in place. The username
+  cannot be changed in **Admin -> Users**. If you only want to keep an old account out of the way,
+  give it an address that cannot receive mail, such as `jdoe@example.org.invalid`, and leave it
+  disabled. That does not unblock the person's new sign-in, so it is not a fix for the case above.
+- **Someone who is not the same person** and was given a former employee's address. Whoever can open
+  that mailbox can finish the email link and take over the old account. When someone leaves, change or
+  remove the email on their account in **Admin -> Users** (or disable the account) before their
+  address is given to anyone else. This applies to every provider, OpenID Connect and SAML alike.
+- **A mailbox that was renamed.** When a person's address changes at your organization, update the
+  address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
+  given to someone else, lets that person finish the email link for the account.
+
+A SAML provider gives the portal no way to ask later whether a person is still active, so people who sign in through SAML must sign in at the provider again every 24 hours (an admin may set 4 hours to 14 days). Their own keys and other saved credentials keep working for 7 days after their last sign-in. A person who is signed out this way keeps their unsent work on the phone and sends it after they sign in again. Local accounts and the emergency admin are not affected.
+
+All SAML methods on one install share the same portal ID (entity ID). Some providers, Microsoft Entra ID among them, will not register two applications with the same ID in one tenant, so a second SAML method for the same Entra tenant cannot be set up.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,

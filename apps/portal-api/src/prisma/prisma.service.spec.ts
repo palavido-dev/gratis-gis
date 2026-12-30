@@ -162,3 +162,60 @@ describe('PrismaService pools', () => {
     }
   });
 });
+
+describe('PrismaService shutdown drains', () => {
+  function bare(): PrismaService {
+    const svc = Object.create(PrismaService.prototype) as PrismaService;
+    (svc as unknown as { drains: Map<string, () => Promise<void>> }).drains = new Map();
+    (svc as unknown as { shutdownLog: unknown }).shutdownLog = { warn: jest.fn() };
+    return svc;
+  }
+
+  it('runs every drain, and ends the database only after them', async () => {
+    const order: string[] = [];
+    const svc = bare();
+    svc.$disconnect = jest.fn(async () => {
+      order.push('disconnect');
+    });
+    svc.registerShutdownDrain('a', async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      order.push('a');
+    });
+    svc.registerShutdownDrain('b', async () => {
+      order.push('b');
+    });
+    await svc.onApplicationShutdown();
+    expect(order.slice(0, 2).sort()).toEqual(['a', 'b']);
+    expect(order[2]).toBe('disconnect');
+  });
+
+  it('closes the database anyway when a drain does not finish in time', async () => {
+    jest.useFakeTimers();
+    try {
+      const svc = bare();
+      svc.$disconnect = jest.fn(async () => undefined);
+      svc.registerShutdownDrain('stuck', () => new Promise<void>(() => undefined));
+      const done = svc.onApplicationShutdown();
+      await jest.advanceTimersByTimeAsync(5000);
+      await done;
+      expect(svc.$disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a drain that throws does not stop the others or the close', async () => {
+    const svc = bare();
+    svc.$disconnect = jest.fn(async () => undefined);
+    const ran = jest.fn();
+    svc.registerShutdownDrain('bad', async () => {
+      throw new Error('boom');
+    });
+    svc.registerShutdownDrain('good', async () => {
+      ran();
+    });
+    await svc.onApplicationShutdown();
+    expect(ran).toHaveBeenCalled();
+    expect(svc.$disconnect).toHaveBeenCalledTimes(1);
+  });
+});

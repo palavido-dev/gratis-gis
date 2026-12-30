@@ -186,4 +186,7 @@
     <string name="form_pick_missing">%1$s needs a layer that is not on this phone. Connect to the internet or download the collection again before you fill this in.</string>
     <string name="form_buffer_draw">Place the area</string>
     <string name="form_buffer_change">Change the area</string>
+    <string name="form_route_none">No route planned yet</string>
+    <string name="form_route_draw">Plan the route</string>
+    <string name="form_route_change">Change the route</string>
 </resources>

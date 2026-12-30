@@ -47,6 +47,9 @@ enum class QuestionKind {
   /** An area around one point: the answer is the point and a distance (the portal draws the polygon). */
   AREA_BUFFER,
 
+  /** Numbered stops and a way of travelling; the portal draws the road between them after the record is sent. */
+  ROUTE,
+
   /** A feature of another layer; the answer is a reference to it (item, layer, feature id). */
   PICK_FEATURE,
   BARCODE,
@@ -185,6 +188,11 @@ data class FormQuestion(
   val defaultDistanceMeters: Double? = null,
   val maxDistanceMeters: Double? = null,
   val lockDistance: Boolean = false,
+  /** A route's fewest and most stops, its starting way of travelling and the ways offered (empty offers all). */
+  val minWaypoints: Int? = null,
+  val maxWaypoints: Int? = null,
+  val routeProfile: String? = null,
+  val routeProfiles: List<String> = emptyList(),
   /** A pick-a-feature question's source: the data layer item, and its sublayer (null reads as the first). */
   val sourceItemId: String? = null,
   val sourceLayerKey: String? = null,
@@ -353,6 +361,10 @@ object FormModelParser {
       defaultDistanceMeters = (q["defaultDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
       maxDistanceMeters = (q["maxDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
       lockDistance = (q["lockDistance"] as? JsonPrimitive)?.booleanOrNull == true,
+      minWaypoints = (q["minWaypoints"] as? JsonPrimitive)?.intOrNull,
+      maxWaypoints = (q["maxWaypoints"] as? JsonPrimitive)?.intOrNull,
+      routeProfile = q.str("profile"),
+      routeProfiles = (q["profiles"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull } ?: emptyList(),
       sourceItemId = q.str("sourceItemId")?.takeIf { it.isNotBlank() },
       sourceLayerKey = q.str("sourceLayerKey")?.takeIf { it.isNotBlank() },
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
@@ -425,6 +437,7 @@ object FormModelParser {
       "geotrace" -> QuestionKind.GEOTRACE
       "geoshape" -> QuestionKind.GEOSHAPE
       "area-buffer" -> QuestionKind.AREA_BUFFER
+      "route" -> QuestionKind.ROUTE
       "pick-feature" -> QuestionKind.PICK_FEATURE
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
