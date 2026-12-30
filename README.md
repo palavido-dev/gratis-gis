@@ -12,10 +12,12 @@ collection and the portal are ready for real work, with no seat fees. The
 app builder is smaller than Experience Builder, and nothing moves over as
 is: web maps, layers and Field Maps setups import, XLSForm surveys bring
 their questions but not their logic, and apps are rebuilt. Sign-in works
-with Microsoft Entra, Google and other OpenID Connect providers: roles
-come from provider groups, Entra groups can be picked by name, and people
-disabled at Microsoft are cut off at the next provider check when that
-check is on. SAML is not supported.
+with Microsoft Entra, Google and other OpenID Connect providers. Roles can
+come from provider groups, when the provider sends them and an admin turns
+it on (Google sends none). Entra groups can be picked by name. People
+disabled at Microsoft are cut off at the next provider check, which is off
+by default. SAML is not supported, and accounts are not synced from the
+provider; admins can invite people ahead of time.
 
 **Status:** [v2.7.0](./CHANGELOG.md) (see the
 [latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
