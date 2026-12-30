@@ -318,7 +318,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
   });
 
   function build(
-    opts: { found?: string; fp?: string; pinned?: string | null; replaceFails?: boolean; pinFails?: boolean; undoWorks?: boolean; required?: boolean; auditFails?: boolean } = {},
+    opts: { found?: string; fp?: string; pinned?: string | null; replaceFails?: boolean; pinFails?: boolean; undoWorks?: boolean; required?: boolean; auditFails?: boolean; noProviderCheck?: boolean } = {},
   ) {
     const undo = jest.fn(async () => opts.undoWorks !== false);
     const facts = factsFor(opts.found ?? OLD, opts.fp);
@@ -365,7 +365,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
       pins as never,
       undefined,
       undefined,
-      providerCheck as never,
+      (opts.noProviderCheck ? undefined : providerCheck) as never,
     );
     return { ctrl, kc, pins, audit, undo, providerCheck, digest: samlFactsDigest(facts) };
   }
@@ -491,6 +491,20 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     await expect(out.ctrl.replaceSamlMetadata(user, 'campus', accept(out.digest, { signOutEveryone: true }))).resolves.toMatchObject({ ok: true, signedOut: 3, signOutFailed: 1 });
     expect(out.providerCheck.endMethodSessions).toHaveBeenCalledWith('o', 'campus', ['kc-never-opened']);
     expect(out.kc.replaceSamlMetadata.mock.invocationCallOrder[0]!).toBeLessThan(out.providerCheck.endMethodSessions.mock.invocationCallOrder[0]!);
+  });
+
+  it('flags a sign-out that stopped partway or is not available, so the page does not say everyone was signed out', async () => {
+    const partial = build();
+    await expect(partial.ctrl.replaceSamlMetadata(user, 'campus', accept(partial.digest, { signOutEveryone: true }))).resolves.toMatchObject({ ok: true, signOutError: true, signOutFailed: 1 });
+    const none = build({ noProviderCheck: true });
+    const out = await none.ctrl.replaceSamlMetadata(user, 'campus', accept(none.digest, { signOutEveryone: true }));
+    expect(out).toMatchObject({ ok: true, signOutError: true });
+    expect(out).not.toHaveProperty('signedOut');
+    const clean = build();
+    clean.providerCheck.endMethodSessions.mockResolvedValueOnce({ total: 2, failed: 0 });
+    const good = await clean.ctrl.replaceSamlMetadata(user, 'campus', accept(clean.digest, { signOutEveryone: true }));
+    expect(good).toMatchObject({ ok: true, signedOut: 2, signOutFailed: 0 });
+    expect(good).not.toHaveProperty('signOutError');
   });
 
   it('signs everyone out again on request, and says how many could not be', async () => {

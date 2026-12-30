@@ -5891,6 +5891,7 @@ export const en = {
     samlReplaceBack: "Back",
     samlReplaceSignedOut: "{n} people were signed out.",
     samlReplaceSignOutFailed: "{n} could not be signed out. Their sessions end when they would have ended anyway.",
+    samlReplaceSignOutError: "The new metadata is in place, but signing people out failed or stopped partway, so some people may still be signed in. Try again. If it keeps failing, sign everyone out from the provider and check this method's sign-ins.",
     samlNoIssuer: "The portal could not work out its own public address, so these values are not shown. Reload the page, or ask whoever runs the server to check the portal's public address setting.",
     samlLimitsTitle: "How long people stay signed in",
     samlLimitsIntro: "People who sign in through this method must sign in again at their provider after the hours below. Their own keys, Esri tokens and assistant approvals keep working for the days below after their last sign-in, and never for less than the sign-in hours.",

@@ -5516,6 +5516,7 @@ export const fr: Partial<CatalogShape> = {
     samlReplaceBack: "Retour",
     samlReplaceSignedOut: "{n} personnes ont été déconnectées.",
     samlReplaceSignOutFailed: "{n} n'ont pas pu être déconnectées. Leurs sessions se terminent quand elles se seraient terminées de toute façon.",
+    samlReplaceSignOutError: "Les nouvelles métadonnées sont en place, mais la déconnexion des personnes a échoué ou s'est arrêtée en cours de route : certaines peuvent rester connectées. Réessayez. Si cela échoue encore, déconnectez tout le monde depuis le fournisseur et vérifiez les connexions de cette méthode.",
     samlNoIssuer: "Le portail n'a pas pu déterminer sa propre adresse publique, ces valeurs ne sont donc pas affichées. Rechargez la page ou demandez à la personne qui gère le serveur de vérifier l'adresse publique du portail.",
     samlLimitsTitle: "Durée de connexion des personnes",
     samlLimitsIntro: "Les personnes qui se connectent par cette méthode doivent se reconnecter chez leur fournisseur après le nombre d'heures ci-dessous. Leurs propres clés, jetons Esri et approbations de l'assistant continuent de fonctionner pendant le nombre de jours ci-dessous après leur dernière connexion, et jamais moins que les heures de connexion.",

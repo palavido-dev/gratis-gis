@@ -1132,7 +1132,7 @@ export class AdminSecurityController {
         outcome: 'failed',
         detail: { ...detail, phase: 'sign-out', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' },
       });
-      return { ...reply, signOutFailed: -1 };
+      return { ...reply, signOutError: true as const };
     }
     void this.audit?.record({
       orgId: user.orgId,
@@ -1143,7 +1143,9 @@ export class AdminSecurityController {
       outcome: 'succeeded',
       detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
     });
-    return signedOut ? { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed } : reply;
+    // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
+    if (signedOut === null) return { ...reply, signOutError: true as const };
+    return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
   }
 
   /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */

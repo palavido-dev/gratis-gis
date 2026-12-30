@@ -170,7 +170,7 @@ export interface SamlFactsView {
 
 /** What the server answered to a replace-metadata request: done, a preview to compare and send back, or an error. */
 export type SamlReplaceOutcome =
-  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null }
+  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null; signOutError: boolean }
   | {
       kind: 'confirm';
       digest: string;
@@ -206,7 +206,7 @@ export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutco
   }
   if (b.ok === true) {
     const signedOut = typeof b.signedOut === 'number' ? { total: b.signedOut, failed: typeof b.signOutFailed === 'number' ? b.signOutFailed : 0 } : null;
-    return { kind: 'done', warnings, signedOut };
+    return { kind: 'done', warnings, signedOut, signOutError: b.signOutError === true || (signedOut?.failed ?? 0) > 0 };
   }
   return { kind: 'error', message: null };
 }

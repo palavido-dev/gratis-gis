@@ -44,13 +44,20 @@ export function SamlDetail({
   const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
   const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  // The replace went through but signing people out failed, stopped partway or is not available.
+  const [signOutError, setSignOutError] = useState(false);
 
   async function signOutAgain() {
     setSigningOut(true);
     const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out-all`, { method: 'PUT' }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { signedOut?: number; signOutFailed?: number } | null;
     setSigningOut(false);
-    if (typeof body?.signedOut === 'number') setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+    if (typeof body?.signedOut === 'number') {
+      setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+      setSignOutError((body.signOutFailed ?? 0) > 0);
+    } else {
+      setSignOutError(true);
+    }
   }
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
@@ -185,12 +192,12 @@ export function SamlDetail({
       ) : null}
 
       {replacedWarnings !== null ? (
-        <Notice tone={replacedWarnings.length > 0 || (signedOut?.failed ?? 0) > 0 ? 'warn' : 'ok'}>
+        <Notice tone={signOutError ? 'bad' : replacedWarnings.length > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
           {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
-          {signedOut && signedOut.failed > 0 ? (
+          {signOutError ? (
             <p className="mt-1 font-medium">
-              {t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}{' '}
+              {t('adminSignIn.samlReplaceSignOutError')}{' '}
               <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
                 {signingOut ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceTryAgain')}
               </button>
@@ -208,7 +215,8 @@ export function SamlDetail({
           <SamlReplace
             alias={alias}
             onCancel={() => setReplacing(false)}
-            onDone={(w, out) => {
+            onDone={(w, out, err) => {
+              setSignOutError(err);
               setReplacing(false);
               setReplacedWarnings(w);
               setSignedOut(out);
