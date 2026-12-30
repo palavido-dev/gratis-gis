@@ -78,3 +78,12 @@ export function samlMissing(checks: SamlCheck[]): string[] {
 export function samlDefaultPreset(check: Pick<SamlCheck, 'signedAssertions'>): SamlPresetChoice {
   return check.signedAssertions === true ? 'entra' : 'other';
 }
+
+/** What removing a method would do to the people who signed in through it. `stuck` is null when it could not be counted. */
+export interface SamlRemovalImpact {
+  linked: number | null;
+  noEmail: number | null;
+  stuck: number | null;
+  mailConfigured: boolean;
+  partial: boolean;
+}

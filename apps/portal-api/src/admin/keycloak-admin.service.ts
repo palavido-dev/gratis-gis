@@ -1615,24 +1615,6 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return row.providerId === 'saml' ? { config: row.config ?? {} } : null;
   }
 
-  /**
-   * The ID Keycloak itself gives this portal when it talks to the provider (the entity ID in its own metadata
-   * for the method), or null when it cannot be read. The page shows it so the values given to an identity team
-   * are the ones Keycloak really sends.
-   */
-  async samlServiceProviderId(alias: string): Promise<string | null> {
-    try {
-      const res = await keycloakFetch(
-        `${this.keycloakUrl}/realms/${this.realm}/broker/${encodeURIComponent(alias)}/endpoint/descriptor`,
-      );
-      if (!res.ok) return null;
-      const xml = await res.text();
-      return /<(?:[\w.-]+:)?EntityDescriptor[^>]*\sentityID="([^"]+)"/.exec(xml.slice(0, 20_000))?.[1] ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   /** What is wrong with a SAML method's stored settings, empty when fine. */
   async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
     const method = await this.readSamlMethod(alias);
@@ -1921,6 +1903,41 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       if (page.length < PAGE) return { unlinked, checked, partial: false };
     }
     return { unlinked, checked, partial: true };
+  }
+
+  /**
+   * Who has signed in through a method, and how many of them have no email address on their account. Used to say
+   * how many people would be stuck if the method were removed and added again: they must link their account by
+   * an email link, which people without an address cannot get. Checks up to `limit` accounts.
+   */
+  async linkedMembers(alias: string, limit = 1000): Promise<{ linked: number; noEmail: number; partial: boolean }> {
+    const serviceAccounts = await this.listServiceAccountUsernames();
+    const token = await this.getAccessToken();
+    let linked = 0;
+    let noEmail = 0;
+    const PAGE = 100;
+    for (let first = 0; first < limit; first += PAGE) {
+      const page = await this.listUsers({ first, max: Math.min(PAGE, limit - first) });
+      for (const u of page) {
+        if (serviceAccounts.has(u.username.toLowerCase())) continue;
+        const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
+        const links = (await res.json()) as Array<{ identityProvider?: string }>;
+        if (!links.some((l) => l.identityProvider === alias)) continue;
+        linked += 1;
+        if (!u.email || u.email.trim() === '') noEmail += 1;
+      }
+      if (page.length < PAGE) return { linked, noEmail, partial: false };
+    }
+    return { linked, noEmail, partial: true };
+  }
+
+  /** Whether the portal has outgoing mail set up, which Keycloak's email links need. */
+  async mailConfigured(): Promise<boolean> {
+    const cfg = await this.settings.getSmtpConfig();
+    return Boolean(cfg && cfg.host);
   }
 
   /**

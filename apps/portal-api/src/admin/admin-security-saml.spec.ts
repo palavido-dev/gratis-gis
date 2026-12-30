@@ -20,7 +20,7 @@ describe('AdminSecurityController.createSaml', () => {
   const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
   const dto = { alias: 'campus', displayName: 'Campus', metadataXml: XML, preset: 'entra' } as never;
 
-  function build(opts: { existing?: string[]; createFails?: boolean; markFails?: boolean } = {}) {
+  function build(opts: { existing?: string[]; used?: string[]; createFails?: boolean; markFails?: boolean } = {}) {
     const kc = {
       listIdentityProviders: jest.fn(async () => (opts.existing ?? []).map((alias) => ({ alias }))),
       createSamlProvider: jest.fn(async () => {
@@ -30,7 +30,7 @@ describe('AdminSecurityController.createSaml', () => {
       deleteIdentityProvider: jest.fn(async () => undefined),
     };
     const signIns = { markChanged: jest.fn(async () => { if (opts.markFails) throw new Error('db down'); }) };
-    const pins = { set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined) };
+    const pins = { set: jest.fn(async () => undefined), forget: jest.fn(async () => undefined), usedNames: jest.fn(async () => opts.used ?? []) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, signIns as never, undefined, pins as never);
     return { ctrl, kc, signIns, pins, audit };
@@ -57,6 +57,12 @@ describe('AdminSecurityController.createSaml', () => {
     expect(kc.createSamlProvider).not.toHaveBeenCalled();
     expect(signIns.markChanged).not.toHaveBeenCalled();
     expect(pins.set).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name a removed method used, and says to reopen the form', async () => {
+    const { ctrl, kc } = build({ used: ['campus'] });
+    await expect(ctrl.createSaml(user, dto)).rejects.toThrow('Reopen the form');
+    expect(kc.createSamlProvider).not.toHaveBeenCalled();
   });
 
   it('leaves nothing behind in the portal when the add fails, and records the failure', async () => {
@@ -108,7 +114,6 @@ describe('AdminSecurityController SAML check and pin', () => {
         Object.entries(methods).filter(([, m]) => m !== null).map(([alias]) => ({ alias, providerId: 'saml' })),
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
-      samlServiceProviderId: jest.fn(async () => 'https://auth.example.org/realms/r'),
     };
     const pins = { list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
@@ -155,7 +160,7 @@ describe('AdminSecurityController SAML check and pin', () => {
   it('checks the Entra signed-assertion rule for a method pinned as Entra', async () => {
     const { ctrl } = build({ a: good }, { a: pin('https://idp.example.org/saml', 'entra') });
     const { methods } = await ctrl.checkSaml(user);
-    expect(methods[0]).toMatchObject({ state: 'unsafe', signedAssertions: false, spEntityId: 'https://auth.example.org/realms/r' });
+    expect(methods[0]).toMatchObject({ state: 'unsafe', signedAssertions: false, spEntityId: null });
   });
 
   it('shows only this organization\'s methods when one realm serves several', async () => {
@@ -186,9 +191,9 @@ describe('AdminSecurityController.nextSamlAlias', () => {
   afterEach(() => {
     delete process.env.GRATIS_SAML;
   });
-  function build(existing: string[]) {
+  function build(existing: string[], removed: string[] = []) {
     const kc = { listIdentityProviders: jest.fn(async () => existing.map((alias) => ({ alias }))) };
-    const pins = { list: jest.fn(async () => ({})) };
+    const pins = { list: jest.fn(async () => ({})), usedNames: jest.fn(async () => removed) };
     return new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never);
   }
 
@@ -202,6 +207,12 @@ describe('AdminSecurityController.nextSamlAlias', () => {
     expect(await build([first.alias]).nextSamlAlias(user)).toEqual(next);
   });
 
+  it('never gives out the name of a removed method, nor accepts it for a new one', async () => {
+    const first = await build([]).nextSamlAlias(user);
+    const again = await build([], [first.alias]).nextSamlAlias(user);
+    expect(again.alias).not.toBe(first.alias);
+  });
+
   it('gives different organizations different names', async () => {
     const a = await build([]).nextSamlAlias(user);
     const b = await build([]).nextSamlAlias({ ...user, orgId: 'other' } as AuthUser);
@@ -211,5 +222,22 @@ describe('AdminSecurityController.nextSamlAlias', () => {
   it('is off while the SAML switch is off', async () => {
     delete process.env.GRATIS_SAML;
     await expect(build([]).nextSamlAlias(user)).rejects.toThrow('not available yet');
+  });
+});
+
+describe('AdminSecurityController.samlRemovalImpact', () => {
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+  function build(mail: boolean) {
+    const kc = {
+      linkedMembers: jest.fn(async () => ({ linked: 10, noEmail: 3, partial: false })),
+      mailConfigured: jest.fn(async () => mail),
+    };
+    return new AdminSecurityController(kc as never, {} as never, {} as never);
+  }
+  it('counts everyone as stuck when there is no outgoing mail', async () => {
+    await expect(build(false).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 10, mailConfigured: false });
+  });
+  it('counts only people with no email address as stuck when mail works', async () => {
+    await expect(build(true).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 3, mailConfigured: true });
   });
 });

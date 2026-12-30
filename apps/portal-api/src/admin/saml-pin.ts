@@ -20,7 +20,7 @@ export class SamlPinStore {
 
   async get(orgId: string, alias: string): Promise<SamlPin | null> {
     const row = await this.prisma.providerSamlPin.findFirst({
-      where: { orgId, alias },
+      where: { orgId, alias, removedAt: null },
       select: { entityId: true, preset: true },
     });
     return row ? { entityId: row.entityId, preset: row.preset === 'entra' ? 'entra' : 'other' } : null;
@@ -29,7 +29,7 @@ export class SamlPinStore {
   /** Every pin of an organization, by method name. */
   async list(orgId: string): Promise<Record<string, SamlPin>> {
     const rows = await this.prisma.providerSamlPin.findMany({
-      where: { orgId },
+      where: { orgId, removedAt: null },
       select: { alias: true, entityId: true, preset: true },
     });
     return Object.fromEntries(
@@ -37,8 +37,14 @@ export class SamlPinStore {
     );
   }
 
-  /** The method was removed. */
+  /** The method was removed. The row stays, marked, so the name is never given out again. */
   async forget(orgId: string, alias: string): Promise<void> {
-    await this.prisma.providerSamlPin.deleteMany({ where: { orgId, alias } });
+    await this.prisma.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { removedAt: new Date() } });
+  }
+
+  /** Every short name this organization has used for a SAML method, removed ones included. */
+  async usedNames(orgId: string): Promise<string[]> {
+    const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId }, select: { alias: true } });
+    return rows.map((r) => r.alias);
   }
 }
