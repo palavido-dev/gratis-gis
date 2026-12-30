@@ -122,7 +122,7 @@ def multipart(fields: dict, file_name: str, file_bytes: bytes) -> tuple[bytes, s
 
 class Signer:
     def __init__(self, name: str) -> None:
-        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
         now = dt.datetime.now(dt.timezone.utc)
         self.cert = (
