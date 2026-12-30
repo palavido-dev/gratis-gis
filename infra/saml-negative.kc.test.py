@@ -56,6 +56,10 @@ TRANSIENT = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
 UNSPECIFIED = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified"
 
 
+# Every XML read here goes through one parser that resolves no entities, loads no DTD and opens no network address.
+PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False)
+
+
 class _Stop(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
@@ -158,7 +162,8 @@ class Signer:
             '<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms>'
             f'<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>{dv}</ds:DigestValue></ds:Reference>'
             "</ds:SignedInfo><ds:SignatureValue></ds:SignatureValue>"
-            f"<ds:KeyInfo><ds:X509Data><ds:X509Certificate>{self.cert_b64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>"
+            f"<ds:KeyInfo><ds:X509Data><ds:X509Certificate>{self.cert_b64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>",
+            PARSER,
         )
         assertion.insert(1, sig)
         info = sig.find("ds:SignedInfo", NS)
@@ -199,7 +204,7 @@ def make_response(req: dict, signer: Signer | None, **o) -> str:
         f'<saml:AuthnStatement AuthnInstant="{iso(now)}" SessionIndex="{aid}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
         f"<saml:AttributeStatement>{attrs}</saml:AttributeStatement></saml:Assertion></samlp:Response>"
     )
-    root = etree.fromstring(xml)
+    root = etree.fromstring(xml, PARSER)
     assertion = root.find("saml:Assertion", NS)
     if signer is not None:
         # sign_response: only the Response is signed (what many universities do), not the assertion inside it.
@@ -271,7 +276,7 @@ def begin(jar=None) -> tuple[dict, object]:
         if st in (301, 302, 303, 307) and loc.startswith(SSO):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)
             xml = zlib.decompress(base64.b64decode(q["SAMLRequest"][0]), -15)
-            root = etree.fromstring(xml)
+            root = etree.fromstring(xml, PARSER)
             return {
                 "id": root.get("ID"),
                 "acs": root.get("AssertionConsumerServiceURL"),
@@ -496,9 +501,11 @@ def run_suite(preset: str) -> tuple[list[str], list[str]]:
     alice = api("GET", f"/{SP}/users?username=alice@campus.test&exact=true")[1][0]
     req, jar = begin()
     out = deliver(req, jar, make_response(req, good, comment=True, name_id="forge-alice.evil", email="alice@campus.test.evil"))
-    became = out["kind"] == "TOKEN" and out["detail"].get("sub") == alice["id"]
-    results.append(f"{'FAIL' if became else 'ok  '} {tag}a comment inside the NameID and the e-mail does not turn it into the person before the comment: {out['kind']} {out['detail']}")
-    if became:
+    # Keycloak reads the whole text of both values, so the person is the one named by the full signed values, a new person
+    # who is not the one before the comment. Anything else (a different page, another person) is a change to look at.
+    whole = out["kind"] == "TOKEN" and out["detail"].get("preferred_username") == "alice@campus.test.evil" and out["detail"].get("sub") != alice["id"]
+    results.append(f"{'ok  ' if whole else 'FAIL'} {tag}a comment inside the NameID and the e-mail gives the person named by the whole signed values, never the one before the comment: {out['kind']} {out['detail']}")
+    if not whole:
         failures.append(tag + "comment")
 
     # A transient NameID, which the method does not ask for. Keycloak 26 does not check the format of the NameID in a
