@@ -129,6 +129,9 @@ final class AppModel: ObservableObject {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
         static let lastManagedPortal = "app.lastManagedPortal"
+        /// Whose screens, hidden layers and map positions are on this phone. Only a completed sign-in or an explicit sign-out changes it,
+        /// not a session that dies (the person may be walking a line), and it survives a restart in between.
+        static let lastPerson = "app.lastPersonSubject"
         /// The portal's last word on voice and track logs, kept apart so a refresh can update just this.
         static let fieldPolicy = "app.fieldPolicy"
     }
@@ -1656,6 +1659,7 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         signedInSubject = tokens?.subject
+        if let subject = tokens?.subject { defaults.set(subject, forKey: Key.lastPerson) }
         isRestoring = false
         // A clear that was cut short by the app being killed finishes first.
         await resumeClearing()
@@ -1826,7 +1830,8 @@ final class AppModel: ObservableObject {
             let ended = await auth.prepareSignIn()
             // Signing in again from the "please sign in again" banner happens with the first person's screens still open.
             let storedSubject = await auth.currentTokens?.subject
-            let previousSubject = isSignedIn ? PersonChange.previous(stored: storedSubject, signedIn: signedInSubject) : nil
+            let previousSubject = PersonChange.previous(screens: defaults.string(forKey: Key.lastPerson), stored: storedSubject,
+                                                        signedIn: isSignedIn ? signedInSubject : nil)
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
@@ -1842,6 +1847,7 @@ final class AppModel: ObservableObject {
             }
             signedInAs = tokens.username ?? tokens.subject
             signedInSubject = tokens.subject
+            if let subject = tokens.subject { defaults.set(subject, forKey: Key.lastPerson) }
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
@@ -1883,6 +1889,7 @@ final class AppModel: ObservableObject {
         isSignedIn = false
         signedInAs = nil
         signedInSubject = nil
+        defaults.removeObject(forKey: Key.lastPerson)
         await trackLog.refresh()
     }
 

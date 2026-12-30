@@ -8,9 +8,9 @@ enum PersonChange {
         return before != now
     }
 
-    /// Whose open screens a sign-in started from the banner replaces: the person in the stored session, else the signed-in person
-    /// the screens were built for (the same fallback as Android). Nil when nobody is signed in.
-    static func previous(stored: String?, signedIn: String?) -> String? {
-        stored ?? signedIn
+    /// Whose screens, hidden layers and map positions are on the phone when a sign-in starts: the person the screens were built for,
+    /// else the one in the stored session, else the one signed in now. Nil when none is known (a fresh phone, or an explicit sign-out).
+    static func previous(screens: String?, stored: String?, signedIn: String?) -> String? {
+        screens ?? stored ?? signedIn
     }
 }

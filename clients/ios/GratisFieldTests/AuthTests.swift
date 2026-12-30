@@ -18,9 +18,9 @@ final class AuthTests: XCTestCase {
         return "\(header).\(payload).sig"
     }
 
-    private func tokenReply(access: String? = nil, refresh: String? = "refresh-1", expiresIn: Int = 300) -> StubURLProtocol.Reply {
+    private func tokenReply(access: String? = nil, refresh: String? = "refresh-1", expiresIn: Int = 300, subject: String = "u1", name: String = "matt") -> StubURLProtocol.Reply {
         var body: [String: Any] = [
-            "access_token": access ?? jwt(["iss": issuer, "sub": "u1", "preferred_username": "matt"]),
+            "access_token": access ?? jwt(["iss": issuer, "sub": subject, "preferred_username": name]),
             "expires_in": expiresIn, "token_type": "Bearer",
         ]
         if let refresh { body["refresh_token"] = refresh }
@@ -663,6 +663,55 @@ final class AuthTests: XCTestCase {
         await model.signIn()
         XCTAssertNil(model.confirmIssuer)
         XCTAssertTrue(model.isSignedIn, model.error ?? "")
+    }
+
+    /// The session is found dead with the screens open (nobody signed out), then somebody signs in at the banner.
+    @MainActor
+    private func afterADeadSession(thenSignInAs subject: String) async throws -> AppModel {
+        var who = ("u1", "matt")
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply(subject: who.0, name: who.1) }
+            return .init(status: 404)
+        }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        let model = AppModel(auth: auth, web: FakeWeb(), defaults: UserDefaults(suiteName: "test.\(UUID().uuidString)")!, session: session)
+        await model.restore()
+        model.setPortalUrl("https://portal.example.org")
+        await model.signIn()
+        await model.confirmSignIn()
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
+        LayerVisibility.clearAll()
+        CameraMemory.clearAll()
+        LayerVisibility.save("c1", id: "roads", on: false, defaultOn: true)
+        CameraMemory.save("c1", CameraMemory.View(lat: 1, lon: 2, zoom: 3, bearing: 0))
+        // The sign-in server refuses the session: the phone forgets it and the listener follows (no explicit sign-out).
+        await auth.signOut(endAtServer: false)
+        await waitUntil("the session to read as ended") { !model.isSignedIn }
+        who = (subject, subject == "u1" ? "matt" : "ana")
+        await model.signIn()
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
+        return model
+    }
+
+    @MainActor
+    func testADifferentPersonSigningInOverADeadSessionStartsWithNothingOfTheFirstPersons() async throws {
+        defer { LayerVisibility.clearAll(); CameraMemory.clearAll() }
+        _ = try await afterADeadSession(thenSignInAs: "u2")
+        XCTAssertTrue(LayerVisibility.saved("c1").isEmpty, "hidden layers are the first person's")
+        XCTAssertNil(CameraMemory.saved("c1"), "so is where their map was looking")
+    }
+
+    @MainActor
+    func testTheSamePersonSigningInAgainKeepsTheirHiddenLayersAndMapPosition() async throws {
+        defer { LayerVisibility.clearAll(); CameraMemory.clearAll() }
+        _ = try await afterADeadSession(thenSignInAs: "u1")
+        XCTAssertEqual(LayerVisibility.saved("c1")["roads"], false)
+        XCTAssertNotNil(CameraMemory.saved("c1"))
     }
 
     @MainActor

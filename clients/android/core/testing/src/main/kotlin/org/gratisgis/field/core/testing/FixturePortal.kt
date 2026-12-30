@@ -91,6 +91,10 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   @Volatile
   var networkDown: Boolean = false
 
+  /** Who the token endpoint says signed in: a test sets another subject to sign in as a different person. */
+  @Volatile
+  var tokenSubject: String = FixtureTokens.SUBJECT
+
   /** The Keycloak realm URL the portal-info document advertises. */
   val issuer: String get() = "$baseUrl/auth/realms/gratis-gis"
 
@@ -124,6 +128,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     liveFeatures.clear()
     onEntityLookup = null
     networkDown = false
+    tokenSubject = FixtureTokens.SUBJECT
     formFirstCollection = false
     pickLists.clear()
     geojsonOverride = null
@@ -284,7 +289,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   }
 
   private fun tokenResponse(): String =
-    """{"access_token":"${FixtureTokens.accessToken(issuer)}","refresh_token":"fixture-refresh-token","expires_in":300,"token_type":"Bearer","scope":"openid offline_access"}"""
+    """{"access_token":"${FixtureTokens.accessToken(issuer, subject = tokenSubject)}","refresh_token":"fixture-refresh-token","expires_in":300,"token_type":"Bearer","scope":"openid offline_access"}"""
 
   private fun presign(): String {
     val n = synchronized(this) { ++uploads }

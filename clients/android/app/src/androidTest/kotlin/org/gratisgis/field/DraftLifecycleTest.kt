@@ -159,6 +159,37 @@ class DraftLifecycleTest {
   }
 
   @Test
+  fun aDifferentPersonSigningInAfterTheSessionEndedIsNotOfferedTheFirstPersonsDraftOrPhoto() {
+    val store = openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    val photoId = blobs().single().id
+    app.auth.signOut(endAtServer = false)
+    leaveForm()
+    val draft = theDraft()
+    assertEquals(FixtureTokens.SUBJECT, draft.ownerUserId)
+
+    // Somebody else signs in at the banner (the browser's redirect).
+    FixtureSession.portal.tokenSubject = "fixture-user-2"
+    flow.goOnline()
+    store.savePending(PendingSignIn(verifier = FixtureSession.PENDING_VERIFIER, state = FixtureSession.PENDING_STATE, issuer = FixtureSession.portal.issuer))
+    val redirect = android.net.Uri.parse("gratisgis://auth-callback?code=fixture-code&state=${FixtureSession.PENDING_STATE}")
+    scenario!!.onActivity { activity ->
+      activity.startActivity(
+        android.content.Intent.makeMainActivity(android.content.ComponentName(activity, MainActivity::class.java)).setData(redirect),
+      )
+    }
+    flow.waitFor(what = "the other person to be signed in") { app.auth.tokens.value?.subject == "fixture-user-2" }
+    val now = app.accountScope()
+    assertNotNull(now)
+    assertFalse("the first person's draft is not the new person's", now!!.ownsDraft(theDraft()))
+    // Their draft and photo stay theirs, held, for when they sign in again.
+    assertEquals(FixtureTokens.SUBJECT, theDraft().ownerUserId)
+    assertEquals(BlobStates.HELD, blobs().single { it.id == photoId }.state)
+    assertFalse("the photo is not the new person's", now.ownsBlob(blobs().single { it.id == photoId }))
+  }
+
+  @Test
   fun aDraftWriteThatWorksAgainLetsTheFormCloseWithItsDraft() {
     openMapWithPhotoForm()
     flow.placePointAtCrosshair()

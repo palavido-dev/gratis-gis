@@ -253,6 +253,14 @@ final class AttachmentTests: XCTestCase {
         let again = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), draft: draft, blobs: store)
         XCTAssertEqual(again.controller.snapshot.response["name"], .string("kept"))
         XCTAssertEqual(again.attachments?.ids, [kept.id])
+
+        // A different person is not offered it: the draft and the photo stay the first person's.
+        let other = AccountScope(userId: "u2", portal: scope.portal)
+        if let draft { XCTAssertFalse(other.ownsDraft(draft)) }
+        let theirs = try await db.blobs(scope: other)
+        XCTAssertTrue(theirs.isEmpty, "the first person's photo is not the other person's")
+        let mine = try await db.blobs(scope: scope)
+        XCTAssertEqual(mine.map(\.id), [kept.id])
     }
 
     // MARK: editing an existing record
