@@ -20,6 +20,15 @@ import type { FormSchema } from '@gratis-gis/form-schema';
  */
 export const RETAINED_KEY = '__retained';
 
+/**
+ * Answers the server accepted but flagged for review, kept in the stored
+ * response beside the answers. Added after cleaning, like RETAINED_KEY; a
+ * request that sends it has it treated as any other unknown key. Today:
+ * `narrowedOutside`, answers outside the narrowed choice list because the
+ * list or filter changed while the phone was offline (never a refusal).
+ */
+export const REVIEW_KEY = '__review';
+
 /** Question ids a form once had and no longer has, kept on the form. */
 export const RETIRED_IDS_KEY = 'retiredQuestionIds';
 /** The type each retired id last had, so a save cannot hand it to another kind of question. */
@@ -41,9 +50,9 @@ export const MAX_REMOVED_BYTES = 256 * 1024;
 export function assertNoReservedQuestionIds(data: unknown): void {
   if (!isPlainObject(data) || !Array.isArray(data.questions)) return;
   for (const q of walkQuestions(data as unknown as FormSchema)) {
-    if (q.id === RETAINED_KEY) {
+    if (q.id === RETAINED_KEY || q.id === REVIEW_KEY) {
       throw new BadRequestException(
-        `The question id "${RETAINED_KEY}" is reserved. Choose another id.`,
+        `The question id "${q.id}" is reserved. Choose another id.`,
       );
     }
   }

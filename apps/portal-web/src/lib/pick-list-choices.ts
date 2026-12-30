@@ -18,7 +18,12 @@ export function resolveQuestionPickList(q: Question, pickLists: Record<string, P
   if (q.choices && q.choices.length > 0) return q;
   const list = pickLists[pickListId];
   if (!list) return q;
-  const choices = list.entries.map((e) => ({ value: e.code, label: e.label }));
+  // A narrowed list compares one of the entry's extra columns, so the values come along.
+  const choices = list.entries.map((e) => ({
+    value: e.code,
+    label: e.label,
+    ...(e.values && Object.keys(e.values).length > 0 ? { values: e.values } : {}),
+  }));
   if (q.type === 'ranking') {
     const { pickListId: _found, ...rest } = q as typeof q & { pickListId?: string };
     return { ...rest, choices } as Question;

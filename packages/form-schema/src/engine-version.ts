@@ -100,8 +100,11 @@ import type {
  *      required pick, so the form is accepted on the device and then
  *      refused by the server. Only forms with a required pick a feature
  *      are stamped 12; the restamp pass runs again at this version.
+ *  13: a question's `choiceFilter` narrows its choices from an earlier
+ *      answer. A v12 evaluator ignores the filter and offers every choice,
+ *      so only forms that use one are stamped 13 (`choice-filter`).
  */
-export const ENGINE_VERSION = 12;
+export const ENGINE_VERSION = 13;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -118,6 +121,8 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'repeat-minimum': 4,
   /** A path, area, area buffer, pick a feature or route question with `required` set, once its type can be captured. */
   'required-map-capture': 10,
+  /** A select-one, select-many or ranking question with a `choiceFilter`. */
+  'choice-filter': 13,
 } as const;
 
 /**
@@ -398,6 +403,9 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
       q.required !== false
     ) {
       need(REQUIRED_MAP_CAPTURE_BY_TYPE[type] ?? ENGINE_VERSION, 'behaviour:required-map-capture');
+    }
+    if ((q as { choiceFilter?: unknown }).choiceFilter !== undefined) {
+      need(BEHAVIOUR_ENGINE_VERSION['choice-filter'], 'behaviour:choice-filter');
     }
     const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
     if (typeof repeatMin === 'number' && repeatMin > 0) {

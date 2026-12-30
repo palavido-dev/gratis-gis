@@ -19,6 +19,7 @@
 
 import type { Expression, FormSchema, Question, Response } from './index';
 import { effectiveResponse, evaluate, isRequired, isVisible } from './index';
+import { allowedChoiceIndexes, choiceFilterWaiting, valuesOutsideNarrowed } from './choice-filter';
 
 /**
  * Whether the respondent may edit the question. A calculated question,
@@ -40,6 +41,16 @@ export interface QuestionState {
   visible: boolean;
   required: boolean;
   readOnly: boolean;
+  /**
+   * Only on a question with a `choiceFilter`: indexes into its `choices` that
+   * may be offered now. Indexes, not choices, so little crosses the bridge to
+   * the phone apps.
+   */
+  allowedChoices?: number[];
+  /** Filtered question whose earlier answer is still blank (show "Answer X first"). */
+  waitingOnEarlier?: boolean;
+  /** Answer values no longer in the narrowed list. Kept and marked, never cleared on load. */
+  outsideList?: string[];
 }
 
 export interface FormState {
@@ -75,13 +86,21 @@ function walk(
     // Visibility and requiredness read `seen`: the answers of hidden
     // questions do not count (#1002).
     const visible = parentVisible && isVisible(q, seen);
-    out.push({
+    const entry: QuestionState = {
       path: `${pathPrefix}${q.id}`,
       id: q.id,
       visible,
       required: isRequired(q, seen),
       readOnly: isReadOnly(q, response),
-    });
+    };
+    const allowed = allowedChoiceIndexes(q, response);
+    if (allowed) {
+      entry.allowedChoices = allowed;
+      entry.waitingOnEarlier = choiceFilterWaiting(q, response);
+      const outside = valuesOutsideNarrowed(q, response);
+      if (outside.length > 0) entry.outsideList = outside;
+    }
+    out.push(entry);
     if (q.type !== 'group') continue;
     if (q.repeat) {
       const instances = response[q.id];

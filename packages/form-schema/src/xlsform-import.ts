@@ -349,6 +349,11 @@ export function importXlsForm(
     if (appearance.length > 0) xlsformMeta.appearance = appearance;
     if (Object.keys(xlsformMeta).length > 0) {
       q.meta = { ...(q.meta ?? {}), xlsform: xlsformMeta };
+      if (xlsformMeta.choice_filter) {
+        warnings.push(
+          `Row ${i + 2} ("${q.label}"): choice_filter "${xlsformMeta.choice_filter}" is kept as text and does not narrow the list yet.`,
+        );
+      }
       if (xlsformMeta.relevant || xlsformMeta.constraint || xlsformMeta.calculation) {
         warnings.push(
           `Row ${i + 2} ("${q.label}"): expressions (relevant / constraint / calculation) preserved as raw strings on meta.xlsform; re-author in the GratisGIS expression editor.`,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ChoiceFilter } from './choice-filter';
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
 import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, bufferLockProblem, bufferLockedMeters, isLegacyPointList, lineStringProblem, polygonProblem, routeProblem } from './map-answers';
 
@@ -191,6 +192,12 @@ export interface Choice {
    *  reusable pick list. The designer can attach a pick_list item to
    *  populate `choices` automatically. */
   pickListId?: string;
+  /**
+   * Values of the choice's extra columns, by column key. A narrowed list
+   * (`choiceFilter`) compares one of these to an earlier answer. Pick-list
+   * entries bring theirs in when the list is resolved.
+   */
+  values?: Record<string, string>;
 }
 
 /** Free-form short hint shown beneath the question. */
@@ -401,6 +408,9 @@ interface SelectOneQuestion extends QuestionBase {
    *  of the inline `choices` array. The inline `choices` may still
    *  be used as a designer-time preview. */
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
 }
 
 interface SelectManyQuestion extends QuestionBase {
@@ -411,6 +421,9 @@ interface SelectManyQuestion extends QuestionBase {
   /** Maximum allowed. */
   maxSelected?: number;
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
 }
 
 /**
@@ -529,6 +542,9 @@ interface RankingQuestion extends QuestionBase {
   type: 'ranking';
   choices: Choice[];
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
   /** Minimum number of choices that must be ranked. Default: all. */
   minRanked?: number;
   /** Maximum number of choices the respondent can rank. Useful for
@@ -3277,6 +3293,24 @@ export function suggestExportFilename(form: FormSchema): string {
 // ---------------------------------------------------------------------------
 // Auto-form-from-schema (Field Maps style)
 // ---------------------------------------------------------------------------
+
+export {
+  allowedChoiceIndexes,
+  choiceFilterWaiting,
+  valuesOutsideNarrowed,
+  outsideNarrowed,
+  validateNarrowed,
+  clearNarrowedAnswers,
+  choiceFilterProblems,
+  formUsesChoiceFilter,
+  isFilterable,
+  NO_LONGER_IN_LIST,
+  type ChoiceFilter,
+  type ChoiceFilterRule,
+  type ChoiceFilterProblem,
+  type ClearedNote,
+  type OutsideNarrowed,
+} from './choice-filter';
 
 export {
   generateFormFromLayer,
