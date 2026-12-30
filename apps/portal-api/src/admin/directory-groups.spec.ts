@@ -94,6 +94,23 @@ describe('DirectoryGroupsService', () => {
     await svc.list('o1', 'microsoft', { q: 'a' });
     expect(graph.token).toHaveBeenCalledTimes(1);
   });
+  it('does not reuse a token after the secret or the tenant changes', async () => {
+    const keycloak = { getOidcProvider: jest.fn(async () => provider) };
+    let secret = 'one';
+    const check = { readClientSecret: jest.fn(async () => secret) };
+    const svc = new DirectoryGroupsService(keycloak as never, check as never);
+    const token = jest.fn(async () => ({ accessToken: 'tok', ttlMs: 60_000 }));
+    svc.graph = { token, get: jest.fn(async () => ({ status: 200, json: { value: [] } })) };
+    await svc.list('o1', 'a', {});
+    await svc.list('o1', 'a', {});
+    expect(token).toHaveBeenCalledTimes(1);
+    secret = 'two';
+    await svc.list('o1', 'a', {});
+    expect(token).toHaveBeenCalledTimes(2);
+    keycloak.getOidcProvider.mockResolvedValue({ ...provider, tokenUrl: provider.tokenUrl.replace(TENANT, 'aaaaaaaa-2222-3333-4444-555555555555') });
+    await svc.list('o1', 'a', {});
+    expect(token).toHaveBeenCalledTimes(3);
+  });
   it('asks for a new token once when Graph says the token is stale', async () => {
     const get = jest
       .fn<Promise<GetAnswer>, [string, string]>()
