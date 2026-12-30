@@ -9,7 +9,10 @@ and what doesn't.
 > a QGIS plugin. It is not a full ArcGIS Online replacement. Forms,
 > field collection and the portal are ready for real work. The app
 > builder is smaller than Experience Builder, and XLSForm surveys
-> bring their questions but not their logic. WebMap JSON import keeps FeatureServer URLs as
+> bring their questions but not their logic. Sign-in uses OpenID
+> Connect (Microsoft Entra, Google and others). SAML is not supported,
+> and accounts are not synced from the provider; admins can invite
+> people ahead of time. WebMap JSON import keeps FeatureServer URLs as
 > live references and does not copy features. Admins can copy a
 > hosted feature service into a portal data layer from Admin,
 > Migrations, From ArcGIS Online. That same run rewrites web maps

@@ -5409,6 +5409,7 @@ export const fr: Partial<CatalogShape> = {
     samlImpactNoEmail: "{count, plural, one {# personne n'a} other {# personnes n'ont}} pas d'adresse e-mail sur leur compte et ne recevraient pas le lien : elles seraient bloquées quand la méthode est ajoutée de nouveau.",
     samlImpactUnknown: "Le nombre de personnes qui seraient bloquées n'a pas pu être compté. Le courrier sortant est nécessaire pour qu'elles relient de nouveau leur compte.",
     samlImpactNone: "Personne parmi celles qui se sont connectées par elle ne serait bloqué : le courrier sortant fonctionne et tout le monde a une adresse e-mail.",
+    samlNoAuthTime: "La limite quotidienne de connexion ne fonctionne pas pour cette méthode. Ses connexions ne portent pas l'heure de connexion, ce qui signifie que la configuration de connexion est incomplète. Relancez l'étape d'installation ou de mise à jour (elle exécute infra/keycloak/reconcile-sign-in.py), puis reconnectez-vous par cette méthode. D'ici là, les personnes peuvent rester connectées au-delà de la limite.",
     samlImpactChecking: "Comptage des personnes concernées…",
     samlUnderstand: "Je comprends que des personnes peuvent être bloquées",
     addEntraTitle: "Ajouter Microsoft (Entra ID)",

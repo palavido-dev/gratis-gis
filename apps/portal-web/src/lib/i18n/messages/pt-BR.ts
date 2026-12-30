@@ -5397,6 +5397,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlImpactNoEmail: "{count, plural, one {# pessoa não tem} other {# pessoas não têm}} e-mail na conta e não receberiam o link, então ficariam bloqueadas quando o método for adicionado de novo.",
     samlImpactUnknown: "Não foi possível contar quantas pessoas ficariam bloqueadas. O envio de e-mail é necessário para vincularem a conta de novo.",
     samlImpactNone: "Ninguém que entrou por ele ficaria bloqueado: o e-mail funciona e todos têm endereço de e-mail.",
+    samlNoAuthTime: "O limite diário de login não está funcionando para este método. Os logins por ele não trazem o horário do login, o que significa que a configuração de login está incompleta. Execute de novo a etapa de instalação ou atualização (ela roda infra/keycloak/reconcile-sign-in.py) e depois entre de novo por este método. Até lá, as pessoas podem continuar conectadas além do limite.",
     samlImpactChecking: "Contando quem seria afetado…",
     samlUnderstand: "Entendo que pessoas podem ficar bloqueadas",
     addEntraTitle: "Adicionar Microsoft (Entra ID)",

@@ -28,6 +28,14 @@ nothing moves over as is: web maps, layers and Field Maps setups
 import, XLSForm surveys bring their questions but not their logic,
 and apps are rebuilt.
 
+Sign-in works with Microsoft Entra, Google and other OpenID Connect
+providers. Roles can come from provider groups, when the provider sends
+them and an admin turns it on (Google sends none). Entra groups can be
+picked by name. People disabled at Microsoft are cut off at the next
+provider check, which is off by default. SAML is not supported, and
+accounts are not synced from the provider; admins can invite people
+ahead of time.
+
 If you are coming from ArcGIS Online, some of the daily work will
 feel familiar. You create items. Items have an owner and sharing
 tiers. Maps reference layers. Forms collect features. Web apps can

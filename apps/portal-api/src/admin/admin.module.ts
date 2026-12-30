@@ -15,6 +15,7 @@ import { HousekeepingService } from './housekeeping.service.js';
 import { HousekeepingScheduleService } from './housekeeping-schedule.service.js';
 import { HousekeepingCronService } from './housekeeping-cron.service.js';
 import { ImportedInviteService } from './imported-invite.service.js';
+import { SamlMethodSource } from './saml-method-source.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { ProviderAddressCheckService } from './provider-address-check.service.js';
 import { ProviderCheckHealthService } from './provider-check-health.service.js';
@@ -112,6 +113,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     SecretExpiryService,
     SecretExpiryStore,
     SamlPinStore,
+    SamlMethodSource,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

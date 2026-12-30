@@ -5394,6 +5394,7 @@ export const es: Partial<CatalogShape> = {
     samlImpactNoEmail: "{count, plural, one {# persona no tiene} other {# personas no tienen}} correo en su cuenta y no podrían recibir el enlace, así que quedarían bloqueadas al añadir el método de nuevo.",
     samlImpactUnknown: "No se pudo contar cuántas personas quedarían bloqueadas. Hace falta correo saliente para que vuelvan a vincular su cuenta.",
     samlImpactNone: "Nadie que haya iniciado sesión por él quedaría bloqueado: el correo saliente funciona y todos tienen correo.",
+    samlNoAuthTime: "El límite diario de inicio de sesión no funciona para este método. Sus inicios de sesión no traen la hora de inicio, lo que significa que la configuración de inicio de sesión está incompleta. Vuelva a ejecutar el paso de instalación o actualización (ejecuta infra/keycloak/reconcile-sign-in.py) y luego inicie sesión de nuevo por este método. Hasta entonces, las personas pueden seguir con la sesión abierta más allá del límite.",
     samlImpactChecking: "Contando a quién afectaría…",
     samlUnderstand: "Entiendo que algunas personas pueden quedar bloqueadas",
     addEntraTitle: "Añadir Microsoft (Entra ID)",

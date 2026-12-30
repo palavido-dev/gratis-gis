@@ -147,6 +147,7 @@ export function SamlDetail({
           ) : null}
         </Notice>
       ) : null}
+      {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
 
       <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">

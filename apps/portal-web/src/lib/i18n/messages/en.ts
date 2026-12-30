@@ -5784,6 +5784,7 @@ export const en = {
     samlImpactNoEmail: "{count, plural, one {# person has} other {# people have}} no email address on their account and could not get the link email, so they would be locked out when the method is added again.",
     samlImpactUnknown: "How many people would be locked out could not be counted. Outgoing mail is needed for people to link their account again.",
     samlImpactNone: "Nobody who signed in through it would be locked out: outgoing mail works and everyone has an email address.",
+    samlNoAuthTime: "The daily sign-in limit is not working for this method. Its sign-ins carry no sign-in time, which means the sign-in setup is incomplete. Run the install or upgrade step again (it runs infra/keycloak/reconcile-sign-in.py), then sign in through this method again. Until then people can stay signed in past the limit.",
     samlImpactChecking: "Counting who would be affected…",
     samlUnderstand: "I understand people may be locked out",
     addEntraTitle: "Add Microsoft (Entra ID)",

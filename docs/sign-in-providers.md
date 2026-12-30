@@ -14,7 +14,7 @@ console.
 
 Any provider that speaks **OpenID Connect** works: Authentik,
 Microsoft Entra ID, Okta, Google Workspace, Authelia, another Keycloak,
-and most others. SAML is not offered in the admin page.
+and most others. SAML is not available yet.
 
 ## What you need first
 
@@ -229,14 +229,10 @@ account's password (or its other linked provider). So:
 - **Someone who is not the same person** and was given a former employee's address. Whoever can open
   that mailbox can finish the email link and take over the old account. When someone leaves, change or
   remove the email on their account in **Admin -> Users** (or disable the account) before their
-  address is given to anyone else. This applies to every provider, OpenID Connect and SAML alike.
+  address is given to anyone else. This applies to every provider.
 - **A mailbox that was renamed.** When a person's address changes at your organization, update the
   address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
   given to someone else, lets that person finish the email link for the account.
-
-A SAML provider gives the portal no way to ask later whether a person is still active, so people who sign in through SAML must sign in at the provider again every 24 hours (an admin may set 4 hours to 14 days). Their own keys and other saved credentials keep working for 7 days after their last sign-in. A person who is signed out this way keeps their unsent work on the phone and sends it after they sign in again. Local accounts and the emergency admin are not affected.
-
-All SAML methods on one install share the same portal ID (entity ID). Some providers, Microsoft Entra ID among them, will not register two applications with the same ID in one tenant, so a second SAML method for the same Entra tenant cannot be set up.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
