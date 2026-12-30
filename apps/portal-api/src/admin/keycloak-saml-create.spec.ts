@@ -49,6 +49,15 @@ describe('KeycloakAdminService.createSamlProvider', () => {
 
   const input = { alias: 'campus', displayName: 'Campus', metadataXml: XML, preset: 'entra' as const, orgSlug: 'acme', domain: null };
 
+  it('reads a failure of the sign-in server as our problem (a bad gateway), never as refused metadata', async () => {
+    for (const status of [401, 403, 500, 503]) {
+      const { svc } = build({ importStatus: status });
+      await expect(svc.importSamlMetadata(XML)).rejects.toBeInstanceOf(BadGatewayException);
+    }
+    const { svc } = build({ importStatus: 400 });
+    await expect(svc.importSamlMetadata(XML)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('creates a SAML method with the enforced settings over what the file said, plus its mappers', async () => {
     const { svc, calls } = build();
     const out = await svc.createSamlProvider(input);

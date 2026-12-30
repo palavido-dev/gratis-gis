@@ -121,6 +121,7 @@ export function SamlCertificatesCard({
         <p className="mt-3 text-xs text-ink-1">{t('adminSignIn.samlCertGoneBody', { n: pending.gone.length })}</p>
       ) : null}
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
+      {watch?.refused ? <Notice tone="bad">{t('adminSignIn.samlCertRefused', { reason: watch.refused.reason })}</Notice> : null}
 
       {watch === undefined || !watch.hasAddress ? (
         <p className="mt-3 text-xs text-ink-1">{t('adminSignIn.samlCertNoAddress')}</p>

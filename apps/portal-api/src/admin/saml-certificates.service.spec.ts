@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { SamlCertificatesService } from './saml-certificates.service.js';
+import { SamlCertificatesService, refusalReason } from './saml-certificates.service.js';
 import type { SamlWatch } from './saml-pin.js';
 import { CERT_EC_P256, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
@@ -18,7 +18,7 @@ import { fetchSamlMetadata } from './saml-metadata.js';
 function build(opts: { stored: string[]; listed: string[] | 'outage' | 'refused' | 'unreachable'; entity?: string; url?: string | null; watch?: Partial<SamlWatch> }) {
   const w: SamlWatch = {
     orgId: 'o', alias: 'campus', entityId: ENTITY, metadataUrl: opts.url === undefined ? 'https://idp.example.org/meta' : opts.url, fetchOkAt: null,
-    unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null, ...opts.watch,
+    unreachableSince: null, unreachableMailedAt: null, pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null, refusedReason: null, refusedSeenAt: null, refusedMailedAt: null, ...opts.watch,
   };
   const pins = {
     live: jest.fn(async () => [w]),
@@ -159,7 +159,39 @@ describe('SamlCertificatesService', () => {
     await svc.run(new Date(t0.getTime() + 8 * DAY));
     expect(w.unreachableSince).toBeNull();
     expect(w.fetchOkAt).not.toBeNull();
+    // It is written down for the page and mailed once, not every day.
+    expect(w.refusedReason).toBe('weak key');
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyMany).toHaveBeenCalledWith(['admin1'], 'sign_in_address', expect.objectContaining({ certStep: 'refused', reason: 'weak key' }));
+    expect(w.refusedMailedAt).not.toBeNull();
+  });
+
+  it('leaves the state alone and sends nothing when the sign-in server fails (not the provider\'s fault)', async () => {
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'outage' });
+    await svc.run(new Date());
+    expect(w.refusedReason).toBeNull();
     expect(notifications.notifyMany).not.toHaveBeenCalled();
+  });
+
+  it('stores only plain, short, markup-free text as the reason', () => {
+    expect(refusalReason('weak key')).toBe('weak key');
+    expect(refusalReason('has <b>markup</b>')).toBe("The metadata did not pass the portal's checks.");
+    expect(refusalReason('x'.repeat(301))).toBe("The metadata did not pass the portal's checks.");
+    expect(refusalReason('line\nbreak')).toBe("The metadata did not pass the portal's checks.");
+  });
+
+  it('mails a refused read again only when the reason changes, and clears it when the metadata is fine', async () => {
+    const t0 = new Date();
+    const { svc, notifications, w } = build({ stored: [CERT_RSA_2048], listed: 'refused' });
+    await svc.run(t0);
+    await svc.run(new Date(t0.getTime() + DAY));
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(1);
+    w.refusedReason = 'a different reason';
+    await svc.run(new Date(t0.getTime() + 2 * DAY));
+    expect(notifications.notifyMany).toHaveBeenCalledTimes(2);
+    const ok = build({ stored: [CERT_RSA_2048], listed: [CERT_RSA_2048], watch: { refusedReason: 'old', refusedSeenAt: t0, refusedMailedAt: t0 } });
+    await ok.svc.run(t0);
+    expect(ok.w.refusedReason).toBeNull();
   });
 
   it('skips the fetch for a method added from a file', async () => {

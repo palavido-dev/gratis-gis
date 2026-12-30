@@ -27,6 +27,8 @@ export interface SamlCertWatch {
   hasAddress: boolean;
   lastFetchOkAt: string | null;
   unreachableSince: string | null;
+  /** Metadata the portal's own checks refuse, and why (shown as written by the server, in English). */
+  refused?: { reason: string; seenAt: string | null } | null;
   pending: {
     fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
     gone: string[];
@@ -132,7 +134,7 @@ export function samlNextKey(state: SamlCheck['state']): string | null {
 
 /** A certificate change waits for the admin, or the last certificate is about to end or has ended. */
 export function samlCertsNeedAttention(c: Pick<SamlCheck, 'certificates' | 'certWatch'>, now: Date = new Date()): boolean {
-  return c.certWatch?.pending != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
+  return c.certWatch?.pending != null || c.certWatch?.refused != null || samlCertsTone(c.certificates ?? [], now) !== 'ok';
 }
 
 /** The aliases whose check needs the admin's attention: anything but ok. */
@@ -168,7 +170,7 @@ export interface SamlFactsView {
 
 /** What the server answered to a replace-metadata request: done, a preview to compare and send back, or an error. */
 export type SamlReplaceOutcome =
-  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null }
+  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null; signOutError: boolean }
   | {
       kind: 'confirm';
       digest: string;
@@ -204,7 +206,7 @@ export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutco
   }
   if (b.ok === true) {
     const signedOut = typeof b.signedOut === 'number' ? { total: b.signedOut, failed: typeof b.signOutFailed === 'number' ? b.signOutFailed : 0 } : null;
-    return { kind: 'done', warnings, signedOut };
+    return { kind: 'done', warnings, signedOut, signOutError: b.signOutError === true || (signedOut?.failed ?? 0) > 0 };
   }
   return { kind: 'error', message: null };
 }
