@@ -130,6 +130,8 @@ function SimpleBody({
   fieldsRef.current = fields;
   const history = useRef<{ list: string[]; at: number }>({ list: [value], at: 0 });
   const lastTypedAt = useRef(0);
+  // While a link is being made, the browser's own input events must not each become an undo step.
+  const linking = useRef(false);
   const [empty, setEmpty] = useState(value === '');
   const [picker, setPicker] = useState(false);
   const [bold, setBold] = useState(false);
@@ -435,8 +437,13 @@ function SimpleBody({
       root && !a && r && !r.collapsed
         ? Array.from(root.querySelectorAll<HTMLElement>('span[data-name]')).filter((c) => r.intersectsNode(c))
         : [];
-    document.execCommand('createLink', false, url);
-    if (root) for (const c of chips) linkChip(c, root, url);
+    linking.current = true;
+    try {
+      document.execCommand('createLink', false, url);
+      if (root) for (const c of chips) linkChip(c, root, url);
+    } finally {
+      linking.current = false;
+    }
     setLinkForm(null);
     emit();
   }
@@ -614,7 +621,9 @@ function SimpleBody({
           aria-multiline="true"
           aria-label={t('popupBody.label')}
           spellCheck
-          onInput={() => emit(true, true)}
+          onInput={() => {
+            if (!linking.current) emit(true, true);
+          }}
           onFocus={() => document.execCommand('styleWithCSS', false, 'false')}
           onBlur={() => emit(false)}
           onKeyDown={(e) => {
