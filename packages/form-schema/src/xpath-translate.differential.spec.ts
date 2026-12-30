@@ -11,15 +11,12 @@
  * The reference evaluator is a test-only dependency (Apache-2.0). It is never
  * bundled.
  */
-import { JSDOM } from 'jsdom';
 import { evaluate, type Expression, type QuestionType, type Response } from './index.js';
 import { translateBoolean, translateCalculation, type TranslateEnv } from './xpath-translate.js';
 
-const dom = new JSDOM('<data/>', { contentType: 'text/xml' });
-const w = dom.window as unknown as Record<string, unknown>;
-for (const k of ['Element', 'Node', 'XPathResult', 'XPathException', 'XPathEvaluator', 'XPathExpression', 'DOMParser']) {
-  (globalThis as Record<string, unknown>)[k] = w[k];
-}
+// A plain XML DOM and DOM-style XPath for the reference evaluator (see the helper).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const refDom = require('../conformance/reference-dom.cjs') as { parse(xml: string): Document };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const orxe = require('openrosa-xpath-evaluator') as () => {
   evaluate(expr: string, ctx: unknown, ns: unknown, type: number): {
@@ -53,7 +50,7 @@ const xml = (r: Response): string =>
   '</data>';
 
 function reference(src: string, r: Response, selfId: string | undefined): { s: string; b: boolean } {
-  const doc = new (w.DOMParser as new () => DOMParser)().parseFromString(xml(r), 'text/xml');
+  const doc = refDom.parse(xml(r));
   const ctx = selfId ? (doc.getElementsByTagName(selfId)[0] ?? doc.documentElement) : doc.documentElement;
   const expr = src.replace(/\$\{([^}]+)\}/g, (_m, n: string) => `/data/${n.trim()}`);
   const res = orxe().evaluate(expr, ctx, null, 0);

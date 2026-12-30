@@ -8,14 +8,11 @@
  * question that is not relevant reads as blank to everything after it.
  * The imported form must show exactly the same questions.
  */
-import { JSDOM } from 'jsdom';
 import { applyCalculations, evaluateFormState, importXlsForm, validate, type Response, type XlsFormWorkbook } from './index.js';
 
-const dom = new JSDOM('<data/>', { contentType: 'text/xml' });
-const w = dom.window as unknown as Record<string, unknown>;
-for (const k of ['Element', 'Node', 'XPathResult', 'XPathException', 'XPathEvaluator', 'XPathExpression', 'DOMParser']) {
-  (globalThis as Record<string, unknown>)[k] = w[k];
-}
+// A plain XML DOM and DOM-style XPath for the reference evaluator (see the helper).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const refDom = require('../conformance/reference-dom.cjs') as { parse(xml: string): Document };
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const orxe = require('openrosa-xpath-evaluator') as () => {
   evaluate(expr: string, ctx: unknown, ns: unknown, type: number): { booleanValue: boolean };
@@ -60,7 +57,7 @@ function groundTruth(v: Inst, rows: Inst[]): { out: Record<string, boolean>; bla
   const out: Record<string, boolean> = {};
   const test = (expr: string | undefined, rowIdx?: number): boolean => {
     if (!expr) return true;
-    const doc = new (w.DOMParser as new () => DOMParser)().parseFromString(xml(v, rows, blank), 'text/xml');
+    const doc = refDom.parse(xml(v, rows, blank));
     // A question in a repeat reads its own row: the row element is the
     // context and its siblings are plain relative paths.
     const ctx = rowIdx === undefined ? doc.documentElement : doc.getElementsByTagName('r')[rowIdx]!;
@@ -155,7 +152,7 @@ describe('imported nested logic matches a real nested instance', () => {
       if (count('gr') !== wantReq) bad.push(`${JSON.stringify(resp)} required gr ours=${count('gr')} reference=${wantReq}`);
       checked += 1;
       // constraint on each row's w: only when answered
-      const doc = new (w.DOMParser as new () => DOMParser)().parseFromString(xml(v, rows, blank), 'text/xml');
+      const doc = refDom.parse(xml(v, rows, blank));
       let wantCons = 0;
       rows.forEach((r, i) => {
         if (blankVal(r.w)) return;
