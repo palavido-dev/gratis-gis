@@ -24,6 +24,7 @@ Existing Microsoft and Google sign-in methods get the official button when the u
 - Fixed: a map published by an early QGIS plugin, which kept its center and zoom in a view block, now opens at its saved view instead of the world default. No change for any other map. (#2399)
 - Changed: the sign-in page has a finished look for provider buttons: a divider between the password form and the providers, the official Microsoft and Google buttons ("Sign in with ..."), two methods of the same kind told apart by name, and matching "link your account" and "check your email" pages, in all five languages. (#2409)
 - Changed: Admin > Sign-in explains the places that were easy to get wrong. Adding Microsoft Entra checks with Microsoft before anything is saved: the directory (tenant) ID and application (client) ID are told apart (the same value in both boxes, or the two swapped, get a plain message), a client secret ID pasted in place of the secret value is refused, and a client ID or secret that the tenant does not accept is reported then and not at the first sign-in. The Roles step says so when no groups have arrived from the provider yet (everyone then gets the default role), and notes which Entra groups claim to choose. "Require it" says before you press it that you may be asked to sign out and sign in with the provider first. (#2410)
+- Changed: the hono and tar packages are updated to patched versions. (#2413)
 
 ## [2.7.2] - 2026-12-29
 
