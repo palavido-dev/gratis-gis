@@ -105,8 +105,25 @@ import type {
  *      A v12 engine skips a required route, so the form is accepted on the
  *      device and then refused by the server. Only forms with a required
  *      route are stamped 13; the restamp pass runs again at this version.
+ *
+ * Not yet a number: a question's `choiceFilter` narrows its choices from an
+ * earlier answer. `evaluateFormState` reports the allowed choices, but until
+ * web, Android and iPhone all render them, a form that uses a filter is
+ * stamped CHOICE_FILTER_ENGINE_VERSION (a fixed number no real engine reaches), so every client refuses
+ * it with the update message instead of offering the whole list. The slice
+ * that makes the last client honour the filter takes the next real number.
  */
 export const ENGINE_VERSION = 13;
+
+/**
+ * The stamp of a form that uses a `choiceFilter`, until every client shows
+ * narrowed lists. A fixed number, not ENGINE_VERSION + 1: the stamp is saved,
+ * and a computed one would read as a real engine the day ENGINE_VERSION
+ * reaches it, opening filtered forms on clients that still show every choice.
+ * The slice that makes the last client honour filters replaces this with the
+ * next real number (and restamps).
+ */
+export const CHOICE_FILTER_ENGINE_VERSION = 1000;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -404,6 +421,10 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
       q.required !== false
     ) {
       need(REQUIRED_MAP_CAPTURE_BY_TYPE[type] ?? ENGINE_VERSION, 'behaviour:required-map-capture');
+    }
+    if ((q as { choiceFilter?: unknown }).choiceFilter !== undefined) {
+      // Not yet honoured by every client: newer than any engine (see the history note above).
+      need(CHOICE_FILTER_ENGINE_VERSION, 'behaviour:choice-filter');
     }
     const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
     if (typeof repeatMin === 'number' && repeatMin > 0) {

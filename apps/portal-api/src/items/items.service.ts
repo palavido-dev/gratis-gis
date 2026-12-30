@@ -61,6 +61,7 @@ import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
 import { savePins } from '../data-layer/layer-rule-pins-save.js';
 import {
   assertNoReservedQuestionIds,
+  assertValidChoiceFilters,
   nextRetiredIds,
   nextRetiredTypes,
   assertRetiredIdsKeepType,
@@ -2189,6 +2190,7 @@ export class ItemsService {
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
       assertNoReservedQuestionIds(formData);
+      assertValidChoiceFilters(formData);
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
       clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
@@ -4107,6 +4109,7 @@ export class ItemsService {
         }
       }
       assertNoReservedQuestionIds(merged);
+      assertValidChoiceFilters(merged);
       assertRetiredIdsKeepType(prevData, merged);
       // Question ids the form used to have, so a response still queued
       // on a device is kept when its question was removed. Server

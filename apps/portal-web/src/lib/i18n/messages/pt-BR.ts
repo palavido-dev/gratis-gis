@@ -7553,6 +7553,7 @@ export const ptBR: Partial<CatalogShape> = {
   },
   formRuntime: {
     submit: "Enviar",
+    cannotFill: "Este formulário usa algo que esta página ainda não consegue preencher.",
     submitFailed: "Submit failed.",
     submittedHeading: "Submitted",
     submittedBody: "Thanks. Your response has been recorded.",

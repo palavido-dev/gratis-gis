@@ -7576,6 +7576,7 @@ export const de: Partial<CatalogShape> = {
   },
   formRuntime: {
     submit: "Absenden",
+    cannotFill: "Dieses Formular nutzt etwas, das diese Seite noch nicht ausfüllen kann.",
     submitFailed: "Submit failed.",
     submittedHeading: "Submitted",
     submittedBody: "Thanks. Your response has been recorded.",

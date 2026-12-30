@@ -150,3 +150,41 @@ describe('a route on the web form', () => {
     expect(render({ waypoints: [], profile: 'auto' })).toContain("The saved route can&#x27;t be shown here");
   });
 });
+
+describe('a form this page cannot fill', () => {
+  const plain = { schemaVersion: 1, id: 'f', title: 'T', questions: [{ id: 'a', type: 'text', label: 'A' }] } as never;
+  const filtered = {
+    schemaVersion: 1,
+    id: 'f',
+    title: 'T',
+    questions: [
+      { id: 's', type: 'select-one', label: 'S', choices: [{ value: 'x', label: 'X' }] },
+      {
+        id: 'c',
+        type: 'select-one',
+        label: 'C',
+        choices: [{ value: 'y', label: 'Y', values: { s: 'x' } }],
+        choiceFilter: { rules: [{ column: 's', source: 's' }] },
+      },
+    ],
+  } as never;
+
+  it('shows a plain message instead of the form when the form needs a newer engine', () => {
+    const html = renderToString(<FormRuntime form={filtered} initial={{}} onSubmit={async () => {}} />);
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('>C<');
+    expect(html).not.toMatch(/engine/i);
+  });
+
+  it('still fills an ordinary form', () => {
+    const html = renderToString(<FormRuntime form={plain} initial={{}} onSubmit={async () => {}} />);
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it('shows a form that has no schema version at all, but not one with an unknown version', () => {
+    const noVersion = { id: 'f', title: 'T', questions: [{ id: 'a', type: 'text', label: 'A' }] } as never;
+    const newerFormat = { schemaVersion: 2, id: 'f', title: 'T', questions: [{ id: 'a', type: 'text', label: 'A' }] } as never;
+    expect(renderToString(<FormRuntime form={noVersion} initial={{}} onSubmit={async () => {}} />)).not.toContain('role="alert"');
+    expect(renderToString(<FormRuntime form={newerFormat} initial={{}} onSubmit={async () => {}} />)).toContain('role="alert"');
+  });
+});

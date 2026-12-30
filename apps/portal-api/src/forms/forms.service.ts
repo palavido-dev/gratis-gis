@@ -13,11 +13,12 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
-import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import { outsideNarrowed, validate, withEvaluationClock } from '@gratis-gis/form-schema';
 import {
   collectRetainedAnswers,
   readRetiredIds,
   RETAINED_KEY,
+  REVIEW_KEY,
 } from './submission-orphans.js';
 import { isKeyOfKind, keyMayBelongToOrg } from '../storage/object-keys.js';
 import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
@@ -252,9 +253,15 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       dto.response as Record<string, unknown>,
       readRetiredIds(form.data),
     );
-    const response: Record<string, unknown> = retained
+    // An answer outside its narrowed choice list means the list or filter
+    // changed while the phone was offline. Never refuse for that: accept the
+    // record and flag it for review (the offline queue must not be stranded).
+    const outside = outsideNarrowed(schema, cleanedResponse);
+    const withKept: Record<string, unknown> = retained
       ? { ...cleanedResponse, [RETAINED_KEY]: retained }
       : cleanedResponse;
+    const response: Record<string, unknown> =
+      outside.length > 0 ? { ...withKept, [REVIEW_KEY]: { narrowedOutside: outside } } : withKept;
     if (!validation.ok) {
       const details = validation.errors
         .map((e) => `${e.questionId}: ${e.message}`)
@@ -766,8 +773,9 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // on the layer: the layer's readers would see them while the text
     // of the same answer is for the owner and admins only. The files
     // stay in storage, referenced by the stored response.
-    const { [RETAINED_KEY]: _kept, ...answersOnly } = args.response;
+    const { [RETAINED_KEY]: _kept, [REVIEW_KEY]: _review, ...answersOnly } = args.response;
     void _kept;
+    void _review;
     const attachments = extractAttachments(answersOnly);
 
     const properties: Record<string, unknown> = {
@@ -807,6 +815,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // Answers kept from removed questions live in the stored response
     // only; they are not columns of the layer.
     delete properties[RETAINED_KEY];
+    delete properties[REVIEW_KEY];
 
     // #323: extract the geometry value from the response when the
     // form has a geo-question binding. The paired-layer-upgrade

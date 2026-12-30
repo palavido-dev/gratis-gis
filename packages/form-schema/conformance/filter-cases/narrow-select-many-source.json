@@ -1,0 +1,79 @@
+{
+  "name": "narrow-select-many-source",
+  "description": "A multiple-choice source matches any of its picked values.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "states",
+        "type": "select-many",
+        "label": "States",
+        "choices": [
+          {
+            "value": "tx",
+            "label": "Texas"
+          },
+          {
+            "value": "la",
+            "label": "Louisiana"
+          }
+        ]
+      },
+      {
+        "id": "county",
+        "type": "select-one",
+        "label": "County",
+        "choices": [
+          {
+            "value": "harris",
+            "label": "Harris",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "orleans",
+            "label": "Orleans",
+            "values": {
+              "state": "la"
+            }
+          },
+          {
+            "value": "other",
+            "label": "Other",
+            "values": {
+              "state": "ok"
+            }
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "state",
+              "source": "states"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "states": [
+      "tx",
+      "la"
+    ]
+  },
+  "expected": {
+    "state": {
+      "county": {
+        "allowed": [
+          0,
+          1
+        ],
+        "waiting": false
+      }
+    }
+  }
+}
