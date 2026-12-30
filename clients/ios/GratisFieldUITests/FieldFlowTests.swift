@@ -536,9 +536,10 @@ final class FieldFlowTests: FieldUITestCase {
         shot("slider-kept-in-draft")
     }
 
-    /// Dragging a hotspot marker inside a form that scrolls moves the point and leaves the form where it was: the marker takes
-    /// the touch, so the scroll view behind it does not scroll.
-    func testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm() {
+    /// The hotspot tests below are three separate checks that each run on their own (a failed one does not hide the others),
+    /// and each one notes where the picture and the point were before and after its gesture, so that a failure says where the
+    /// touch went and a pass still shows how steady the screen was.
+    private func hotspotReady() -> (picture: XCUIElement, marker: XCUIElement) {
         FixtureHooks.call("set", query: "hotspot=1")
         launchAndSignIn()
         openMap()
@@ -548,33 +549,68 @@ final class FieldFlowTests: FieldUITestCase {
         for _ in 0..<8 where !picture.isHittable { app.swipeUp() }
         XCTAssertTrue(waitFor(picture, 10, "the form has no hotspot picture"))
         XCTAssertTrue(picture.isHittable, "the picture cannot be touched")
+        // The swipes above leave the form coasting and bouncing back from the end for a moment; a touch then lands on a
+        // picture that is still moving.
+        XCTAssertTrue(waitUntilStill(picture), "the picture never stopped moving")
         // A tap in the middle places the first point.
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         let marker = element("form.hotspot.point.spot.1")
         XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
+        XCTAssertTrue(waitUntilStill(picture), "the picture moved after the first point was placed")
+        return (picture, marker)
+    }
+
+    /// Every point's label, in order, so a point that landed where it should not shows its percentages.
+    private func hotspotLabels() -> [String] {
+        element("form.input.spot").descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'form.hotspot.point.spot.'"))
+            .allElementsBoundByIndex.map { $0.label }
+    }
+
+    private func hotspotNote(_ when: String, _ picture: XCUIElement, _ marker: XCUIElement) {
+        note("hotspot \(when): picture \(picture.frame) hittable \(picture.isHittable); marker \(marker.frame) hittable \(marker.isHittable); points \(hotspotLabels())")
+    }
+
+    /// A tap on a point does not move it, place another or scroll the form.
+    func testTappingAHotspotPointLeavesItAndTheFormWhereTheyWere() {
+        let (picture, marker) = hotspotReady()
         let before = marker.label
         let top = picture.frame.minY
-        // A tap on the point is not a move: it stays where it was and the form stays where it was.
+        let countBefore = hotspotLabels().count
+        hotspotNote("before tap", picture, marker)
         marker.tap()
-        XCTAssertEqual(marker.label, before, "a tap on the point moved it")
+        hotspotNote("after tap", picture, marker)
+        XCTAssertEqual(marker.label, before, "a tap on the point moved it; points now \(hotspotLabels())")
+        XCTAssertEqual(hotspotLabels().count, countBefore, "a tap on the point placed another; points now \(hotspotLabels())")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "a tap on the point scrolled the form")
-        // Drag the marker a little up and to the left, staying inside the part of the picture that is on screen.
+    }
+
+    /// Dragging a hotspot marker inside a form that scrolls moves the point and leaves the form where it was: the marker takes
+    /// the touch, so the scroll view behind it does not scroll. Held a moment first, as a finger is.
+    func testDraggingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm() {
+        let (picture, marker) = hotspotReady()
+        let before = marker.label
+        let top = picture.frame.minY
+        hotspotNote("before drag", picture, marker)
         let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        // Held a moment first, as a finger is: the form's scroll view waits a short time before it hands a touch on, and a
-        // press that starts to move at once is a race the marker can lose (an iPad run, Dec 30, saw it lose).
         start.press(forDuration: 0.4, thenDragTo: start.withOffset(CGVector(dx: -40, dy: -20)), withVelocity: 150, thenHoldForDuration: 0.1)
-        let moved = NSPredicate(format: "label != %@", before)
-        wait(for: [XCTNSPredicateExpectation(predicate: moved, object: marker)], timeout: 10)
-        XCTAssertNotEqual(marker.label, before, "the point did not move: \(marker.label)")
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: marker)], timeout: 10)
+        hotspotNote("after drag", picture, marker)
+        XCTAssertNotEqual(marker.label, before, "the point did not move: \(hotspotLabels())")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the marker was dragged")
         shot("hotspot-dragged")
+    }
 
-        // And again with no hold at all, as a quick flick: the touch must still go to the point, not to the form.
-        let second = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let after = marker.label
-        second.press(forDuration: 0.05, thenDragTo: second.withOffset(CGVector(dx: 30, dy: 15)), withVelocity: 600, thenHoldForDuration: 0.05)
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", after), object: marker)], timeout: 10)
-        XCTAssertNotEqual(marker.label, after, "a quick flick on the point did not move it: \(marker.label)")
+    /// The same with no hold at all, as a quick flick.
+    func testFlickingAHotspotMarkerMovesThePointAndDoesNotScrollTheForm() {
+        let (picture, marker) = hotspotReady()
+        let before = marker.label
+        let top = picture.frame.minY
+        hotspotNote("before flick", picture, marker)
+        let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 30, dy: 15)), withVelocity: 600, thenHoldForDuration: 0.05)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: marker)], timeout: 10)
+        hotspotNote("after flick", picture, marker)
+        XCTAssertNotEqual(marker.label, before, "a quick flick on the point did not move it: \(hotspotLabels())")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled during a quick flick on the point")
     }
 

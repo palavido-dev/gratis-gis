@@ -150,11 +150,6 @@ struct ImageHotspotView: View {
     @State private var shown: Shown = .loading
     /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
     @State private var dragging: (index: Int, at: CGPoint)?
-    /// True from the moment a finger lands on a point until it lifts or the touch is cancelled; the form does not scroll meanwhile.
-    @GestureState private var touching: Int? = nil
-    @Environment(\.formScrollLock) private var scrollLock
-    /// A touch that moves less than this is a tap on the point, which leaves it where it is.
-    private let dragSlop: CGFloat = 4
 
     /// How far a VoiceOver move action nudges a point: a twentieth of the picture.
     private let nudge = 0.05
@@ -184,9 +179,9 @@ struct ImageHotspotView: View {
                     .accessibilityIdentifier("form.hotspot.count.\(path)")
                 Spacer()
                 if enabled && !points.isEmpty {
-                    Button("form_hotspot_undo") { letGo(); set(HotspotPoints.undo(points)) }
+                    Button("form_hotspot_undo") { set(HotspotPoints.undo(points)) }
                         .accessibilityIdentifier("form.hotspot.undo.\(path)")
-                    Button("form_hotspot_clear") { letGo(); set([]) }
+                    Button("form_hotspot_clear") { set([]) }
                         .accessibilityIdentifier("form.hotspot.clear.\(path)")
                 }
             }
@@ -194,23 +189,10 @@ struct ImageHotspotView: View {
         // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
-        // The lock is released from the question itself, which outlives its points: a point that goes while a finger is on it
-        // (Clear, Undo, a reloaded picture) cannot leave the form stuck.
-        .onChange(of: touching) { now in
-            if let now { scrollLock?.hold(lockKey(now)) } else { dragging = nil; scrollLock?.releaseAll(prefix: lockPrefix) }
-        }
-        .onDisappear { scrollLock?.releaseAll(prefix: lockPrefix) }
         .task(id: question.imageUrl ?? "") {
-            letGo()
             shown = .loading
             if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
         }
-    }
-
-    /// Ends any drag in progress and lets the form scroll again; used where points are removed or the picture reloads.
-    private func letGo() {
-        dragging = nil
-        scrollLock?.releaseAll(prefix: lockPrefix)
     }
 
     private func set(_ points: [HotspotPoints.Point]) { onChange(HotspotPoints.toAnswer(points)) }
@@ -228,9 +210,6 @@ struct ImageHotspotView: View {
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { at in
                                 guard enabled, geo.size.width > 0, geo.size.height > 0 else { return }
-                                // A tap on a point that is already there is not a new point (the tap layer sits under the
-                                // points, and a tap that lands on one can reach it too).
-                                if points.contains(where: { hypot($0.x * geo.size.width - at.x, $0.y * geo.size.height - at.y) <= 18 }) { return }
                                 set(HotspotPoints.place(question, points, x: at.x / geo.size.width, y: at.y / geo.size.height))
                             }
                         ForEach(Array(points.enumerated()), id: \.offset) { i, p in
@@ -245,13 +224,6 @@ struct ImageHotspotView: View {
             .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
     }
 
-    private var lockPrefix: String { "\(path)#" }
-    private func lockKey(_ i: Int) -> String { "\(path)#\(i)" }
-
-    private func moved(_ g: DragGesture.Value) -> Bool {
-        hypot(g.translation.width, g.translation.height) >= dragSlop
-    }
-
     private func marker(_ i: Int, _ points: [HotspotPoints.Point], _ p: HotspotPoints.Point, _ size: CGSize) -> some View {
         let shownAt = dragging?.index == i ? dragging!.at : CGPoint(x: p.x * size.width, y: p.y * size.height)
         let described = String(format: String(localized: "form_hotspot_point"), i + 1, points.count, Int((p.x * 100).rounded()), Int((p.y * 100).rounded()))
@@ -261,22 +233,19 @@ struct ImageHotspotView: View {
         }
         .frame(width: 28, height: 28)
         .position(shownAt)
-        // The point takes the touch, so the form behind it does not scroll while it is dragged: the gesture starts at once
-        // (no minimum distance), and while it is down the form's scrolling is switched off.
+        // The point takes the touch, so the form behind it does not scroll while it is dragged.
         .highPriorityGesture(
-            DragGesture(minimumDistance: 0)
-                .updating($touching) { _, state, _ in state = i }
+            DragGesture(minimumDistance: 4)
                 .onChanged { g in
-                    guard enabled, moved(g) else { return }
+                    guard enabled else { return }
+                    if dragging?.index != i { dragging = (i, CGPoint(x: p.x * size.width, y: p.y * size.height)) }
                     dragging = (i, CGPoint(x: g.location.x, y: g.location.y))
                 }
                 .onEnded { g in
-                    defer { dragging = nil; scrollLock?.release(lockKey(i)) }
-                    guard enabled, moved(g), size.width > 0, size.height > 0 else { return }
+                    defer { dragging = nil }
+                    guard enabled, size.width > 0, size.height > 0 else { return }
                     set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height))
-                },
-            // Only a point that can be moved takes the touch; in a read-only form the picture scrolls as usual.
-            including: enabled ? .all : .none
+                }
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: described))

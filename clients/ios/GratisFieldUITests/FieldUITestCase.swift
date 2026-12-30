@@ -243,6 +243,21 @@ class FieldUITestCase: XCTestCase {
         }
     }
 
+    /// Waits until the element's frame has not changed for `still` seconds. The element is checked again every 0.1 s; a frame
+    /// that keeps changing (a form coasting or bouncing back after a swipe) never passes. Returns whether it stopped.
+    func waitUntilStill(_ e: XCUIElement, still: TimeInterval = 0.75, timeout: TimeInterval = 10) -> Bool {
+        var last = e.frame
+        var since = Date()
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = e.frame
+            if now != last { last = now; since = Date() }
+            if now.height > 0, Date().timeIntervalSince(since) >= still { return true }
+        }
+        return false
+    }
+
     /// A line for `result.txt` (the CI summary appends `notes.txt`), for things a green run should still show.
     func note(_ line: String) {
         let url = URL(fileURLWithPath: "\(Self.shotsDir)/notes.txt")
