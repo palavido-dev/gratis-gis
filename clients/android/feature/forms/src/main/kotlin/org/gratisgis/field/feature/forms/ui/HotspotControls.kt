@@ -3,8 +3,10 @@ package org.gratisgis.field.feature.forms.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +66,26 @@ private sealed interface HotspotPicture {
 
 /** How far a screen reader's move action nudges a point: a twentieth of the picture. */
 private const val NUDGE = 0.05
+
+/**
+ * How close to a point's centre a touch has to start to belong to that point: 22 dp, a 44 dp target around the 28 dp circle
+ * that is drawn. The iPhone uses the same 22 pt. Where two points are in reach, the nearer one wins.
+ */
+private val HOTSPOT_REACH = 22.dp
+
+/** The index of the point nearest to [at] that is within [reach] pixels of it, or null if there is none. */
+private fun nearestHotspotPoint(points: List<Point>, size: IntSize, at: Offset, reach: Float): Int? {
+  var best: Int? = null
+  var bestDistance = Float.MAX_VALUE
+  points.forEachIndexed { i, p ->
+    val distance = (Offset((p.x * size.width).toFloat(), (p.y * size.height).toFloat()) - at).getDistance()
+    if (distance <= reach && distance < bestDistance) {
+      best = i
+      bestDistance = distance
+    }
+  }
+  return best
+}
 
 /**
  * An image hotspot, as on the web: tap the picture to place a point, numbered in the order placed. A single point is
@@ -136,6 +159,11 @@ private fun HotspotPictureBox(
 ) {
   var size by remember { mutableStateOf(IntSize.Zero) }
   val placeNow by rememberUpdatedState(place)
+  val pointsNow by rememberUpdatedState(points)
+  val setNow by rememberUpdatedState(set)
+  val reach = with(LocalDensity.current) { HOTSPOT_REACH.toPx() }
+  // While a finger drags a point it follows the finger; the answer changes once, when it lets go.
+  var dragging by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
   val addCenter = stringResource(R.string.form_hotspot_add_center)
   // The author's alternate text, else the question, as the web does.
   val description = q.alt?.takeIf { it.isNotBlank() } ?: label
@@ -152,9 +180,34 @@ private fun HotspotPictureBox(
           contentDescription = description
           if (enabled) customActions = listOf(CustomAccessibilityAction(addCenter) { placeNow(0.5, 0.5); true })
         }
+        // One owner for every touch on the picture, decided when the finger goes down by where it goes down. A touch that
+        // starts within reach of a point belongs to that point: a drag moves it, a tap does nothing, and the form behind
+        // it does not scroll. Any other touch is left alone, so the form scrolls from it as from anywhere else, and a tap
+        // that is not a scroll places a point.
         .pointerInput(enabled) {
-          if (enabled) detectTapGestures { at ->
-            if (size.width > 0 && size.height > 0) placeNow((at.x / size.width).toDouble(), (at.y / size.height).toDouble())
+          if (enabled) awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val grabbed = nearestHotspotPoint(pointsNow, size, down.position, reach)
+            if (grabbed != null) {
+              down.consume()
+              val start = Offset((pointsNow[grabbed].x * size.width).toFloat(), (pointsNow[grabbed].y * size.height).toFloat())
+              var at = start
+              val finished = drag(down.id) { change ->
+                at += change.positionChange()
+                change.consume()
+                dragging = grabbed to at
+              }
+              dragging = null
+              // A touch that hardly moved is a tap on the point, which does nothing.
+              if (finished && (at - start).getDistance() > viewConfiguration.touchSlop && size.width > 0 && size.height > 0) {
+                setNow(HotspotPoints.move(pointsNow, grabbed, (at.x / size.width).toDouble(), (at.y / size.height).toDouble()))
+              }
+            } else {
+              val up = waitForUpOrCancellation()
+              if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop && size.width > 0 && size.height > 0) {
+                placeNow((down.position.x / size.width).toDouble(), (down.position.y / size.height).toDouble())
+              }
+            }
           }
         },
     ) {
@@ -165,21 +218,19 @@ private fun HotspotPictureBox(
         modifier = Modifier.matchParentSize(),
       )
       if (size.width > 0 && size.height > 0) {
-        points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set) }
+        points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set, dragging?.takeIf { it.first == i }?.second) }
       }
     }
   }
 }
 
 @Composable
-private fun Marker(path: String, index: Int, all: List<Point>, point: Point, size: IntSize, enabled: Boolean, set: (List<Point>) -> Unit) {
+private fun Marker(path: String, index: Int, all: List<Point>, point: Point, size: IntSize, enabled: Boolean, set: (List<Point>) -> Unit, dragAt: Offset?) {
   val diameter = 28.dp
   val radius = with(LocalDensity.current) { (diameter / 2).toPx() }
-  // While a finger drags it the marker follows the finger; the answer changes once, when it lets go.
-  var drag by remember(point) { mutableStateOf<Offset?>(null) }
-  val at = drag ?: Offset((point.x * size.width).toFloat(), (point.y * size.height).toFloat())
+  // While a finger drags it the marker follows the finger (the picture keeps that state); the answer changes once, when it lets go.
+  val at = dragAt ?: Offset((point.x * size.width).toFloat(), (point.y * size.height).toFloat())
   val allNow by rememberUpdatedState(all)
-  val sizeNow by rememberUpdatedState(size)
   val description = stringResource(
     R.string.form_hotspot_point, index + 1, all.size, (point.x * 100).roundToInt(), (point.y * 100).roundToInt(),
   )
@@ -208,28 +259,7 @@ private fun Marker(path: String, index: Int, all: List<Point>, point: Point, siz
           )
         }
       }
-      // A tap on a point does nothing, and does not reach the picture's tap handler behind it (which would place a point on
-      // top of it). A touch that moves is not a tap, so the drag below still gets it.
-      .pointerInput(enabled) {
-        if (enabled) detectTapGestures { }
-      }
-      .pointerInput(enabled, index) {
-        if (enabled) detectDragGestures(
-          onDragStart = { drag = Offset((point.x * sizeNow.width).toFloat(), (point.y * sizeNow.height).toFloat()) },
-          onDragEnd = {
-            val end = drag
-            drag = null
-            if (end != null && sizeNow.width > 0 && sizeNow.height > 0) {
-              set(HotspotPoints.move(allNow, index, (end.x / sizeNow.width).toDouble(), (end.y / sizeNow.height).toDouble()))
-            }
-          },
-          onDragCancel = { drag = null },
-        ) { change, delta ->
-          // The point takes the touch, so the form behind it does not scroll while it is dragged.
-          change.consume()
-          drag = (drag ?: Offset.Zero) + delta
-        }
-      },
+      // Touches are taken by the picture (see HotspotPictureBox), not by the marker.
   ) {
     // The number is part of the description a screen reader reads, so it is not read again.
     Text("${index + 1}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clearAndSetSemantics {})
