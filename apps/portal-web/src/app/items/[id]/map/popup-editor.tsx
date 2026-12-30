@@ -7,6 +7,7 @@ import { FEATURE_PANEL_SETUP_VISIBLE, type MapLayerPopup, type MapLayerSource } 
 import type { LayerMetadata } from './layer-metadata';
 import { TemplateInput } from './template-input';
 import { PanelSetup } from './panel-setup';
+import { PopupBodyEditor } from './popup-body-editor';
 import { useT } from '@/lib/i18n/locale-context';
 
 interface Props {
@@ -268,18 +269,13 @@ function TemplateEditor({
 
   return (
     <div className="space-y-2">
-      <TemplateInput
+      <PopupBodyEditor
         value={value.bodyTemplate}
         onChange={(next) => onPatch({ bodyTemplate: next })}
         fields={metadata.fields}
+        labels={metadata.fieldLabels}
         sampleProperties={sample}
         placeholder={t('mapPopupEditor.bodyPlaceholder')}
-        multiline
-        rows={6}
-        previewAsHtml
-        extraInserts={[
-          { label: t('mapPopupEditor.lineBreakInsert'), insert: '<br>' },
-        ]}
       />
       <p className="text-2xs text-muted">
         <code className="rounded bg-surface-2 px-1">{`{{field}}`}</code>{' '}
