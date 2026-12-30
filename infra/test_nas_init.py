@@ -47,6 +47,35 @@ class NasInitTests(unittest.TestCase):
                 self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
 
 
+    def test_reconcile_marks_microsoft_and_google_methods_only(self):
+        """reconcile-sign-in.py marks Microsoft and Google methods by address, and nobody else."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in2", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        ms = {"alias": "staff", "providerId": "oidc", "config": {"authorizationUrl": "https://login.microsoftonline.com/t/oauth2/v2.0/authorize"}}
+        go = {"alias": "g", "providerId": "oidc", "config": {"authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth"}}
+        other = {"alias": "microsoft", "providerId": "oidc", "config": {"authorizationUrl": "https://idp.example.org/authorize", "kcTheme-kind": "microsoft"}}
+        saml = {"alias": "s", "providerId": "saml", "config": {}}
+        puts = {}
+
+        def api(method, path, body=None):
+            if method == "GET":
+                return 200, [ms, go, other, saml]
+            puts[path.rsplit("/", 1)[1]] = body["config"].get("kcTheme-kind")
+            return 204, None
+
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, True, rep)
+        self.assertEqual(puts, {"staff": "microsoft", "g": "google", "microsoft": None})
+        self.assertEqual(rep.failed, 0)
+        # --check changes nothing and counts what is wrong.
+        puts.clear()
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, False, rep)
+        self.assertEqual((puts, rep.wrong), ({}, 3))
+
     def _fake_keycloak(self, methods):
         """Patch the HTTP helper with a tiny realm that holds sign-in methods and their mappers."""
         calls = []

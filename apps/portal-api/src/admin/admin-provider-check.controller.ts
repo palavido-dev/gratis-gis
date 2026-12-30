@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { looksLikeSecretId, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Logger, Optional, Param, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -130,6 +131,9 @@ export class AdminProviderCheckController {
     const known = await this.keycloak.listIdentityProviders();
     if (!known.some((p) => p.alias === target)) {
       throw new BadRequestException('That sign-in method does not exist.');
+    }
+    if (dto.clientSecret && looksLikeSecretId(dto.clientSecret) && known.find((p) => p.alias === target)?.microsoft) {
+      throw new BadRequestException(SECRET_ID_MESSAGE);
     }
     if (dto.clientSecret !== undefined) {
       await this.check.saveClientSecret(user.orgId, target, dto.clientSecret);

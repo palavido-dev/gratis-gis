@@ -2671,7 +2671,7 @@ function SearchConfig({
               onChange={(next) => patch({ labelTemplate: next })}
               fields={fields}
               sampleProperties={sample}
-              placeholder={`{{apn}}: {{situs}}`}
+              placeholder={t('fieldChips.placeholder')}
             />
             <p className="mt-1 text-2xs text-muted">
               {t('mapLayerPanel.search.resultLabelGrammar')}
