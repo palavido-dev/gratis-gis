@@ -34,6 +34,7 @@ import { FieldChipInput } from '@/components/field-chip-input';
 import { FieldSelect } from '@/components/field-select';
 import { loadPanelLayerInfo, type PanelLayerInfo } from '@/lib/feature-panel-data';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { fieldDisplayName } from '@/lib/use-field-labels';
 import type { LayerMetadata } from './layer-metadata';
 
 interface Props {
@@ -57,6 +58,8 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
   const [before, setBefore] = useState<MapLayerPopup | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [more, setMore] = useState<Record<number, boolean>>({});
+  // Currency picked by hand: the symbol is the owner's to type, so the box is open and waiting for it.
+  const [currencyAt, setCurrencyAt] = useState<number | null>(null);
   const panel: PopupPanelConfig = value.panel ?? { keyFacts: [], tabs: [] };
 
   useEffect(() => {
@@ -237,7 +240,8 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
 
           <Card title={t('panelSetup.factsHeading', { n: PANEL_MAX_KEY_FACTS })}>
             {facts.map((k, i) => {
-              const fmt = factFormatOf(k);
+              const realFmt = factFormatOf(k);
+              const fmt: PanelFactFormat = currencyAt === i && (realFmt === 'custom' || realFmt === 'number') && !k.prefix ? 'currency' : realFmt;
               const numeric = typeOf(k.field) === 'number' || fmt !== 'asStored';
               return (
                 <div key={i} className="space-y-1.5 rounded-md border border-border bg-surface-0 p-2">
@@ -268,7 +272,14 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                       <Labeled text={t('panelSetup.formatLabel')}>
                         <select
                           value={fmt}
-                          onChange={(e) => setFact(i, applyFactFormat(k, e.target.value as Exclude<PanelFactFormat, 'custom'>))}
+                          onChange={(e) => {
+                            const f = e.target.value as Exclude<PanelFactFormat, 'custom'>;
+                            setFact(i, applyFactFormat(k, f));
+                            if (f === 'currency') {
+                              setCurrencyAt(i);
+                              setMore({ ...more, [i]: true });
+                            } else if (currencyAt === i) setCurrencyAt(null);
+                          }}
                           className={inputCls}
                         >
                           {fmt === 'custom' ? <option value="custom">{t('panelSetup.format.custom')}</option> : null}
@@ -310,6 +321,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                             <input
                               value={k.prefix ?? ''}
                               maxLength={20}
+                              autoFocus={currencyAt === i && !k.prefix}
                               onChange={(e) => setFact(i, e.target.value === '' ? dropKey(k, 'prefix') : { ...k, prefix: e.target.value })}
                               className={inputCls}
                             />
@@ -375,10 +387,10 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                       className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs text-ink-1 ${isMissing(f) ? 'border-warn bg-warn/10 line-through decoration-warn' : 'border-accent/40 bg-accent/10'}`}
                       title={isMissing(f) ? t('fieldChips.missingHint', { name: f }) : f}
                     >
-                      {labels[f] ?? f}
+                      {fieldDisplayName(f, labels, names)}
                       <button
                         type="button"
-                        aria-label={t('fieldChips.removeField', { name: labels[f] ?? f })}
+                        aria-label={t('fieldChips.removeField', { name: fieldDisplayName(f, labels, names) })}
                         onClick={() => setTab(i, { fields: tab.fields.filter((x) => x !== f) })}
                         className="text-muted hover:text-danger"
                       >
