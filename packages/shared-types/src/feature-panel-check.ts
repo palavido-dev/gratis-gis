@@ -7,7 +7,14 @@
  *   - `suggestPanel`: the "Suggest a panel" starting point for a layer, from its field list.
  */
 import type { FeatureField } from './data-layer';
-import { PANEL_MAX_KEY_FACTS, PANEL_MAX_TABS, type PanelHeaderPhoto, type PopupPanelConfig } from './feature-panel';
+import {
+  PANEL_MAX_KEY_FACTS,
+  PANEL_MAX_TABS,
+  type PanelHeaderPhoto,
+  type PanelKeyFact,
+  type PanelTab,
+  type PopupPanelConfig,
+} from './feature-panel';
 
 /**
  * Whether owners can pick the feature panel layout in the popup settings. Off until the web app, the Android
@@ -108,6 +115,75 @@ export function panelConfigIssues(popup: unknown): string[] {
   return out;
 }
 
+/** The panel issues of every layer in a map's saved data, as one sentence each with the layer's place in the list. */
+export function mapPanelIssues(data: unknown): string[] {
+  const layers = isRecord(data) && Array.isArray(data.layers) ? data.layers : [];
+  const out: string[] = [];
+  layers.forEach((layer, i) => {
+    if (!isRecord(layer) || !isRecord(layer.popup)) return;
+    for (const issue of panelConfigIssues(layer.popup)) out.push(`layers[${i}].${issue}`);
+  });
+  return out;
+}
+
+/* ---------- Key fact formats ---------- */
+
+/**
+ * The few ways an owner can show a number in a key fact. Each one is a preset of the detailed settings
+ * (decimals, before and after text, thousands separator, short form); `custom` is whatever else the detailed
+ * settings add up to.
+ */
+export type PanelFactFormat = 'asStored' | 'number' | 'currency' | 'percent' | 'short' | 'custom';
+
+const FORMAT_KEYS = ['decimals', 'grouping', 'compact', 'prefix', 'suffix'] as const;
+
+/** Which preset a key fact's settings amount to. */
+export function factFormatOf(k: PanelKeyFact): PanelFactFormat {
+  const has = (key: (typeof FORMAT_KEYS)[number]) => k[key] !== undefined && k[key] !== false && k[key] !== '';
+  if (!FORMAT_KEYS.some(has)) return 'asStored';
+  if (k.compact === true && !has('decimals') && !has('grouping') && !has('prefix') && !has('suffix')) return 'short';
+  if (k.suffix === '%' && !has('prefix') && !has('grouping') && !has('compact')) return 'percent';
+  if (k.prefix === '$' && k.grouping === true && !has('suffix') && !has('compact')) return 'currency';
+  if (k.grouping === true && !has('decimals') && !has('prefix') && !has('suffix') && !has('compact')) return 'number';
+  return 'custom';
+}
+
+/** The key fact with a preset applied; the field and caption stay, the detailed settings are replaced. */
+export function applyFactFormat(k: PanelKeyFact, format: Exclude<PanelFactFormat, 'custom'>): PanelKeyFact {
+  const base: PanelKeyFact = { field: k.field };
+  if (k.label !== undefined) base.label = k.label;
+  switch (format) {
+    case 'number':
+      return { ...base, grouping: true };
+    case 'currency':
+      return { ...base, prefix: '$', grouping: true, decimals: 0 };
+    case 'percent':
+      return { ...base, suffix: '%' };
+    case 'short':
+      return { ...base, compact: true };
+    default:
+      return base;
+  }
+}
+
+/** A readable caption from a raw field name: assessed_total becomes "Assessed total". */
+export function humanizeFieldName(name: string): string {
+  const spaced = name.replace(/[_.-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase() : name;
+}
+
+const MONEY = /(value|assessed|price|cost|amount|total|tax|fee|rent|salary|revenue|budget|payment|fine)/i;
+const PERCENT = /(pct|percent|ratio|share)/i;
+const AS_STORED = /(^|_)(year|yr|id|code|zip|number|num|no|date|phone)($|_)|(year|yr)$/i;
+
+/** The preset that suits a number field, judged by its name: money, a percent, a year or code, or a plain count. */
+export function suggestFactFormat(name: string): Exclude<PanelFactFormat, 'custom'> {
+  if (AS_STORED.test(name)) return 'asStored';
+  if (PERCENT.test(name)) return 'percent';
+  if (MONEY.test(name)) return 'currency';
+  return 'number';
+}
+
 /* ---------- Suggest a panel ---------- */
 
 const TITLE_HINTS = ['name', 'title', 'label', 'situs', 'address', 'asset_id', 'site_name', 'station', 'id'];
@@ -134,7 +210,21 @@ export interface PanelSuggestion {
  * Overview tab for everything else. It is a starting point the owner edits; nothing here is saved by itself.
  * Fields starting with an underscore (system fields) are never used.
  */
-export function suggestPanel(fields: readonly Pick<FeatureField, 'name' | 'type' | 'label' | 'domain'>[]): PanelSuggestion {
+export interface SuggestTabNames {
+  details: string;
+  more: string;
+  overview: string;
+}
+
+const DEFAULT_TAB_NAMES: SuggestTabNames = { overview: 'Overview', details: 'Details', more: 'More' };
+/** More fields than this and a flat list is long, so the suggestion groups them into tabs. */
+const SUGGEST_TAB_AT = 9;
+const SUGGEST_TAB_SIZE = 8;
+
+export function suggestPanel(
+  fields: readonly Pick<FeatureField, 'name' | 'type' | 'label' | 'domain'>[],
+  tabNames: SuggestTabNames = DEFAULT_TAB_NAMES,
+): PanelSuggestion {
   const usable = fields.filter((f) => !f.name.startsWith('_') && /^[A-Za-z0-9_.-]+$/.test(f.name));
   const strings = usable.filter((f) => f.type === 'string');
   const best = (list: typeof usable, hints: readonly string[], skip: ReadonlySet<string>) =>
@@ -155,9 +245,29 @@ export function suggestPanel(fields: readonly Pick<FeatureField, 'name' | 'type'
     .map((f, i) => ({ f, r: rank(f.name, FACT_HINTS), i }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .slice(0, PANEL_MAX_KEY_FACTS)
-    .map(({ f }) => ({ field: f.name }));
+    .map(({ f }): PanelKeyFact => {
+      let fact: PanelKeyFact = { field: f.name };
+      if (f.type === 'number') fact = applyFactFormat(fact, suggestFactFormat(f.name));
+      // A field with no friendly label of its own gets a readable caption instead of its raw name.
+      if (!f.label?.trim() || f.label.trim() === f.name) fact.label = humanizeFieldName(f.name);
+      return fact;
+    });
+  for (const k of facts) used.add(k.field);
 
-  const panel: PopupPanelConfig = { headerPhoto: 'first', keyFacts: facts, tabs: [] };
+  // Many fields: group the rest into a few tabs so no one scrolls one long list.
+  const rest = usable.filter((f) => !used.has(f.name));
+  const tabs: PanelTab[] = [];
+  if (rest.length >= SUGGEST_TAB_AT) {
+    const names = rest.map((f) => f.name);
+    const groups = [names.slice(0, SUGGEST_TAB_SIZE), names.slice(SUGGEST_TAB_SIZE, SUGGEST_TAB_SIZE * 2), names.slice(SUGGEST_TAB_SIZE * 2)];
+    const labels = [tabNames.overview, tabNames.details, tabNames.more];
+    groups.forEach((g, i) => {
+      if (g.length > 0 && tabs.length < PANEL_MAX_TABS) tabs.push({ id: `tab${i + 1}`, label: labels[i]!, fields: g });
+    });
+    // A fourth group cannot exist (the last takes everything left), but the tab limit stays a hard cap.
+  }
+
+  const panel: PopupPanelConfig = { headerPhoto: 'first', keyFacts: facts, tabs };
   if (subtitleField) panel.subtitleTemplate = `{{${subtitleField.name}}}`;
   return { titleTemplate: titleField ? `{{${titleField.name}}}` : '', panel };
 }

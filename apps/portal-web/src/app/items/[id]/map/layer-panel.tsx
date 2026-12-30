@@ -57,6 +57,7 @@ import { PopupEditor } from './popup-editor';
 import { LabelsEditor } from './labels-editor';
 import { ExpressionsEditor, withExpressionFields } from './expressions-editor';
 import { TemplateInput } from './template-input';
+import { useFieldLabels } from '@/lib/use-field-labels';
 import { makeEmptyGroupLayer, uniqueGroupTitle } from './group-factory';
 import {
   isTableLayer,
@@ -1296,9 +1297,10 @@ function LayerRow({
   // (#73)
   // Expression fields show up wherever a field can be picked, as
   // `expr.<name>`, since the tiles carry them as properties.
+  const fieldLabels = useFieldLabels(layer.source);
   const editorMetadata = useMemo(
-    () => ({ ...metadata, fields: withExpressionFields(metadata.fields, layer) }),
-    [metadata, layer],
+    () => ({ ...metadata, fields: withExpressionFields(metadata.fields, layer), fieldLabels }),
+    [metadata, layer, fieldLabels],
   );
   const isTable = isTableLayer(layer, metadata);
   // #179 unit 3: point-cloud layers render through the 3D overlay,
@@ -2671,6 +2673,7 @@ function SearchConfig({
               value={value.labelTemplate}
               onChange={(next) => patch({ labelTemplate: next })}
               fields={fields}
+              labels={metadata.fieldLabels}
               sampleProperties={sample}
               placeholder={t('fieldChips.placeholder')}
             />

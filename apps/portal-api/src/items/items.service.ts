@@ -20,7 +20,7 @@ import {
   ITEM_TYPES,
   defaultThumbnailDesign,
   findUnsafeMapColors,
-  panelConfigIssues,
+  mapPanelIssues,
   safeNavigationUrl,
   COLLECTION_ENTRIES,
   GPS_ACCURACY_MAX_M,
@@ -918,16 +918,9 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
         `Invalid color value at ${bad.join(', ')}.`,
       );
     }
-    const layers = (data as { layers?: unknown } | null)?.layers;
-    if (Array.isArray(layers)) {
-      const issues: string[] = [];
-      layers.forEach((l, i) => {
-        const popup = (l as { popup?: unknown } | null)?.popup;
-        for (const msg of panelConfigIssues(popup)) issues.push(`layers[${i}].${msg}`);
-      });
-      if (issues.length > 0) {
-        throw new BadRequestException(`Invalid feature panel settings: ${issues.slice(0, 5).join('; ')}.`);
-      }
+    const issues = mapPanelIssues(data);
+    if (issues.length > 0) {
+      throw new BadRequestException(`Invalid feature panel settings: ${issues.slice(0, 5).join('; ')}.`);
     }
   }
 }

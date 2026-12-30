@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { panelConfigIssues, suggestPanel } from './feature-panel-check';
+import { applyFactFormat, factFormatOf, humanizeFieldName, mapPanelIssues, panelConfigIssues, suggestFactFormat, suggestPanel } from './feature-panel-check';
 
 const ok = { mode: 'panel', panel: { headerPhoto: 'first', subtitleTemplate: '{{a}}', keyFacts: [{ field: 'acres', decimals: 2 }], tabs: [{ id: 't1', label: 'Owner', fields: ['owner'] }], source: { mode: 'typed', text: 'County', asOf: '2026-10' } } };
 
@@ -50,7 +50,52 @@ describe('suggestPanel', () => {
   });
   it('uses a pick-list field as a fact', () => {
     const s = suggestPanel([f('name'), f('condition', 'string', { type: 'coded-value', values: [] })]);
-    expect(s.panel.keyFacts).toEqual([{ field: 'condition' }]);
+    expect(s.panel.keyFacts).toEqual([{ field: 'condition', label: 'Condition' }]);
     expect(s.panel.subtitleTemplate).toBeUndefined();
+  });
+});
+
+describe('suggested formats, captions and tabs', () => {
+  const f = (name: string, type: 'string' | 'number' | 'date' | 'boolean' = 'string', label = name) => ({ name, type, label }) as never;
+  it('formats money, percents and years sensibly and gives raw names a readable caption', () => {
+    const s = suggestPanel([f('name'), f('assessed_total', 'number'), f('year_built', 'number'), f('pct_cover', 'number', 'Cover %')]);
+    expect(s.panel.keyFacts).toEqual([
+      { field: 'assessed_total', prefix: '$', grouping: true, decimals: 0, label: 'Assessed total' },
+      { field: 'year_built', label: 'Year built' },
+      { field: 'pct_cover', suffix: '%' },
+    ]);
+  });
+  it('groups the rest into tabs only when there are many fields', () => {
+    const few = suggestPanel([f('name'), ...Array.from({ length: 6 }, (_, i) => f(`a${i}`))]);
+    expect(few.panel.tabs).toEqual([]);
+    const many = suggestPanel([f('name'), ...Array.from({ length: 20 }, (_, i) => f(`a${i}`))], { overview: 'Ov', details: 'De', more: 'Mo' });
+    expect(many.panel.tabs.map((t) => t.label)).toEqual(['Ov', 'De', 'Mo']);
+    const all = many.panel.tabs.flatMap((t) => t.fields);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toHaveLength(20 - many.panel.keyFacts.length - (many.panel.subtitleTemplate ? 1 : 0));
+    expect(many.panel.tabs.every((t) => t.fields.length > 0)).toBe(true);
+    expect(many.panel.tabs.map((t) => t.id)).toEqual(['tab1', 'tab2', 'tab3']);
+  });
+  it('maps settings to a preset and back', () => {
+    for (const fmt of ['asStored', 'number', 'currency', 'percent', 'short'] as const) {
+      expect(factFormatOf(applyFactFormat({ field: 'x', label: 'L', decimals: 3 }, fmt))).toBe(fmt);
+    }
+    expect(applyFactFormat({ field: 'x', label: 'L' }, 'number')).toEqual({ field: 'x', label: 'L', grouping: true });
+    expect(factFormatOf({ field: 'x', decimals: 1, grouping: true })).toBe('custom');
+    expect(factFormatOf({ field: 'x', grouping: false })).toBe('asStored');
+  });
+  it('judges a format by the field name and writes captions', () => {
+    expect(suggestFactFormat('year_built')).toBe('asStored');
+    expect(suggestFactFormat('parcel_id')).toBe('asStored');
+    expect(suggestFactFormat('sale_price')).toBe('currency');
+    expect(suggestFactFormat('diameter')).toBe('number');
+    expect(humanizeFieldName('assessed_total')).toBe('Assessed total');
+    expect(humanizeFieldName('yearBuilt')).toBe('Year built');
+  });
+  it('finds panel issues across a whole map', () => {
+    const map = { layers: [{ popup: { mode: 'all' } }, { popup: { mode: 'panel', panel: { headerPhoto: 'sideways', keyFacts: [], tabs: [] } } }] };
+    expect(mapPanelIssues(map)).toEqual(['layers[1].popup.panel.headerPhoto must be first, newest or none']);
+    expect(mapPanelIssues({})).toEqual([]);
+    expect(mapPanelIssues(null)).toEqual([]);
   });
 });

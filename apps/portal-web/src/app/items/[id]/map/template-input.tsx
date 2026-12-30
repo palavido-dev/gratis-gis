@@ -58,6 +58,8 @@ interface Props {
   previewAsHtml?: boolean;
   /** Extra "+line break"-style buttons (HTML body templates only). */
   extraInserts?: ExtraInsert[];
+  /** Friendly names by field name, shown on chips and in the field list. */
+  labels?: Readonly<Record<string, string>> | undefined;
   /** Aria label / form-field id. */
   inputId?: string;
 }
@@ -82,6 +84,7 @@ export function TemplateInput({
   showFormatters = true,
   previewAsHtml = false,
   extraInserts,
+  labels,
   inputId,
 }: Props) {
   const locale = useLocale();
@@ -136,6 +139,7 @@ export function TemplateInput({
           value={value}
           onChange={onChange}
           fields={fields}
+          labels={labels}
           formats={showFormatters}
           placeholder={placeholder}
           ariaLabel={inputId ? undefined : t('fieldChips.placeholder')}
