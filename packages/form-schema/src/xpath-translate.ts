@@ -23,6 +23,7 @@
 
 import type { BuiltinName, Expression, Operand, QuestionType } from './index';
 import type { ChoiceFilter } from './choice-filter';
+import { matchAnchoredPattern } from './pattern';
 
 export type Translated<T> = { ok: true; value: T } | { ok: false; reason: string };
 
@@ -231,6 +232,71 @@ function translateWith<T>(src: string, run: (ast: Node) => T): Translated<T> {
   }
 }
 
+
+/**
+ * regex(answer, 'pattern'). A spreadsheet regex finds a match ANYWHERE in the
+ * answer; ours must match the whole answer. The two agree only for a pattern
+ * that pins both ends itself (^...$) and does not branch at the top level, so
+ * only those are translated, and only in a small subset that Java, JavaScript
+ * and RE2 read the same way. Anything else is listed, not guessed.
+ */
+function regexPattern(pattern: string): string {
+  if (pattern.length > 500) return refuse('The regex() pattern is too long to translate.');
+  if (pattern.length < 2 || pattern[0] !== '^') return refuse('regex() is translated only when the pattern starts with ^ and ends with $ (otherwise it matches anywhere, which differs from a whole-answer match).');
+  let end = pattern.length - 1;
+  if (pattern[end] !== '$') return refuse('regex() is translated only when the pattern starts with ^ and ends with $ (otherwise it matches anywhere, which differs from a whole-answer match).');
+  let slashes = 0;
+  for (let k = end - 1; k >= 0 && pattern[k] === '\\'; k -= 1) slashes += 1;
+  if (slashes % 2 === 1) return refuse('regex() is translated only when the pattern ends with an unescaped $.');
+  const body = pattern.slice(1, end);
+  // The characters JavaScript's \s covers (the reference). RE2's own \s is ASCII only.
+  const SPACE = ' \\t\\n\\x0B\\f\\r\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}';
+  // JavaScript's . leaves out \n, \r, U+2028 and U+2029; RE2's only leaves out \n.
+  const DOT = '[^\\n\\r\\x{2028}\\x{2029}]';
+  let out = '';
+  let depth = 0;
+  let inClass = false;
+  for (let k = 0; k < body.length; k += 1) {
+    const c = body[k]!;
+    if (c === '\\') {
+      const e = body[k + 1] ?? '';
+      if (!/[dDwWsS.\-+*?()[\]{}|\\/$^]/.test(e)) return refuse(`The escape \\${e} in a regex() pattern is not translated (it can mean different things in different engines).`);
+      k += 1;
+      if (e === 's') out += inClass ? SPACE : `[${SPACE}]`;
+      else if (e === 'S') {
+        if (inClass) return refuse('\\S inside a character class in regex() is not translated.');
+        out += `[^${SPACE}]`;
+      } else out += `\\${e}`;
+      continue;
+    }
+    if (inClass) {
+      if (c === '[') return refuse('A nested [ inside a character class in regex() is not translated.');
+      if (c === ']') inClass = false;
+      out += c;
+      continue;
+    }
+    if (c === '[') { inClass = true; if (body[k + 1] === ':' ) return refuse('POSIX classes in regex() are not translated.'); out += c; continue; }
+    if (c === '.') { out += DOT; continue; }
+    if (c === '(') {
+      if (body[k + 1] === '?') return refuse('Lookahead, lookbehind and other (?...) groups in regex() are not translated.');
+      depth += 1;
+      out += c;
+      continue;
+    }
+    if (c === ')') { depth -= 1; out += c; continue; }
+    if (c === '|' && depth === 0) return refuse('regex() with a top-level | is not translated (the ^ and $ may belong to one side only).');
+    if (c === '^' || c === '$') return refuse('^ or $ in the middle of a regex() pattern is not translated.');
+    out += c;
+  }
+  if (inClass || depth !== 0) return refuse('The regex() pattern has unbalanced brackets.');
+  for (const m of body.matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
+    if (Number(m[1]) > 1000 || Number(m[2] ?? 0) > 1000) return refuse('The regex() pattern has a repeat count over 1,000, which the matcher does not allow.');
+  }
+  const result = `^${out}$`;
+  if (matchAnchoredPattern(result, '', '') === null) return refuse('The regex() pattern uses something the matcher cannot run safely (lookaround or backreferences, for example).');
+  return result;
+}
+
 function makeTools(env: TranslateEnv) {
   const idOfNode = (n: Node): string | undefined => {
     if (n.t === 'self') {
@@ -330,6 +396,15 @@ function makeTools(env: TranslateEnv) {
           const ty = typeOfRef(a[0]!);
           if (ty !== 'select-many' && ty !== 'select-one') return refuse('selected() on an answer that is not a choice question.');
           return { op: 'eq', left: { call: 'selected', args: [refOp(a[0]!), { value: a[1]!.v }] }, right: { value: true } };
+        }
+        case 'regex': {
+          const [subj, pat] = a;
+          if (a.length !== 2 || !subj || !pat || !isRef(subj) || pat.t !== 'str') return refuse('regex() is translated for an answer and a fixed pattern only.');
+          if (!TEXTUAL.has(typeOfRef(subj))) return refuse('regex() on an answer that is not text.');
+          const pattern = regexPattern(pat.v);
+          const test: Expression = { op: 'matches', left: refOp(subj), right: { value: pattern } };
+          // A blank answer is the empty text to the spreadsheet; the pattern may accept it.
+          return matchAnchoredPattern(pattern, '', '') === true ? { op: 'or', operands: [isEmpty(subj), test] } : test;
         }
         case 'string-length':
         case 'count-selected':

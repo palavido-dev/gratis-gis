@@ -98,7 +98,9 @@ still unresolved.
 Not carried today:
 
 - **`round()`** (it rounds negative halves differently from our forms: -2.5
- gives -3 there and -2 here), **`regex()`**, **`pulldata()`** (it reads a CSV file the import does
+ gives -3 there and -2 here), **`regex()`** unless the pattern pins both ends
+ itself (starts with `^`, ends with `$`, no top-level `|`) and uses only plain
+ classes, groups and counts; **`pulldata()`** (it reads a CSV file the import does
  not bring; add the data as a layer or pick list and look it up),
  `indexed-repeat()`, `once()`, `mod`, date arithmetic.
 - Arithmetic inside another expression, such as `(${a} + ${b}) * 2`.
@@ -106,6 +108,13 @@ Not carried today:
 - **`choice_filter`** (choices that narrow from an earlier answer).
   The list shows every choice for now.
 - **`repeat_count`**: people add as many entries as they need.
+
+Pattern checks (`regex()`) that carry over count an emoji as one
+character, so a limit such as `^.{1,50}$` lets a person type 50 emoji.
+Apps built on Java, such as ODK Collect, also accept a trailing line break
+after a pattern that ends in `$` and treat non-ASCII spaces differently from
+the web, so a pattern that leans on either can behave slightly differently
+here.
 
 ## What gets dropped
 
