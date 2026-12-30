@@ -76,6 +76,12 @@ class HotspotControlTest {
     assertEquals(0.5, points()[1].x, 0.02)
     assertMarkerAt(0.5, index = 2)
 
+    // A tap on a point does nothing: it neither places another point nor moves this one.
+    val beforeTap = points()
+    compose.onNodeWithTag("form.hotspot.point.h.1").performTouchInput { click(center) }
+    compose.fieldSettle()
+    assertEquals("a tap on a point placed or moved a point", beforeTap, points())
+
     // Drag the first marker a quarter of the picture to the right: it must end at 50 percent, in both layouts.
     val width = compose.onNodeWithTag("form.hotspot.picture.h").fetchSemanticsNode().size.width
     compose.onNodeWithTag("form.hotspot.point.h.1").performTouchInput {
