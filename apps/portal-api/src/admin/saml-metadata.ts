@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { X509Certificate } from 'node:crypto';
+
+import { BadRequestException } from '@nestjs/common';
+
+import { safeFetch } from '../common/net-guards.js';
+import { allowedOidcHosts, assertPublicHttps } from './oidc-url.js';
+
+/** The largest metadata file we read, after any decompression. Real files are a few KB. */
+export const SAML_METADATA_MAX_BYTES = 1_000_000;
+const FETCH_TIMEOUT_MS = 8_000;
+
+/** The two providers' attribute names we know. Anything else is typed by hand later. */
+export type SamlPreset = 'entra' | 'other';
+export const SAML_PRESETS: readonly SamlPreset[] = ['entra', 'other'];
+
+export interface SamlAttributeNames {
+  /** What the account is named by when the provider sends it; the persistent id otherwise. */
+  username: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+}
+
+/** What each preset calls a person's details. */
+export const SAML_PRESET_ATTRIBUTES: Record<SamlPreset, SamlAttributeNames> = {
+  entra: {
+    // The sign-in name (UPN), which Entra always sends, even for a person with no mailbox.
+    username: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+    email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+    firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+    lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
+  },
+  other: { username: 'email', email: 'email', firstName: 'firstName', lastName: 'lastName' },
+};
+
+const PERSISTENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
+
+/**
+ * Turn the bytes of a metadata file into text. Only UTF-8 is accepted, with or without its byte order mark. A UTF-16
+ * file, or one that declares another encoding, is refused: the checks below look at the text, and a byte search
+ * would not see through another encoding.
+ */
+export function decodeMetadata(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) throw new BadRequestException('That metadata is empty.');
+  if (bytes.byteLength > SAML_METADATA_MAX_BYTES) {
+    throw new BadRequestException('That metadata is too large. A provider\'s metadata is a few kilobytes.');
+  }
+  const b0 = bytes[0];
+  const b1 = bytes[1];
+  if ((b0 === 0xff && b1 === 0xfe) || (b0 === 0xfe && b1 === 0xff) || b0 === 0 || b1 === 0) {
+    throw new BadRequestException('That metadata is not UTF-8. Save it as UTF-8 and try again.');
+  }
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new BadRequestException('That metadata is not valid UTF-8.');
+  }
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  const declared = /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)["']/i.exec(text)?.[1];
+  if (declared !== undefined && !/^utf-?8$/i.test(declared)) {
+    throw new BadRequestException('That metadata declares an encoding other than UTF-8.');
+  }
+  return text;
+}
+
+/**
+ * The checks that need to look at the file itself (the rest run on what Keycloak makes of it). Runs on decoded
+ * text. No document type or entity declaration is allowed, which is what an entity-expansion trick needs. The file must be one
+ * identity provider's descriptor, not a federation's list of thousands.
+ */
+export function assertSafeMetadataText(text: string): void {
+  if (/<!DOCTYPE/i.test(text) || /<!ENTITY/i.test(text)) {
+    throw new BadRequestException('That metadata contains a document type declaration, which is not allowed.');
+  }
+  // The first element, skipping comments and processing instructions in a single pass.
+  let root: string | undefined;
+  for (const m of text.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\s*(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]/g)) {
+    if (m[1] !== undefined) {
+      root = m[1];
+      break;
+    }
+  }
+  if (root === 'EntitiesDescriptor') {
+    throw new BadRequestException(
+      'That file lists many providers (a federation file). Use the metadata of your own provider, which describes one.',
+    );
+  }
+  if (root !== 'EntityDescriptor') {
+    throw new BadRequestException('That is not SAML metadata (no EntityDescriptor).');
+  }
+  if (/<\s*(?:[A-Za-z_][\w.-]*:)?EntitiesDescriptor[\s>]/.test(text)) {
+    throw new BadRequestException('That file lists many providers. Use the metadata of your own provider.');
+  }
+  const idps = text.match(/<\s*(?:[A-Za-z_][\w.-]*:)?IDPSSODescriptor[\s>/]/g) ?? [];
+  if (idps.length !== 1) {
+    throw new BadRequestException(
+      idps.length === 0
+        ? 'That metadata does not describe an identity provider (no IDPSSODescriptor).'
+        : 'That metadata describes more than one identity provider.',
+    );
+  }
+  const formats = nameIdFormatsOf(text);
+  if (formats.length > 0 && !formats.includes(PERSISTENT)) {
+    throw new BadRequestException(
+      'The provider does not offer persistent ids (NameID format persistent). Ask its administrator to send a persistent id for each person.',
+    );
+  }
+}
+
+/** The NameID formats the metadata lists, in order. */
+export function nameIdFormatsOf(text: string): string[] {
+  const out: string[] = [];
+  const re = /<\s*(?:[A-Za-z_][\w.-]*:)?NameIDFormat\s*>\s*([^<\s]+)\s*</g;
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) out.push(m[1]!);
+  return out;
+}
+
+/** Read metadata from an https address with the same guards as every other address we fetch for an admin. */
+export async function fetchSamlMetadata(raw: string): Promise<string> {
+  const url = await assertPublicHttps(raw);
+  let res: Response;
+  try {
+    res = await safeFetch(
+      url,
+      { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: 'application/samlmetadata+xml, application/xml, text/xml' }, redirect: 'error' },
+      { maxBytes: SAML_METADATA_MAX_BYTES, allowPrivateHosts: allowedOidcHosts() },
+    );
+  } catch {
+    throw new BadRequestException('Could not reach that address.');
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new BadRequestException(`That address answered ${res.status}. Enter the address of the provider's metadata.`);
+  }
+  const type = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (!/(xml|samlmetadata)/.test(type)) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new BadRequestException('That address did not return an XML file. Download the metadata file and upload it instead.');
+  }
+  // Counted after any decompression: fetch hands us the decoded body.
+  const reader = res.body?.getReader();
+  if (!reader) throw new BadRequestException('That address returned nothing.');
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > SAML_METADATA_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new BadRequestException('That metadata is too large.');
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return decodeMetadata(all);
+}
+
+export interface SamlCertInfo {
+  fingerprint: string;
+  notAfter: Date;
+  keyBits: number | null;
+  keyKind: 'rsa' | 'ec' | 'other';
+}
+
+/** The PEM-less base64 certificates in a `signingCertificate` value (several are comma separated). */
+export function splitCertificates(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((c) => c.replace(/\s+/g, ''))
+    .filter((c) => c !== '');
+}
+
+/** Dates, size and fingerprint of one certificate, or null when it cannot be read. */
+export function readCertificate(b64: string): SamlCertInfo | null {
+  try {
+    const cert = new X509Certificate(Buffer.from(b64, 'base64'));
+    const key = cert.publicKey;
+    const details = key.asymmetricKeyDetails;
+    const kind = key.asymmetricKeyType;
+    let keyBits: number | null = null;
+    if (kind === 'rsa') keyBits = details?.modulusLength ?? null;
+    else if (kind === 'ec') {
+      const curve = details?.namedCurve ?? '';
+      keyBits = curve === 'prime256v1' || curve === 'P-256' ? 256 : curve === 'secp384r1' || curve === 'P-384' ? 384 : curve === 'secp521r1' || curve === 'P-521' ? 521 : null;
+    }
+    return { fingerprint: cert.fingerprint256, notAfter: new Date(cert.validTo), keyBits, keyKind: kind === 'rsa' || kind === 'ec' ? kind : 'other' };
+  } catch {
+    return null;
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+export interface SamlCheckResult {
+  certificates: SamlCertInfo[];
+  warnings: string[];
+}
+
+/**
+ * Checks on what Keycloak read from the metadata. Refuses what would make the method unsafe or unusable; warnings
+ * are returned for the admin to see. Does not look at SHA-1 certificate signatures (a self-signed certificate's own
+ * signature is not what is trusted).
+ */
+export function checkImportedSaml(config: Record<string, string>, now: Date = new Date()): SamlCheckResult {
+  if (!config.singleSignOnServiceUrl) throw new BadRequestException('That metadata has no sign-on address.');
+  if (!/^https:\/\//i.test(config.singleSignOnServiceUrl)) {
+    throw new BadRequestException('The provider\'s sign-on address must use https.');
+  }
+  if (!config.idpEntityId) throw new BadRequestException('That metadata has no entity ID.');
+  const certs = splitCertificates(config.signingCertificate);
+  if (certs.length === 0) throw new BadRequestException('That metadata has no signing certificate.');
+  const infos: SamlCertInfo[] = [];
+  const warnings: string[] = [];
+  for (const b64 of certs) {
+    const info = readCertificate(b64);
+    if (info === null) throw new BadRequestException('A signing certificate in that metadata could not be read.');
+    if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
+      throw new BadRequestException('A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).');
+    }
+    if (info.notAfter.getTime() < now.getTime()) {
+      throw new BadRequestException('A signing certificate in that metadata has expired. Ask the provider for current metadata.');
+    }
+    if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
+      warnings.push(`A signing certificate ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
+    }
+    infos.push(info);
+  }
+  return { certificates: infos, warnings };
+}
+
+/**
+ * The settings every SAML method has, whatever the admin or the metadata says. Not editable. `wantAssertionsSigned`
+ * depends on the provider: Microsoft Entra ID signs assertions, many universities sign only the response, and
+ * Keycloak with validateSignature on accepts a valid signature on either.
+ */
+export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): Record<string, string> {
+  return {
+    validateSignature: 'true',
+    wantAssertionsSigned: preset === 'entra' ? 'true' : 'false',
+    idpEntityId,
+    useMetadataDescriptorUrl: 'false',
+    allowedClockSkew: '60',
+    postBindingResponse: 'true',
+    forceAuthn: 'false',
+    principalType: 'SUBJECT',
+    nameIDPolicyFormat: PERSISTENT,
+    backchannelSupported: 'false',
+  };
+}
+
+/**
+ * What is wrong with a SAML method's stored settings, in plain words; empty when it is as we require. Used right
+ * after saving (read back from Keycloak), and by the nightly drift check.
+ */
+export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset): string[] {
+  const problems: string[] = [];
+  const isTrue = (v: string | undefined) => String(v ?? '').toLowerCase() === 'true';
+  if (!isTrue(config.validateSignature)) problems.push('signature checking is off');
+  if (splitCertificates(config.signingCertificate).length === 0) problems.push('no signing certificate is stored');
+  if (!config.idpEntityId) problems.push('the provider\'s entity ID is not set, so the issuer is not checked');
+  else if (expectedEntityId !== undefined && config.idpEntityId !== expectedEntityId) problems.push('the provider\'s entity ID changed');
+  if (isTrue(config.useMetadataDescriptorUrl) || (config.metadataDescriptorUrl ?? '') !== '') {
+    problems.push('Keycloak is set to fetch the metadata itself');
+  }
+  // A missing value is a problem too: Keycloak would then use its own default, which is not what we require.
+  if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
+  if (config.nameIDPolicyFormat !== PERSISTENT) problems.push('the NameID format is not persistent');
+  if (isTrue(config.forceAuthn)) problems.push('a password is asked for on every sign-in');
+  if (config.allowedClockSkew !== '60') problems.push('the allowed clock difference is not 60 seconds');
+  if (!isTrue(config.postBindingResponse)) problems.push('responses are not required to use the POST binding');
+  if (isTrue(config.backchannelSupported)) problems.push('back-channel logout is on');
+  if (preset === 'entra' && !isTrue(config.wantAssertionsSigned)) problems.push('signed assertions are not required');
+  return problems;
+}
+
+export type SamlPinState = 'ok' | 'changed' | 'unsafe' | 'missing_method' | 'not_pinned';
+
+export interface SamlPinReport {
+  state: SamlPinState;
+  /** In plain words, for the admin. Empty when all is well. */
+  problems: string[];
+}
+
+/**
+ * Where a SAML method stands against what the portal kept (the entity ID it was added with). `pin` is null when
+ * the portal holds none; `method` is null when Keycloak has no such SAML method. The cases a restore produces are
+ * reported, never passed over: a pin with no method (restored into a fresh Keycloak) and a method with no pin
+ * (added before the pin existed, or restored from an older database).
+ */
+export function samlPinReport(
+  pin: { entityId: string; preset: SamlPreset } | null,
+  method: { config: Record<string, string> } | null,
+): SamlPinReport {
+  if (method === null) {
+    return pin === null
+      ? { state: 'ok', problems: [] }
+      : { state: 'missing_method', problems: ['This method is missing from the sign-in server. Add it again.'] };
+  }
+  if (pin === null) {
+    return {
+      state: 'not_pinned',
+      problems: ['This method is not pinned yet. Open it and save to pin it.', ...samlSafetyProblems(method.config)],
+    };
+  }
+  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset);
+  if (problems.length === 0) return { state: 'ok', problems };
+  return { state: method.config.idpEntityId !== pin.entityId ? 'changed' : 'unsafe', problems };
+}
