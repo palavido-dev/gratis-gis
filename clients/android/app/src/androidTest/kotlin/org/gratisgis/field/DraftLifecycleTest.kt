@@ -11,7 +11,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.testing.FixtureTokens
 import org.gratisgis.field.core.testing.Screenshots
+import org.gratisgis.field.feature.auth.PendingSignIn
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.feature.map.MapTestHooks
 import androidx.compose.ui.test.performClick
@@ -70,8 +72,8 @@ class DraftLifecycleTest {
   private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(collectionId) }
 
   /** Signed in, the collection on the device with the photo form, the map open, offline. */
-  private fun openMapWithPhotoForm(form: String = FieldFlow.PHOTO_FORM) {
-    FixtureSession.install(signedIn = true)
+  private fun openMapWithPhotoForm(form: String = FieldFlow.PHOTO_FORM): org.gratisgis.field.feature.auth.InMemoryTokenStore {
+    val store = FixtureSession.install(signedIn = true)
     flow.useManualLocation()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
@@ -79,6 +81,7 @@ class DraftLifecycleTest {
     flow.bindForm(form)
     flow.goOffline()
     flow.openOnMap()
+    return store
   }
 
   private fun leaveForm() {
@@ -118,6 +121,39 @@ class DraftLifecycleTest {
     } finally {
       db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")
     }
+  }
+
+  @Test
+  fun aSessionThatEndsUnderAFormKeepsTheDraftAndItsPhotoForTheSamePersonSigningInAgain() {
+    val store = openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    val photoId = blobs().single().id
+    val owner = FixtureTokens.tokenSet(FixtureSession.portal.issuer).subject
+
+    // The sign-in server refuses the session: the phone forgets its tokens. The open form stays up.
+    app.auth.signOut(endAtServer = false)
+    assertFalse(app.auth.isSignedIn)
+    assertTrue("the form is not taken away", flow.hasTag("capture.form"))
+    leaveForm()
+    assertTrue(theDraft().responseJson.contains(photoId))
+    assertEquals(owner, theDraft().ownerUserId)
+    assertEquals(BlobStates.HELD, blobs().single { it.id == photoId }.state)
+
+    // The same person signs in again (the browser's redirect), and the draft is offered with its photo.
+    store.savePending(PendingSignIn(verifier = FixtureSession.PENDING_VERIFIER, state = FixtureSession.PENDING_STATE, issuer = FixtureSession.portal.issuer))
+    val redirect = android.net.Uri.parse("gratisgis://auth-callback?code=fixture-code&state=${FixtureSession.PENDING_STATE}")
+    scenario!!.onActivity { activity ->
+      activity.startActivity(
+        android.content.Intent.makeMainActivity(android.content.ComponentName(activity, MainActivity::class.java)).setData(redirect),
+      )
+    }
+    flow.waitFor(what = "the person to be signed in again") { app.auth.isSignedIn }
+    flow.reopenCollectionPage()
+    flow.openDraft("the draft's form") { flow.hasTag("form.photo.photo.$photoId") }
+    flow.waitForTag("form.photo.photo.$photoId")
+    leaveForm()
+    assertNotNull(blobs().firstOrNull { it.id == photoId })
   }
 
   @Test
