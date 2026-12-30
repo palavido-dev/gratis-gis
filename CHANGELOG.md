@@ -13,9 +13,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [2.7.3] - 2026-12-30
 
-Patch release. Fixes sign-in for people whose provider sends no email address, imports of files with heights, the provider check, sharing of data collections, and maps from an early QGIS plugin. It also finishes the sign-in page and adds setup checks to Admin > Sign-in. Nothing else in 2.7.2 changes.
+This release makes Microsoft Entra sign-in easier to set up and look after. Admins get a warning before a client secret ends, can pick Entra groups by name, and people disabled at Microsoft are cut off from the portal when the provider check is on. It also fixes sign-in for people without an email address, imports of files with heights, sharing of data collections, and maps from an early QGIS plugin.
 
-Upgrading: the upgrade rebuilds two map indexes (the shapes table's spatial indexes), which holds that table for a short time. A test measured about 4 seconds for 2 million shapes, but large installs should allow a few minutes with the portal busy. Two more migrations add nullable columns on the provider token table and are quick.
+Upgrading: the upgrade rebuilds two map indexes (the shapes table's spatial indexes), which holds that table for a short time. A test measured about 4 seconds for 2 million shapes, but large installs should allow a few minutes with the portal busy. The upgrade applies four migrations in all. Two add nullable columns on the provider token table, and one adds a small table for the secret end dates. Those three are quick.
 
 If the check of the account at the sign-in provider (off by default) was already turned on, admins may get one more "provider check is not working" email in the first two hours after upgrading. It comes from results stored by the older version. If the email comes again after that, the setup needs a look. A "provider check not working" email may also come from an old sign-in made before the upgrade.
 
