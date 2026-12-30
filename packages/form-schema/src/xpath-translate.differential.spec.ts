@@ -44,8 +44,12 @@ const xml = (r: Response): string =>
   Object.entries(r)
     .map(([k, v]) => {
       const s = v === null || v === undefined ? '' : Array.isArray(v) ? v.join(' ') : String(v);
-      // A literal carriage return is turned into a line feed by XML parsing; send it as a character reference.
-      return `<${k}>${s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\r/g, '&#13;')}</${k}>`;
+      // The XML parser turns a literal carriage return, NEL (U+0085) or line separator (U+2028)
+      // into a line feed; send them as character references so the reference sees the real text.
+      return `<${k}>${s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/[\r\u0085\u2028]/g, (c) => `&#${c.charCodeAt(0)};`)}</${k}>`;
     })
     .join('') +
   '</data>';
