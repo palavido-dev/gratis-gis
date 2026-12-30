@@ -39,7 +39,10 @@ export type DirectoryGroupsResult =
 export function cleanQuery(q: unknown): string {
   if (typeof q !== 'string') return '';
   return q
-    .replace(/[\u0000-\u001f"\\]/g, ' ')
+    .replace(/["\\]/g, ' ')
+    .split('')
+    .map((ch) => (ch.charCodeAt(0) < 32 ? ' ' : ch))
+    .join('')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_QUERY);
