@@ -79,6 +79,7 @@
    "date": "Oct 2026"
   },
   "edited": {
+   "kind": "edited",
    "at": "Oct 12, 2026",
    "by": null
   }
@@ -153,6 +154,7 @@
   "showTabBar": false,
   "source": null,
   "edited": {
+   "kind": "edited",
    "at": "Dec 12, 2026",
    "by": "M. Reyes"
   }
@@ -184,6 +186,7 @@
    "date": "Oct 12, 2026"
   },
   "edited": {
+   "kind": "edited",
    "at": "Dec 1, 2026",
    "by": null
   }
@@ -359,6 +362,7 @@
   "showTabBar": false,
   "source": null,
   "edited": {
+   "kind": "edited",
    "at": "Sep 9, 2026",
    "by": null
   }

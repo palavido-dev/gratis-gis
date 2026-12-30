@@ -40,10 +40,26 @@ describe('source and date rules', () => {
     const m = buildPanelModel(base);
     expect(m.source).toBeNull();
     expect(m.edited?.at).toBe('Dec 12, 2026');
+    expect(m.edited?.kind).toBe('edited');
   });
   it('leaves out who edited when no name is known, rather than an id', () => {
     const m = buildPanelModel({ ...base, props: { _edited_at: '2026-12-12T20:15:00Z', _edited_by: 'u-1' } });
     expect(m.edited?.by).toBeNull();
+  });
+});
+
+describe('created versus edited', () => {
+  const base: BuildPanelInput = {
+    popup: { titleTemplate: '', panel: { keyFacts: [], tabs: [] } },
+    fields: [],
+    props: {},
+    layerTitle: 'L',
+    timeZone: 'UTC',
+  };
+  it('calls a record that was only created "created", not "edited"', () => {
+    const same = { _created_at: '2026-05-01T10:00:00Z', _edited_at: '2026-05-01T10:00:00Z', _created_by: 'u', _edited_by: 'u' };
+    expect(buildPanelModel({ ...base, props: same }).edited).toEqual({ kind: 'created', at: 'May 1, 2026', by: null });
+    expect(buildPanelModel({ ...base, props: { _created_at: '2026-05-01T10:00:00Z' } }).edited?.kind).toBe('created');
   });
 });
 

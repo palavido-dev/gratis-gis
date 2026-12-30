@@ -186,8 +186,11 @@ export interface PanelModel {
   /** False when there is one tab or none: draw no tab bar. */
   showTabBar: boolean;
   source: PanelSourceModel | null;
-  /** The last edit, kept apart from the source. */
-  edited: { at: string; by: string | null } | null;
+  /**
+   * The last edit, kept apart from the source. `created` when the record has only ever been created (no later
+   * edit), so an app never calls a creation time "last edited".
+   */
+  edited: { kind: 'edited' | 'created'; at: string; by: string | null } | null;
 }
 
 export interface BuildPanelInput {
@@ -326,13 +329,17 @@ function editedModel(
   timeZone: string | undefined,
   userName: BuildPanelInput['userName'],
 ): PanelModel['edited'] {
-  const at = props['_edited_at'] ?? props['_created_at'];
-  if (isEmpty(at)) return null;
+  const editedAt = props['_edited_at'];
+  const createdAt = props['_created_at'];
+  // An edit stamp equal to the creation stamp means nobody has edited it since.
+  const edited = !isEmpty(editedAt) && !(editedAt === createdAt && props['_edited_by'] === props['_created_by']);
+  const at = edited ? editedAt : !isEmpty(createdAt) ? createdAt : isEmpty(editedAt) ? null : editedAt;
+  if (at === null) return null;
   const text = formatLooseDate(String(at), locale, timeZone);
   if (!text) return null;
-  const id = props['_edited_at'] ? props['_edited_by'] : props['_created_by'];
+  const id = edited ? props['_edited_by'] : props['_created_by'];
   const by = typeof id === 'string' && id && userName ? (userName(id) ?? null) : null;
-  return { at: text, by };
+  return { kind: edited ? 'edited' : 'created', at: text, by };
 }
 
 /* ---------- formatting helpers ---------- */
