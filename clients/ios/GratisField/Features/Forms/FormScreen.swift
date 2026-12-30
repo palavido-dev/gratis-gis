@@ -30,6 +30,8 @@ struct FormScreen: View {
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
+    /// The one owner of the camera, the drawing screen, the recorders and the other screens that open over this form.
+    @StateObject private var presenter = FormPresenter()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// With the keyboard up there is little room left, and the question being typed into must keep it: what only
@@ -62,7 +64,10 @@ struct FormScreen: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear { attachVoice() }
+        .environment(\.formPresenter, presenter)
+        .formPresentations(presenter)
+        .onAppear { presenter.snapshot = { [weak controller] in controller?.snapshot ?? FormSnapshot() }; attachVoice() }
+        .onChange(of: controller.snapshot) { _ in presenter.formChanged() }
         .onChange(of: controller.ready) { _ in attachVoice() }
         .onChange(of: scenePhase) { phase in
             voice.mic.appVisible = phase == .active
