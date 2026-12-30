@@ -141,6 +141,8 @@ class DraftLifecycleTest {
     assertEquals(BlobStates.HELD, blobs().single { it.id == photoId }.state)
 
     // The same person signs in again (the browser's redirect), and the draft is offered with its photo.
+    // The sign-in needs the portal: the fixture is online again.
+    flow.goOnline()
     store.savePending(PendingSignIn(verifier = FixtureSession.PENDING_VERIFIER, state = FixtureSession.PENDING_STATE, issuer = FixtureSession.portal.issuer))
     val redirect = android.net.Uri.parse("gratisgis://auth-callback?code=fixture-code&state=${FixtureSession.PENDING_STATE}")
     scenario!!.onActivity { activity ->
