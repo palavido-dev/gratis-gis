@@ -3,7 +3,7 @@ import { importXlsForm, markLogicHandled, unresolvedLogic, type XlsFormWorkbook 
 
 const book = {
   survey: [
-    { type: 'text', name: 'code', label: 'Code', relevant: "regex(., '^[0-9]+$')", constraint: '${code} mod 2 = 0' },
+    { type: 'text', name: 'code', label: 'Code', relevant: "regex(., '[0-9]+')", constraint: '${code} mod 2 = 0' },
     { type: 'integer', name: 'n', label: 'N', constraint: '. >= 0' },
   ],
   choices: [],

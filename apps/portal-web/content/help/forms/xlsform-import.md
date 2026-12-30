@@ -97,7 +97,9 @@ still unresolved.
 
 Not carried today:
 
-- **`regex()`**, **`pulldata()`** (it reads a CSV file the import does
+- **`regex()`** unless the pattern pins both ends itself (starts with `^`,
+ ends with `$`, no top-level `|`) and uses only plain classes, groups and
+ counts; **`pulldata()`** (it reads a CSV file the import does
  not bring; add the data as a layer or pick list and look it up),
  `indexed-repeat()`, `once()`, `mod`, date arithmetic.
 - Arithmetic inside another expression, such as `(${a} + ${b}) * 2`.

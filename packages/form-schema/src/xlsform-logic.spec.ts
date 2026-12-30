@@ -39,7 +39,7 @@ describe('XLSForm import carries logic over', () => {
   it('lists what it cannot carry, keeps the text, and never leaves a question unsubmittable', () => {
     const out = importXlsForm(
       wb([
-        { type: 'text', name: 'code', label: 'Code', required: 'yes', relevant: "regex(., '^[0-9]+$')" },
+        { type: 'text', name: 'code', label: 'Code', required: 'yes', relevant: "regex(., '[0-9]+')" },
         { type: 'text', name: 'owner', label: 'Owner', required: 'yes', calculation: "pulldata('people', 'name', 'id', ${code})" },
         { type: 'integer', name: 'n', label: 'N', constraint: '${n} mod 2 = 0' },
       ]),
@@ -211,5 +211,22 @@ describe('review fixes: values the import did not carry', () => {
     expect(out.logic.find((l) => l.questionId === 'a')!.reason).toMatch(/too long or too deeply/i);
     expect(out.logic.find((l) => l.questionId === 'b')!.reason).toMatch(/too long or too deeply/i);
     expect(out.logic.find((l) => l.column === 'trigger')!.status).toBe('not-carried');
+  });
+});
+
+describe('regex() in constraints', () => {
+  it('carries an anchored pattern and rejects with the right answers', () => {
+    const out = importXlsForm(
+      wb([
+        { type: 'text', name: 'zip', label: 'Zip', constraint: "regex(., '^[0-9]{5}$')", constraint_message: 'Five digits' },
+        { type: 'text', name: 'loose', label: 'Loose', constraint: "regex(., '[0-9]{5}')" },
+      ]),
+      { itemId: 'f' },
+    );
+    expect(out.logic.find((l) => l.questionId === 'zip')!.status).toBe('carried');
+    expect(out.logic.find((l) => l.questionId === 'loose')!.status).toBe('not-carried');
+    expect(validate(out.schema, { zip: '12345' }).ok).toBe(true);
+    expect(validate(out.schema, { zip: '1234' }).errors.map((e) => e.message)).toContain('Five digits');
+    expect(validate(out.schema, { zip: '123456' }).ok).toBe(false);
   });
 });
