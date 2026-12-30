@@ -83,6 +83,9 @@ describe('parsePopupBody', () => {
   });
 });
 
+/** One pass, so an `&amp;lt;` is read as `&lt;` and not decoded a second time. */
+const unescapeOnce = (h: string): string => h.replace(/&(amp|lt|gt);/g, (_m, n: string) => ({ amp: '&', lt: '<', gt: '>' })[n]!);
+
 describe('typed characters', () => {
   it('stores & < > as entities and reads them back as typed', () => {
     for (const typed of ['<b>', '<unknown>', '&', '&amp;', 'a < b', '5 > 3', 'x &lt; y']) {
@@ -98,7 +101,7 @@ describe('typed characters', () => {
     const { sanitizePopupHtml } = require('@gratis-gis/shared-types');
     const stored = encodeBodyText('Depth <unknown> & <b>');
     const html: string = sanitizePopupHtml(stored);
-    expect(html.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).toBe('Depth <unknown> & <b>');
+    expect(unescapeOnce(html)).toBe('Depth <unknown> & <b>');
   });
 });
 
@@ -116,7 +119,7 @@ describe('plain text already on disk', () => {
   it('shows a bare > and & as typed after the sanitizer', () => {
     const { sanitizePopupHtml } = require('@gratis-gis/shared-types');
     const html: string = sanitizePopupHtml('Slope > 5% & rising');
-    expect(html.replace(/&amp;/g, '&').replace(/&gt;/g, '>')).toBe('Slope > 5% & rising');
+    expect(unescapeOnce(html)).toBe('Slope > 5% & rising');
   });
 });
 

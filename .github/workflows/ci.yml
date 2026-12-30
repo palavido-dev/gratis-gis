@@ -597,9 +597,13 @@ jobs:
         env:
           E2E_EDITORS_WEBKIT: "1"
         run: |
+          set -o pipefail
           pnpm -C e2e exec playwright test tests/editors-typing.spec.ts --reporter=list | tee "$RUNNER_TEMP/editors.txt"
-          # Playwright exits 0 when every test is skipped, so insist on all three browsers passing.
-          grep -q "18 passed" "$RUNNER_TEMP/editors.txt"
+          # Playwright exits 0 when every test is skipped, so insist on passes in all three browsers, and on nothing
+          # skipped, failed or flaky. Adding a test does not change this check.
+          for p in chromium webkit-editors webkit-iphone-editors; do grep -q "\[$p\].*✓" "$RUNNER_TEMP/editors.txt"; done
+          grep -Eq "^ +[0-9]+ passed" "$RUNNER_TEMP/editors.txt"
+          if grep -Eq "^ +[0-9]+ (skipped|failed|flaky|did not run)" "$RUNNER_TEMP/editors.txt"; then exit 1; fi
 
       # The landing page renders here without the API. Its version badge comes from the API, so that one test is left
       # out; the What's new card and the keyboard skip link (a focused link must be visible) run.

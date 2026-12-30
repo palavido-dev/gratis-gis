@@ -404,7 +404,9 @@ function SimpleBody({
   }
   function applyLink() {
     if (!linkForm) return;
-    const url = normalizeLinkUrl(linkForm.url);
+    const normalized = normalizeLinkUrl(linkForm.url);
+    // Only a web address is ever written to an href, checked again right here.
+    const url = normalized !== null && /^https?:\/\//i.test(normalized) ? normalized : null;
     if (!url) {
       setLinkForm({ ...linkForm, bad: true });
       return;
