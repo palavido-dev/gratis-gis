@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { assertAcceptableExpiry, SecretExpiryStore } from './secret-expiry.js';
 import { looksLikeSecretId, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Logger, Optional, Param, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -28,6 +29,8 @@ class ProviderCheckDto {
   @IsOptional() @IsInt() @Min(LIMIT_MIN_HOURS) @Max(LIMIT_MAX_HOURS) limitHours?: number | null;
   /** The sign-in app's client secret, entered once so the portal can ask the provider. Never returned. */
   @IsOptional() @IsString() @MinLength(1) @MaxLength(2048) clientSecret?: string;
+  /** When that secret ends (YYYY-MM-DD). A new secret without one clears the old date. */
+  @IsOptional() @IsString() @MaxLength(10) clientSecretExpiresOn?: string;
   /** Only with `enabled: false`: also delete the provider tokens the portal holds for this method. */
   @IsOptional() @IsBoolean() clearStoredTokens?: boolean;
 }
@@ -49,6 +52,7 @@ export class AdminProviderCheckController {
     private readonly settings: ProviderCheckSettingsService,
     private readonly check: ProviderCheckService,
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly expiries?: SecretExpiryStore,
   ) {}
 
   @Get()
@@ -104,6 +108,8 @@ export class AdminProviderCheckController {
       minLimitHours: LIMIT_MIN_HOURS,
       maxLimitHours: LIMIT_MAX_HOURS,
       hasClientSecret: secret !== null,
+      /** When the stored copy of the client secret ends, as an admin entered it, or null. */
+      secretExpiry: ((await this.expiries?.forOrg(user.orgId)) ?? {})[`${target}:check`] ?? null,
       /** on or off when the operator forces it from the environment; the saved switch is then ignored. */
       forcedByOperator: env === 'off' ? ('off' as const) : null,
       people: counts,
@@ -135,8 +141,13 @@ export class AdminProviderCheckController {
     if (dto.clientSecret && looksLikeSecretId(dto.clientSecret) && known.find((p) => p.alias === target)?.microsoft) {
       throw new BadRequestException(SECRET_ID_MESSAGE);
     }
+    const checkExpiry = dto.clientSecretExpiresOn ? assertAcceptableExpiry(dto.clientSecretExpiresOn) : null;
     if (dto.clientSecret !== undefined) {
       await this.check.saveClientSecret(user.orgId, target, dto.clientSecret);
+      // A new copy of the secret has its own end date. Without one, the old date is no longer true.
+      await this.expiries?.set(user.orgId, target, 'check', checkExpiry);
+    } else if (checkExpiry !== null) {
+      await this.expiries?.set(user.orgId, target, 'check', checkExpiry);
     }
     if (dto.enabled) {
       const hasSecret =

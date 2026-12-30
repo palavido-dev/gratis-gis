@@ -28,7 +28,11 @@ struct CollectionsScreen: View {
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             }
             if list.catalogue.authFailed {
-                Banner("collections_sign_in_again", tone: .danger, icon: FieldIcons.alertTriangle)
+                Banner(text: "collections_sign_in_again", tone: .danger, glyph: .lucide(FieldIcons.alertTriangle)) {
+                    Button { Task { await app.signIn() } } label: { Text("signin_button") }
+                        .font(FieldFont.secondary)
+                        .accessibilityIdentifier("collections.sign_in_again")
+                }
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             } else if let error = list.catalogue.error {
                 Banner(verbatim: error, tone: .danger, icon: FieldIcons.alertTriangle)
