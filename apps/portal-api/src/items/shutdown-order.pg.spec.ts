@@ -38,6 +38,9 @@ jest.setTimeout(60_000);
 
 const ITEM = randomUUID();
 
+/** Set by the test; the handler calls it when it is running. */
+const probe: { started: () => void } = { started: () => undefined };
+
 @Controller()
 class SlowWriteController {
   constructor(
@@ -48,6 +51,7 @@ class SlowWriteController {
   /** A write that takes a while, queues a bbox update, then reads again. */
   @Post('slow-write')
   async slowWrite(): Promise<{ ok: true }> {
+    probe.started();
     await this.prisma.$queryRaw`SELECT pg_sleep(1.5)::text AS slept`;
     this.bbox.noteFeatureWrite(ITEM, {
       kind: 'insert',
@@ -134,32 +138,45 @@ d('shutdown order against Postgres', () => {
     await locker.query('BEGIN');
     await locker.query('LOCK TABLE item IN ACCESS EXCLUSIVE MODE');
 
+    const handlerRunning = new Promise<void>((resolve) => {
+      probe.started = resolve;
+    });
     const request = fetch(`http://127.0.0.1:${port}/slow-write`, { method: 'POST' });
-    // Inside the pg_sleep of the handler.
-    await new Promise((r) => setTimeout(r, 400));
+    // The handler is running (it is about to sleep in the database).
+    await handlerRunning;
 
     const startedClosing = Date.now();
     const closing = app.close();
     const response = await request;
-    // The request is done; the flush it queued is still blocked.
-    await new Promise((r) => setTimeout(r, 800));
+    // The request is done; the flush it queued is still blocked until now.
     await locker.query('ROLLBACK');
     await locker.end();
     await closing;
     const closeMs = Date.now() - startedClosing;
 
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ ok: true });
     // Closing waited for the request, then drained, and stayed inside
     // Docker's 10 second stop limit.
     expect(closeMs).toBeLessThan(8000);
 
     // Nothing is left connected: the pool was ended last, and nothing
     // reconnected after it.
+    // The server drops closed connections a moment after the client
+    // ends them, so poll for a few seconds.
     const mine = (await admin.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-    const open = await server.query(
-      'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND pid <> $2',
-      [dbName, mine],
-    );
-    expect(open.rows[0].n).toBe(0);
+    const open = { rows: [{ n: -1 }] };
+    for (let i = 0; i < 50; i++) {
+      open.rows = (
+        await server.query(
+          'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND pid <> $2',
+          [dbName, mine],
+        )
+      ).rows;
+      if (open.rows[0]!.n === 0) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(open.rows[0]!.n).toBe(0);
 
     const saved = await admin.query(`SELECT bbox FROM item WHERE id = $1`, [ITEM]);
     expect(saved.rows[0].bbox).toEqual([0, 0, 40, 10]);

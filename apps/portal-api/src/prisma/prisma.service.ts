@@ -250,9 +250,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnAppli
   /**
    * The database is closed last. Nest runs destroy hooks first, then
    * closes the HTTP server and waits for running requests, then runs
-   * the shutdown hooks, so by now no request is left. Ending the pool
-   * any earlier (it used to happen in a module destroy hook) made every
-   * request still finishing fail its database calls during a deploy.
+   * the shutdown hooks, so by now no request is left. The pool used to
+   * be ended in a module destroy hook, before all of that. Prisma
+   * reconnects on the next query after a disconnect, so requests did not
+   * fail; a pool was reconnected that nothing closed afterwards, and
+   * connections stayed open past close.
    * Drains get SHUTDOWN_DRAIN_MS in total so a stuck one cannot push a
    * stop past Docker's 10 second limit.
    */
