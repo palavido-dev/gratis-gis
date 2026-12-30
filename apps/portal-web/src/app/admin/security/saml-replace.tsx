@@ -76,6 +76,8 @@ export function SamlReplace({
   if (confirm) {
     const certs = samlCertDiff(confirm.current.certificates, confirm.next.certificates);
     const date = (iso: string) => iso.slice(0, 10);
+    // The server refuses this before it gets here; if it ever does arrive, there is nothing to confirm.
+    const locked = confirm.entityIdChanged && confirm.required;
     return (
       <div className={`mt-4 rounded-md border p-3 ${confirm.entityIdChanged ? 'border-red-300' : 'border-border'}`}>
         <p className="text-sm font-semibold text-ink-0">{t('adminSignIn.samlReplaceCompareTitle')}</p>
@@ -87,11 +89,23 @@ export function SamlReplace({
           </div>
         ) : null}
         <p className="mt-3 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatId')}</p>
-        <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.entityId} mono />
-        <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.entityId} mono />
+        {confirm.current.entityId === confirm.next.entityId ? (
+          <Row label={t('adminSignIn.samlReplaceNoChange')} value={confirm.next.entityId} mono />
+        ) : (
+          <>
+            <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.entityId} mono />
+            <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.entityId} mono />
+          </>
+        )}
         <p className="mt-4 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatSignOn')}</p>
-        <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.signOnUrl} mono />
-        <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.signOnUrl} mono />
+        {confirm.current.signOnUrl === confirm.next.signOnUrl ? (
+          <Row label={t('adminSignIn.samlReplaceNoChange')} value={confirm.next.signOnUrl} mono />
+        ) : (
+          <>
+            <Row label={t('adminSignIn.samlReplaceNow')} value={confirm.current.signOnUrl} mono />
+            <Row label={t('adminSignIn.samlReplaceNew')} value={confirm.next.signOnUrl} mono />
+          </>
+        )}
         <p className="mt-4 text-xs font-medium text-ink-1">{t('adminSignIn.samlReplaceWhatCerts')}</p>
         <ul className="mt-1 space-y-2">
           {certs.next.map((c) => (
@@ -120,7 +134,7 @@ export function SamlReplace({
             {w}
           </Notice>
         ))}
-        {confirm.required ? <Notice tone="warn">{t('adminSignIn.samlReplaceRequired')}</Notice> : null}
+        {locked ? <Notice tone="bad">{t('adminSignIn.samlReplaceLocked')}</Notice> : confirm.required ? <Notice tone="warn">{t('adminSignIn.samlReplaceRequired')}</Notice> : null}
         <label className="mt-3 flex items-start gap-2 text-sm text-ink-0">
           <input type="checkbox" className="mt-1" checked={signOut} onChange={(e) => setSignOut(e.target.checked)} />
           <span>
@@ -130,9 +144,11 @@ export function SamlReplace({
         </label>
         {error ? <Notice tone="bad">{error}</Notice> : null}
         <div className="mt-3 flex gap-2">
-          <button type="button" className={PRIMARY} disabled={busy} onClick={() => void send(confirm.digest)}>
-            {busy ? t('adminSignIn.samlReplaceBusy') : confirm.entityIdChanged ? t('adminSignIn.samlReplaceIdAccept') : t('adminSignIn.samlReplaceConfirm')}
-          </button>
+          {locked ? null : (
+            <button type="button" className={PRIMARY} disabled={busy} onClick={() => void send(confirm.digest)}>
+              {busy ? t('adminSignIn.samlReplaceBusy') : confirm.entityIdChanged ? t('adminSignIn.samlReplaceIdAccept') : t('adminSignIn.samlReplaceConfirm')}
+            </button>
+          )}
           <button type="button" className={SECONDARY} disabled={busy} onClick={() => setConfirm(null)}>
             {t('adminSignIn.samlReplaceBack')}
           </button>

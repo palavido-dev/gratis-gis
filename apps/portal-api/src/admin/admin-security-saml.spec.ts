@@ -470,4 +470,13 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     expect(out.providerCheck.endMethodSessions).toHaveBeenCalledWith('o', 'campus');
     expect(out.kc.replaceSamlMetadata.mock.invocationCallOrder[0]!).toBeLessThan(out.providerCheck.endMethodSessions.mock.invocationCallOrder[0]!);
   });
+
+  it('signs everyone out again on request, and says how many could not be', async () => {
+    const { ctrl, providerCheck, audit } = build();
+    await expect(ctrl.signOutAllSaml(user, 'campus')).resolves.toEqual({ ok: false, signedOut: 2, signOutFailed: 1 });
+    expect(providerCheck.endMethodSessions).toHaveBeenCalledWith('o', 'campus');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'failed', detail: expect.objectContaining({ op: 'sign-out-all', failed: 1 }) }));
+    delete process.env.GRATIS_SAML;
+    await expect(ctrl.signOutAllSaml(user, 'campus')).rejects.toThrow('not available yet');
+  });
 });

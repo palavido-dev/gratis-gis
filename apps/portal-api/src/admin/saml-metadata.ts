@@ -248,7 +248,7 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
       throw new BadRequestException('A signing certificate in that metadata has expired. Ask the provider for current metadata.');
     }
     if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
-      warnings.push(`A signing certificate ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
+      warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
     }
     infos.push(info);
   }

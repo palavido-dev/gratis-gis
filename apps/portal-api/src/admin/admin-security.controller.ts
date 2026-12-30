@@ -1081,6 +1081,31 @@ export class AdminSecurityController {
     };
   }
 
+  /**
+   * Sign out everyone the portal has a sign-in record for on this SAML method (again, after a replace that left some
+   * people signed in). Their sessions end and access tokens already issued are refused from now on.
+   */
+  @Put('saml/:alias/sign-out-all')
+  async signOutAllSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (!this.providerCheck) throw new BadGatewayException('Signing people out is not available here.');
+    const out = await this.providerCheck.endMethodSessions(user.orgId, target);
+    await this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: out.failed === 0 ? 'succeeded' : 'failed',
+      detail: { op: 'sign-out-all', signedOut: out.total - out.failed, failed: out.failed },
+    });
+    return { ok: out.failed === 0, signedOut: out.total - out.failed, signOutFailed: out.failed };
+  }
+
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
   @Put('saml/:alias/pin')
   async pinSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: PinSamlDto) {

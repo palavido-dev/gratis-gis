@@ -41,6 +41,15 @@ export function SamlDetail({
   const [replacing, setReplacing] = useState(false);
   const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
   const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOutAgain() {
+    setSigningOut(true);
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out-all`, { method: 'PUT' }).catch(() => null);
+    const body = (await res?.json().catch(() => null)) as { signedOut?: number; signOutFailed?: number } | null;
+    setSigningOut(false);
+    if (typeof body?.signedOut === 'number') setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+  }
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
   const [understood, setUnderstood] = useState(false);
@@ -156,10 +165,17 @@ export function SamlDetail({
       {error ? <Notice tone="bad">{error}</Notice> : null}
 
       {replacedWarnings !== null ? (
-        <Notice tone={replacedWarnings.length > 0 ? 'warn' : 'ok'}>
+        <Notice tone={replacedWarnings.length > 0 || (signedOut?.failed ?? 0) > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
           {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
-          {signedOut && signedOut.failed > 0 ? <p className="mt-1">{t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}</p> : null}
+          {signedOut && signedOut.failed > 0 ? (
+            <p className="mt-1 font-medium">
+              {t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}{' '}
+              <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
+                {signingOut ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceTryAgain')}
+              </button>
+            </p>
+          ) : null}
           {replacedWarnings.map((w) => (
             <p key={w} className="mt-1">
               {w}
