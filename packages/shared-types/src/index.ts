@@ -17,6 +17,7 @@ export * from './capabilities';
 export * from './item';
 export * from './map';
 export * from './feature-panel';
+export * from './feature-panel-check';
 export * from './drawings';
 export * from './comments';
 export * from './dcat-themes';

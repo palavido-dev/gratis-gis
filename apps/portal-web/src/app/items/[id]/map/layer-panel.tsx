@@ -1688,6 +1688,7 @@ function LayerRow({
                     <PopupEditor
                       value={layer.popup}
                       metadata={editorMetadata}
+                      source={layer.source}
                       onChange={(popup) => onPatch({ popup })}
                     />
                   </div>

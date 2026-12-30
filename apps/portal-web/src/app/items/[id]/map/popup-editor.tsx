@@ -3,14 +3,17 @@
 
 import { useMemo } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import type { MapLayerPopup } from '@gratis-gis/shared-types';
+import { FEATURE_PANEL_SETUP_VISIBLE, type MapLayerPopup, type MapLayerSource } from '@gratis-gis/shared-types';
 import type { LayerMetadata } from './layer-metadata';
 import { TemplateInput } from './template-input';
+import { PanelSetup } from './panel-setup';
 import { useT } from '@/lib/i18n/locale-context';
 
 interface Props {
   value: MapLayerPopup;
   metadata: LayerMetadata;
+  /** The layer's source, so the feature panel settings can read the field schema. */
+  source?: MapLayerSource | undefined;
   onChange: (next: MapLayerPopup) => void;
 }
 
@@ -26,7 +29,7 @@ interface Props {
  * Mixed-mode popups (custom title + picked body, etc.) fall out
  * naturally from the independent title template + body mode knobs.
  */
-export function PopupEditor({ value, metadata, onChange }: Props) {
+export function PopupEditor({ value, metadata, source, onChange }: Props) {
   const t = useT();
 
   function patch(p: Partial<MapLayerPopup>) {
@@ -40,6 +43,8 @@ export function PopupEditor({ value, metadata, onChange }: Props) {
   // of the title/body editors so a no-op section doesn't sit
   // open with no effect.
   const triggerActive = value.enabled || value.showOnHover === true;
+  // The panel layout is offered only once every app can show it; a layer already on it keeps its settings.
+  const panelOffered = FEATURE_PANEL_SETUP_VISIBLE || value.mode === 'panel' || value.panel !== undefined;
 
   return (
     <div className="space-y-3">
@@ -53,13 +58,13 @@ export function PopupEditor({ value, metadata, onChange }: Props) {
         </p>
       ) : (
         <>
-          <TitleEditor value={value} metadata={metadata} onPatch={patch} />
+          {value.mode === 'panel' ? null : <TitleEditor value={value} metadata={metadata} onPatch={patch} />}
 
           <div>
             <label className="mb-2 block text-2xs uppercase tracking-wide text-muted">
               {t('mapPopupEditor.body')}
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${panelOffered ? 'grid-cols-2' : 'grid-cols-3'}`}>
               <ModeBtn
                 active={value.mode === 'all'}
                 onClick={() => patch({ mode: 'all' })}
@@ -75,6 +80,13 @@ export function PopupEditor({ value, metadata, onChange }: Props) {
                 onClick={() => patch({ mode: 'template' })}
                 label={t('mapPopupEditor.modeTemplate')}
               />
+              {panelOffered ? (
+                <ModeBtn
+                  active={value.mode === 'panel'}
+                  onClick={() => patch({ mode: 'panel', panel: value.panel ?? { keyFacts: [], tabs: [] } })}
+                  label={t('mapPopupEditor.modePanel')}
+                />
+              ) : null}
             </div>
           </div>
 
@@ -83,6 +95,9 @@ export function PopupEditor({ value, metadata, onChange }: Props) {
           ) : null}
           {value.mode === 'template' ? (
             <TemplateEditor value={value} metadata={metadata} onPatch={patch} />
+          ) : null}
+          {value.mode === 'panel' && source ? (
+            <PanelSetup value={value} metadata={metadata} source={source} onChange={onChange} />
           ) : null}
         </>
       )}
