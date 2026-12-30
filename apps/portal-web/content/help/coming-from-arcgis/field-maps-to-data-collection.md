@@ -121,9 +121,10 @@ to step 5. Otherwise:
   iPad (in the App Store) and for Android (in closed testing).
 - The browser field app cannot connect to an external GNSS receiver;
   it uses the location the phone's browser reports. The iPhone and
-  Android apps can take their position from an external receiver.
-  Test your accuracy requirements with your own receiver before you
-  plan a project around it.
+  Android apps can take their position from an external receiver, but
+  that has not been tested with real receivers yet. Test your accuracy
+  requirements with your own receiver before you plan a project around
+  it.
 - No tasks or assignments, no live view of where crews are, and no
   indoor floor plans.
 - No Field Maps Designer equivalent beyond the data collection item

@@ -79,8 +79,8 @@ can't change it after.
 - **Logic.** The `relevant`, `constraint`, `calculation` and
   `choice_filter` columns, and computed defaults, are kept as text
   on the question but do nothing until you write them again with
-  the GratisGIS expression editor. The importer warns for each
-  question it affects.
+  the GratisGIS expression editor. Check each question that had one
+  of these columns; the importer's warnings do not cover every case.
 - **Pulldata / external choices** from a Survey123 reference CSV.
  The importer surfaces these as warnings; rebuild as joined
  layers or pick lists in GratisGIS.
