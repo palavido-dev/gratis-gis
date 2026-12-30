@@ -135,7 +135,11 @@ export class ProviderCheckSettingsService {
     return Object.values(raw as Record<string, unknown>).some((v) => (v as { enabled?: unknown } | null)?.enabled === true);
   }
 
-  async save(orgId: string, alias: string, setting: Omit<ProviderCheckSetting, 'enabledAt'>): Promise<void> {
+  async save(
+    orgId: string,
+    alias: string,
+    setting: Omit<ProviderCheckSetting, 'enabledAt' | 'keyWindowDays' | 'keyWindowSaved'> & { keyWindowDays?: number },
+  ): Promise<void> {
     const org = await this.prisma.organization.findFirst({ where: { id: orgId }, select: { providerChecks: true } });
     const current = (org?.providerChecks ?? {}) as Record<string, unknown>;
     const before = readProviderCheckSetting(current, alias);
@@ -146,6 +150,12 @@ export class ProviderCheckSettingsService {
       [alias]: {
         enabled: setting.enabled,
         ...(setting.limitSaved ? { limitHours: setting.limitHours } : {}),
+        // Saved by its own setting; a save that does not mention it keeps what was chosen.
+        ...(setting.keyWindowDays !== undefined
+          ? { keyWindowDays: setting.keyWindowDays }
+          : before.keyWindowSaved
+            ? { keyWindowDays: before.keyWindowDays }
+            : {}),
         ...(enabledAt ? { enabledAt: enabledAt.toISOString() } : {}),
       },
     };

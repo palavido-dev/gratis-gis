@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
 import { SamlReplace } from './saml-replace';
+import { SamlLimitsCard } from './saml-limits';
 import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
@@ -163,6 +164,9 @@ export function SamlDetail({
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      {check?.limits && check.state !== 'missing_method' ? (
+        <SamlLimitsCard alias={alias} limits={check.limits} onSaved={(limits) => setCheck({ ...check, limits })} />
+      ) : null}
 
       {replacedWarnings !== null ? (
         <Notice tone={replacedWarnings.length > 0 || (signedOut?.failed ?? 0) > 0 ? 'warn' : 'ok'}>

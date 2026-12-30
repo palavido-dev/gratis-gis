@@ -170,24 +170,49 @@ export interface ProviderCheckSetting {
   enabled: boolean;
   limitHours: number | null;
   limitSaved: boolean;
+  /** Days a person's own keys (and other credentials with no sign-in of their own) keep working after their last sign-in. SAML methods only. */
+  keyWindowDays: number;
+  /** False until an admin chose a window; the default (7 days) applies until then. */
+  keyWindowSaved: boolean;
   /** When the switch was last turned on. People with no stored token start their limit from here. */
   enabledAt: Date | null;
 }
 
-export const DEFAULT_SETTING: ProviderCheckSetting = { enabled: false, limitHours: LIMIT_DEFAULT_HOURS, limitSaved: false, enabledAt: null };
+/** The key window for a SAML method: how many days a person's own keys outlast their last sign-in. */
+export const KEY_WINDOW_DEFAULT_DAYS = 7;
+export const KEY_WINDOW_MIN_DAYS = 1;
+export const KEY_WINDOW_MAX_DAYS = 90;
+
+/** A stored or typed key window, held to the allowed range; anything unusable gives the default. */
+export function normalizeKeyWindowDays(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return KEY_WINDOW_DEFAULT_DAYS;
+  return Math.min(KEY_WINDOW_MAX_DAYS, Math.max(KEY_WINDOW_MIN_DAYS, Math.round(n)));
+}
+
+export const DEFAULT_SETTING: ProviderCheckSetting = {
+  enabled: false,
+  limitHours: LIMIT_DEFAULT_HOURS,
+  limitSaved: false,
+  keyWindowDays: KEY_WINDOW_DEFAULT_DAYS,
+  keyWindowSaved: false,
+  enabledAt: null,
+};
 
 /** Read the saved settings for a method from the organization's JSON; anything unusable is the default (off). */
 export function readProviderCheckSetting(raw: unknown, alias: string): ProviderCheckSetting {
   if (raw === null || typeof raw !== 'object') return DEFAULT_SETTING;
   const row = (raw as Record<string, unknown>)[alias];
   if (row === null || typeof row !== 'object') return DEFAULT_SETTING;
-  const r = row as { enabled?: unknown; limitHours?: unknown; enabledAt?: unknown };
+  const r = row as { enabled?: unknown; limitHours?: unknown; enabledAt?: unknown; keyWindowDays?: unknown };
   const at = typeof r.enabledAt === 'string' ? new Date(r.enabledAt) : null;
   const limitSaved = r.limitHours !== undefined;
   return {
     enabled: r.enabled === true,
     limitHours: r.limitHours === null ? null : normalizeLimitHours(r.limitHours ?? LIMIT_DEFAULT_HOURS),
     limitSaved,
+    keyWindowDays: r.keyWindowDays === undefined ? KEY_WINDOW_DEFAULT_DAYS : normalizeKeyWindowDays(r.keyWindowDays),
+    keyWindowSaved: r.keyWindowDays !== undefined,
     enabledAt: at !== null && !Number.isNaN(at.getTime()) ? at : null,
   };
 }
