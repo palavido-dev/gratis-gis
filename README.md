@@ -19,7 +19,7 @@ disabled at Microsoft are cut off at the next provider check, which is off
 by default. SAML is not supported, and accounts are not synced from the
 provider; admins can invite people ahead of time.
 
-**Status:** [v2.7.3](./CHANGELOG.md) (see the
+**Status:** [v2.7.4](./CHANGELOG.md) (see the
 [latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
 The public surface follows [semantic versioning](./docs/VERSIONING.md).
 Releases are moving to a monthly schedule on the second Tuesday of each
