@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { ProviderRecheckCard } from './provider-recheck-card';
 import { SecretEndField, SecretEndRow, type SecretExpiry } from './secret-expiry-ui';
-import { CopyField, DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, RedirectAddress, useFocusOnMount } from './sign-in-ui';
+import { DANGER, FIELD, Labeled, Notice, PRIMARY, Row, SECONDARY, RedirectAddress, useFocusOnMount } from './sign-in-ui';
 
 const ENTRA_URL = /^https:\/\/login\.microsoftonline\.com\/([^/]+)\/oauth2\/v2\.0\/(authorize|token)$/;
 const NOT_A_TENANT = ['common', 'organizations', 'consumers'];

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { SecretEndField } from './secret-expiry-ui';
-import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY, RedirectAddress } from './sign-in-ui';
+import { FIELD, Labeled, Notice, PRIMARY, SECONDARY, RedirectAddress } from './sign-in-ui';
 
 export type ProviderKind = 'entra' | 'oidc';
 
