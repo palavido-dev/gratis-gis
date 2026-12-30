@@ -135,7 +135,8 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Choose which groups the claim
+  setting, so enter the IDs in the mapping, or pick the groups by name (see
+  "Pick Entra groups by name" below). Choose which groups the claim
   carries: **Security groups** needs no group assignment and is the choice
   on a free Entra plan. **Groups assigned to the application** keeps the
   list short, but it only sends groups that are assigned to the app, and
@@ -154,6 +155,26 @@ Where to set up the groups entry:
   application" setting, which keeps the list short enough to be sent. The group
   mapping preview shows such a person as "groups unknown (too many),
   role kept".
+- **Microsoft Entra, picking groups by name (optional):** in the roles step,
+  **Look up groups from Microsoft** lists the directory's security groups by
+  name, with a search box and **Show more** for a large directory. Choosing one
+  puts its ID in the mapping and keeps its name, so the list shows the name
+  instead of the code. Pasting an ID still works, and nothing else changes if
+  you skip this. It needs two things:
+  1. The method's client secret saved under **Keep checking with the provider**
+     on its page. The portal reads it on the server only. The browser is
+     never sent the secret, nor the token Microsoft gives back.
+  2. In the Entra app registration, **API permissions**, **Add a permission**,
+     **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
+     If your organization already grants
+     **Group.Read.All** or **GroupMember.Read.All**, either also works, but
+     they allow more than this needs.
+  When the permission or the secret is missing, the button says so in plain
+  words and you can carry on by pasting IDs. Only security groups are listed.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim

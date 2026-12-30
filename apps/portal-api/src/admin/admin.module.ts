@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { DirectoryGroupsService } from './directory-groups.js';
 import { Module } from '@nestjs/common';
 
 import { AdminAppTemplatesController } from './admin-app-templates.controller.js';
@@ -106,6 +107,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     HousekeepingCronService,
     ProviderAddressCheckService,
     ProviderCheckHealthService,
+    DirectoryGroupsService,
     SecretExpiryService,
     SecretExpiryStore,
     DiagnosticsService,
