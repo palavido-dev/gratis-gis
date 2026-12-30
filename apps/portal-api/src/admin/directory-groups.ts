@@ -17,6 +17,7 @@ const PAGE_SIZE = 25;
 const MAX_QUERY = 60;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const TOKEN_TTL_CAP_MS = 5 * 60_000;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DirectoryGroup {
   id: string;
@@ -233,5 +234,50 @@ export class DirectoryGroupsService {
       return { ok: true, groups, next: nextLink === null ? null : encodeCursor(nextLink), permission };
     }
     return fail('unavailable');
+  }
+
+  /**
+   * The names of up to 20 groups the admin already mapped (pasted IDs), so the page can show them. Looks each ID
+   * up on its own. An ID Microsoft does not answer for is simply left out; nothing here ever fails the page.
+   */
+  async names(orgId: string, alias: string, ids: string[]): Promise<{ ok: true; names: Record<string, string> } | { ok: false; reason: DirectoryGroupsReason }> {
+    const wanted = [...new Set(ids.filter((i) => GUID.test(i)).map((i) => i.toLowerCase()))].slice(0, 20);
+    if (wanted.length === 0) return { ok: true, names: {} };
+    const provider = await this.keycloak.getOidcProvider(alias);
+    const tenant = microsoftTenantOf(provider.tokenUrl);
+    if (tenant === null || ANY_TENANTS.has(tenant)) return { ok: false, reason: 'not_microsoft' };
+    const secret = await this.check.readClientSecret(orgId, alias);
+    if (secret === null || secret === '') return { ok: false, reason: 'no_secret' };
+    const key = `${orgId}:${alias}:${createHash('sha256').update(`${provider.tokenUrl}\n${provider.clientId}\n${secret}`).digest('hex')}`;
+    let accessToken: string;
+    const cached = this.tokens.get(key);
+    if (cached && cached.until > Date.now()) {
+      accessToken = cached.accessToken;
+    } else {
+      try {
+        const t = await this.graph.token(provider.tokenUrl, provider.clientId, secret);
+        accessToken = t.accessToken;
+        this.tokens.set(key, { accessToken, until: Date.now() + t.ttlMs });
+      } catch (e) {
+        return { ok: false, reason: e === 'secret_rejected' ? 'secret_rejected' : 'unavailable' };
+      }
+    }
+    const names: Record<string, string> = {};
+    for (const id of wanted) {
+      try {
+        const a = await this.graph.get(`${GRAPH}${GROUPS_PATH}/${id}?$select=id,displayName`, accessToken);
+        if (a.status === 403) {
+          this.tokens.delete(key);
+          return { ok: false, reason: 'no_permission' };
+        }
+        const o = typeof a.json === 'object' && a.json !== null ? (a.json as Record<string, unknown>) : {};
+        if (a.status >= 200 && a.status < 300 && typeof o.displayName === 'string' && o.displayName.trim() !== '') {
+          names[id] = o.displayName.trim().slice(0, 120);
+        }
+      } catch {
+        /* leave this one without a name */
+      }
+    }
+    return { ok: true, names };
   }
 }
