@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -95,12 +95,12 @@ interface PendingWork {
  * item per minute.
  *
  * Fire-and-forget by design: a stamper failure must not break the
- * user's save, so every error is caught and logged, and the daily
- * housekeeping `recompute-extents` pass is the backstop for
- * anything lost to a crash mid window.
+ * user's save, so every error is caught and logged, and the
+ * housekeeping `recompute-extents` pass (manual, or scheduled when
+ * enabled) is the backstop for anything lost to a crash mid window.
  */
 @Injectable()
-export class ItemBboxRefreshService implements OnApplicationShutdown {
+export class ItemBboxRefreshService implements OnModuleInit {
   private static readonly REFRESH_THROTTLE_MS = 60_000;
   private static readonly MAX_REVERSE_HOPS = 2;
 
@@ -207,6 +207,11 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
     await run;
   }
 
+  onModuleInit(): void {
+    // The database closes only after this has run (PrismaService).
+    this.prisma.registerShutdownDrain('item-bbox-refresh', () => this.drain());
+  }
+
   /**
    * Drain on shutdown: apply every waiting window, then wait for
    * every flush that is already running, so nothing is still talking
@@ -218,11 +223,14 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
    * down.
    *
    * A write that arrives after this point cannot be flushed safely,
-   * because the database is closing. It is dropped with a warning;
-   * the daily housekeeping `recompute-extents` pass restores the
-   * extent, the same backstop as a crash mid window.
+   * because the database is closing. It is dropped with a warning.
+   * By then the HTTP server has finished its requests, so only
+   * background work can arrive late. An extent that is left wrong is
+   * restored by Admin > Housekeeping "recompute extents", run by hand
+   * or on a schedule when an admin turns that on (it is off by
+   * default), the same backstop as a crash mid window.
    */
-  async onApplicationShutdown(): Promise<void> {
+  async drain(): Promise<void> {
     this.closing = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
@@ -243,8 +251,8 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
 
   private dropAfterShutdown(itemId: string): void {
     this.log.warn(
-      `bbox refresh for item=${itemId} arrived after shutdown began; ` +
-        'the daily extent recompute will correct it',
+      `bbox refresh for item=${itemId} arrived after shutdown began and was not applied; ` +
+        'a manual or scheduled extent recompute (Admin > Housekeeping) will correct it',
     );
   }
 

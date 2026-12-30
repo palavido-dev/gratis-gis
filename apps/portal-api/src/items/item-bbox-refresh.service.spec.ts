@@ -115,7 +115,7 @@ function makeWorld(rows: Row[], refs: Record<string, string[]>) {
   });
   const aggregateBbox = jest.fn(async (): Promise<Bbox | null> => FROM_ENGINE);
   const service = new ItemBboxRefreshService(
-    { item: { findFirst, findMany }, $queryRaw, $executeRaw } as unknown as PrismaService,
+    { item: { findFirst, findMany }, $queryRaw, $executeRaw, registerShutdownDrain: jest.fn() } as unknown as PrismaService,
     { aggregateBbox } as unknown as DataLayerTablesService,
   );
   const bboxOf = (id: string) => byId.get(id)?.bbox;
@@ -464,7 +464,7 @@ describe('ItemBboxRefreshService: writes', () => {
     await w.service.flushPending(LAYER);
     w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(40, 5)] });
     expect(w.service.hasPending(LAYER)).toBe(true);
-    await w.service.onApplicationShutdown();
+    await w.service.drain();
     expect(w.service.hasPending(LAYER)).toBe(false);
     expect(w.bboxOf(LAYER)).toEqual([0, 0, 40, 10]);
   });
@@ -563,7 +563,7 @@ describe('ItemBboxRefreshService: shutdown', () => {
     expect(w.service.hasPending(LAYER)).toBe(false);
 
     let done = false;
-    const closing = w.service.onApplicationShutdown().then(() => {
+    const closing = w.service.drain().then(() => {
       done = true;
     });
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -582,18 +582,28 @@ describe('ItemBboxRefreshService: shutdown', () => {
     w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(30, 5)] });
     expect(w.service.hasPending(LAYER)).toBe(true);
 
-    await w.service.onApplicationShutdown();
+    await w.service.drain();
     expect(w.bboxOf(LAYER)).toEqual([0, 0, 30, 10]);
     expect(jest.getTimerCount()).toBe(0);
   });
 
   it('drops, with a warning, a write that arrives after shutdown began', async () => {
     const w = makeWorld(standardRows(), STANDARD_REFS);
-    await w.service.onApplicationShutdown();
+    await w.service.drain();
     w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(50, 5)] });
     w.service.refreshItemBbox(LAYER);
     expect(w.service.hasPending(LAYER)).toBe(false);
     expect(jest.getTimerCount()).toBe(0);
     expect(w.update).not.toHaveBeenCalled();
+  });
+
+  it('registers its drain with the database service, so the pool closes after it', () => {
+    const register = jest.fn();
+    const svc = new ItemBboxRefreshService(
+      { registerShutdownDrain: register } as unknown as PrismaService,
+      {} as unknown as DataLayerTablesService,
+    );
+    svc.onModuleInit();
+    expect(register).toHaveBeenCalledWith('item-bbox-refresh', expect.any(Function));
   });
 });

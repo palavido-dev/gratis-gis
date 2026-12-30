@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createRequire } from 'node:module';
 
-import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
@@ -109,7 +114,9 @@ export function splitPoolSizes(
  * validation error on first query.
  */
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
+  private readonly shutdownLog = new Logger('PrismaShutdown');
+  private readonly drains = new Map<string, () => Promise<void>>();
   private readonly pgPool: Pool;
   private readonly poolMax: number;
   private readonly systemPool: Pool | undefined;
@@ -229,7 +236,57 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       await assertDbRoleForUrl('system', systemDatabaseUrl(true));
     }
   }
-  async onModuleDestroy() {
+
+  /**
+   * Register work that still needs the database while the app shuts
+   * down. It runs, together with every other drain, before the pool is
+   * ended. Nest gives no order between providers in one shutdown hook,
+   * so this list is what makes "database closes last" true.
+   */
+  registerShutdownDrain(name: string, drain: () => Promise<void>): void {
+    this.drains.set(name, drain);
+  }
+
+  /**
+   * The database is closed last. Nest runs destroy hooks first, then
+   * closes the HTTP server and waits for running requests, then runs
+   * the shutdown hooks, so by now no request is left. Ending the pool
+   * any earlier (it used to happen in a module destroy hook) made every
+   * request still finishing fail its database calls during a deploy.
+   * Drains get SHUTDOWN_DRAIN_MS in total so a stuck one cannot push a
+   * stop past Docker's 10 second limit.
+   */
+  async onApplicationShutdown(): Promise<void> {
+    await this.runShutdownDrains(SHUTDOWN_DRAIN_MS);
     await this.$disconnect();
   }
+
+  async runShutdownDrains(capMs: number): Promise<void> {
+    if (this.drains.size === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), capMs);
+    });
+    const all = Promise.all(
+      Array.from(this.drains, async ([name, drain]) => {
+        try {
+          await drain();
+        } catch (err) {
+          this.shutdownLog.warn(
+            `shutdown drain ${name} failed: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }),
+    ).then(() => 'done' as const);
+    const outcome = await Promise.race([all, timedOut]);
+    if (timer) clearTimeout(timer);
+    if (outcome === 'timeout') {
+      this.shutdownLog.warn(
+        `shutdown drains did not finish in ${capMs} ms (${Array.from(this.drains.keys()).join(', ')}); closing the database anyway`,
+      );
+    }
+  }
 }
+
+/** Total time the drains get before the pool is closed anyway. */
+export const SHUTDOWN_DRAIN_MS = 5000;
