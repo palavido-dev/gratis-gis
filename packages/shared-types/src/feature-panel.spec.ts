@@ -150,6 +150,13 @@ describe('templates and numbers stay fast on hostile text', () => {
     expect(Date.now() - start2).toBeLessThan(1000);
   });
 
+  it('handles a template of many empty fields in linear time', () => {
+    const start = Date.now();
+    build('{{a}}'.repeat(50000) + ' x', { a: '' });
+    build('{{a}} - '.repeat(50000), { a: '' });
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   it('reads a very long digit string in linear time', () => {
     const start = Date.now();
     build('{{a}}', { a: '0'.repeat(200000) + 'x' });

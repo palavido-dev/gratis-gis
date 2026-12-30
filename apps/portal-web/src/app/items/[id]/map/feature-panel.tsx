@@ -163,6 +163,13 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
       const el = e.target as HTMLElement | null;
       // Escape in a search box or form field belongs to that field.
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      // Escape inside a dialog (share, layer settings) belongs to the dialog. Only focus in the panel,
+      // on the map or on the page itself closes the panel.
+      if (el?.closest('[role="dialog"],[role="alertdialog"]')) return;
+      const root = rootRef.current;
+      const inPanel = !!el && !!root?.contains(el);
+      const onMap = !!el && !!root?.parentElement?.contains(el);
+      if (!(inPanel || onMap || el === document.body)) return;
       closeRef.current();
     };
     window.addEventListener('keydown', onKey);
@@ -278,9 +285,10 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
             style={{ gridTemplateColumns: `repeat(${model.keyFacts.length}, minmax(0, 1fr))` }}
           >
             {model.keyFacts.map((k, i) => (
-              <div key={i} className={`min-w-0 px-2.5 py-2 ${i ? 'border-l border-border' : ''}`} title={k.full}>
-                <dd className="truncate text-[19px] font-semibold leading-tight tabular-nums">{k.value}</dd>
+              // The label comes first for screen readers; flex-col-reverse keeps the value on top.
+              <div key={i} className={`flex min-w-0 flex-col-reverse px-2.5 py-2 ${i ? 'border-l border-border' : ''}`} title={k.full}>
                 <dt className="mt-0.5 text-[11.5px] text-muted">{k.label}</dt>
+                <dd className="truncate text-[19px] font-semibold leading-tight tabular-nums">{k.value}</dd>
               </div>
             ))}
           </dl>

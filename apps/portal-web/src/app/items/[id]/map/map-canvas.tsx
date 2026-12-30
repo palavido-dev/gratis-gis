@@ -4884,14 +4884,26 @@ export function renderPopupHtml(
       nullable: true,
       ...(f.display ? { display: f.display } : {}),
     }));
-    const model = buildPanelModel({
-      popup: layer.popup,
-      fields,
-      props: rawProps,
-      layerTitle: layer.title || layer.id,
-      locale,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
+    // The panel model needs the viewer's time zone. A browser that gives none (or throws) gets the
+    // layer's name alone, which is still a working hover.
+    let model: ReturnType<typeof buildPanelModel> | null = null;
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (timeZone) {
+        // `props` already carries pick-list labels in place of stored codes.
+        model = buildPanelModel({
+          popup: layer.popup,
+          fields,
+          props,
+          layerTitle: layer.title || layer.id,
+          locale,
+          timeZone,
+        });
+      }
+    } catch {
+      model = null;
+    }
+    if (!model) return `<div class="gg-popup"><div class="gg-popup-title">${escapeHtml(layer.title)}</div></div>`;
     const facts = model.keyFacts
       .map((k) => `<div class="gg-popup-row"><dt>${escapeHtml(k.label)}</dt><dd>${escapeHtml(k.value)}</dd></div>`)
       .join('');

@@ -501,21 +501,34 @@ function stripTrailingJoiners(s: string): string {
 /**
  * `{{field}}` placeholders, plain text out. A `| formatter` part is ignored; the apps escape the text themselves.
  * When a field comes out empty, the joining characters next to it go too, so "{{owner}} · Parcel {{id}}" with no
- * owner reads "Parcel 12", not "· Parcel 12". Text typed on purpose, away from an empty field, is kept as typed.
+ * owner reads "Parcel 12", not "· Parcel 12". A typed label before the empty field ("Owner: {{owner}} - Parcel")
+ * keeps its separator, so the label can't end up next to the wrong value. Other typed text is kept as typed.
  */
 function interpolate(template: string | undefined, textOf: (k: string) => string): string {
   const segs = parseTemplate(template).map((seg) => ({
     text: seg.ref === undefined ? seg.text : textOf(seg.ref),
     isRef: seg.ref !== undefined,
   }));
+  // Whether any text follows each segment, worked out once from the right.
+  const after: boolean[] = new Array(segs.length).fill(false);
+  let seen = false;
+  for (let k = segs.length - 1; k >= 0; k--) {
+    after[k] = seen;
+    if (segs[k]!.text.trim() !== '') seen = true;
+  }
   for (let k = 0; k < segs.length; k++) {
     const seg = segs[k]!;
     if (!seg.isRef || seg.text.trim() !== '') continue;
-    const next = segs[k + 1];
-    if (next && !next.isRef) next.text = stripLeadingJoiners(next.text);
-    const anythingAfter = segs.slice(k + 1).some((x) => x.text.trim() !== '');
     const prev = segs[k - 1];
-    if (!anythingAfter && prev && !prev.isRef) prev.text = stripTrailingJoiners(prev.text);
+    const next = segs[k + 1];
+    if (!after[k]) {
+      // Nothing follows: the joiner before it has nothing left to join.
+      if (prev && !prev.isRef) prev.text = stripTrailingJoiners(prev.text);
+    } else if (next && !next.isRef && (!prev || prev.isRef || stripTrailingJoiners(prev.text) === '')) {
+      // The empty field leads its part: drop the joiner after it. A typed label before it
+      // ("Owner: {{owner}} - Parcel") keeps its separator, so the label never sits by the wrong value.
+      next.text = stripLeadingJoiners(next.text);
+    }
   }
   return segs.map((x) => x.text).join('');
 }
