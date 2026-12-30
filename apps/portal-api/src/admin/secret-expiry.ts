@@ -57,7 +57,8 @@ export function expiryView(expiresOn: string, today: string): ExpiryView {
 /** Refuse a date that is not a real date, has already passed, or is implausibly far ahead. */
 export function assertAcceptableExpiry(value: unknown, today: string = todayUtc()): string {
   if (!isCalendarDate(value)) throw new BadRequestException('Enter the end date as a date, such as 2027-06-30.');
-  if (dayNumber(value) < dayNumber(today)) {
+  // One day of slack: after 4 PM Pacific it is already tomorrow in UTC, and today's date must still be accepted.
+  if (dayNumber(value) < dayNumber(today) - 1) {
     throw new BadRequestException('That date has already passed. Enter the end date of the new secret.');
   }
   if (dayNumber(value) - dayNumber(today) > MAX_YEARS_AHEAD * 366) {

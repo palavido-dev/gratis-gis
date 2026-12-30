@@ -40,7 +40,7 @@ describe('assertAcceptableExpiry', () => {
     for (const bad of ['', 'soon', '2027-13-01', '2027-02-30', '10/01/2027', 5]) {
       expect(() => assertAcceptableExpiry(bad, today)).toThrow(BadRequestException);
     }
-    expect(() => assertAcceptableExpiry('2027-01-09', today)).toThrow('already passed');
+    expect(() => assertAcceptableExpiry('2027-01-08', today)).toThrow('already passed');
     expect(() => assertAcceptableExpiry('2040-01-01', today)).toThrow('years away');
   });
   it('knows a calendar date', () => {
@@ -100,7 +100,7 @@ describe('SecretExpiryService', () => {
   const leader = { shouldRun: () => true };
   function build(rows: Array<Record<string, unknown>>) {
     const prisma = fakePrisma(rows);
-    const notifications = { notifyMany: jest.fn(async () => undefined) };
+    const notifications = { notifyMany: jest.fn(async (..._a: unknown[]) => 1) };
     const svc = new SecretExpiryService(prisma as never, leader as never, notifications as never);
     return { prisma, notifications, svc, rows };
   }
@@ -128,7 +128,7 @@ describe('SecretExpiryService', () => {
   it('starts again when the date changes', async () => {
     const rows: Array<Record<string, unknown>> = [row('2027-02-10')];
     const prisma = fakePrisma(rows);
-    const notifications = { notifyMany: jest.fn(async () => undefined) };
+    const notifications = { notifyMany: jest.fn(async (..._a: unknown[]) => 1) };
     const svc = new SecretExpiryService(prisma as never, leader as never, notifications as never);
     expect(await svc.check(at('2027-01-20'))).toHaveLength(1);
     expect(await svc.check(at('2027-01-21'))).toEqual([]);
@@ -143,6 +143,25 @@ describe('SecretExpiryService', () => {
     expect(sent).toEqual(['o1:microsoft:check:first']);
     expect(rows[0]!.warned30For).toBeNull();
     expect(await svc.check(at('2027-01-21'))).toEqual(['o1:microsoft:signin:first']);
+  });
+
+  it('does not mark a notice sent when no email was queued, and sends it once email is on', async () => {
+    const { svc, notifications, rows } = build([row('2027-02-10')]);
+    notifications.notifyMany.mockResolvedValue(0); // email off, or no admin with an address
+    expect(await svc.check(at('2027-01-20'))).toEqual([]);
+    expect(rows[0]!.warned30For).toBeNull();
+    expect(await svc.check(at('2027-01-21'))).toEqual([]);
+    notifications.notifyMany.mockResolvedValue(1); // email switched on
+    expect(await svc.check(at('2027-01-22'))).toEqual(['o1:microsoft:signin:first']);
+    expect(rows[0]!.warned30For).not.toBeNull();
+    expect(await svc.check(at('2027-01-23'))).toEqual([]);
+  });
+
+  it('does not mark a notice sent when the organization has no admin', async () => {
+    const { svc, notifications, prisma } = build([row('2027-02-10')]);
+    (prisma.user.findMany as jest.Mock).mockResolvedValueOnce([]);
+    expect(await svc.check(at('2027-01-20'))).toEqual([]);
+    expect(notifications.notifyMany).not.toHaveBeenCalled();
   });
 
   it('does nothing when it is not the leader', async () => {
