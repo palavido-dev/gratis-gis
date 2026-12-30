@@ -5,23 +5,30 @@
 #
 # `playwright install` has no overall time limit, and a stalled download
 # once held the "DuckDB spatial under the page policy" job until its
-# 25-minute limit cancelled it. Each attempt here is capped (default
-# 300 s) and a failed or timed-out attempt is retried, so a stuck
-# connection costs minutes, not the job. With the browsers already in the
-# cache (~/.cache/ms-playwright) there is nothing to download and the
-# first attempt finishes at once; --with-deps still installs the system
-# libraries.
+# 25-minute limit cancelled it. Two steps, each with its own cap:
+#   1. the system libraries (`install-deps`, apt) run once, never inside
+#      the retries, because a killed apt can leave dpkg locked and break
+#      every attempt after it;
+#   2. the browser download (`install`) is capped per attempt (default
+#      240 s) and retried, so a stuck connection costs minutes, not the
+#      job. With the browsers already in the cache
+#      (~/.cache/ms-playwright) there is nothing to download and the
+#      first attempt finishes at once.
+# Worst case: the libraries cap plus attempts x cap plus backoff, 16
+# minutes by default (17.5 with the kill grace). A job that calls this needs a limit above that.
 #
 # Usage: infra/ci/playwright-install.sh <browser>...
-# Run it from the repository root. Env: PW_ATTEMPTS (3), PW_ATTEMPT_SECONDS (300).
+# Run it from the repository root. Env: PW_ATTEMPTS (3), PW_ATTEMPT_SECONDS (240), PW_DEPS_SECONDS (240).
 set -euo pipefail
 [ "$#" -gt 0 ] || { echo "usage: $0 <browser>..." >&2; exit 2; }
 attempts="${PW_ATTEMPTS:-3}"
-limit="${PW_ATTEMPT_SECONDS:-300}"
-# Give up on a connection that makes no progress rather than waiting on it.
-export PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT="${PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT:-60000}"
+limit="${PW_ATTEMPT_SECONDS:-240}"
+deps_limit="${PW_DEPS_SECONDS:-240}"
+# System libraries first, once. No retry: see above.
+timeout --kill-after=15 "$deps_limit" pnpm -C e2e exec playwright install-deps "$@" \
+  || { echo "::error::Playwright install-deps failed or passed ${deps_limit}s."; exit 1; }
 for i in $(seq 1 "$attempts"); do
-  if timeout --kill-after=15 "$limit" pnpm -C e2e exec playwright install --with-deps "$@"; then
+  if timeout --kill-after=15 "$limit" pnpm -C e2e exec playwright install "$@"; then
     exit 0
   fi
   echo "::warning::Playwright install attempt $i of $attempts failed or passed ${limit}s."
