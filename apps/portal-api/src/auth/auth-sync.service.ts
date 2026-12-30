@@ -240,6 +240,11 @@ export function orgUnavailableError(): UnauthorizedException {
   return new UnauthorizedException({ statusCode: 401, code: 'org_unavailable', message: ORG_UNUSABLE_MESSAGE });
 }
 
+/** True for a row that holds admin rights (the role, or the protected master account). */
+function isAdminRow(row: { orgRole: string; isProtected?: boolean | null }): boolean {
+  return row.orgRole === 'admin' || row.isProtected === true;
+}
+
 @Injectable()
 export class AuthSyncService {
   constructor(
@@ -662,6 +667,8 @@ export class AuthSyncService {
       existing.id !== claims.sub &&
       !(
         existing.subject === null &&
+        // A row that carries admin rights is never handed to a provider sign-in on a matching name and e-mail alone.
+        !isAdminRow(existing) &&
         claims.email_verified === true &&
         typeof claims.email === 'string' &&
         !isPlaceholderEmail(claims.email) &&
@@ -669,7 +676,9 @@ export class AuthSyncService {
       )
     ) {
       this.log.error(
-        `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
+        existing.subject === null && isAdminRow(existing)
+          ? `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} matches an administrator row that has never signed in. Have that administrator sign in once with their portal password first.`
+          : `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
       );
       throw notAttachedError();
     }
@@ -984,7 +993,9 @@ export class AuthSyncService {
         const byName = await this.prisma.user.findFirst({
           where: { orgId: org.id, subject: null, username: claims.preferred_username },
         });
-        if (byName && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
+        // An administrator row is not handed to a provider sign-in on name and e-mail alone.
+        const providerOnAdmin = typeof claims.idp_alias === 'string' && byName !== null && isAdminRow(byName);
+        if (byName && !providerOnAdmin && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
       }
     }
     if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
