@@ -83,6 +83,8 @@ export function createArchiveSource(
         lastSeenAt: iso(u.lastSeenAt),
         disabledAt: iso(u.disabledAt),
         deletedAt: iso(u.deletedAt),
+        kind: u.kind === 'service' ? ('service' as const) : ('person' as const),
+        serviceNote: u.serviceNote,
         capabilityOverrides: u.capabilityOverrides
           .map((c) => ({ capability: c.capability, enabled: c.enabled, note: c.note }))
           .sort((a, b) => a.capability.localeCompare(b.capability)),

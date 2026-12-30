@@ -534,6 +534,9 @@ describe('AdminSecurityController SAML limits', () => {
     });
     expect(a.checks.save).toHaveBeenCalledWith('o', 'campus', expect.objectContaining({ keyWindowDays: 30, limitSaved: false }));
     await expect(a.ctrl.putSamlLimits(user, 'campus', { limitHours: 48 } as never)).resolves.toMatchObject({ limitHours: 48, keyWindowDays: 30 });
+    expect(a.audit.record).toHaveBeenLastCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ previousLimitHours: 24, previousKeyWindowDays: 30, limitHours: 48, keyWindowDays: 30 }) }),
+    );
   });
 
   it('keeps a saved key window when only the sign-in hours change', async () => {

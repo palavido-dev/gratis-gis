@@ -326,6 +326,15 @@ rotation, reads as missing and has to be entered again. A restored
 backup from before the upgrade brings back the old format, so it is not
 affected.
 
+**Service accounts.** Rolling back to a release before service accounts
+(added in the release after 2.7.3) removes them: the older release does
+not know they have no Keycloak login, so its next Keycloak sync marks
+them as removed. Their keys stop working with them. After you roll
+forward again, Admin, Service accounts lists them under "Removed by an
+older version" with a Restore button. Keys that were revoked before the
+rollback stay revoked; a restore from a backup can bring back keys that
+were revoked after it, so revoke those again.
+
 When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the
 deploy log rather than experimenting on the production database.

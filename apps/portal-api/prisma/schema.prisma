@@ -786,12 +786,24 @@ model User {
   /// PORTAL_LOCK_ADMIN_TIER which separately forbids the creation
   /// of NEW admin accounts during testing mode.
   isProtected   Boolean   @default(false) @map("is_protected")
+  /// 'person' (the default) or 'service': an account made by an admin for a script or an integration. A service
+  /// account has no sign-in at all (subject stays null, no Keycloak user), only keys an admin makes for it, and
+  /// never holds the admin role. The database refuses a service row with a subject, the admin role or the
+  /// protected flag, so a missed code path cannot turn it into a login.
+  kind          String    @default("person")
+  /// The person answerable for a service account. Metadata only: it never signs in for the account and
+  /// nothing is mailed to it as the account.
+  serviceContactId String? @map("service_contact_id") @db.Uuid
+  /// What the account is for, in the admin's words.
+  serviceNote   String?   @map("service_note")
 
   org                 Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
   ownedGroups         Group[]                  @relation("GroupOwner")
   groupMembers        GroupMember[]
   ownedItems          Item[]                   @relation("ItemOwner")
   capabilityOverrides UserCapabilityOverride[]
+  serviceContact      User?                    @relation("ServiceContact", fields: [serviceContactId], references: [id], onDelete: SetNull)
+  serviceAccounts     User[]                   @relation("ServiceContact")
   apiKeys             ApiKey[]
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
@@ -804,6 +816,7 @@ model User {
   @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
+  @@index([serviceContactId])
   customLoginCodes CustomLoginCode[]
   customSessions   CustomSession[]
   oauthGrants      OauthGrant[]
@@ -885,6 +898,8 @@ model ApiKey {
   /// so a busy script does not turn every read into a write.
   lastUsedAt DateTime? @map("last_used_at")
   createdAt  DateTime  @default(now()) @map("created_at")
+  /// The admin who made this key for a service account. Null for a person's own key.
+  createdById String?  @map("created_by_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

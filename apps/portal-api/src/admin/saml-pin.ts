@@ -37,6 +37,31 @@ function toWatch(r: {
   };
 }
 
+export interface SamlWatch {
+  orgId: string;
+  alias: string;
+  entityId: string;
+  metadataUrl: string | null;
+  fetchOkAt: Date | null;
+  unreachableSince: Date | null;
+  unreachableMailedAt: Date | null;
+  pending: PendingCerts | null;
+  pendingSeenAt: Date | null;
+  pendingMailedAt: Date | null;
+  pendingRemindedAt: Date | null;
+}
+
+function toWatch(r: {
+  orgId: string; alias: string; entityId: string; metadataUrl: string | null; fetchOkAt: Date | null; unreachableSince: Date | null;
+  unreachableMailedAt: Date | null; pendingCerts: unknown; pendingSeenAt: Date | null; pendingMailedAt: Date | null; pendingRemindedAt: Date | null;
+}): SamlWatch {
+  return {
+    orgId: r.orgId, alias: r.alias, entityId: r.entityId, metadataUrl: r.metadataUrl, fetchOkAt: r.fetchOkAt, unreachableSince: r.unreachableSince,
+    unreachableMailedAt: r.unreachableMailedAt, pending: (r.pendingCerts as PendingCerts | null) ?? null, pendingSeenAt: r.pendingSeenAt,
+    pendingMailedAt: r.pendingMailedAt, pendingRemindedAt: r.pendingRemindedAt,
+  };
+}
+
 /** The provider's entity ID the portal expects for each SAML sign-in method, held apart from Keycloak. */
 @Injectable()
 export class SamlPinStore {
