@@ -853,10 +853,8 @@ export class AdminSecurityController {
    */
   @Get('saml/check')
   async checkSaml(@CurrentUser() user: AuthUser) {
-    const [providers, pins] = await Promise.all([
-      this.keycloak.listIdentityProviders(),
-      this.pins?.list(user.orgId) ?? Promise.resolve({} as Record<string, SamlPin>),
-    ]);
+    const providers = await this.keycloak.listIdentityProviders();
+    const pins: Record<string, SamlPin> = this.pins ? await this.pins.list(user.orgId) : {};
     // Where one realm serves several organizations, report only this organization's methods.
     // When ownership cannot be told, report none of the shared ones.
     let mine = providers;

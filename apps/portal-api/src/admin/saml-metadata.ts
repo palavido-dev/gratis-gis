@@ -74,7 +74,14 @@ export function assertSafeMetadataText(text: string): void {
   if (/<!DOCTYPE/i.test(text) || /<!ENTITY/i.test(text)) {
     throw new BadRequestException('That metadata contains a document type declaration, which is not allowed.');
   }
-  const root = /<\s*(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]/.exec(text.replace(/<\?[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, ''))?.[1];
+  // The first element, skipping comments and processing instructions in a single pass.
+  let root: string | undefined;
+  for (const m of text.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\s*(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]/g)) {
+    if (m[1] !== undefined) {
+      root = m[1];
+      break;
+    }
+  }
   if (root === 'EntitiesDescriptor') {
     throw new BadRequestException(
       'That file lists many providers (a federation file). Use the metadata of your own provider, which describes one.',
