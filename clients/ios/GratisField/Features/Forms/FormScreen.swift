@@ -126,7 +126,38 @@ struct FormScreen: View {
     private var pageIndex: Int { controller.currentIndex }
     private var isLastPage: Bool { pageIndex >= pages.count - 1 }
 
+    /// What voice shows on the questions: listening, the one just set, and the next one waiting for an answer.
+    private var voiceHints: VoiceHints {
+        guard controller.ready, voice.listening else { return .none }
+        return VoiceHints(on: true, lit: voice.lit,
+                          next: VoiceHints.firstUnanswered(visibleQuestions, snapshot: controller.snapshot, voiceIds: voice.voiceIds))
+    }
+
+    private static func ids(_ q: FormQuestion) -> [String] { [q.id] + q.children.flatMap(ids) }
+
+    /// A value just spoken into a question on another page: go to that page so it can be shown.
+    private func showSpotlightPage(_ path: String?) {
+        guard paged, let path else { return }
+        let id = String(path.prefix { $0 != "[" && $0 != "." })
+        if let on = pages.firstIndex(where: { shown in shown.page.questions.contains { Self.ids($0).contains(id) } }), on != pageIndex {
+            controller.pageKey = pages[on].position
+        }
+    }
+
     private var content: some View {
+        ScrollViewReader { proxy in
+            scroller
+                .environment(\.voiceHints, voiceHints)
+                .onChange(of: voice.lit) { path in
+                    showSpotlightPage(path)
+                    // Not while the person types: the keyboard is up and they are on a question of their own.
+                    guard let path, !keyboard.up else { return }
+                    withAnimation { proxy.scrollTo(path, anchor: .center) }
+                }
+        }
+    }
+
+    private var scroller: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s16) {
                 if paged, pages.indices.contains(pageIndex) {
