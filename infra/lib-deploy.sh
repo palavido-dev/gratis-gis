@@ -437,6 +437,94 @@ gg_check_images() {
   fi
 }
 
+# Free KiB on the disk that holds Docker's images, which is where a pull
+# lands. Prints nothing when it cannot be read.
+gg_docker_root_free_kb() {
+  local root
+  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  [[ -d "$root" ]] || root=/var/lib/docker
+  [[ -d "$root" ]] || return 0
+  df -Pk "$root" 2>/dev/null | awk 'NR==2 {print $4}'
+}
+
+# What to tell a person whose pull ran out of disk. Nothing here deletes
+# anything: these are the commands they run themselves.
+gg_disk_full_hint() {
+  echo "The disk that holds Docker's images has no room left. Free some space and run this again:"
+  echo "  - See what takes it: docker system df"
+  echo "  - Clear Docker's build cache (safe, it only slows the next build): docker builder prune -af"
+  echo "  - Remove images no container uses: docker image prune -a"
+  echo "  - Delete safety copies you no longer need from the upgrade folder (/var/backups/gratisgis)"
+  echo "Your site and its data are not touched by any of these. Nothing was changed by this run."
+}
+
+# How much disk a pull of these images needs, in KiB, worked out from
+# the compressed layer sizes in the registry. Unpacked layers take about
+# GG_PULL_FACTOR (default 4) times their download size, and the old
+# images stay until the new ones are in place. Prints the number, or
+# fails (printing nothing) when the registry cannot be asked.
+# Usage: gg_pull_need_kb <registry path> <tag> <web image> <with scripts> [with routing]
+gg_pull_need_kb() {
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair ref raw out digest total=0 n
+  local factor="${GG_PULL_FACTOR:-4}"
+  case "$factor" in ''|*[!0-9]*|0) factor=4 ;; esac
+  while IFS= read -r pair; do
+    ref="$(GG_RELEASE_MANIFEST= gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
+    raw="$(docker manifest inspect "$ref" 2>/dev/null)" || return 1
+    out="$(printf '%s' "$raw" | python3 -I -c '
+import json, platform, sys
+d = json.load(sys.stdin)
+if "layers" in d:
+    print("SIZE", sum(int(l.get("size", 0)) for l in d["layers"]) + int(d.get("config", {}).get("size", 0)))
+else:
+    want = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine(), "amd64")
+    for m in d.get("manifests", []):
+        p = m.get("platform", {})
+        if p.get("architecture") == want and p.get("os", "linux") == "linux":
+            print("DIGEST", m["digest"]); break
+' 2>/dev/null)" || return 1
+    case "$out" in
+      "SIZE "*) n="${out#SIZE }" ;;
+      "DIGEST "*)
+        digest="${out#DIGEST }"
+        raw="$(docker manifest inspect "${ref%:*}@${digest}" 2>/dev/null)" || return 1
+        n="$(printf '%s' "$raw" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+print(sum(int(l.get("size", 0)) for l in d["layers"]) + int(d.get("config", {}).get("size", 0)))
+' 2>/dev/null)" || return 1
+        ;;
+      *) return 1 ;;
+    esac
+    [[ "$n" =~ ^[0-9]+$ ]] || return 1
+    total=$((total + n))
+  done < <(gg_image_pairs "$web" "$scripts" "$routing")
+  printf '%s\n' $(( total / 1024 * factor ))
+}
+
+# Stop before anything changes when the pull will not fit. Says how much
+# the new images need and how much is free; when the registry cannot be
+# asked it says so and goes on, as it did before this check existed.
+# GG_SKIP_DISK_CHECK=1 skips it. Returns 1 when short.
+# Usage: gg_check_pull_room <registry path> <tag> <web image> <with scripts> [with routing]
+gg_check_pull_room() {
+  local need free
+  [[ "${GG_SKIP_DISK_CHECK:-0}" == "1" ]] && return 0
+  if ! need="$(gg_pull_need_kb "$@")" || [[ -z "$need" ]]; then
+    echo "  Could not read the image sizes from the registry, so the disk check is skipped."
+    return 0
+  fi
+  free="$(gg_docker_root_free_kb)"
+  [[ "$free" =~ ^[0-9]+$ ]] || return 0
+  if (( free < need )); then
+    echo "Not enough free disk to pull the new images:"
+    echo "  free $((free / 1024)) MB, needed about $((need / 1024)) MB (the unpacked size of the images)."
+    gg_disk_full_hint
+    return 1
+  fi
+  echo "  Disk for the new images: $((free / 1024)) MB free, about $((need / 1024)) MB needed."
+}
+
 # Pull every image of a deploy first, and only when all of them are
 # here tag them for compose, so a failed pull never leaves :latest
 # half new. Then untag the GHCR names and drop dangling layers, so the
@@ -448,10 +536,21 @@ gg_pull_images() {
     remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     # A dropped connection to the registry is the usual cause of a
     # failed pull, so try again a couple of times before giving up.
-    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
+    # A full disk is the other cause, and trying again cannot help it.
+    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}" err
     case "$max" in ''|*[!0-9]*|0) max=3 ;; esac
-    until docker pull --quiet "$remote" >/dev/null; do
+    err="$(mktemp)"
+    until docker pull --quiet "$remote" >/dev/null 2>"$err"; do
+      if grep -qi 'no space left on device' "$err"; then
+        cat "$err" >&2
+        rm -f "$err"
+        echo "FATAL: could not pull ${remote}: the disk is full. No image was retagged; the stack is as it was." >&2
+        gg_disk_full_hint >&2
+        return 1
+      fi
       if [ "$attempt" -ge "$max" ]; then
+        cat "$err" >&2
+        rm -f "$err"
         echo "FATAL: could not pull ${remote} after ${max} tries. No image was retagged; the stack is as it was." >&2
         echo "This is usually a network hiccup. Running the installer or deploy again is safe: it picks up where it stopped." >&2
         return 1
@@ -460,6 +559,7 @@ gg_pull_images() {
       attempt=$((attempt + 1))
       sleep "${GG_PULL_RETRY_DELAY:-5}"
     done
+    rm -f "$err"
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
     remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1

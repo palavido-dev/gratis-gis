@@ -31,7 +31,8 @@
 # Environment:
 #   GRATIS_DIR=/opt/gratis-gis    where the install is (when run via curl)
 #   GG_SNAPSHOT_DIR=/var/backups/gratisgis   where safety copies go
-#   GG_MIN_BUILD_GB=20            free disk wanted for building images
+#   GG_MIN_BUILD_GB=20            free disk wanted for building images (when
+#                                 pulling, the real size is read from the registry)
 #   GG_RESERVE_MB=256             disk held back so the way back always runs
 #   GG_COMPOSE_PROJECT=gratis-gis-prod
 #
@@ -247,6 +248,30 @@ gg_run_deploy() {
   GG_PID=""
   sleep 0.3  # let the sink write the last lines
   gg_show_headers "$log"
+}
+
+# How much disk pulling the target version's images needs, in KiB: the
+# unpacked size worked out from the registry, using the target's own
+# helper so the numbers match what deploy.sh will check. Prints nothing
+# and fails when it cannot be worked out (an older target, no registry).
+# Usage: gg_target_pull_need_kb <ref> <commit>
+gg_target_pull_need_kb() {
+  local ref="$1" commit="$2" lib web scripts=0 routing=0 profiles registry tag
+  lib="$(mktemp)"
+  GG_TMP+=("$lib")
+  git show "${commit}:infra/lib-deploy.sh" > "$lib" 2>/dev/null || return 1
+  (
+    # shellcheck disable=SC1090
+    . "$lib"
+    declare -F gg_pull_need_kb >/dev/null || exit 1
+    registry="${GG_IMAGE_REGISTRY:-ghcr.io/palavido-dev/gratis-gis}"
+    tag="$(gg_image_tag "$ref" "$commit")"
+    web="$(gg_web_image infra/.env.prod)" || exit 1
+    profiles="$(gg_env_value infra/.env.prod COMPOSE_PROFILES)"
+    [[ ",${profiles}," == *",scripts,"* ]] && scripts=1
+    [[ ",${profiles}," == *",routing,"* ]] && routing=1
+    gg_pull_need_kb "$registry" "$tag" "$web" "$scripts" "$routing"
+  )
 }
 
 # Services that were running, so optional ones (travel time) can be
@@ -983,6 +1008,21 @@ EOF
   docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   [[ -d "$docker_root" ]] || docker_root="$GG_SNAPSHOT_ROOT"
   build_kb="${GG_MIN_BUILD_KB:-$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))}"  # _KB is for tests
+  # A normal install pulls the images instead of building them, so work
+  # out what the pull really needs: the unpacked size of the new images,
+  # read from the registry, plus 1 GB. The fixed figure is for building
+  # on this server (GG_BUILD_ON_BOX=1), for a figure you set yourself,
+  # and for when the sizes cannot be read.
+  if [[ -z "${GG_MIN_BUILD_KB:-}" && -z "${GG_MIN_BUILD_GB:-}" && "${GG_BUILD_ON_BOX:-0}" != "1" ]]; then
+    local pull_kb=""
+    pull_kb="$(gg_target_pull_need_kb "$to_ref" "$TARGET_COMMIT" 2>/dev/null)" || pull_kb=""
+    if [[ "$pull_kb" =~ ^[0-9]+$ && "$pull_kb" -gt 0 ]]; then
+      build_kb=$(( pull_kb + 1024 * 1024 ))
+      say "  The new images need about $((build_kb / 1024)) MB of disk once unpacked (sizes read from the registry)."
+    else
+      say "  Could not read the image sizes from the registry, so the standard $((build_kb / 1024 / 1024)) GB is wanted."
+    fi
+  fi
   if ! gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
     # Old build cache is the usual reason a server that looks roomy is
     # not. Offer to clear it (safe) and look again.
@@ -1005,7 +1045,8 @@ EOF
       say "  Older safety copies take space too. Delete the ones you no longer need:"
       du -sh "$GG_SNAPSHOT_ROOT"/pre-upgrade-* 2>/dev/null | sed 's/^/    /' || true
     fi
-    die "free some disk space and run this again. Nothing was changed. (If you know the build fits in less than $((build_kb / 1024 / 1024)) GB, run again with GG_MIN_BUILD_GB set lower.)"
+    say "  To see what takes the space: docker system df. To clear Docker's build cache: docker builder prune -af."
+    die "free some disk space and run this again. Nothing was changed. (If you know the new version fits in less than $(( (build_kb + 1048575) / 1024 / 1024 )) GB, run again with GG_MIN_BUILD_GB set lower.)"
   fi
   if [[ "$(gg_device_of "$GG_SNAPSHOT_ROOT")" == "$(gg_device_of "$docker_root")" ]]; then
     say "  note: the safety copy goes on the same disk as the site. It protects you from a bad upgrade, not from losing the disk. Keep your off-site backup as well."

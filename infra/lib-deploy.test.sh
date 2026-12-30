@@ -43,11 +43,13 @@ case "$1" in
   ps) cat "$FAKE/ps" ;;
   rm) ;;
   pull)
+    if [[ -f "$FAKE/pull_nospace" ]]; then echo "failed to register layer: write /var/lib/docker/x: no space left on device" >&2; exit 1; fi
     if [[ -f "$FAKE/pull_flaky" ]]; then
       n=$(cat "$FAKE/pull_flaky"); if [[ "$n" -gt 0 ]]; then echo $((n - 1)) > "$FAKE/pull_flaky"; exit 1; fi
     fi
     [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
-  manifest) [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
+  manifest) [[ -f "$FAKE/manifest_body" ]] && { cat "$FAKE/manifest_body"; exit 0; }
+    [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
   run) [[ -f "$FAKE/cosign_fail" ]] && { echo "tuf: connection refused" >&2; exit 1; }; exit 0 ;;
   tag|rmi|image) ;;
   inspect)
@@ -445,6 +447,71 @@ rc=0; gg_check_images ghcr.io/o/gratis-gis v2.6.0 portal-web 0 1 >/dev/null 2>&1
 check "an image the manifest lacks stops the check" "$rc" "1"
 unset GG_RELEASE_MANIFEST
 check "without a manifest the ref is the tag" "$(gg_image_ref ghcr.io/o/gratis-gis portal-api sha-abc)" "ghcr.io/o/gratis-gis/portal-api:sha-abc"
+
+# --- disk needed for a pull ---------------------------------------
+
+fresh
+# 1 GiB of layers plus a 1 KiB config per image, four images
+cat > "$FAKE/manifest_body" <<'JSON'
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",
+ "config":{"size":1024},
+ "layers":[{"size":536870912},{"size":536870912}]}
+JSON
+need="$(gg_pull_need_kb ghcr.io/o/gratis-gis sha-abc portal-web 0)"
+# 4 images x (1 GiB + 1 KiB) in KiB, x4 unpacked
+check "the pull need is the layer sizes times four" "$need" "$(( (4 * (1048576 + 1)) * 4 ))"
+need2="$(GG_PULL_FACTOR=2 gg_pull_need_kb ghcr.io/o/gratis-gis sha-abc portal-web 0)"
+check "the factor can be changed" "$need2" "$(( (4 * (1048576 + 1)) * 2 ))"
+# a multi-arch index is followed to the digest for this machine
+fresh
+case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+cat > "$FAKE/manifest_body" <<JSON
+{"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[
+ {"digest":"sha256:other","platform":{"architecture":"s390x","os":"linux"}},
+ {"digest":"sha256:mine","platform":{"architecture":"$arch","os":"linux"}}]}
+JSON
+# the stub answers every manifest call with the index, so the second
+# lookup has no layers and the estimate must fail rather than guess
+rc=0; gg_pull_need_kb ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "an estimate that cannot be read fails instead of guessing" "$rc" "1"
+fresh
+echo '{ not json' > "$FAKE/manifest_body"
+rc=0; gg_pull_need_kb ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "an unreadable manifest fails the estimate" "$rc" "1"
+
+# gg_check_pull_room: stop when short, go on when it fits or cannot be read
+fresh
+cat > "$FAKE/manifest_body" <<'JSON'
+{"config":{"size":0},"layers":[{"size":1073741824}]}
+JSON
+# four images x 1 GiB x 4 = 16 GiB needed
+gg_docker_root_free_kb() { echo $((10 * 1024 * 1024)); }
+rc=0; out="$(gg_check_pull_room ghcr.io/o/gratis-gis sha-abc portal-web 0 2>&1)" || rc=$?
+check "10 GB free is not enough for 16 GB" "$rc" "1"
+check "the short message says what is needed" "$(grep -c 'needed about 16384 MB' <<<"$out")" "1"
+check "the short message says what to clear" "$(grep -c 'docker builder prune' <<<"$out")" "1"
+gg_docker_root_free_kb() { echo $((20 * 1024 * 1024)); }
+rc=0; out="$(gg_check_pull_room ghcr.io/o/gratis-gis sha-abc portal-web 0 2>&1)" || rc=$?
+check "20 GB free is enough for 16 GB" "$rc" "0"
+check "the fit message gives both numbers" "$(grep -c '20480 MB free, about 16384 MB needed' <<<"$out")" "1"
+gg_docker_root_free_kb() { echo $((1 * 1024 * 1024)); }
+rc=0; GG_SKIP_DISK_CHECK=1 gg_check_pull_room ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "the check can be skipped" "$rc" "0"
+echo '{ not json' > "$FAKE/manifest_body"
+rc=0; out="$(gg_check_pull_room ghcr.io/o/gratis-gis sha-abc portal-web 0 2>&1)" || rc=$?
+check "an unreadable registry does not block the deploy" "$rc" "0"
+check "and the output says the check was skipped" "$(grep -c 'disk check is skipped' <<<"$out")" "1"
+
+# a pull that runs out of disk says so, and is not retried
+fresh
+touch "$FAKE/pull_nospace"
+rc=0; out="$(gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 2>&1)" || rc=$?
+check "a full disk fails the pull" "$rc" "1"
+check "it says the disk is full" "$(grep -c 'the disk is full' <<<"$out")" "1"
+check "it does not blame the network" "$(grep -c 'network hiccup' <<<"$out")" "0"
+check "it says what to clear" "$(grep -c 'docker builder prune' <<<"$out")" "1"
+check "it does not try again" "$(grep -c '^pull' "$FAKE/calls")" "1"
+check "nothing is retagged" "$(grep -c '^tag' "$FAKE/calls")" "0"
 
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

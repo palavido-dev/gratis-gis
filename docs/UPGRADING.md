@@ -46,7 +46,7 @@ cd /opt/gratis-gis
 ./infra/upgrade.sh --check      # look first, change nothing
 ```
 
-The script wants about 20 GB of free disk for building, on top of its safety copy. If there is less it offers to clear Docker's build cache, and otherwise stops before changing anything.
+Before it changes anything the script works out how much disk the new images need once unpacked (it reads their sizes from the registry, about four times the download, plus 1 GB) and adds the safety copy. It prints what it found, for the safety copy and for the images. If there is less free, it offers to clear Docker's build cache, and otherwise stops before changing anything. When it cannot read the sizes, or when you build on the server with `GG_BUILD_ON_BOX=1`, it wants 20 GB of free disk for the images, on top of the safety copy. It never deletes images, volumes or data by itself; if the disk is full it tells you what to clear (`docker system df` shows what takes the space).
 
 An install from before this script existed (every 1.7 install) can fetch it:
 `curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
