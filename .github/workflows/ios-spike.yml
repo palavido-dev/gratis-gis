@@ -491,11 +491,11 @@ jobs:
           echo "::error::The fixture portal did not start"
           exit 1
 
-      # The suite took 24 to 40 minutes on macos-latest. The step has a limit of its own, shorter than the job's, so that a
+      # The suite took 24 to 40 minutes on macos-latest (the iPad run with the hotspot touch tests took 37 to over 50). The step has a limit of its own, shorter than the job's, so that a
       # run that goes over still reaches the steps below (times, screenshots, results). A single test that hangs is cut off
       # by name: xcodebuild fails it after the allowance below instead of letting it use up the job.
       - name: UI tests
-        timeout-minutes: 50
+        timeout-minutes: 70
         working-directory: clients/ios
         env:
           UDID: ${{ steps.sim.outputs.udid }}
