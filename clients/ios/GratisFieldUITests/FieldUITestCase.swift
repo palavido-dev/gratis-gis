@@ -305,7 +305,27 @@ class FieldUITestCase: XCTestCase {
     override func tearDown() {
         // Whatever state the test ended in, keep one last picture of it.
         if app != nil, app.state == .runningForeground { shot("end") }
+        if let run = testRun, run.totalFailureCount > 0 { saveFailure() }
         super.tearDown()
+    }
+
+    /// For a test that failed: the screen, its element tree and this test's part of the app log, saved under the test's own
+    /// name (the numbered shots above are overwritten by the next test that has the same step names), and the end of that app
+    /// log in the notes, which the CI summary prints.
+    private func saveFailure() {
+        let method = name.split(separator: " ").last.map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "]")) } ?? "test"
+        let safe = String(method.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        if app != nil, app.state == .runningForeground {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/FAILED-\(safe).png"))
+            try? app.debugDescription.write(toFile: "\(Self.shotsDir)/FAILED-\(safe)-tree.txt", atomically: true, encoding: .utf8)
+        }
+        guard let log = try? String(contentsOfFile: "\(Self.shotsDir)/app.log", encoding: .utf8) else { return }
+        let lines = log.components(separatedBy: "\n")
+        let marker = "test starts: \(name)"
+        let from = lines.lastIndex(where: { $0.contains(marker) }) ?? max(0, lines.count - 150)
+        let mine = Array(lines[from...].suffix(150))
+        try? mine.joined(separator: "\n").write(toFile: "\(Self.shotsDir)/FAILED-\(safe)-app.log", atomically: true, encoding: .utf8)
+        note("FAILED \(method): its app log is in FAILED-\(safe)-app.log; the last 25 of \(mine.count) lines:\n" + mine.suffix(25).joined(separator: "\n"))
     }
 }
 
