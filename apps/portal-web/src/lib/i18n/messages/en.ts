@@ -5669,7 +5669,7 @@ export const en = {
     samlFileTooBig: "That file is too large to be SAML metadata.",
     samlNewPeopleHint: "Given the first time someone signs in. You can change a person's role later in Admin, Users.",
     samlAddGeneric: "Add sign-in method",
-    samlNextChanged: "Ask your identity team whether they changed the provider's ID. If they did on purpose, remove this method and add it again with their new metadata. If they did not, leave it removed from use and tell them.",
+    samlNextChanged: "Ask your identity team whether they changed the provider's ID. If they did on purpose, remove this method and add it again with their new metadata. If they did not, do not rely on this method and tell them.",
     samlNextUnsafe: "A safety setting was turned off on the sign-in server. Ask whoever manages it what changed. The safe fix is to remove this method and add it again.",
     samlRemoveEffect: "Removing it also forgets who signed in through it. After you add it again, each person who signed in before is asked to link their account the next time they sign in: an email link goes to their address, so outgoing mail must work. The sign-in guide has the steps.",
     addEntraTitle: "Add Microsoft (Entra ID)",
