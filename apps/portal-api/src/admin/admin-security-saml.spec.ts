@@ -108,6 +108,7 @@ describe('AdminSecurityController SAML check and pin', () => {
         Object.entries(methods).filter(([, m]) => m !== null).map(([alias]) => ({ alias, providerId: 'saml' })),
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
+      samlServiceProviderId: jest.fn(async () => 'https://auth.example.org/realms/r'),
     };
     const pins = { list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
@@ -154,7 +155,7 @@ describe('AdminSecurityController SAML check and pin', () => {
   it('checks the Entra signed-assertion rule for a method pinned as Entra', async () => {
     const { ctrl } = build({ a: good }, { a: pin('https://idp.example.org/saml', 'entra') });
     const { methods } = await ctrl.checkSaml(user);
-    expect(methods[0]).toMatchObject({ state: 'unsafe' });
+    expect(methods[0]).toMatchObject({ state: 'unsafe', signedAssertions: false, spEntityId: 'https://auth.example.org/realms/r' });
   });
 
   it('shows only this organization\'s methods when one realm serves several', async () => {
@@ -174,5 +175,41 @@ describe('AdminSecurityController SAML check and pin', () => {
       else process.env.GRATIS_TENANCY = prev;
       resetTenancyModeForTests();
     }
+  });
+});
+
+describe('AdminSecurityController.nextSamlAlias', () => {
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+  beforeEach(() => {
+    process.env.GRATIS_SAML = 'on';
+  });
+  afterEach(() => {
+    delete process.env.GRATIS_SAML;
+  });
+  function build(existing: string[]) {
+    const kc = { listIdentityProviders: jest.fn(async () => existing.map((alias) => ({ alias }))) };
+    const pins = { list: jest.fn(async () => ({})) };
+    return new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never);
+  }
+
+  it('gives the same name when the form is closed and opened again, until a method uses it', async () => {
+    const first = await build([]).nextSamlAlias(user);
+    const again = await build([]).nextSamlAlias(user);
+    expect(again).toEqual(first);
+    expect(first.alias).toMatch(/^saml-[0-9a-f]{6}$/);
+    const next = await build([first.alias]).nextSamlAlias(user);
+    expect(next.alias).not.toBe(first.alias);
+    expect(await build([first.alias]).nextSamlAlias(user)).toEqual(next);
+  });
+
+  it('gives different organizations different names', async () => {
+    const a = await build([]).nextSamlAlias(user);
+    const b = await build([]).nextSamlAlias({ ...user, orgId: 'other' } as AuthUser);
+    expect(b.alias).not.toBe(a.alias);
+  });
+
+  it('is off while the SAML switch is off', async () => {
+    delete process.env.GRATIS_SAML;
+    await expect(build([]).nextSamlAlias(user)).rejects.toThrow('not available yet');
   });
 });

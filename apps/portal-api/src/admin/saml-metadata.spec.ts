@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 
 import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048 } from './saml-test-certs.js';
 import {
+  firstElementName,
   SAML_PRESET_ATTRIBUTES,
   assertSafeMetadataText,
   checkImportedSaml,
@@ -135,5 +136,23 @@ describe('presets', () => {
   it('name the account by the Entra sign-in name, and by email for the others', () => {
     expect(SAML_PRESET_ATTRIBUTES.entra.username).toMatch(/claims\/name$/);
     expect(SAML_PRESET_ATTRIBUTES.other.username).toBe('email');
+  });
+});
+
+describe('firstElementName', () => {
+  it('skips comments and processing instructions', () => {
+    expect(firstElementName('<?xml version="1.0"?><!-- a <b> --><md:EntityDescriptor a="1">')).toBe('EntityDescriptor');
+  });
+  it('is fast on a file full of unclosed comment openers at the size limit', () => {
+    const text = '<!--'.repeat(80_000) + '<x ';
+    const t0 = Date.now();
+    expect(firstElementName(text)).toBeUndefined();
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+  it('is fast on many stray angle brackets', () => {
+    const text = '<'.repeat(320_000);
+    const t0 = Date.now();
+    firstElementName(text);
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 });

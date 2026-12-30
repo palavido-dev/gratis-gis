@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
 import {
   BadGatewayException,
   BadRequestException,
@@ -277,6 +278,8 @@ export class AdminSecurityController {
         secretExpiry: expiries[`${p.alias}:signin`] ?? null,
       })),
       mfaRequired,
+      // Whether adding SAML methods is switched on. The page hides the button until it is.
+      samlAvailable: process.env.GRATIS_SAML === 'on',
       providerOnly: await this.providerOnlyState(user.orgId),
       offlineSessions,
       // The method this admin's own session came through, or null for a password sign-in.
@@ -857,6 +860,22 @@ export class AdminSecurityController {
   }
 
   /**
+   * The name the next SAML method will get, so the addresses an admin gives the identity team stay the same
+   * when the form is closed and opened again, for every admin of the organization. It changes only once a
+   * method with that name exists. Worked out from the organization and a counter, so nothing is stored.
+   */
+  @Get('saml/next-alias')
+  async nextSamlAlias(@CurrentUser() user: AuthUser) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    const taken = new Set((await this.keycloak.listIdentityProviders()).map((p) => p.alias));
+    for (const alias of Object.keys(this.pins ? await this.pins.list(user.orgId) : {})) taken.add(alias);
+    for (let k = 0; ; k++) {
+      const alias = `saml-${createHash('sha256').update(`${user.orgId}:${k}`).digest('hex').slice(0, 6)}`;
+      if (!taken.has(alias)) return { alias };
+    }
+  }
+
+  /**
    * Where each SAML method stands against what the portal kept: all well, the provider's entity ID changed, a
    * setting we require is off, the method is gone from the sign-in server (a restore), or it was never pinned.
    */
@@ -879,7 +898,16 @@ export class AdminSecurityController {
     const methods = [];
     for (const alias of aliases) {
       const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
-      methods.push({ alias, ...samlPinReport(pins[alias] ?? null, method) });
+      methods.push({
+        alias,
+        ...samlPinReport(pins[alias] ?? null, method),
+        entityId: method?.config.idpEntityId ?? null,
+        preset: pins[alias]?.preset ?? null,
+        // True when the method's stored settings require signed assertions (the Entra rule).
+        signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
+        // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
+        spEntityId: method ? await this.keycloak.samlServiceProviderId(alias) : null,
+      });
     }
     return { methods };
   }
@@ -1131,6 +1159,7 @@ export class AdminSecurityController {
         'Everyone is required to sign in through this method. Turn that requirement off before removing it.',
       );
     }
+    const wasSaml = (await this.pins?.get(user.orgId, target)) != null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
@@ -1141,7 +1170,7 @@ export class AdminSecurityController {
       orgId: user.orgId,
       actorUserId: user.id,
       action: 'admin.security',
-      targetType: 'oidc',
+      targetType: wasSaml ? 'saml' : 'oidc',
       targetId: target,
       outcome: 'succeeded',
       detail: { op: 'delete' },

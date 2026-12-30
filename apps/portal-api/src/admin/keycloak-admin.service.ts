@@ -1615,6 +1615,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return row.providerId === 'saml' ? { config: row.config ?? {} } : null;
   }
 
+  /**
+   * The ID Keycloak itself gives this portal when it talks to the provider (the entity ID in its own metadata
+   * for the method), or null when it cannot be read. The page shows it so the values given to an identity team
+   * are the ones Keycloak really sends.
+   */
+  async samlServiceProviderId(alias: string): Promise<string | null> {
+    try {
+      const res = await keycloakFetch(
+        `${this.keycloakUrl}/realms/${this.realm}/broker/${encodeURIComponent(alias)}/endpoint/descriptor`,
+      );
+      if (!res.ok) return null;
+      const xml = await res.text();
+      return /<(?:[\w.-]+:)?EntityDescriptor[^>]*\sentityID="([^"]+)"/.exec(xml.slice(0, 20_000))?.[1] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** What is wrong with a SAML method's stored settings, empty when fine. */
   async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
     const method = await this.readSamlMethod(alias);

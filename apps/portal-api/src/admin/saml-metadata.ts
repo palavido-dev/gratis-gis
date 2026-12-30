@@ -66,6 +66,32 @@ export function decodeMetadata(bytes: Uint8Array): string {
 }
 
 /**
+ * The name of the first element, skipping comments and processing instructions. Walks the text with indexOf, so
+ * the time grows with the length of the file and a file full of unclosed openers cannot make it slow.
+ */
+export function firstElementName(text: string): string | undefined {
+  let i = 0;
+  while (i < text.length) {
+    const lt = text.indexOf('<', i);
+    if (lt < 0) return undefined;
+    if (text.startsWith('<!--', lt)) {
+      const end = text.indexOf('-->', lt + 4);
+      if (end < 0) return undefined;
+      i = end + 3;
+    } else if (text.startsWith('<?', lt)) {
+      const end = text.indexOf('?>', lt + 2);
+      if (end < 0) return undefined;
+      i = end + 2;
+    } else {
+      const m = /^<\s*(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]/.exec(text.slice(lt, lt + 300));
+      if (m) return m[1];
+      i = lt + 1;
+    }
+  }
+  return undefined;
+}
+
+/**
  * The checks that need to look at the file itself (the rest run on what Keycloak makes of it). Runs on decoded
  * text. No document type or entity declaration is allowed, which is what an entity-expansion trick needs. The file must be one
  * identity provider's descriptor, not a federation's list of thousands.
@@ -74,14 +100,7 @@ export function assertSafeMetadataText(text: string): void {
   if (/<!DOCTYPE/i.test(text) || /<!ENTITY/i.test(text)) {
     throw new BadRequestException('That metadata contains a document type declaration, which is not allowed.');
   }
-  // The first element, skipping comments and processing instructions in a single pass.
-  let root: string | undefined;
-  for (const m of text.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\s*(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]/g)) {
-    if (m[1] !== undefined) {
-      root = m[1];
-      break;
-    }
-  }
+  const root = firstElementName(text);
   if (root === 'EntitiesDescriptor') {
     throw new BadRequestException(
       'That file lists many providers (a federation file). Use the metadata of your own provider, which describes one.',

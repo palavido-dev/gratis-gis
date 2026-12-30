@@ -234,10 +234,7 @@ account's password (or its other linked provider). So:
   address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
   given to someone else, lets that person finish the email link for the account.
 
-What admins see for SAML people: with the Microsoft Entra preset the username is the sign-in name
-(UPN). With the Other preset it is the email, or, if the provider sent no email, the provider's
-permanent id (starting `g-`). The email and name arrive only at a person's first sign-in and are not
-refreshed afterward, so change them in **Admin -> Users** if they change.
+All SAML methods on one install share the same portal ID (entity ID). Some providers, Microsoft Entra ID among them, will not register two applications with the same ID in one tenant, so a second SAML method for the same Entra tenant cannot be set up.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
