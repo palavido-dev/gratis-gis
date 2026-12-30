@@ -260,7 +260,7 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
  * depends on the provider: Microsoft Entra ID signs assertions, many universities sign only the response, and
  * Keycloak with validateSignature on accepts a valid signature on either.
  */
-export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): Record<string, string> {
+export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string, identifyAttribute: string | null = null): Record<string, string> {
   return {
     validateSignature: 'true',
     wantAssertionsSigned: preset === 'entra' ? 'true' : 'false',
@@ -269,7 +269,7 @@ export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): R
     allowedClockSkew: '60',
     postBindingResponse: 'true',
     forceAuthn: 'false',
-    principalType: 'SUBJECT',
+    ...(identifyAttribute ? { principalType: 'ATTRIBUTE', principalAttribute: identifyAttribute } : { principalType: 'SUBJECT', principalAttribute: '' }),
     nameIDPolicyFormat: PERSISTENT,
     backchannelSupported: 'false',
   };
@@ -279,7 +279,7 @@ export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): R
  * What is wrong with a SAML method's stored settings, in plain words; empty when it is as we require. Used right
  * after saving (read back from Keycloak), and by the nightly drift check.
  */
-export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset): string[] {
+export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset, identifyAttribute: string | null = null): string[] {
   const problems: string[] = [];
   const isTrue = (v: string | undefined) => String(v ?? '').toLowerCase() === 'true';
   if (!isTrue(config.validateSignature)) problems.push('signature checking is off');
@@ -290,7 +290,9 @@ export function samlSafetyProblems(config: Record<string, string>, expectedEntit
     problems.push('Keycloak is set to fetch the metadata itself');
   }
   // A missing value is a problem too: Keycloak would then use its own default, which is not what we require.
-  if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
+  if (identifyAttribute) {
+    if (config.principalType !== 'ATTRIBUTE' || config.principalAttribute !== identifyAttribute) problems.push('people are not identified by the attribute chosen when the method was added');
+  } else if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
   if (config.nameIDPolicyFormat !== PERSISTENT) problems.push('the NameID format is not persistent');
   if (isTrue(config.forceAuthn)) problems.push('a password is asked for on every sign-in');
   if (config.allowedClockSkew !== '60') problems.push('the allowed clock difference is not 60 seconds');
@@ -315,7 +317,7 @@ export interface SamlPinReport {
  * (added before the pin existed, or restored from an older database).
  */
 export function samlPinReport(
-  pin: { entityId: string; preset: SamlPreset } | null,
+  pin: { entityId: string; preset: SamlPreset; identifyAttribute?: string | null } | null,
   method: { config: Record<string, string> } | null,
 ): SamlPinReport {
   if (method === null) {
@@ -329,7 +331,7 @@ export function samlPinReport(
       problems: ['This method is not pinned yet. Open it and save to pin it.', ...samlSafetyProblems(method.config)],
     };
   }
-  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset);
+  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset, pin.identifyAttribute ?? null);
   if (problems.length === 0) return { state: 'ok', problems };
   return { state: method.config.idpEntityId !== pin.entityId ? 'changed' : 'unsafe', problems };
 }
@@ -365,4 +367,28 @@ export function samlFactsOf(config: Record<string, string>, entityId?: string): 
 export function samlFactsDigest(f: SamlFacts): string {
   const fps = f.certificates.map((c) => c.fingerprint).sort();
   return createHash('sha256').update(JSON.stringify([f.entityId, f.signOnUrl, fps, f.wantAuthnRequestsSigned])).digest('hex');
+}
+
+/**
+ * The attributes a provider commonly sends to name a person for good, offered by plain name. Email is never offered:
+ * an address can be given to someone else. `reusable` marks the ones a university may hand to a different person later.
+ */
+export const SAML_ID_ATTRIBUTES = [
+  { key: 'pairwise-id', name: 'urn:oasis:names:tc:SAML:attribute:pairwise-id', reusable: false },
+  { key: 'subject-id', name: 'urn:oasis:names:tc:SAML:attribute:subject-id', reusable: false },
+  { key: 'eduPersonUniqueId', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.13', reusable: false },
+  { key: 'eduPersonPrincipalName', name: 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', reusable: true },
+] as const;
+
+/** An attribute name an admin typed (or picked) to identify people by, or a BadRequestException saying what to change. */
+export function assertIdentifyAttribute(value: string): string {
+  const name = value.trim();
+  if (name === '' || name.length > 255 || /[\s\u0000-\u001f]/.test(name)) {
+    throw new BadRequestException('Enter the attribute name exactly as the provider sends it, with no spaces.');
+  }
+  // An address is not a person: it can be changed, shared or given to someone else later.
+  if (/mail/i.test(name) || name === 'urn:oid:0.9.2342.19200300.100.1.3') {
+    throw new BadRequestException('An email address cannot identify people, because it can be given to someone else later. Pick an attribute that is never reused.');
+  }
+  return name;
 }

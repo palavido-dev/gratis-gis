@@ -8,6 +8,8 @@ import type { PendingCerts } from './saml-certificates.js';
 export interface SamlPin {
   entityId: string;
   preset: 'entra' | 'other';
+  /** The attribute people are identified by, or null for the NameID. */
+  identifyAttribute: string | null;
 }
 
 export interface SamlWatch {
@@ -44,13 +46,21 @@ export class SamlPinStore {
    * `metadataUrl` is where the metadata came from (null for a file), so the daily pass can look for a new certificate.
    * Left out, the address held now is kept (a repin changes neither the metadata nor where it came from).
    */
-  async set(orgId: string, alias: string, entityId: string, preset: SamlPin['preset'] = 'other', metadataUrl?: string | null): Promise<void> {
-    if (metadataUrl === undefined) {
-      const was = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null }, select: { metadataUrl: true } });
-      metadataUrl = was?.metadataUrl ?? null;
+  async set(
+    orgId: string,
+    alias: string,
+    entityId: string,
+    preset: SamlPin['preset'] = 'other',
+    metadataUrl?: string | null,
+    identifyAttribute?: string | null,
+  ): Promise<void> {
+    if (metadataUrl === undefined || identifyAttribute === undefined) {
+      const was = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias, removedAt: null }, select: { metadataUrl: true, identifyAttribute: true } });
+      if (metadataUrl === undefined) metadataUrl = was?.metadataUrl ?? null;
+      if (identifyAttribute === undefined) identifyAttribute = was?.identifyAttribute ?? null;
     }
     await this.prisma.providerSamlPin.deleteMany({ where: { orgId, alias } });
-    await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId, preset, metadataUrl } });
+    await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId, preset, metadataUrl, identifyAttribute } });
   }
 
   /** The certificate watch of one method, or null when it has no row. */
@@ -90,19 +100,19 @@ export class SamlPinStore {
   async get(orgId: string, alias: string): Promise<SamlPin | null> {
     const row = await this.prisma.providerSamlPin.findFirst({
       where: { orgId, alias, removedAt: null },
-      select: { entityId: true, preset: true },
+      select: { entityId: true, preset: true, identifyAttribute: true },
     });
-    return row ? { entityId: row.entityId, preset: row.preset === 'entra' ? 'entra' : 'other' } : null;
+    return row ? { entityId: row.entityId, preset: row.preset === 'entra' ? 'entra' : 'other', identifyAttribute: row.identifyAttribute } : null;
   }
 
   /** Every pin of an organization, by method name. */
   async list(orgId: string): Promise<Record<string, SamlPin>> {
     const rows = await this.prisma.providerSamlPin.findMany({
       where: { orgId, removedAt: null },
-      select: { alias: true, entityId: true, preset: true },
+      select: { alias: true, entityId: true, preset: true, identifyAttribute: true },
     });
     return Object.fromEntries(
-      rows.map((r) => [r.alias, { entityId: r.entityId, preset: r.preset === 'entra' ? 'entra' : 'other' } as SamlPin]),
+      rows.map((r) => [r.alias, { entityId: r.entityId, preset: r.preset === 'entra' ? 'entra' : 'other', identifyAttribute: r.identifyAttribute } as SamlPin]),
     );
   }
 
