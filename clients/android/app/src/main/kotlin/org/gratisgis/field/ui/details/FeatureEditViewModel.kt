@@ -317,6 +317,7 @@ class FeatureEditViewModel(
       // The kept copy never holds a picture too big for this phone: its row must stay readable (a window of about 2 MB).
       draftBase = feature.observationId to OversizedInline.strip(feature.properties)
       loaded = feature
+      org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen?.invoke()
       val form = FormSchemas.forLayer(app, feature.layer)
       _state.update { it.copy(layerLabel = feature.layer.label, canAttach = feature.layer.attachmentsEnabled) }
       if (form.tooNewMessage != null) {
@@ -888,7 +889,9 @@ class FeatureEditViewModel(
           EditDrafts.settle()
         }
       }
-      if (feature != null) {
+      // Only an edit that opened may throw its held files away: leaving while it is still loading keeps the kept edit
+      // (see persist), and its photos and attachments are what that edit names.
+      if (feature != null && opened) {
         runCatching {
           app.blobStore.deleteHeldFormPhotos(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
           app.blobStore.deleteHeldAttachments(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)

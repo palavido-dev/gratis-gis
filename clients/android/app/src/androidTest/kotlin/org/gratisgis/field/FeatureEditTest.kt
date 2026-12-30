@@ -77,6 +77,7 @@ class FeatureEditTest {
   @After
   fun tearDown() {
     org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = null
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen = null
     InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
     // Closing the screen can queue a last write: close it first, then wait for every queued write, then empty the
     // app-wide photo list, which the next test's models would watch.
@@ -989,13 +990,54 @@ class FeatureEditTest {
   }
 
   @Test
-  fun aFormClosedWhileItsDraftIsBeingOpenedLeavesTheDraftAsItWas() {
+  fun aFormLeftWhileItsDraftIsBeingOpenedLeavesTheDraftAsItWas() {
     openMap(twoQuestionForm)
     val id = aSavedDraft()
-    reopenHeld(id) { InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() } }
+    // Back pressed while the draft is still being read: leaving writes the draft on its way out, and the form has nothing in it yet.
+    val left = java.util.concurrent.atomic.AtomicBoolean(false)
+    reopenHeld(id) { it.leave { left.set(true) } }
+    flow.waitFor(what = "the form to close") { left.get() }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
     runBlocking { EditDrafts.settle() }
     Thread.sleep(1_000)
     assertTrue("the draft is still the saved one", storedDraft(id)?.contains("Stream A") == true)
+  }
+
+  @Test
+  fun anEditLeftWhileItIsStillLoadingKeepsTheKeptEditAndItsHeldPhoto() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")
+    val key = EditDrafts.key(scope, ref)
+    val held = heldAttachment()
+    EditDrafts.keep(
+      app.db, key,
+      EditDrafts.Draft("""{"answers":{"name":"Kept edit"},"photos":{},"attachments":["$held"]}""", null, kotlinx.serialization.json.JsonObject(emptyMap())),
+    )
+    runBlocking { EditDrafts.settle() }
+    assertNotNull("the kept edit is stored", runBlocking(Dispatchers.IO) { app.db.forms().get(key) })
+
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen = { reached.set(true); gate.await() }
+    lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.details.FeatureEditViewModel(app, ref, null) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.details.FeatureEditViewModel::class.java]
+    }
+    flow.waitFor(what = "the edit load to reach the held point") { reached.get() }
+    // Back, while the edit is still loading: nothing is changed, so it leaves at once.
+    val left = java.util.concurrent.atomic.AtomicBoolean(false)
+    vm.leave { left.set(true) }
+    flow.waitFor(what = "the edit to close") { left.get() }
+    gate.complete(Unit)
+    runBlocking { EditDrafts.settle() }
+
+    assertNotNull("the kept edit is still there", runBlocking(Dispatchers.IO) { app.db.forms().get(key) })
+    assertEquals("and the photo it names is still held", BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(held) }?.state)
   }
 
   @Test

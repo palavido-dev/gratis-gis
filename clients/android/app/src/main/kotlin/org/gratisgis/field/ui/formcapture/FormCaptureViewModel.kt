@@ -490,6 +490,8 @@ class FormCaptureViewModel(
       // blob ids live while the form is open: seed it from the restored
       // draft, then follow it (a photo taken or deleted in the camera
       // changes the answer here).
+      // Closed while it was opening (Back, or Discard): nothing more is opened for a form that is gone.
+      if (closed) return
       for (q in s.blobIds) {
         // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
@@ -1394,4 +1396,7 @@ private const val STILL_SAVING_MS = 3_000L
  */
 internal object FormLoadHooks {
   @Volatile var beforeDraftRead: (suspend () -> Unit)? = null
+
+  /** The same for an edit's load, once the record is read and before its form is built. */
+  @Volatile var beforeEditOpen: (suspend () -> Unit)? = null
 }
