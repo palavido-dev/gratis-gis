@@ -17,7 +17,10 @@ import {
   assertSafeMetadataText,
   checkImportedSaml,
   enforcedSamlSettings,
+  samlFactsDigest,
+  samlFactsOf,
   samlSafetyProblems,
+  type SamlFacts,
   type SamlPreset,
 } from './saml-metadata.js';
 import { envProviderAlias } from '../auth/provider-only.service.js';
@@ -126,6 +129,13 @@ export interface KeycloakUserUpdateInput {
 
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * The settings of a SAML method that stay when its metadata is replaced: what the portal and the admin set, not what
+ * the provider's metadata decides. Everything else comes from the new metadata, so no setting of the old provider
+ * (a logout address, an artifact address, a certificate) is left behind, whatever this Keycloak version imports.
+ */
+const SAML_KEPT_KEYS = ['syncMode', 'gratisDomain', 'entityId', 'guiOrder', 'hideOnLoginPage'];
 
 /** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
 function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
@@ -1578,6 +1588,105 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       warnings: checked.warnings,
       certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
     };
+  }
+
+  /**
+   * Read new metadata for a method that already exists and run the same checks as for a new one. Changes nothing.
+   */
+  async inspectSamlMetadata(xml: string): Promise<{
+    imported: Record<string, string>;
+    entityId: string;
+    warnings: string[];
+    certificates: Array<{ fingerprint: string; notAfter: string }>;
+    facts: SamlFacts;
+    digest: string;
+  }> {
+    assertSafeMetadataText(xml);
+    const imported = await this.importSamlMetadata(xml);
+    const checked = checkImportedSaml(imported);
+    const facts = samlFactsOf(imported);
+    return {
+      imported,
+      entityId: imported.idpEntityId!,
+      warnings: checked.warnings,
+      certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+      facts,
+      digest: samlFactsDigest(facts),
+    };
+  }
+
+  /**
+   * Put new provider metadata on an existing SAML method. The method keeps its name, its mappers, its people and
+   * its links; only the provider's own settings change (sign-on address, signing certificates, entity ID). The
+   * enforced settings are applied over the new metadata and read back, and the old settings are put back when
+   * they do not read back as safe, so a half-safe method never stays.
+   */
+  async replaceSamlMetadata(input: { alias: string; imported: Record<string, string>; preset: SamlPreset }): Promise<{ undo: () => Promise<boolean> }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`);
+    const got = await keycloakFetch(url, { headers });
+    if (got.status === 404) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
+    if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
+    // The provider's own settings are replaced as a set: only what the portal and the admin set is carried over.
+    const kept: Record<string, string> = {};
+    for (const k of SAML_KEPT_KEYS) if (before.config?.[k] !== undefined) kept[k] = before.config[k]!;
+    const next: Record<string, string> = {
+      ...kept,
+      ...input.imported,
+      ...enforcedSamlSettings(input.preset, input.imported.idpEntityId!),
+      syncMode: before.config?.syncMode ?? 'IMPORT',
+    };
+    delete next.metadataDescriptorUrl;
+    const put = async (body: unknown): Promise<boolean> => {
+      const r = await keycloakFetch(url, { method: 'PUT', headers, body: JSON.stringify(body) }).catch(() => null);
+      return r !== null && r.ok;
+    };
+    if (!(await put({ ...before, config: next }))) {
+      throw new BadGatewayException('The new metadata could not be saved. Nothing was changed.');
+    }
+    const restore = async (): Promise<never> => {
+      if (!(await put(before))) {
+        this.logger.error(`Could not put the old settings of SAML method ${input.alias} back.`);
+        throw new BadGatewayException(
+          'The new metadata could not be saved safely, and the old settings could not be put back. Check this method now, or remove it and add it again.',
+        );
+      }
+      throw new BadGatewayException('The new metadata could not be saved safely. The old settings were put back and nothing was changed.');
+    };
+    const back = await keycloakFetch(url, { headers }).catch(() => null);
+    if (back === null || !back.ok) return restore();
+    const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
+    const problems = samlSafetyProblems(row.config ?? {}, input.imported.idpEntityId, input.preset);
+    if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
+    if (problems.length > 0) {
+      this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);
+      return restore();
+    }
+    return { undo: () => put(before) };
+  }
+
+  /**
+   * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
+   * signed in through the method and never opened the portal.
+   */
+  async linkedUserIds(alias: string): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const ids: string[] = [];
+    const PAGE = 100;
+    for (let first = 0; first < 100_000; first += PAGE) {
+      const res = await keycloakFetch(
+        this.adminUrl(`/users?idpAlias=${encodeURIComponent(alias)}&first=${first}&max=${PAGE}&briefRepresentation=true`),
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) throw new BadGatewayException(`Could not list the people linked to this method (${res.status}).`);
+      const rows = (await res.json()) as Array<{ id?: string }>;
+      for (const r of rows) if (r.id) ids.push(r.id);
+      if (rows.length < PAGE) break;
+    }
+    return ids;
   }
 
   /** Brings the person's email and names across, and names the account by its email when there is one. */

@@ -71,6 +71,8 @@ export interface ProviderCheckStore {
   lastProviderAlias(userId: string): Promise<string | null>;
   /** Delete every stored token of one method in an organization. */
   deleteTokens(orgId: string, alias: string): Promise<number>;
+  /** The people the portal has a sign-in record for on one method (their portal id and their Keycloak id), at most 5000. */
+  usersOfMethod(orgId: string, alias: string): Promise<Array<{ userId: string; keycloakId: string }>>;
   /** Start over for this person on a method: no token, no answers, the clock starting now. */
   resetPending(userId: string, orgId: string, alias: string, at: Date): Promise<void>;
   /** Note that a try was made now (a capture that found nothing), so the next one waits. */
@@ -248,6 +250,39 @@ export class ProviderCheckService {
 
   markSessionsCut(userId: string, before: Date): Promise<void> {
     return this.store.markSessionsCut(userId, before);
+  }
+
+  /**
+   * Sign out everyone on one method: the people the portal has a sign-in record for, plus every Keycloak user id given
+   * (everyone linked to the method there, including people who never opened the portal). Their sessions in Keycloak
+   * end, browser and offline (phones, plugins), and any access token already issued to a person the portal knows is
+   * refused from now on. Goes on past a failure and counts it.
+   */
+  async endMethodSessions(orgId: string, alias: string, keycloakIds: string[] = []): Promise<{ total: number; failed: number }> {
+    const people = await this.store.usersOfMethod(orgId, alias);
+    const now = this.now();
+    const seen = new Set<string>();
+    let failed = 0;
+    for (const p of people) {
+      const kc = p.keycloakId !== '' ? p.keycloakId : p.userId;
+      seen.add(kc);
+      try {
+        await this.store.markSessionsCut(p.userId, now);
+        await this.gateway.endSessions(kc);
+      } catch {
+        failed += 1;
+      }
+    }
+    for (const kc of keycloakIds) {
+      if (kc === '' || seen.has(kc)) continue;
+      seen.add(kc);
+      try {
+        await this.gateway.endSessions(kc);
+      } catch {
+        failed += 1;
+      }
+    }
+    return { total: seen.size, failed };
   }
 
   prepareProvider(alias: string): Promise<void> {
@@ -472,6 +507,12 @@ export class PrismaProviderCheckStore implements ProviderCheckStore {
       create: { userId, orgId, alias, lastState: 'none', ...(createdAt ? { createdAt } : {}) },
       update: {},
     });
+  }
+
+  async usersOfMethod(orgId: string, alias: string): Promise<Array<{ userId: string; keycloakId: string }>> {
+    if (orgId === '' || alias === '') return [];
+    const rows = await this.prisma.providerToken.findMany({ where: { orgId, alias }, select: { userId: true, user: { select: { subject: true } } }, take: 5000 });
+    return rows.map((r) => ({ userId: r.userId, keycloakId: r.user?.subject ?? '' }));
   }
 
   async deleteTokens(orgId: string, alias: string): Promise<number> {

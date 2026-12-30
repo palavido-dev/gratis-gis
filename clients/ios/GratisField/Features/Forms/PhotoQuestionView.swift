@@ -19,12 +19,13 @@ struct PhotoQuestionView: View {
     var stored: Int = 0
     /// What is said when there are no pictures.
     var emptyKey: LocalizedStringKey = "form_no_photos"
+    /// The answer path, so a screen opened from here closes if the question goes while it is open. Nil for the record's own photos.
+    var path: String?
     /// The new list of ids and the device's facts about them.
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var thumbs: [String: UIImage] = [:]
-    @State private var showCamera = false
-    @State private var showLibrary = false
+    @Environment(\.formPresenter) private var presenter
     @State private var message: String?
 
     var body: some View {
@@ -44,27 +45,37 @@ struct PhotoQuestionView: View {
             if enabled && remaining != 0 {
                 HStack(spacing: Spacing.s12) {
                     if AVCaptureDevice.default(for: .video) != nil {
-                        Button { showCamera = true } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
+                        Button { openCamera() } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
                             .buttonStyle(.bordered)
                     }
-                    Button { showLibrary = true } label: { Label(String(localized: "form_add_photo_gallery"), systemImage: "photo.on.rectangle") }
+                    Button { openLibrary() } label: { Label(String(localized: "form_add_photo_gallery"), systemImage: "photo.on.rectangle") }
                         .buttonStyle(.bordered)
                 }
             }
         }
         .task(id: ids) { await loadThumbs() }
-        .resignKeyboard(whenTrue: showCamera)
-        .fullScreenCover(isPresented: $showCamera) {
-            MultiShotCamera(initial: ids, maxCount: maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }, photos: photos, questionKey: questionKey,
-                            onChange: { newIds, newFacts in onChange(newIds, newFacts) },
-                            done: { showCamera = false })
+    }
+
+    /// The camera and the gallery are the form's to show (see `FormPresenter`).
+    private func openCamera() {
+        let initial = ids, cap = maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }
+        let photos = photos, key = questionKey, onChange = onChange
+        presenter?.present(fullScreen: true, path: path) { close in
+            AnyView(MultiShotCamera(initial: initial, maxCount: cap, photos: photos, questionKey: key,
+                                    onChange: { newIds, newFacts in onChange(newIds, newFacts) },
+                                    done: { close() }))
         }
-        .resignKeyboard(whenTrue: showLibrary)
-        .sheet(isPresented: $showLibrary) {
-            LibraryPicker(selectionLimit: Self.pickLimit(remaining: remaining)) { results in
-                showLibrary = false
-                if !results.isEmpty { Task { await addPicked(results) } }
-            }
+    }
+
+    private func openLibrary() {
+        let limit = Self.pickLimit(remaining: remaining)
+        // Where the pictures belong, remembered now: saving them takes time, and the entry may be gone by then.
+        let scope = path.flatMap { p in presenter.map { (path: p, keys: $0.entryKeys(for: p)) } }
+        presenter?.present(fullScreen: false, path: path) { close in
+            AnyView(LibraryPicker(selectionLimit: limit) { results in
+                close()
+                if !results.isEmpty { Task { await addPicked(results, scope: scope) } }
+            })
         }
     }
 
@@ -106,7 +117,7 @@ struct PhotoQuestionView: View {
 
     /// Library picks are read and kept one at a time, so a dozen large pictures are never in memory together, and a
     /// picture that cannot be read is reported instead of dropped silently.
-    private func addPicked(_ results: [PHPickerResult]) async {
+    private func addPicked(_ results: [PHPickerResult], scope: (path: String, keys: [String: String])? = nil) async {
         message = nil
         var next = ids
         var facts: [String: BlobFacts] = [:]
@@ -122,6 +133,11 @@ struct PhotoQuestionView: View {
             }
         }
         if failed > 0 { message = String(localized: "form_photo_unreadable") }
+        // The question's entry was removed while the pictures were being saved: they must not land in another entry.
+        if let scope, let presenter, !presenter.isStillThere(path: scope.path, keys: scope.keys) {
+            for id in facts.keys { await photos.remove(id) }
+            return
+        }
         if next != ids { onChange(next, facts) }
     }
 

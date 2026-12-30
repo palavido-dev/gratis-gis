@@ -9,6 +9,7 @@
 /packages/form-schema/src/feature-name.ts        @palavido-dev
 /packages/form-schema/src/from-layer.ts          @palavido-dev
 /packages/form-schema/src/index.ts               @palavido-dev
+/packages/form-schema/src/logic-review.ts        @palavido-dev
 /packages/form-schema/src/map-answers.ts        @palavido-dev
 /packages/form-schema/src/pattern.ts             @palavido-dev
 /packages/form-schema/src/runtime-state.ts       @palavido-dev

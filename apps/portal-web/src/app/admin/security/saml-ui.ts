@@ -13,6 +13,16 @@ export interface SamlCheck {
   spEntityId?: string | null;
   /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
   authTimeMissing?: boolean;
+  /** What people of this method are held to. */
+  limits?: SamlLimits;
+}
+
+/** How long people stay signed in, and how long their own keys outlast a sign-in. */
+export interface SamlLimits {
+  limitHours: number;
+  keyWindowDays: number;
+  defaults: { limitHours: number; keyWindowDays: number };
+  ranges: { limitHours: [number, number]; keyWindowDays: [number, number] };
 }
 
 export type SamlPresetChoice = 'entra' | 'other';
@@ -92,4 +102,67 @@ export interface SamlRemovalImpact {
   stuck: number | null;
   mailConfigured: boolean;
   partial: boolean;
+}
+
+/** What a person decides on when metadata is replaced. */
+export interface SamlFactsView {
+  entityId: string;
+  signOnUrl: string;
+  certificates: Array<{ fingerprint: string; notAfter: string }>;
+}
+
+/** What the server answered to a replace-metadata request: done, a preview to compare and send back, or an error. */
+export type SamlReplaceOutcome =
+  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null }
+  | {
+      kind: 'confirm';
+      digest: string;
+      entityIdChanged: boolean;
+      required: boolean;
+      current: SamlFactsView;
+      next: SamlFactsView;
+      warnings: string[];
+    }
+  | { kind: 'error'; message: string | null };
+
+function factsView(v: unknown): SamlFactsView | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (typeof o.entityId !== 'string' || typeof o.signOnUrl !== 'string' || !Array.isArray(o.certificates)) return null;
+  const certificates = (o.certificates as unknown[]).flatMap((c) => {
+    const r = (c ?? {}) as Record<string, unknown>;
+    return typeof r.fingerprint === 'string' && typeof r.notAfter === 'string' ? [{ fingerprint: r.fingerprint, notAfter: r.notAfter }] : [];
+  });
+  return { entityId: o.entityId, signOnUrl: o.signOnUrl, certificates };
+}
+
+export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutcome {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const warnings = Array.isArray(b.warnings) ? (b.warnings as unknown[]).filter((w): w is string => typeof w === 'string') : [];
+  if (!ok) return { kind: 'error', message: typeof b.message === 'string' ? b.message : null };
+  if (b.needsConfirm === true) {
+    const current = factsView(b.current);
+    const next = factsView(b.next);
+    if (current && next && typeof b.digest === 'string' && b.digest !== '') {
+      return { kind: 'confirm', digest: b.digest, entityIdChanged: b.entityIdChanged === true, required: b.required === true, current, next, warnings };
+    }
+    return { kind: 'error', message: null };
+  }
+  if (b.ok === true) {
+    const signedOut = typeof b.signedOut === 'number' ? { total: b.signedOut, failed: typeof b.signOutFailed === 'number' ? b.signOutFailed : 0 } : null;
+    return { kind: 'done', warnings, signedOut };
+  }
+  return { kind: 'error', message: null };
+}
+
+/** The new certificates marked as new or already stored, and the stored ones the new metadata drops. */
+export function samlCertDiff(
+  current: SamlFactsView['certificates'],
+  next: SamlFactsView['certificates'],
+): { next: Array<{ fingerprint: string; notAfter: string; isNew: boolean }>; removed: SamlFactsView['certificates'] } {
+  const had = new Set(current.map((c) => c.fingerprint));
+  const has = new Set(next.map((c) => c.fingerprint));
+  return {
+    next: next.map((c) => ({ ...c, isNew: !had.has(c.fingerprint) })),
+    removed: current.filter((c) => !has.has(c.fingerprint)),
+  };
 }

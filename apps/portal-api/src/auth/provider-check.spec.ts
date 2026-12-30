@@ -7,6 +7,7 @@ import {
   dueAction,
   groupsFromIdToken,
   limitExceeded,
+  normalizeKeyWindowDays,
   normalizeLimitHours,
   inBackoff,
   limitSince,
@@ -145,8 +146,8 @@ describe('limitExceeded and normalizeLimitHours', () => {
 });
 
 describe('the environment switch', () => {
-  const on = { enabled: true, limitHours: 72, limitSaved: false, enabledAt: null };
-  const off = { enabled: false, limitHours: 72, limitSaved: false, enabledAt: null };
+  const on = { enabled: true, limitHours: 72, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null };
+  const off = { enabled: false, limitHours: 72, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null };
   it('can only force the check off, never on', () => {
     expect(providerCheckActive(on, {})).toBe(true);
     expect(providerCheckActive(off, {})).toBe(false);
@@ -157,9 +158,9 @@ describe('the environment switch', () => {
 
 describe('saved settings', () => {
   it('tells a saved 72 apart from a limit nobody chose', () => {
-    expect(readProviderCheckSetting({ entra: { enabled: true } }, 'entra')).toEqual({ enabled: true, limitHours: 72, limitSaved: false, enabledAt: null });
+    expect(readProviderCheckSetting({ entra: { enabled: true } }, 'entra')).toEqual({ enabled: true, limitHours: 72, limitSaved: false, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null });
     expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: 72 } }, 'entra').limitSaved).toBe(true);
-    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: null } }, 'entra')).toEqual({ enabled: true, limitHours: null, limitSaved: true, enabledAt: null });
+    expect(readProviderCheckSetting({ entra: { enabled: true, limitHours: null } }, 'entra')).toEqual({ enabled: true, limitHours: null, limitSaved: true, keyWindowDays: 7, keyWindowSaved: false, enabledAt: null });
   });
 });
 
@@ -193,5 +194,13 @@ describe('groupsFromIdToken', () => {
     expect(groupsFromIdToken(undefined)).toEqual({ state: 'none' });
     expect(groupsFromIdToken('garbage')).toEqual({ state: 'none' });
     expect(groupsFromIdToken(tok({ roles: ['r'] }), 'roles')).toEqual({ state: 'list', groups: ['r'] });
+  });
+
+  it('holds a key window to 1 to 90 days and reads the default when none was saved', () => {
+    expect(normalizeKeyWindowDays(0)).toBe(1);
+    expect(normalizeKeyWindowDays(500)).toBe(90);
+    expect(normalizeKeyWindowDays('x')).toBe(7);
+    expect(readProviderCheckSetting({ campus: { enabled: false } }, 'campus')).toMatchObject({ keyWindowDays: 7, keyWindowSaved: false });
+    expect(readProviderCheckSetting({ campus: { enabled: false, keyWindowDays: 21 } }, 'campus')).toMatchObject({ keyWindowDays: 21, keyWindowSaved: true });
   });
 });

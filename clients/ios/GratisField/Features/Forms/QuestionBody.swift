@@ -153,14 +153,14 @@ struct QuestionBody: View {
         case .barcode:
             // The code can be typed, or scanned with the camera.
             BarcodeQuestionView(question: q, label: label, stored: AnswerCodec.toText(value),
-                                raw: controller.snapshot.raw[path], enabled: enabled) { text in
+                                raw: controller.snapshot.raw[path], enabled: enabled, path: path) { text in
                 controller.answer(path, AnswerCodec.fromText(.text, text), raw: text)
             }
             .id(path)
         case .photo where host.photos != nil && fileQuestion:
             if let photos = host.photos {
                 PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: fileKey, maxCount: q.maxCount,
-                                  stored: AnswerCodec.storedCount(value)) { ids, facts in
+                                  stored: AnswerCodec.storedCount(value), path: path) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             }

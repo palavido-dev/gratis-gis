@@ -31,6 +31,16 @@ A month with nothing worth releasing is skipped, and the notes on the
 next release say so. If a release date moves, the new date is posted
 in GitHub Discussions before the freeze starts.
 
+## The version main shows
+
+Every release, patches included, also updates the version that main
+shows to the public. In the same notes change that brings the release's
+section of [CHANGELOG.md](../CHANGELOG.md) to main, set the new version
+in the root `package.json`, `apps/portal-mcp/package.json`, the
+**Status** line of `README.md`, the "GratisGIS is at" line of
+`CONTRIBUTING.md`, and the `version` and `date-released` of
+`CITATION.cff`. `pnpm check:doc-versions` fails when they disagree.
+
 ## From v1.0.0 onward
 
 Semantic versioning applies to the public surface below: breaking

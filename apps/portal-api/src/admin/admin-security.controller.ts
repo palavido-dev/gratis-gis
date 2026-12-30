@@ -45,7 +45,7 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -61,6 +61,9 @@ import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
+import { ProviderCheckService } from '../auth/provider-check.service.js';
+import { KEY_WINDOW_DEFAULT_DAYS, KEY_WINDOW_MAX_DAYS, KEY_WINDOW_MIN_DAYS } from '../auth/provider-check.js';
+import { SAML_DEFAULT_LIMIT_HOURS, SAML_MAX_LIMIT_HOURS, SAML_MIN_LIMIT_HOURS } from '../auth/provider-enforce.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
@@ -95,6 +98,24 @@ class CreateSamlDto {
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+}
+
+class ReplaceSamlMetadataDto {
+  /** The provider's new metadata address (https). Give this or the file text. */
+  @IsOptional() @IsString() @MaxLength(2048) metadataUrl?: string;
+  /** The provider's new metadata file, as text. */
+  @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
+  /** The digest of the values the admin was shown (from the preview). Without it nothing is changed and the preview is returned. */
+  @IsOptional() @IsString() @MaxLength(128) acceptDigest?: string;
+  /** Also end the sessions of everyone who signed in through this method. */
+  @IsOptional() @IsBoolean() signOutEveryone?: boolean;
+}
+
+class SamlLimitsDto {
+  /** Hours a person may go without signing in again at the provider (4 to 336). */
+  @IsOptional() @IsInt() @Min(SAML_MIN_LIMIT_HOURS) @Max(SAML_MAX_LIMIT_HOURS) limitHours?: number;
+  /** Days a person's own keys keep working after their last sign-in (1 to 90). */
+  @IsOptional() @IsInt() @Min(KEY_WINDOW_MIN_DAYS) @Max(KEY_WINDOW_MAX_DAYS) keyWindowDays?: number;
 }
 
 class PinSamlDto {
@@ -202,6 +223,7 @@ export class AdminSecurityController {
     @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
     @Optional() private readonly checks?: ProviderCheckSettingsService,
+    @Optional() private readonly providerCheck?: ProviderCheckService,
   ) {}
 
   /**
@@ -925,6 +947,7 @@ export class AdminSecurityController {
         spEntityId: method?.config.entityId ? method.config.entityId : null,
         // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
         authTimeMissing: this.checks?.authTimeMissing(alias) === true,
+        limits: await this.samlLimits(user.orgId, alias),
       });
     }
     return { methods };
@@ -955,6 +978,207 @@ export class AdminSecurityController {
     const stuck = mail ? (passwordsLocked ? r.noEmail : r.noEmailNoPassword) : passwordsLocked ? r.linked : r.noPassword;
     // When not everyone could be read, a zero is not a promise: treat it as unknown.
     return { linked: r.linked, noEmail: r.noEmail, stuck: r.partial && stuck === 0 ? null : stuck, mailConfigured: mail, partial: r.partial };
+  }
+
+  /**
+   * Replace a SAML method's provider metadata (a new certificate, or a provider that moved), keeping the method's
+   * name, mappers and links, so nobody has to link their account again. Same checks as adding. When the provider's
+   * ID differs from the one held now, the admin must have been shown the new one and sent it back as accepted,
+   * because whoever runs a provider with a new ID can sign in as the people already linked.
+   */
+  @Put('saml/:alias/metadata')
+  async replaceSamlMetadata(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: ReplaceSamlMetadataDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
+      throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
+    }
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    const metadataXml =
+      dto.metadataUrl !== undefined && dto.metadataUrl !== ''
+        ? await fetchSamlMetadata(dto.metadataUrl)
+        : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    const found = await this.keycloak.inspectSamlMetadata(metadataXml);
+    // The ID this method was held to: the one kept when it was added or confirmed, else what Keycloak holds now.
+    const current = pin?.entityId ?? method.config.idpEntityId ?? '';
+    const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    const changed = found.entityId !== current;
+    const policy = await this.providerOnly.policyFor(user.orgId);
+    const required = policy !== null && policy.alias === target;
+    if (changed && required) {
+      // A new provider means new identities. While everyone must use this method, nobody could be linked again.
+      throw new ConflictException(
+        'Everyone is required to sign in through this method, so its provider ID is locked. ' +
+          'Turn the requirement off first, change the metadata, have people sign in once, then turn it back on.',
+      );
+    }
+    const before = samlFactsOf(method.config, current);
+    const digest = found.digest;
+    if (dto.acceptDigest === undefined || dto.acceptDigest === '') {
+      // Nothing is changed: the admin is shown the old and new values side by side and sends back what was shown.
+      return {
+        ok: false as const,
+        needsConfirm: true as const,
+        entityIdChanged: changed,
+        required,
+        digest,
+        current: before,
+        next: found.facts,
+        warnings: found.warnings,
+        certificates: found.certificates,
+      };
+    }
+    if (dto.acceptDigest !== digest) {
+      throw new ConflictException('The metadata changed since you checked it. Check the new values again before saving.');
+    }
+    const detail = {
+      op: 'replace-metadata',
+      source: dto.metadataUrl ? 'address' : 'file',
+      entityIdChanged: changed,
+      previousEntityId: before.entityId,
+      entityId: found.facts.entityId,
+      previousSignOnUrl: before.signOnUrl,
+      signOnUrl: found.facts.signOnUrl,
+      previousCertificates: before.certificates.map((c) => c.fingerprint),
+      certificates: found.facts.certificates.map((c) => c.fingerprint),
+      signOutEveryone: dto.signOutEveryone === true,
+    };
+    const record = (outcome: 'succeeded' | 'failed', extra: Record<string, unknown>) =>
+      this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: target,
+        outcome,
+        detail: { ...detail, ...extra },
+      });
+    // Written and waited for before the first change, so a crash after the change still leaves a trace.
+    await record('succeeded', { phase: 'started' });
+    let replaced: { undo: () => Promise<boolean> };
+    try {
+      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
+    } catch (e) {
+      void record('failed', { phase: 'finished', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
+      throw e;
+    }
+    try {
+      await this.pins?.set(user.orgId, target, found.entityId, preset);
+    } catch (e) {
+      // The portal could not keep the new ID, so the old settings go back and the pin and the provider agree.
+      const back = await replaced.undo().catch(() => false);
+      void record('failed', { phase: 'finished', reason: back ? 'could not be recorded' : 'could not be recorded, and the old settings could not be put back' });
+      if (!back) {
+        throw new BadGatewayException('The new metadata was saved but could not be recorded, and the old settings could not be put back. Check this method now.');
+      }
+      throw e;
+    }
+    let signedOut: { total: number; failed: number } | null = null;
+    if (dto.signOutEveryone === true) {
+      signedOut = await this.signOutMethod(user.orgId, target);
+    }
+    void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
+    return {
+      ok: true as const,
+      entityIdChanged: changed,
+      warnings: found.warnings,
+      certificates: found.certificates,
+      ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
+    };
+  }
+
+  /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
+  private async signOutMethod(orgId: string, alias: string): Promise<{ total: number; failed: number } | null> {
+    if (!this.providerCheck) return null;
+    let linked: string[] = [];
+    let lookupFailed = 0;
+    try {
+      linked = await this.keycloak.linkedUserIds(alias);
+    } catch {
+      lookupFailed = 1;
+    }
+    try {
+      const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
+      return { total: out.total + lookupFailed, failed: out.failed + lookupFailed };
+    } catch {
+      return { total: lookupFailed, failed: 1 };
+    }
+  }
+
+  /**
+   * Sign out everyone the portal has a sign-in record for on this SAML method (again, after a replace that left some
+   * people signed in). Their sessions end and access tokens already issued are refused from now on.
+   */
+  @Put('saml/:alias/sign-out-all')
+  async signOutAllSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const out = await this.signOutMethod(user.orgId, target);
+    if (out === null) throw new BadGatewayException('Signing people out is not available here.');
+    await this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: out.failed === 0 ? 'succeeded' : 'failed',
+      detail: { op: 'sign-out-all', signedOut: out.total - out.failed, failed: out.failed },
+    });
+    return { ok: out.failed === 0, signedOut: out.total - out.failed, signOutFailed: out.failed };
+  }
+
+  /** What a SAML method holds people to: how long they stay signed in, and how long their own keys outlast a sign-in. */
+  private async samlLimits(orgId: string, alias: string) {
+    const s = await (this.checks?.forAlias(orgId, alias) ?? Promise.resolve(null));
+    const hours = s !== null && s.limitSaved && s.limitHours !== null ? s.limitHours : SAML_DEFAULT_LIMIT_HOURS;
+    return {
+      limitHours: Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours)),
+      keyWindowDays: s?.keyWindowDays ?? KEY_WINDOW_DEFAULT_DAYS,
+      defaults: { limitHours: SAML_DEFAULT_LIMIT_HOURS, keyWindowDays: KEY_WINDOW_DEFAULT_DAYS },
+      ranges: { limitHours: [SAML_MIN_LIMIT_HOURS, SAML_MAX_LIMIT_HOURS], keyWindowDays: [KEY_WINDOW_MIN_DAYS, KEY_WINDOW_MAX_DAYS] },
+    };
+  }
+
+  /**
+   * Change how long people of a SAML method stay signed in, and how long their own keys outlast a sign-in. Each is
+   * its own setting; one left out keeps what was saved. Keys are never held shorter than the sign-in age itself.
+   */
+  @Put('saml/:alias/limits')
+  async putSamlLimits(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: SamlLimitsDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.checks) throw new BadGatewayException('Saving this setting is not available here.');
+    if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (dto.limitHours === undefined && dto.keyWindowDays === undefined) {
+      throw new BadRequestException('Give the sign-in hours, the key days, or both.');
+    }
+    const before = await this.checks.forAlias(user.orgId, target);
+    await this.checks.save(user.orgId, target, {
+      enabled: before.enabled,
+      limitHours: dto.limitHours !== undefined ? dto.limitHours : before.limitHours,
+      limitSaved: dto.limitHours !== undefined ? true : before.limitSaved,
+      ...(dto.keyWindowDays !== undefined ? { keyWindowDays: dto.keyWindowDays } : {}),
+    });
+    const limits = await this.samlLimits(user.orgId, target);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'saml-limits', limitHours: limits.limitHours, keyWindowDays: limits.keyWindowDays },
+    });
+    return limits;
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
