@@ -53,8 +53,9 @@ class SlowWriteController {
       kind: 'insert',
       geometries: [{ type: 'Point', coordinates: [30, 5] }],
     });
-    // A database call after the point where the old order had already
+    // Database calls after the point where the old order had already
     // ended the pool.
+    await this.prisma.$queryRaw`SELECT pg_sleep(0.5)::text AS slept`;
     await this.prisma.$queryRaw`SELECT 1`;
     return { ok: true };
   }
@@ -134,6 +135,15 @@ d('shutdown order against Postgres', () => {
     // Closing waited for the request, then drained, and stayed inside
     // Docker's 10 second stop limit.
     expect(closeMs).toBeLessThan(8000);
+
+    // Nothing is left connected: the pool was ended last, and nothing
+    // reconnected after it.
+    const mine = (await admin.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    const open = await server.query(
+      'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND pid <> $2',
+      [dbName, mine],
+    );
+    expect(open.rows[0].n).toBe(0);
 
     const saved = await admin.query(`SELECT bbox FROM item WHERE id = $1`, [ITEM]);
     expect(saved.rows[0].bbox).toEqual([0, 0, 30, 10]);
