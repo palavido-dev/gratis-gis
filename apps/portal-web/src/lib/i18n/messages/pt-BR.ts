@@ -2323,6 +2323,9 @@ export const ptBR: Partial<CatalogShape> = {
     sourceDateField: 'Campo com a data',
     previewHeading: 'Pré-visualização',
     previewNone: 'A pré-visualização aparece quando as feições da camada forem carregadas.',
+    titlePlaceholder: 'Em branco usa o nome da camada',
+    moveUp: 'Subir',
+    moveDown: 'Descer',
   },
   fieldChips: {
     badName: 'Não pode ser usado em um modelo: o nome tem espaço ou símbolo',

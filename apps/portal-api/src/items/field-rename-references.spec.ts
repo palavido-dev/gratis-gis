@@ -61,6 +61,7 @@ describe('rewriteFieldReferences: maps', () => {
     const out = rewriteFieldReferences(mapWith(layer), t);
     expect(out.changed).toBe(true);
     const p = ((out.data as { layers: Array<Record<string, any>> }).layers[0] as any).popup.panel;
+    expect(((out.data as any).layers[0] as any).popup.titleTemplate).toBe('{{condition}}');
     expect(p.subtitleTemplate).toBe('{{condition}} \u00b7 {{ id }}');
     expect(p.keyFacts).toEqual([{ field: 'condition' }, { field: 'acres' }]);
     expect(p.tabs[0].fields).toEqual(['name', 'condition']);

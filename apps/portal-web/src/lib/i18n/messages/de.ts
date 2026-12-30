@@ -2330,6 +2330,9 @@ export const de: Partial<CatalogShape> = {
     sourceDateField: 'Feld mit dem Datum',
     previewHeading: 'Vorschau',
     previewNone: 'Die Vorschau erscheint, sobald die Objekte der Ebene geladen sind.',
+    titlePlaceholder: 'Leer lässt den Ebenennamen stehen',
+    moveUp: 'Nach oben',
+    moveDown: 'Nach unten',
   },
   fieldChips: {
     badName: 'In einer Vorlage nicht nutzbar: Der Name enthält ein Leerzeichen oder Sonderzeichen',

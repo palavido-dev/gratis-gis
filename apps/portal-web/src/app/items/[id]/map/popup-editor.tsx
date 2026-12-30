@@ -44,7 +44,7 @@ export function PopupEditor({ value, metadata, source, onChange }: Props) {
   // open with no effect.
   const triggerActive = value.enabled || value.showOnHover === true;
   // The panel layout is offered only once every app can show it; a layer already on it keeps its settings.
-  const panelOffered = FEATURE_PANEL_SETUP_VISIBLE || value.mode === 'panel';
+  const panelOffered = FEATURE_PANEL_SETUP_VISIBLE || value.mode === 'panel' || value.panel !== undefined;
 
   return (
     <div className="space-y-3">

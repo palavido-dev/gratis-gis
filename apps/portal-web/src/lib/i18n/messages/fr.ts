@@ -2327,6 +2327,9 @@ export const fr: Partial<CatalogShape> = {
     sourceDateField: 'Champ de la date',
     previewHeading: 'Aperçu',
     previewNone: 'L’aperçu apparaît une fois les entités de la couche chargées.',
+    titlePlaceholder: 'Vide : le nom de la couche',
+    moveUp: 'Monter',
+    moveDown: 'Descendre',
   },
   fieldChips: {
     badName: 'Inutilisable dans un modèle : le nom contient une espace ou un symbole',

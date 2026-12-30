@@ -412,7 +412,7 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             {t('fieldChips.keyboardHint', { keys: multiline ? 'Alt+Enter' : 'Enter' })}
           </span>
           {empty && placeholder ? (
-            <span aria-hidden className="pointer-events-none absolute left-2 top-1 text-sm leading-6 text-muted">
+            <span aria-hidden className={`pointer-events-none absolute left-2 top-1 text-sm leading-6 text-muted ${multiline ? '' : 'right-2 truncate'}`}>
               {placeholder}
             </span>
           ) : null}

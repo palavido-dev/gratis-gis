@@ -163,7 +163,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
           onChange={(titleTemplate) => onChange({ ...value, mode: 'panel', titleTemplate })}
           fields={names}
           formats={false}
-          placeholder={t('fieldChips.placeholderTitle')}
+          placeholder={t('panelSetup.titlePlaceholder')}
         />
         <Heading>{t('panelSetup.subtitleHeading')}</Heading>
         <FieldChipInput
@@ -219,49 +219,50 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                   </option>
                 ))}
               </select>
+              <MoveBtns i={i} n={facts.length} onMove={(to) => setPanel({ keyFacts: move(facts, i, to) })} />
               <button type="button" onClick={() => setPanel({ keyFacts: facts.filter((_, j) => j !== i) })} className={smallBtn}>
                 {t('panelSetup.remove')}
               </button>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              <input
-                aria-label={t('panelSetup.factLabel')}
-                placeholder={t('panelSetup.factLabel')}
-                value={k.label ?? ''}
-                onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'label', e.target.value) : x)) })}
-                className={inputCls}
-              />
-              <input
-                aria-label={t('panelSetup.factDecimals')}
-                placeholder={t('panelSetup.factDecimals')}
-                inputMode="numeric"
-                value={k.decimals ?? ''}
-                onChange={(e) => {
-                  const n = e.target.value.trim();
-                  if (n === '') {
-                    const { decimals: _d, ...rest } = k;
-                    void _d;
-                    setPanel({ keyFacts: facts.map((x, j) => (j === i ? rest : x)) });
-                  } else if (/^\d{1,2}$/.test(n) && Number(n) <= 20) setFact(i, { decimals: Number(n) });
-                }}
-                className={inputCls}
-              />
-              <input
-                aria-label={t('panelSetup.factPrefix')}
-                placeholder={t('panelSetup.factPrefix')}
-                value={k.prefix ?? ''}
-                maxLength={20}
-                onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'prefix', e.target.value) : x)) })}
-                className={inputCls}
-              />
-              <input
-                aria-label={t('panelSetup.factSuffix')}
-                placeholder={t('panelSetup.factSuffix')}
-                value={k.suffix ?? ''}
-                maxLength={20}
-                onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'suffix', e.target.value) : x)) })}
-                className={inputCls}
-              />
+              <Labeled text={t('panelSetup.factLabel')}>
+                <input
+                  value={k.label ?? ''}
+                  onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'label', e.target.value) : x)) })}
+                  className={inputCls}
+                />
+              </Labeled>
+              <Labeled text={t('panelSetup.factDecimals')}>
+                <input
+                  inputMode="numeric"
+                  value={k.decimals ?? ''}
+                  onChange={(e) => {
+                    const n = e.target.value.trim();
+                    if (n === '') {
+                      const { decimals: _d, ...rest } = k;
+                      void _d;
+                      setPanel({ keyFacts: facts.map((x, j) => (j === i ? rest : x)) });
+                    } else if (/^\d{1,2}$/.test(n) && Number(n) <= 20) setFact(i, { decimals: Number(n) });
+                  }}
+                  className={inputCls}
+                />
+              </Labeled>
+              <Labeled text={t('panelSetup.factPrefix')}>
+                <input
+                  value={k.prefix ?? ''}
+                  maxLength={20}
+                  onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'prefix', e.target.value) : x)) })}
+                  className={inputCls}
+                />
+              </Labeled>
+              <Labeled text={t('panelSetup.factSuffix')}>
+                <input
+                  value={k.suffix ?? ''}
+                  maxLength={20}
+                  onChange={(e) => setPanel({ keyFacts: facts.map((x, j) => (j === i ? clearable(x, 'suffix', e.target.value) : x)) })}
+                  className={inputCls}
+                />
+              </Labeled>
             </div>
             <div className="flex gap-3 text-2xs text-ink-1">
               <label className="flex items-center gap-1">
@@ -299,6 +300,7 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
                 onChange={(e) => setTab(i, { label: e.target.value })}
                 className={inputCls}
               />
+              <MoveBtns i={i} n={tabs.length} onMove={(to) => setPanel({ tabs: move(tabs, i, to) })} />
               <button type="button" onClick={() => setPanel({ tabs: tabs.filter((_, j) => j !== i) })} className={smallBtn}>
                 {t('panelSetup.remove')}
               </button>
@@ -352,21 +354,22 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
         </div>
         {src?.mode === 'typed' ? (
           <div className="grid grid-cols-2 gap-1.5">
-            <input
-              aria-label={t('panelSetup.sourceText')}
-              placeholder={t('panelSetup.sourceText')}
-              value={src.text ?? ''}
-              maxLength={300}
-              onChange={(e) => patchSource({ text: e.target.value })}
-              className={inputCls}
-            />
-            <input
-              type="month"
-              aria-label={t('panelSetup.sourceAsOf')}
-              value={src.asOf ?? ''}
-              onChange={(e) => patchSource({ asOf: e.target.value })}
-              className={inputCls}
-            />
+            <Labeled text={t('panelSetup.sourceText')}>
+              <input
+                value={src.text ?? ''}
+                maxLength={300}
+                onChange={(e) => patchSource({ text: e.target.value })}
+                className={inputCls}
+              />
+            </Labeled>
+            <Labeled text={t('panelSetup.sourceAsOf')}>
+              <input
+                type="month"
+                value={src.asOf ?? ''}
+                onChange={(e) => patchSource({ asOf: e.target.value })}
+                className={inputCls}
+              />
+            </Labeled>
           </div>
         ) : null}
         {src?.mode === 'fields' ? (
@@ -437,6 +440,36 @@ export function PanelSetup({ value, metadata, source, onChange }: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+function Labeled({ text, children }: { text: string; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-0.5 block text-2xs text-muted">{text}</span>
+      {children}
+    </label>
+  );
+}
+
+function move<T>(list: T[], from: number, to: number): T[] {
+  const next = list.slice();
+  const [x] = next.splice(from, 1);
+  next.splice(to, 0, x as T);
+  return next;
+}
+
+function MoveBtns({ i, n, onMove }: { i: number; n: number; onMove: (to: number) => void }) {
+  const t = useT();
+  return (
+    <>
+      <button type="button" disabled={i === 0} aria-label={t('panelSetup.moveUp')} title={t('panelSetup.moveUp')} onClick={() => onMove(i - 1)} className={smallBtn}>
+        ↑
+      </button>
+      <button type="button" disabled={i === n - 1} aria-label={t('panelSetup.moveDown')} title={t('panelSetup.moveDown')} onClick={() => onMove(i + 1)} className={smallBtn}>
+        ↓
+      </button>
+    </>
   );
 }
 

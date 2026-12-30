@@ -2323,6 +2323,9 @@ export const es: Partial<CatalogShape> = {
     sourceDateField: 'Campo con la fecha',
     previewHeading: 'Vista previa',
     previewNone: 'La vista previa aparece cuando se hayan cargado los elementos de la capa.',
+    titlePlaceholder: 'En blanco usa el nombre de la capa',
+    moveUp: 'Subir',
+    moveDown: 'Bajar',
   },
   fieldChips: {
     badName: 'No se puede usar en una plantilla: el nombre tiene un espacio o un símbolo',

@@ -2488,6 +2488,9 @@ export const en = {
     sourceDateField: 'Field with the date',
     previewHeading: 'Preview',
     previewNone: 'The preview appears once the layer\'s features have loaded.',
+    titlePlaceholder: 'Blank uses the layer name',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
   },
   fieldChips: {
     badName: 'Can\'t be used in a template: the name has a space or symbol',
