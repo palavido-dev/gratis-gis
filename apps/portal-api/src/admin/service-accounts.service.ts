@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { ItemType, Prisma } from '@prisma/client';
 
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { ApiKeyService, type ApiKeySummary } from '../auth/api-key.service.js';
 import { serviceEmail, serviceUsername, type ServiceRole } from '../auth/service-account.js';
+import { collectorAccessOnReassign } from '../data-layer/collection-provenance.js';
+import { rulesSetByOnReassign } from '../data-layer/layer-rules-provenance.js';
+import { provenanceOnReassign } from '../scripts/script-provenance.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** An account with no key used in this many days is flagged (a flag only: nothing is switched off). */
@@ -163,7 +167,9 @@ export class ServiceAccountsService {
   }
 
   async setDisabled(orgId: string, id: string, disabled: boolean): Promise<{ revokedKeys: number }> {
-    await this.load(orgId, id);
+    const row = await this.load(orgId, id);
+    // A delete made here is final: it is not switched back on.
+    if (row.deletedAt !== null) throw new NotFoundException('Service account not found.');
     this.authSync?.invalidate(id);
     if (disabled) {
       const r = await disableLocalAccount(this.prisma, id);
@@ -201,15 +207,20 @@ export class ServiceAccountsService {
     admin: AuthUser,
     input: { name: string; readOnly?: boolean; expiresInDays?: number | null },
   ): Promise<ApiKeySummary & { token: string }> {
-    const row = await this.load(orgId, id);
-    if (row.deletedAt !== null || row.disabledAt !== null) throw new ConflictException('This account is switched off. Switch it on to make a key.');
-    const made = await this.apiKeys.create({ ...admin, id } as AuthUser, input);
-    await this.prisma.apiKey.update({ where: { id: made.id }, data: { createdById: admin.id } });
-    return made;
+    await this.load(orgId, id);
+    // The check and the new key are one step, so a switch-off in between cannot leave a live key on a switched-off
+    // account, and the maker is written with the key.
+    return this.prisma.$transaction(async (tx) => {
+      // A no-op update takes the row lock a switch-off also takes, and checks the conditions again after waiting for it.
+      const live = await tx.user.updateMany({ where: { id, orgId, kind: 'service', deletedAt: null, disabledAt: null }, data: { disabledAt: null } });
+      if (live.count === 0) throw new ConflictException('This account is switched off. Switch it on to make a key.');
+      return this.apiKeys.create({ ...admin, id } as AuthUser, { ...input, createdById: admin.id }, tx);
+    });
   }
 
   async revokeKey(orgId: string, id: string, keyId: string): Promise<ApiKeySummary> {
-    await this.load(orgId, id);
+    const row = await this.load(orgId, id);
+    if (row.deletedAt !== null) throw new NotFoundException('Service account not found.');
     return this.apiKeys.revoke(id, keyId);
   }
 
@@ -217,7 +228,7 @@ export class ServiceAccountsService {
    * Delete: keys are revoked first (so a long move cannot keep one working), what the account owns goes to a new
    * owner, and the row is kept as a marked tombstone because other records still point at it.
    */
-  async remove(orgId: string, id: string, newOwnerId: string | undefined): Promise<{ movedItems: number; movedGroups: number }> {
+  async remove(orgId: string, id: string, newOwnerId: string | undefined): Promise<{ movedItems: number; movedGroups: number; movedItemIds: string[] }> {
     const row = await this.load(orgId, id);
     if (row.deletedAt !== null) throw new NotFoundException('Service account not found.');
     const [items, groups] = await Promise.all([
@@ -232,23 +243,44 @@ export class ServiceAccountsService {
     await disableLocalAccount(this.prisma, id, at);
     let movedItems = 0;
     let movedGroups = 0;
+    const movedItemIds: string[] = [];
     await this.prisma.$transaction(async (tx: Tx) => {
       if (newOwnerId !== undefined) {
-        movedItems = (await tx.item.updateMany({ where: { ownerId: id }, data: { ownerId: newOwnerId } })).count;
+        // The same stamps a normal owner change writes: code, collector settings and layer rules keep naming whoever set them, and a scheduled script stays paused until the new owner saves it.
+        const STAMPED: ItemType[] = ['data_collection', 'data_layer', 'script'];
+        const owned = await tx.item.findMany({ where: { ownerId: id, type: { notIn: STAMPED } }, select: { id: true } });
+        const stamped = await tx.item.findMany({ where: { ownerId: id, type: { in: STAMPED } }, select: { id: true, type: true, data: true } });
+        const plain: string[] = owned.map((o: { id: string }) => o.id);
+        movedItemIds.push(...plain);
+        for (const it of stamped) {
+          movedItemIds.push(it.id);
+          const data =
+            it.type === 'data_collection' ? collectorAccessOnReassign(it.data, id)
+            : it.type === 'data_layer' ? rulesSetByOnReassign(it.data, id)
+            : it.type === 'script' ? provenanceOnReassign(it.data, id)
+            : undefined;
+          await tx.item.update({ where: { id: it.id }, data: { ownerId: newOwnerId, data: data as Prisma.InputJsonValue } });
+        }
+        if (plain.length > 0) await tx.item.updateMany({ where: { id: { in: plain } }, data: { ownerId: newOwnerId } });
+        movedItems = movedItemIds.length;
         movedGroups = (await tx.group.updateMany({ where: { ownerId: id }, data: { ownerId: newOwnerId } })).count;
       }
       // disabledAt and deletedAt carry the same moment: that is how a delete made here is told from a removal made by an older version.
       await tx.user.update({ where: { id }, data: { disabledAt: at, deletedAt: at } });
       await tx.apiKey.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: at } });
-    });
+    }, { maxWait: 10_000, timeout: 120_000 });
     this.authSync?.invalidate(id);
-    return { movedItems, movedGroups };
+    return { movedItems, movedGroups, movedItemIds };
   }
 
   /** Bring back an account an older version removed. Its keys come back too, so the admin revokes any that should stay off. */
   async restore(orgId: string, id: string): Promise<void> {
     const row = await this.load(orgId, id);
     if (row.deletedAt === null) return;
+    // Only an account something else removed comes back; a delete made here (disabledAt stamped with the same moment) does not.
+    if (row.disabledAt !== null && row.disabledAt.getTime() === row.deletedAt.getTime()) {
+      throw new NotFoundException('Service account not found.');
+    }
     await this.prisma.user.update({ where: { id }, data: { deletedAt: null } });
     this.authSync?.invalidate(id);
   }

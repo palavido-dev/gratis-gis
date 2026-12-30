@@ -10,6 +10,10 @@ describe('archive users: kind', () => {
   it('reads a service account with its note', () => {
     expect(parseUsers([{ ...base, kind: 'service', serviceNote: 'nightly job' }])[0]).toMatchObject({ kind: 'service', serviceNote: 'nightly job' });
   });
+  it('reads the contact of a service account when the archive names one', () => {
+    expect(parseUsers([{ ...base, kind: 'service', serviceContactId: '4f2b8a1e-9c4d-4e6a-8b7f-1a2b3c4d5e6f' }])[0]!.serviceContactId).toBe('4f2b8a1e-9c4d-4e6a-8b7f-1a2b3c4d5e6f');
+    expect(parseUsers([base])[0]!.serviceContactId).toBeNull();
+  });
   it('refuses an unknown kind', () => {
     expect(() => parseUsers([{ ...base, kind: 'robot' }])).toThrow();
   });

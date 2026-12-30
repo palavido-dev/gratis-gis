@@ -20,6 +20,7 @@ function build(init: { users?: Row[]; keys?: Row[]; items?: Row[]; groups?: Row[
       if (v !== null && typeof v === 'object' && !(v instanceof Date)) {
         if ('in' in v) return (v.in as unknown[]).includes(r[k]);
         if ('not' in v) return r[k] !== v.not;
+        if ('notIn' in v) return !(v.notIn as unknown[]).includes(r[k]);
         return true;
       }
       return r[k] === v;
@@ -55,6 +56,8 @@ function build(init: { users?: Row[]; keys?: Row[]; items?: Row[]; groups?: Row[
     item: {
       count: jest.fn(async (a: { where: Row }) => items.filter((i) => match(i, a.where)).length),
       groupBy: jest.fn(async () => []),
+      findMany: jest.fn(async (a: { where: Row }) => items.filter((i) => match(i, a.where))),
+      update: jest.fn(async (a: { where: { id: string }; data: Row }) => Object.assign(items.find((i) => i.id === a.where.id)!, a.data)),
       updateMany: jest.fn(async (a: { where: Row; data: Row }) => {
         const hit = items.filter((i) => match(i, a.where));
         hit.forEach((i) => Object.assign(i, a.data));
@@ -73,8 +76,8 @@ function build(init: { users?: Row[]; keys?: Row[]; items?: Row[]; groups?: Row[
   };
   prisma.$transaction = jest.fn(async (fn: (t: unknown) => unknown) => fn(prisma));
   const apiKeys = {
-    create: jest.fn(async (u: { id: string }) => {
-      const k = { id: `k${keys.length + 1}`, userId: u.id, name: 'n', prefix: 'p', readOnly: false, expiresAt: null, lastUsedAt: null, revokedAt: null, createdAt: new Date(), token: 'gg_secret' };
+    create: jest.fn(async (u: { id: string }, input?: { createdById?: string }) => {
+      const k = { id: `k${keys.length + 1}`, userId: u.id, createdById: input?.createdById, name: 'n', prefix: 'p', readOnly: false, expiresAt: null, lastUsedAt: null, revokedAt: null, createdAt: new Date(), token: 'gg_secret' };
       keys.push(k);
       return k;
     }),
@@ -182,7 +185,7 @@ describe('ServiceAccountsService', () => {
     await expect(svc.remove(ORG, 's1', undefined)).rejects.toBeInstanceOf(ConflictException);
     expect(keys[0]!.revokedAt).toBeNull();
     const r = await svc.remove(ORG, 's1', 'p1');
-    expect(r).toEqual({ movedItems: 1, movedGroups: 0 });
+    expect(r).toEqual({ movedItems: 1, movedGroups: 0, movedItemIds: ['i1'] });
     expect(items[0]!.ownerId).toBe('p1');
     const row = users.find((u) => u.id === 's1')!;
     expect(row.deletedAt).not.toBeNull();
@@ -190,10 +193,42 @@ describe('ServiceAccountsService', () => {
     expect(keys[0]!.revokedAt).not.toBeNull();
   });
 
+  it('hands a script over with the same stamp a normal owner change writes', async () => {
+    const { svc, items } = build({
+      users: [person(), service()],
+      items: [{ id: 'sc1', ownerId: 's1', type: 'script', data: { source: 'x' } }, { id: 'm1', ownerId: 's1', type: 'map', data: {} }],
+    });
+    const r = await svc.remove(ORG, 's1', 'p1');
+    expect(r.movedItemIds.sort()).toEqual(['m1', 'sc1']);
+    expect(items.find((i) => i.id === 'sc1')).toMatchObject({ ownerId: 'p1', data: { sourceEditedBy: 's1' } });
+    expect(items.find((i) => i.id === 'm1')).toMatchObject({ ownerId: 'p1' });
+  });
+
   it('disabling revokes every key', async () => {
     const { svc, keys } = build({ users: [service()], keys: [{ id: 'k1', userId: 's1', revokedAt: null }] });
     const r = await svc.setDisabled(ORG, 's1', true);
     expect(r.revokedKeys).toBe(1);
     expect(keys[0]!.revokedAt).not.toBeNull();
+  });
+
+  it('does not switch a deleted account back on, revoke its keys again, or restore it', async () => {
+    const at = new Date();
+    const { svc } = build({ users: [service({ deletedAt: at, disabledAt: at })], keys: [{ id: 'k1', userId: 's1', revokedAt: at }] });
+    await expect(svc.setDisabled(ORG, 's1', false)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.revokeKey(ORG, 's1', 'k1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(svc.restore(ORG, 's1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('restores an account something else removed', async () => {
+    const { svc, users } = build({ users: [service({ deletedAt: new Date(), disabledAt: null })] });
+    await svc.restore(ORG, 's1');
+    expect(users[0]!.deletedAt).toBeNull();
+  });
+
+  it('writes the maker with the key, in the same step as the switched-on check', async () => {
+    const { svc, apiKeys, keys } = build({ users: [person(), service()] });
+    await svc.mintKey(ORG, 's1', { id: 'admin-1' } as never, { name: 'ci' });
+    expect(apiKeys.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ createdById: 'admin-1' }), expect.anything());
+    expect(keys).toHaveLength(1);
   });
 });
