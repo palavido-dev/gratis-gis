@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Make a Keycloak realm ready for Admin > Sign-in. Safe to repeat.
 
-Five things the portal's own Keycloak account cannot do for itself, because
+Six things the portal's own Keycloak account cannot do for itself, because
 it has no manage-clients role on purpose:
 
 1. The `idp_alias` and `idp_groups` claims on the sign-in clients. Group
@@ -33,6 +33,11 @@ it has no manage-clients role on purpose:
    refresh, `auth_time` does not). Keycloak 25 and later put it in the
    `basic` client scope; a client without that scope gets a client mapper
    that does the same.
+
+6. The `kcTheme-kind` setting on each OpenID Connect sign-in method (microsoft
+   or google, from its sign-in address), which the login page reads to draw
+   the right "Sign in with ..." button. Methods created by an older release
+   have none.
 
 Runs as the master admin, from deploy.sh (through kcadm in the Keycloak
 container), from the NAS start (nas-init.py carries the same steps) and from
@@ -276,6 +281,54 @@ def overage_mappers_on(api, say, fix: bool, rep: Report) -> None:
             rep.fail(f"could not add the groups-overage mapper to the sign-in method {alias} (status {st}).")
 
 
+THEME_KIND_KEY = "kcTheme-kind"
+
+
+def idp_kind(authorization_url: str) -> str | None:
+    """Which known provider an address belongs to, for the look of its sign-in button.
+
+    Decided from the address, never from the name an admin typed. Keep the
+    hosts in step with `idpThemeKind` in apps/portal-api/src/admin/microsoft-tenant.ts.
+    """
+    host = (urllib.parse.urlparse(authorization_url or "").hostname or "").lower()
+    return {"login.microsoftonline.com": "microsoft", "accounts.google.com": "google"}.get(host)
+
+
+def theme_kind_on(api, say, fix: bool, rep: Report) -> None:
+    """Mark each OpenID Connect sign-in method with the kind of button it gets.
+
+    The login page draws the Microsoft or Google button from the method's
+    `kcTheme-kind` setting. The portal sets it when a method is created or its
+    address changes; a method created by an older release has none, so it is
+    set here. Only that one setting is touched.
+    """
+    st, methods = api("GET", "/identity-provider/instances")
+    if st != 200:
+        rep.fail(f"could not list the sign-in methods (status {st}).")
+        return
+    for method in methods or []:
+        alias = method.get("alias")
+        if not alias or method.get("providerId") != "oidc":
+            continue
+        config = dict(method.get("config") or {})
+        want = idp_kind(config.get("authorizationUrl", ""))
+        if config.get(THEME_KIND_KEY) == want:
+            continue
+        rep.wrong += 1
+        if not fix:
+            say(f"MISSING: the button type ({want or 'none'}) on the sign-in method {alias}.")
+            continue
+        if want:
+            config[THEME_KIND_KEY] = want
+        else:
+            config.pop(THEME_KIND_KEY, None)
+        st, _ = api("PUT", f"/identity-provider/instances/{urllib.parse.quote(alias, safe='')}", {**method, "config": config})
+        if st < 300:
+            say(f"set the button type of the sign-in method {alias} to {want or 'none'}.")
+        else:
+            rep.fail(f"could not set the button type of the sign-in method {alias} (status {st}).")
+
+
 AUTH_TIME_MAPPER = {
     "name": "auth_time",
     "protocol": "openid-connect",
@@ -495,6 +548,7 @@ def main() -> int:
     account_page_off(api, say, fix, rep)
     languages_on(api, say, fix, rep)
     read_token_role(api, say, fix, rep)
+    theme_kind_on(api, say, fix, rep)
     # A read or write that failed is never "all in order": exit 1 in both
     # modes. --check also exits 1 when something is still to do.
     if rep.failed:

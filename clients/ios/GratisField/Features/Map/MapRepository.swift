@@ -14,6 +14,8 @@ final class MapRepository {
     private let apiBase: () -> String?
 
     static let fetchTimeout: TimeInterval = 5
+    /// A live map has no saved copy to fall back on, so its map and basemap reads get longer than the quiet 5 seconds.
+    static let liveFetchTimeout: TimeInterval = 12
     private static let boundsSample = 2_000
 
     init(db: FieldDatabase, supportDir: URL, cacheDir: URL, scope: @escaping () async -> AccountScope?, portal: @escaping () -> DownloadAPI?,
@@ -26,6 +28,15 @@ final class MapRepository {
         self.portal = portal
     }
 
+    /// Whether this account holds the collection on this phone (downloaded, or provisioned for live capture).
+    func holdsCollection(_ id: String) async -> Bool {
+        guard let account = await scope(), let collection = try? await db.collection(id: id) else { return false }
+        return account.ownsCollection(collection)
+    }
+
+    /// Whether this phone has a portal to read from (signed in), as opposed to nothing to open a collection with.
+    var hasPortal: Bool { apiBase() != nil }
+
     /// `viewLive` shows a downloaded collection from the portal's tiles instead of its copy on the phone.
     func load(collectionId: String, viewLive: Bool = false) async -> MapContent? {
         guard let account = await scope(), let collection = try? await db.collection(id: collectionId) else { return nil }
@@ -35,7 +46,15 @@ final class MapRepository {
         let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
         let local = layerRows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
         let phase = Date()
-        let descriptor = await descriptorFor(mapId: collection.mapId)
+        // Never downloaded (only provisioned for capture), shown live, or another account's copy: the layers draw from the portal.
+        let live = (collection.downloadedAt == nil || viewLive || !owned) && apiBase() != nil
+        // A live map the portal did not answer for, with no saved copy of it, has nothing to draw. It is a failure to open
+        // (nil), not an empty grey map that tells the person to go online.
+        let read = await descriptorOrNil(mapId: collection.mapId, timeout: live ? Self.liveFetchTimeout : Self.fetchTimeout)
+        guard let descriptor = read ?? (live ? nil : MapDescriptor(layers: [], basemapItemId: nil, basemap: nil)) else {
+            MapOpenLog.note("map: the portal's map \(collection.mapId) could not be read and none is saved")
+            return nil
+        }
         MapOpenLog.note("map: descriptor read (\(MapOpenLog.ms(since: phase)) ms)")
         let layers = MapDescriptors.orderLayers(refs: descriptor.layers, local: local)
 
@@ -57,8 +76,7 @@ final class MapRepository {
         }
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
-        // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
-        let live = (collection.downloadedAt == nil || viewLive || !owned) && apiBase() != nil
+        // A live map's layers draw from the portal's tiles, not the database.
         for spec in layers {
             let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let rows = stored.filter { !deleted.contains($0.globalId) }
@@ -256,20 +274,34 @@ final class MapRepository {
 
     /// The map item and its basemap from the portal (cached), or the cached copy when the portal cannot be reached.
     private func descriptorFor(mapId: String) async -> MapDescriptor {
+        await descriptorOrNil(mapId: mapId, timeout: Self.fetchTimeout) ?? MapDescriptor(layers: [], basemapItemId: nil, basemap: nil)
+    }
+
+    /// The map and its basemap from the portal, or the copy saved on this phone when the portal did not answer within
+    /// `timeout` seconds; nil when neither is there. Callers that must tell "no map" from "could not read it" use this.
+    private func descriptorOrNil(mapId: String, timeout: TimeInterval) async -> MapDescriptor? {
         let name = Self.descriptorName(mapId)
         let file = cacheDir.appendingPathComponent(name)
         if let api = portal() {
-            let fresh: MapDescriptor? = await Self.withTimeout(Self.fetchTimeout) {
-                let mapItem = try await api.getItem(id: mapId)
+            let fresh: MapDescriptor? = await Self.withTimeout(timeout) {
+                let mapItem: ItemSummary
+                do { mapItem = try await api.getItem(id: mapId) } catch { LiveOpenNote.shared.note(error); throw error }
                 let parsed = MapDescriptors.parseMapItem(data: mapItem.data)
                 var basemap: OnlineBasemap?
-                if let id = parsed.basemapItemId, let item = try? await api.getItem(id: id) {
-                    basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: self.apiBase())
+                var basemapUnread = false
+                if let id = parsed.basemapItemId {
+                    if let item = try? await api.getItem(id: id) {
+                        basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: self.apiBase())
+                    } else {
+                        basemapUnread = true
+                    }
                 }
                 var basemapItemId = parsed.basemapItemId
-                if basemapItemId == nil, let items = try? await api.listBasemaps(limit: 200),
+                // A map saved with no basemap draws the portal's default one on the web, so it does here too. So does one
+                // whose basemap item the portal would not give this phone (a read that failed): a plain background is worse
+                // than the default. A basemap that was read and cannot be drawn here is left as it is.
+                if basemapItemId == nil || basemapUnread, let items = try? await api.listBasemaps(limit: 200),
                    let pick = MapDescriptors.defaultBasemapItem(items: items, apiBase: self.apiBase()) {
-                    // A map saved with no basemap draws the portal's default one on the web, so it does here too.
                     basemapItemId = pick.id
                     basemap = pick.basemap
                 }
@@ -283,7 +315,7 @@ final class MapRepository {
                 return fresh
             }
         }
-        return cachedDescriptor(file) ?? MapDescriptor(layers: [], basemapItemId: nil, basemap: nil)
+        return cachedDescriptor(file)
     }
 
     private func cachedDescriptor(_ file: URL) -> MapDescriptor? {

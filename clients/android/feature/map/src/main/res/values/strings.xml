@@ -21,6 +21,7 @@
     <string name="map_loading_slow">Still preparing the map. A download of this collection may be running, and the map opens when it is done.</string>
     <string name="map_no_collection">Download a collection to see its map.</string>
     <string name="map_no_basemap_here">No basemap here. The layers still draw; zoom to an offline area or go online.</string>
+    <string name="map_no_basemap_online">This map\'s basemap isn\'t available in the app right now. The layers still draw.</string>
     <string name="map_online_only_tag">online only</string>
     <string name="map_pill_live">Live</string>
     <string name="map_pill_live_to_download">Live from the portal. Tap to take it offline.</string>
@@ -32,6 +33,7 @@
     <string name="map_pill_copy_lost">Connection lost. Using the copy on this phone.</string>
     <string name="map_live_unreachable">Couldn\'t reach the portal. Staying on the copy on this phone.</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
+    <string name="map_online_only_refused">You don\'t have access to this collection\'s map. Ask its owner to share the map with you.</string>
     <string name="map_more">More</string>
     <string name="map_legend_other">other</string>
     <string name="map_legend_by">by %1$s</string>
