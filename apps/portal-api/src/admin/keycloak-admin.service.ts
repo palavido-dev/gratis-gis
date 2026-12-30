@@ -1504,7 +1504,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     orgSlug: string;
     domain: string | null;
     defaultRole?: 'viewer' | 'contributor';
-  }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }> }> {
+  }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }>; entityId: string }> {
     assertSafeMetadataText(input.metadataXml);
     const imported = await this.importSamlMetadata(input.metadataXml);
     const checked = checkImportedSaml(imported);
@@ -1554,7 +1554,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       const back = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), { headers });
       if (!back.ok) throw new BadGatewayException(`Could not read the sign-in method back (${back.status}).`);
       const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId);
+      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
       if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
       if (problems.length > 0) {
         this.logger.error(`SAML method ${input.alias} did not read back as safe: ${problems.join('; ')}`);
@@ -1570,6 +1570,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       throw e;
     }
     return {
+      entityId: imported.idpEntityId!,
       warnings: checked.warnings,
       certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
     };
@@ -1586,7 +1587,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       // The account name is the email when the provider sends one. With no email the attribute importer does
       // nothing, and the name stays the persistent id, so a missing email never blocks a sign-in. The account
       // link is the persistent id either way.
-      { name: 'username', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.email, 'user.attribute': 'username', syncMode: 'INHERIT' } },
+      { name: 'username', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.username, 'user.attribute': 'username', syncMode: 'INHERIT' } },
     ];
     for (const r of rows) {
       const res = await keycloakFetch(this.adminUrl(base), {
@@ -1601,7 +1602,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /** What is wrong with a SAML method's stored settings, empty when fine. For the drift check. */
-  async samlProblems(alias: string): Promise<string[]> {
+  async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`), {
       headers: { authorization: `Bearer ${token}` },
@@ -1609,7 +1610,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (res.status === 404) throw new NotFoundException('That sign-in method does not exist.');
     if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
     const row = (await res.json()) as { providerId?: string; config?: Record<string, string> };
-    return row.providerId === 'saml' ? samlSafetyProblems(row.config ?? {}) : [];
+    return row.providerId === 'saml' ? samlSafetyProblems(row.config ?? {}, expectedEntityId) : [];
   }
 
   /**

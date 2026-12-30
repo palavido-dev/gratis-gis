@@ -172,6 +172,27 @@ without a mail. Tell
 people to expect it. If the first sign-in is a fresh install with no mail
 server, the password is the only way.
 
+### When the same email comes back with a new identity
+
+A provider can send the same email address for someone Keycloak has not seen before: a person whose
+provider account was deleted and made again, a name change that gave them a new permanent id, or a
+new hire given a former employee's mailbox. GratisGIS never links that new identity to the existing
+account on the email alone. The person sees "Account already exists" and can only go on by proving
+they own the old account: through the email link sent to the old account's address, or with the old
+account's password (or its other linked provider). So:
+
+- **Same person, new id, mail set up.** They choose "Add to existing account" and open the link sent
+  to the old address. Their work stays on the account.
+- **Same person, new id, no mail server, or an old account with no password** (it was only ever used
+  through the provider). They are stuck on that page. Either set up outgoing mail, or in
+  **Admin -> Users** change the email on the old account to something else (for example the old address
+  with `-old` in it). Their next provider sign-in then makes a fresh account. The old account and
+  everything it owns stay where they are, and an admin can move items to the new account.
+- **Someone who is not the same person** and was given a former employee's address. Whoever can open
+  that mailbox can finish the email link and take over the old account. When someone leaves, change or
+  remove the email on their account in **Admin -> Users** (or disable the account) before their
+  address is given to anyone else. This applies to every provider, OpenID Connect and SAML alike.
+
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
 for example by assigning the application only to the right people or groups.

@@ -53,6 +53,7 @@ describe('KeycloakAdminService.createSamlProvider', () => {
     const { svc, calls } = build();
     const out = await svc.createSamlProvider(input);
     expect(out.certificates).toHaveLength(1);
+    expect(out.entityId).toBe('https://idp.example.org/saml');
     const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/identity-provider/instances'))!;
     const body = post.body as { providerId: string; trustEmail: boolean; storeToken: boolean; config: Record<string, string> };
     expect(body.providerId).toBe('saml');
@@ -78,7 +79,7 @@ describe('KeycloakAdminService.createSamlProvider', () => {
     };
     expect(username.identityProviderMapper).toBe('saml-user-attribute-idp-mapper');
     expect(username.config['user.attribute']).toBe('username');
-    expect(username.config['attribute.name']).toContain('emailaddress');
+    expect(username.config['attribute.name']).toMatch(/claims\/name$/);
     expect(username.config.template).toBeUndefined();
   });
 
@@ -116,10 +117,25 @@ describe('KeycloakAdminService.createSamlProvider', () => {
     await expect(svc.createSamlProvider(input)).rejects.toThrow(/could not be read/);
   });
 
+  it('reports a changed entity ID against the one the portal kept', async () => {
+    const { svc } = build();
+    globalThis.fetch = jest.fn(async () =>
+      new Response(
+        JSON.stringify({
+          providerId: 'saml',
+          config: { validateSignature: 'true', signingCertificate: CERT_RSA_2048, idpEntityId: 'https://evil.example/saml', nameIDPolicyFormat: PERSISTENT, principalType: 'SUBJECT', allowedClockSkew: '60', postBindingResponse: 'true' },
+        }),
+        { status: 200 },
+      ),
+    ) as never;
+    await expect(svc.samlProblems('campus', 'https://idp.example.org/saml')).resolves.toEqual(["the provider's entity ID changed"]);
+    await expect(svc.samlProblems('campus')).resolves.toEqual([]);
+  });
+
   it('reports a stored method that has drifted', async () => {
     const { svc } = build();
     globalThis.fetch = jest.fn(async () =>
-      new Response(JSON.stringify({ providerId: 'saml', config: { validateSignature: 'false', signingCertificate: CERT_RSA_2048, idpEntityId: 'x', nameIDPolicyFormat: PERSISTENT } }), { status: 200 }),
+      new Response(JSON.stringify({ providerId: 'saml', config: { validateSignature: 'false', signingCertificate: CERT_RSA_2048, idpEntityId: 'x', nameIDPolicyFormat: PERSISTENT, principalType: 'SUBJECT', allowedClockSkew: '60', postBindingResponse: 'true' } }), { status: 200 }),
     ) as never;
     await expect(svc.samlProblems('campus')).resolves.toEqual(['signature checking is off']);
   });

@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 
 import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048 } from './saml-test-certs.js';
 import {
+  SAML_PRESET_ATTRIBUTES,
   assertSafeMetadataText,
   checkImportedSaml,
   decodeMetadata,
@@ -118,8 +119,21 @@ describe('enforced settings and the safety read-back', () => {
     expect(bad({ useMetadataDescriptorUrl: 'true' })[0]).toMatch(/fetch the metadata itself/);
     expect(bad({ metadataDescriptorUrl: 'https://x.example/m' })[0]).toMatch(/fetch the metadata itself/);
     expect(bad({ principalType: 'ATTRIBUTE' })[0]).toMatch(/NameID/);
+    expect(bad({ principalType: '' })[0]).toMatch(/NameID/);
+    expect(bad({ allowedClockSkew: '300' })[0]).toMatch(/clock/);
+    expect(bad({ postBindingResponse: 'false' })[0]).toMatch(/POST/);
+    expect(bad({ backchannelSupported: 'true' })[0]).toMatch(/back-channel/);
+    expect(samlSafetyProblems({ ...stored('entra'), wantAssertionsSigned: 'false' }, undefined, 'entra')[0]).toMatch(/signed assertions/);
+    expect(samlSafetyProblems({ ...stored('other'), wantAssertionsSigned: 'false' }, undefined, 'other')).toEqual([]);
     expect(bad({ nameIDPolicyFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress' })[0]).toMatch(/not persistent/);
     expect(bad({ forceAuthn: 'true' })[0]).toMatch(/password/);
     expect(samlSafetyProblems(stored(), 'https://other.example.org/saml')[0]).toMatch(/entity ID changed/);
+  });
+});
+
+describe('presets', () => {
+  it('name the account by the Entra sign-in name, and by email for the others', () => {
+    expect(SAML_PRESET_ATTRIBUTES.entra.username).toMatch(/claims\/name$/);
+    expect(SAML_PRESET_ATTRIBUTES.other.username).toBe('email');
   });
 });

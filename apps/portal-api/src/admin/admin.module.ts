@@ -19,6 +19,7 @@ import { ProviderAddressCheckService } from './provider-address-check.service.js
 import { ProviderCheckHealthService } from './provider-check-health.service.js';
 import { SecretExpiryService } from './secret-expiry.service.js';
 import { SecretExpiryStore } from './secret-expiry.js';
+import { SamlPinStore } from './saml-pin.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AdminAuditController } from './admin-audit.controller.js';
@@ -108,6 +109,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     ProviderCheckHealthService,
     SecretExpiryService,
     SecretExpiryStore,
+    SamlPinStore,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

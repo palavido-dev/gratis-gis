@@ -43,6 +43,7 @@ import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
+import { SamlPinStore } from './saml-pin.js';
 import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
@@ -183,6 +184,7 @@ export class AdminSecurityController {
     @Optional() private readonly audit?: AdminAuditService,
     @Optional() private readonly signIns?: ProviderSignInService,
     @Optional() private readonly expiries?: SecretExpiryStore,
+    @Optional() private readonly pins?: SamlPinStore,
   ) {}
 
   /**
@@ -790,25 +792,47 @@ export class AdminSecurityController {
       dto.metadataUrl !== undefined && dto.metadataUrl !== ''
         ? await fetchSamlMetadata(dto.metadataUrl)
         : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
-    await this.signIns?.markChanged(user.orgId, newAlias);
-    const made = await this.keycloak.createSamlProvider({
-      alias: newAlias,
-      displayName: dto.displayName.trim(),
-      metadataXml,
-      preset: dto.preset,
-      orgSlug: user.orgSlug,
-      domain,
-      defaultRole: dto.defaultRole ?? 'viewer',
-    });
-    void this.audit?.record({
-      orgId: user.orgId,
-      actorUserId: user.id,
-      action: 'admin.security',
-      targetType: 'saml',
-      targetId: newAlias,
-      outcome: 'succeeded',
-      detail: { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length },
-    });
+    // A name already in use is refused before anything is touched, so the method that works under it keeps its
+    // "signed in through it" state. Nothing in the portal is written until the method has been saved and read back.
+    if ((await this.keycloak.listIdentityProviders()).some((p) => p.alias === newAlias)) {
+      throw new BadRequestException('A sign-in method with that short name already exists.');
+    }
+    const record = (outcome: 'succeeded' | 'failed', detail: Record<string, unknown>) =>
+      void this.audit?.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'admin.security',
+        targetType: 'saml',
+        targetId: newAlias,
+        outcome,
+        detail,
+      });
+    let made;
+    try {
+      made = await this.keycloak.createSamlProvider({
+        alias: newAlias,
+        displayName: dto.displayName.trim(),
+        metadataXml,
+        preset: dto.preset,
+        orgSlug: user.orgSlug,
+        domain,
+        defaultRole: dto.defaultRole ?? 'viewer',
+      });
+    } catch (e) {
+      record('failed', { op: 'create', preset: dto.preset, reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
+      throw e;
+    }
+    try {
+      await this.pins?.set(user.orgId, newAlias, made.entityId);
+      await this.signIns?.markChanged(user.orgId, newAlias);
+    } catch (e) {
+      // A method the portal cannot keep track of is removed again, so none is left half known.
+      await this.pins?.forget(user.orgId, newAlias).catch(() => undefined);
+      await this.keycloak.deleteIdentityProvider(newAlias).catch(() => undefined);
+      record('failed', { op: 'create', preset: dto.preset, reason: 'could not be recorded' });
+      throw e;
+    }
+    record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
   }
 
@@ -999,6 +1023,7 @@ export class AdminSecurityController {
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
+    await this.pins?.forget(user.orgId, target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({

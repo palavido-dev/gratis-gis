@@ -15,6 +15,8 @@ export type SamlPreset = 'entra' | 'other';
 export const SAML_PRESETS: readonly SamlPreset[] = ['entra', 'other'];
 
 export interface SamlAttributeNames {
+  /** What the account is named by when the provider sends it; the persistent id otherwise. */
+  username: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -23,11 +25,13 @@ export interface SamlAttributeNames {
 /** What each preset calls a person's details. */
 export const SAML_PRESET_ATTRIBUTES: Record<SamlPreset, SamlAttributeNames> = {
   entra: {
+    // The sign-in name (UPN), which Entra always sends, even for a person with no mailbox.
+    username: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
     email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
     firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
     lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
   },
-  other: { email: 'email', firstName: 'firstName', lastName: 'lastName' },
+  other: { username: 'email', email: 'email', firstName: 'firstName', lastName: 'lastName' },
 };
 
 const PERSISTENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
@@ -126,7 +130,7 @@ export async function fetchSamlMetadata(raw: string): Promise<string> {
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!/(xml|samlmetadata)/.test(type)) {
     await res.body?.cancel().catch(() => undefined);
-    throw new BadRequestException('That address did not return an XML file.');
+    throw new BadRequestException('That address did not return an XML file. Download the metadata file and upload it instead.');
   }
   // Counted after any decompression: fetch hands us the decoded body.
   const reader = res.body?.getReader();
@@ -249,7 +253,7 @@ export function enforcedSamlSettings(preset: SamlPreset, idpEntityId: string): R
  * What is wrong with a SAML method's stored settings, in plain words; empty when it is as we require. Used right
  * after saving (read back from Keycloak), and by the nightly drift check.
  */
-export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string): string[] {
+export function samlSafetyProblems(config: Record<string, string>, expectedEntityId?: string, preset?: SamlPreset): string[] {
   const problems: string[] = [];
   const isTrue = (v: string | undefined) => String(v ?? '').toLowerCase() === 'true';
   if (!isTrue(config.validateSignature)) problems.push('signature checking is off');
@@ -259,10 +263,13 @@ export function samlSafetyProblems(config: Record<string, string>, expectedEntit
   if (isTrue(config.useMetadataDescriptorUrl) || (config.metadataDescriptorUrl ?? '') !== '') {
     problems.push('Keycloak is set to fetch the metadata itself');
   }
-  if (config.principalType !== undefined && config.principalType !== '' && config.principalType !== 'SUBJECT') {
-    problems.push('the person is not identified by the NameID');
-  }
+  // A missing value is a problem too: Keycloak would then use its own default, which is not what we require.
+  if (config.principalType !== 'SUBJECT') problems.push('the person is not identified by the NameID');
   if (config.nameIDPolicyFormat !== PERSISTENT) problems.push('the NameID format is not persistent');
   if (isTrue(config.forceAuthn)) problems.push('a password is asked for on every sign-in');
+  if (config.allowedClockSkew !== '60') problems.push('the allowed clock difference is not 60 seconds');
+  if (!isTrue(config.postBindingResponse)) problems.push('responses are not required to use the POST binding');
+  if (isTrue(config.backchannelSupported)) problems.push('back-channel logout is on');
+  if (preset === 'entra' && !isTrue(config.wantAssertionsSigned)) problems.push('signed assertions are not required');
   return problems;
 }
