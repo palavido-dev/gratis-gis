@@ -184,13 +184,13 @@ const FormIdContext = createContext<string | null>(null);
  */
 /**
  * A form that needs a newer engine than this build has (a feature added after it, such as list narrowing, which is
- * stamped 1000) cannot be filled here. A form with no recognised schema version and nothing else newer is still shown,
- * as it was before this check existed: only its schema version is unknown, which is not a feature this build lacks.
+ * stamped 1000) cannot be filled here. A form with no schema version at all and nothing else newer is still shown,
+ * as it was before this check existed. A schema version that is present but unknown (a newer format) is refused.
  */
 function needsNewerEngine(form: FormRuntimeProps['form']): boolean {
   const need = engineRequirement(form);
   if (need.version <= ENGINE_VERSION) return false;
-  const onlyUnknownSchema = need.unknown.length > 0 && need.unknown.every((u) => u.startsWith('schema-version:')) && need.version <= ENGINE_VERSION + 1;
+  const onlyUnknownSchema = need.unknown.length > 0 && need.unknown.every((u) => u === 'schema-version:undefined') && need.version <= ENGINE_VERSION + 1;
   return !onlyUnknownSchema;
 }
 
