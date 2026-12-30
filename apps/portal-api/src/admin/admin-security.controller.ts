@@ -1315,22 +1315,12 @@ export class AdminSecurityController {
     }
     // The time is written first: from then on a token of the method issued before it is refused, even for a person the
     // portal has no row for, while the sessions are being ended below. It comes from Keycloak's clock, as sign-in times do.
-    // A time that could not be kept counts as a failure, so the page never says everyone was signed out when it was not.
+    // A time that could not be kept counts as a failure (it never makes or changes a trust record), so the page never says everyone was signed out when it was not.
     let cutFailed = 0;
     try {
-      const at = (await this.keycloak.serverTime()) ?? new Date();
-      let kept = (await this.pins?.markSignedOut(orgId, alias, at)) ?? false;
-      if (!kept && this.pins) {
-        // A method with no saved record (an older one) gets the record now, then the time.
-        const method = await this.keycloak.readSamlMethod(alias);
-        const entityId = method?.config.idpEntityId ?? '';
-        if (method !== null && entityId !== '') {
-          const preset: SamlPreset = String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other';
-          await this.pins.set(orgId, alias, entityId, preset, null);
-          kept = await this.pins.markSignedOut(orgId, alias, at);
-        }
-      }
-      if (!kept) cutFailed = 1;
+      // The time is Keycloak's own, from a token it just issued. Without it nothing is written and the result is red.
+      if (!this.pins) throw new Error('no store');
+      await this.pins.markSignedOut(orgId, alias, await this.keycloak.serverTime());
     } catch {
       cutFailed = 1;
     }

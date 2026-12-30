@@ -5518,7 +5518,7 @@ export const de: Partial<CatalogShape> = {
     samlReplaceCertGone: "Wird entfernt",
     samlReplaceCertEnds: "Endet",
     samlReplaceRequired: "Alle melden sich über diese Methode an. Wenn das falsch ist, kann sich nur der Notfall-Admin anmelden, um es zu beheben.",
-    samlReplaceSignOut: "Auch alle abmelden, die sich über diese Methode angemeldet haben Schlüssel für Desktop-Apps funktionieren bis zum Ende ihres Schlüsselfensters weiter; widerrufen Sie sie bei Bedarf in der Schlüsselliste.",
+    samlReplaceSignOut: "Auch alle abmelden, die sich über diese Methode angemeldet haben. Schlüssel für Desktop-Apps funktionieren bis zum Ende ihres Schlüsselfensters weiter; widerrufen Sie sie bei Bedarf in der Schlüsselliste.",
     samlReplaceSignOutHint: "Verwenden Sie dies, wenn das alte Zertifikat offengelegt worden sein könnte. Die Personen melden sich mit den neuen Einstellungen erneut an.",
     samlReplaceConfirm: "Ja, Metadaten ersetzen",
     samlReplaceNoChange: "Keine Änderung",

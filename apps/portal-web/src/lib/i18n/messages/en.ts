@@ -5882,7 +5882,7 @@ export const en = {
     samlReplaceCertGone: "Will be removed",
     samlReplaceCertEnds: "Ends",
     samlReplaceRequired: "Everyone signs in through this method. If this is wrong, only the emergency admin can sign in to fix it.",
-    samlReplaceSignOut: "Also sign out everyone who signed in through this method Keys for desktop apps keep working for their key window; revoke them from the keys list if needed.",
+    samlReplaceSignOut: "Also sign out everyone who signed in through this method. Keys for desktop apps keep working for their key window; revoke them from the keys list if needed.",
     samlReplaceSignOutHint: "Use this when the old certificate may have been exposed. People sign in again with the new settings.",
     samlReplaceConfirm: "Yes, replace the metadata",
     samlReplaceNoChange: "No change",

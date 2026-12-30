@@ -5495,7 +5495,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlReplaceCertGone: "Será removido",
     samlReplaceCertEnds: "Termina em",
     samlReplaceRequired: "Todos entram por este método. Se isto estiver errado, só o administrador de emergência poderá entrar para corrigir.",
-    samlReplaceSignOut: "Também desconectar todos que entraram por este método As chaves dos aplicativos de desktop continuam funcionando durante a janela de chaves; revogue-as na lista de chaves se precisar.",
+    samlReplaceSignOut: "Também desconectar todos que entraram por este método. As chaves dos aplicativos de desktop continuam funcionando durante a janela de chaves; revogue-as na lista de chaves se precisar.",
     samlReplaceSignOutHint: "Use quando o certificado antigo pode ter sido exposto. As pessoas entram de novo com as novas configurações.",
     samlReplaceConfirm: "Sim, substituir os metadados",
     samlReplaceNoChange: "Sem alteração",

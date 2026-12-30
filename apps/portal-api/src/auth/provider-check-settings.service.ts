@@ -108,11 +108,10 @@ export class ProviderCheckSettingsService {
     const aliases = new Set<string>();
     const signedOut = new Map<string, Date>();
     try {
-      const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true, signedOutAt: true } });
-      for (const r of rows) {
-        aliases.add(r.alias);
-        if (r.signedOutAt !== null) signedOut.set(r.alias, r.signedOutAt);
-      }
+      const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId, removedAt: null }, select: { alias: true } });
+      for (const r of rows) aliases.add(r.alias);
+      const cuts = await this.prisma.providerSamlSignOut.findMany({ where: { orgId }, select: { alias: true, signedOutAt: true } });
+      for (const c of cuts) signedOut.set(c.alias, c.signedOutAt);
     } catch {
       // A failed read must never block a request: the pins are skipped for that call.
     }

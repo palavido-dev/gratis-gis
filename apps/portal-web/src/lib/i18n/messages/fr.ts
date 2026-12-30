@@ -5507,7 +5507,7 @@ export const fr: Partial<CatalogShape> = {
     samlReplaceCertGone: "Sera supprimé",
     samlReplaceCertEnds: "Expire le",
     samlReplaceRequired: "Tout le monde se connecte par cette méthode. Si c'est une erreur, seul l'administrateur de secours pourra se connecter pour la corriger.",
-    samlReplaceSignOut: "Déconnecter aussi toutes les personnes connectées par cette méthode Les clés des applications de bureau continuent de fonctionner pendant leur fenêtre de clés ; révoquez-les depuis la liste des clés si besoin.",
+    samlReplaceSignOut: "Déconnecter aussi toutes les personnes connectées par cette méthode. Les clés des applications de bureau continuent de fonctionner pendant leur fenêtre de clés ; révoquez-les depuis la liste des clés si besoin.",
     samlReplaceSignOutHint: "À utiliser lorsque l'ancien certificat a pu être exposé. Les personnes se reconnectent avec les nouveaux réglages.",
     samlReplaceConfirm: "Oui, remplacer les métadonnées",
     samlReplaceNoChange: "Aucun changement",

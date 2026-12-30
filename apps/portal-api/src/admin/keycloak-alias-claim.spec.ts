@@ -33,19 +33,26 @@ describe('KeycloakAdminService.aliasClaimMissingClients', () => {
 });
 
 describe('KeycloakAdminService.serverTime', () => {
-  function build(res: () => Response | Promise<Response>) {
+  const jwt = (payload: unknown) => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`;
+  function build(token: string | Error) {
     const svc = new KeycloakAdminService({} as never, {} as never);
-    (svc as never as { getAccessToken: () => Promise<string> }).getAccessToken = async () => 't';
-    (svc as never as { adminUrl: (p: string) => string }).adminUrl = (p) => `http://kc${p}`;
-    globalThis.fetch = jest.fn(async () => res()) as never;
-    return svc;
+    const calls = { n: 0 };
+    (svc as never as { tokenCache: unknown }).tokenCache = { accessToken: 'cached', expiresAt: Date.now() + 100_000 };
+    (svc as never as { fetchToken: () => Promise<string> }).fetchToken = async () => {
+      calls.n += 1;
+      if (token instanceof Error) throw token;
+      return token;
+    };
+    return { svc, calls };
   }
-  it('reads Keycloak\'s clock from the Date header, rounded up to the next second', async () => {
-    const svc = build(() => new Response('1', { status: 200, headers: { date: 'Wed, 30 Dec 2026 10:00:00 GMT' } }));
-    expect(await svc.serverTime()).toEqual(new Date('2026-12-30T10:00:01Z'));
+  it('is the issue time of a token Keycloak has just issued (not the cached one), plus one second', async () => {
+    const { svc, calls } = build(jwt({ iat: 1798624800 }));
+    expect(await svc.serverTime()).toEqual(new Date((1798624800 + 1) * 1000));
+    expect(calls.n).toBe(1);
   });
-  it('is null when there is no usable header or the call fails, so the caller uses its own clock', async () => {
-    expect(await build(() => new Response('1', { status: 200 })).serverTime()).toBeNull();
-    expect(await build(() => { throw new Error('down'); }).serverTime()).toBeNull();
+  it('throws, rather than using the portal clock, when no usable token comes back', async () => {
+    await expect(build(jwt({ nope: 1 })).svc.serverTime()).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(build('not-a-jwt').svc.serverTime()).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(build(new Error('down')).svc.serverTime()).rejects.toThrow('down');
   });
 });

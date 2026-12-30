@@ -1693,20 +1693,22 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * The time on Keycloak's own clock, read from the Date header of an admin answer (whole seconds, rounded up so a sign-in
-   * made in the same second still counts as older). Null when it cannot be read; the caller falls back to its own clock.
-   * Sign-in times in tokens are Keycloak's, so a cut made on the portal's clock would drift by the difference.
+   * The time on Keycloak's own clock: the issue time of a token it has just issued, plus one second so a sign-in made in
+   * the same second still counts as older. Sign-in times in tokens come from this clock, so a cut made on the portal's
+   * would drift by the difference. Throws when no fresh token can be had; the caller must show that, not use its own clock.
    */
-  async serverTime(): Promise<Date | null> {
+  async serverTime(): Promise<Date> {
+    this.tokenCache = null;
+    const token = await this.getAccessToken();
+    const part = token.split('.')[1];
+    let iat = Number.NaN;
     try {
-      const token = await this.getAccessToken();
-      const res = await keycloakFetch(this.adminUrl('/users/count'), { headers: { authorization: `Bearer ${token}` } });
-      const header = res.headers.get('date');
-      const ms = header === null ? Number.NaN : Date.parse(header);
-      return Number.isFinite(ms) ? new Date(ms + 1000) : null;
+      iat = Number((JSON.parse(Buffer.from(part ?? '', 'base64url').toString('utf8')) as { iat?: unknown }).iat);
     } catch {
-      return null;
+      // Falls through to the error below.
     }
+    if (!Number.isFinite(iat) || iat <= 0) throw new BadGatewayException('Keycloak\'s clock could not be read.');
+    return new Date((iat + 1) * 1000);
   }
 
   /**

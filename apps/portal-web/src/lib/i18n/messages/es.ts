@@ -5492,7 +5492,7 @@ export const es: Partial<CatalogShape> = {
     samlReplaceCertGone: "Se eliminará",
     samlReplaceCertEnds: "Termina",
     samlReplaceRequired: "Todos inician sesión con este método. Si esto es incorrecto, solo el administrador de emergencia podrá iniciar sesión para corregirlo.",
-    samlReplaceSignOut: "Cerrar también la sesión de todos los que entraron con este método Las claves de las aplicaciones de escritorio siguen funcionando durante su ventana de claves; revóquelas desde la lista de claves si hace falta.",
+    samlReplaceSignOut: "Cerrar también la sesión de todos los que entraron con este método. Las claves de las aplicaciones de escritorio siguen funcionando durante su ventana de claves; revóquelas desde la lista de claves si hace falta.",
     samlReplaceSignOutHint: "Úselo cuando el certificado antiguo pueda haberse expuesto. Las personas vuelven a iniciar sesión con la configuración nueva.",
     samlReplaceConfirm: "Sí, reemplazar los metadatos",
     samlReplaceNoChange: "Sin cambios",
