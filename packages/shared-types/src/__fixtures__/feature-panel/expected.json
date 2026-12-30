@@ -1,0 +1,407 @@
+[
+ {
+  "title": "412 Cypress Ave",
+  "subtitle": "Riverbend Holdings LLC · Parcel 0412-087-019",
+  "keyFacts": [
+   {
+    "label": "Parcel size",
+    "value": "0.74 ac",
+    "full": "0.74 ac"
+   },
+   {
+    "label": "Assessed value",
+    "value": "$412K",
+    "full": "$412,300"
+   },
+   {
+    "label": "Year built",
+    "value": "1987",
+    "full": "1987"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "ov",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "owner",
+      "label": "Owner",
+      "value": "Riverbend Holdings LLC",
+      "long": false
+     },
+     {
+      "key": "land_use",
+      "label": "Land use",
+      "value": "Single family",
+      "long": false
+     },
+     {
+      "key": "zoning",
+      "label": "Zoning",
+      "value": "R-2",
+      "long": false
+     },
+     {
+      "key": "legal",
+      "label": "Legal description",
+      "value": "LOT 19 BLK 3 CYPRESS TERRACE PHASE 2, ALSO THAT PORTION OF VACATED ALLEY ADJOINING ON THE NORTH, SUBJECT TO EASEMENTS OF RECORD IN BOOK 882 PAGE 14",
+      "long": true
+     }
+    ],
+    "previewCount": null
+   },
+   {
+    "id": "val",
+    "label": "Value",
+    "rows": [
+     {
+      "key": "assessed_land",
+      "label": "Land",
+      "value": "118,000",
+      "long": false
+     },
+     {
+      "key": "assessed_total",
+      "label": "Assessed value",
+      "value": "412,300",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": true,
+  "source": {
+   "kind": "source",
+   "text": "Lakeview County Assessor",
+   "date": "Oct 2026"
+  },
+  "edited": {
+   "at": "Oct 12, 2026",
+   "by": null
+  }
+ },
+ {
+  "title": "Inlet SW-0147",
+  "subtitle": "Curb inlet · Maple St at 4th Ave",
+  "keyFacts": [
+   {
+    "label": "Condition",
+    "value": "Needs cleaning",
+    "full": "Needs cleaning"
+   },
+   {
+    "label": "Sediment depth",
+    "value": "6 in",
+    "full": "6 in"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "asset_id",
+      "label": "Asset ID",
+      "value": "SW-0147",
+      "long": false
+     },
+     {
+      "key": "type",
+      "label": "Type",
+      "value": "Curb inlet",
+      "long": false
+     },
+     {
+      "key": "street",
+      "label": "Street",
+      "value": "Maple St at 4th Ave",
+      "long": false
+     },
+     {
+      "key": "condition",
+      "label": "Condition",
+      "value": "Needs cleaning",
+      "long": false
+     },
+     {
+      "key": "sediment_in",
+      "label": "Sediment depth",
+      "value": "6",
+      "long": false
+     },
+     {
+      "key": "inspected",
+      "label": "Last inspected",
+      "value": "Dec 12, 2026",
+      "long": false
+     },
+     {
+      "key": "grate_ok",
+      "label": "Grate clear",
+      "value": "Yes",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": null,
+  "edited": {
+   "at": "Dec 12, 2026",
+   "by": "M. Reyes"
+  }
+ },
+ {
+  "title": "H-9",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "id",
+      "label": "ID",
+      "value": "H-9",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": {
+   "kind": "imported",
+   "text": "hydrants.gpkg",
+   "date": "Oct 12, 2026"
+  },
+  "edited": {
+   "at": "Dec 1, 2026",
+   "by": null
+  }
+ },
+ {
+  "title": "H-9",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "id",
+      "label": "ID",
+      "value": "H-9",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Lot 4",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "value": "Lot 4",
+      "long": false
+     },
+     {
+      "key": "src",
+      "label": "Source",
+      "value": "Fulton County GIS",
+      "long": false
+     },
+     {
+      "key": "src_date",
+      "label": "Source date",
+      "value": "Oct 1, 2026",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": {
+   "kind": "source",
+   "text": "Fulton County GIS",
+   "date": "Oct 1, 2026"
+  },
+  "edited": null
+ },
+ {
+  "title": "Lot 5",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "value": "Lot 5",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "Trail Marker T-31",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [
+   {
+    "id": "overview",
+    "label": "Overview",
+    "rows": [
+     {
+      "key": "name",
+      "label": "Name",
+      "value": "Trail Marker T-31",
+      "long": false
+     },
+     {
+      "key": "type",
+      "label": "Type",
+      "value": "Mile marker",
+      "long": false
+     },
+     {
+      "key": "condition",
+      "label": "Condition",
+      "value": "Good",
+      "long": false
+     },
+     {
+      "key": "material",
+      "label": "Material",
+      "value": "Cedar post",
+      "long": false
+     },
+     {
+      "key": "installed",
+      "label": "Installed",
+      "value": "Jun 2, 2021",
+      "long": false
+     },
+     {
+      "key": "surface",
+      "label": "Surface",
+      "value": "Gravel",
+      "long": false
+     },
+     {
+      "key": "width_ft",
+      "label": "Width",
+      "value": "4",
+      "long": false
+     },
+     {
+      "key": "zone",
+      "label": "Maintenance zone",
+      "value": "North",
+      "long": false
+     },
+     {
+      "key": "notes",
+      "label": "Notes",
+      "value": "Replaced the carsonite sign after the spring storm. Dog waste station is 80 ft south of this marker, trailhead map frame is cracked and should be replaced.",
+      "long": true
+     },
+     {
+      "key": "sponsor",
+      "label": "Sponsor",
+      "value": "Lakeview Rotary",
+      "long": false
+     },
+     {
+      "key": "ref",
+      "label": "Photo reference",
+      "value": "IMG_2231",
+      "long": false
+     }
+    ],
+    "previewCount": 8
+   }
+  ],
+  "showTabBar": false,
+  "source": null,
+  "edited": {
+   "at": "Sep 9, 2026",
+   "by": null
+  }
+ },
+ {
+  "title": "Trail markers",
+  "subtitle": null,
+  "keyFacts": [],
+  "tabs": [],
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ },
+ {
+  "title": "x",
+  "subtitle": null,
+  "keyFacts": [
+   {
+    "label": "A",
+    "value": "x",
+    "full": "x"
+   },
+   {
+    "label": "B",
+    "value": "y",
+    "full": "y"
+   },
+   {
+    "label": "C",
+    "value": "z",
+    "full": "z"
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t1",
+    "label": "One",
+    "rows": [
+     {
+      "key": "a",
+      "label": "A",
+      "value": "x",
+      "long": false
+     }
+    ],
+    "previewCount": null
+   }
+  ],
+  "showTabBar": false,
+  "source": null,
+  "edited": null
+ }
+]
