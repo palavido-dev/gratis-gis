@@ -73,7 +73,7 @@ Only shapes that behave the same as in Survey123 are carried: tests
 on an answer (equal, not equal, a number above or below a limit,
 blank or not blank), `and`, `or`, `not()`, `selected()`,
 `count-selected()`, `string-length()`, `contains()`, `starts-with()`,
-`ends-with()`, simple arithmetic, `concat()`, `if()`, `round()`,
+`ends-with()`, simple arithmetic, `concat()`, `if()`, `abs()`,
 `floor()`, `ceiling()` and comparing a date with `today()`.
 
 ## What is listed instead
@@ -88,7 +88,8 @@ required question would become impossible to answer because of that,
 
 Not carried today:
 
-- **`regex()`**, **`pulldata()`** (it reads a CSV file the import does
+- **`round()`** (it rounds negative halves differently from our forms: -2.5
+ gives -3 there and -2 here), **`regex()`**, **`pulldata()`** (it reads a CSV file the import does
  not bring; add the data as a layer or pick list and look it up),
  `indexed-repeat()`, `once()`, `mod`, date arithmetic.
 - Arithmetic inside another expression, such as `(${a} + ${b}) * 2`.
