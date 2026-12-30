@@ -21,6 +21,7 @@ import { SamlMethodSource } from './saml-method-source.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { ProviderAddressCheckService } from './provider-address-check.service.js';
 import { ProviderCheckHealthService } from './provider-check-health.service.js';
+import { SamlCertificatesService } from './saml-certificates.service.js';
 import { SecretExpiryService } from './secret-expiry.service.js';
 import { SecretExpiryStore } from './secret-expiry.js';
 import { SamlPinStore } from './saml-pin.js';
@@ -115,6 +116,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     ProviderCheckHealthService,
     DirectoryGroupsService,
     SecretExpiryService,
+    SamlCertificatesService,
     SecretExpiryStore,
     SamlPinStore,
     SamlMethodSource,

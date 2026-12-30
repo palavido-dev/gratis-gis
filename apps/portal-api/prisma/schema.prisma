@@ -3596,6 +3596,19 @@ model ProviderSamlPin {
   /// Set when the method was removed. The row stays so the short name is never reused.
   removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Where the metadata was fetched from when it was added or replaced (https), so a daily pass can look for a new
+  /// signing certificate. Null when it came from a file.
+  metadataUrl         String?   @map("metadata_url")
+  /// The last day the address answered with usable metadata.
+  fetchOkAt           DateTime? @map("fetch_ok_at") @db.Timestamptz(6)
+  /// Since when the address has not answered usable metadata, and whether the one notice about it went.
+  unreachableSince    DateTime? @map("unreachable_since") @db.Timestamptz(6)
+  unreachableMailedAt DateTime? @map("unreachable_mailed_at") @db.Timestamptz(6)
+  /// A certificate change seen in the metadata that no admin has trusted yet (see saml-certificates.ts).
+  pendingCerts        Json?     @map("pending_certs")
+  pendingSeenAt       DateTime? @map("pending_seen_at") @db.Timestamptz(6)
+  pendingMailedAt     DateTime? @map("pending_mailed_at") @db.Timestamptz(6)
+  pendingRemindedAt   DateTime? @map("pending_reminded_at") @db.Timestamptz(6)
 
   @@id([orgId, alias], map: "provider_saml_pin_pkey")
   @@map("provider_saml_pin")

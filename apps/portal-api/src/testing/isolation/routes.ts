@@ -253,6 +253,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/service-accounts/:id/restore': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
   'PUT /api/admin/security/saml/:alias/limits': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/saml/:alias/sign-out-all': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/trust-certificates': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/stop-trusting': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),

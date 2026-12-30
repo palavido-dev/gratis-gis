@@ -47,7 +47,7 @@ describe('AdminSecurityController.createSaml', () => {
   it('writes nothing in the portal until the method is saved, then records it', async () => {
     const { ctrl, signIns, pins, audit } = build();
     await expect(ctrl.createSaml(user, dto)).resolves.toMatchObject({ ok: true });
-    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra');
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra', null);
     expect(signIns.markChanged).toHaveBeenCalledWith('o', 'campus');
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'succeeded', targetType: 'saml' }));
   });
@@ -116,7 +116,7 @@ describe('AdminSecurityController SAML check and pin', () => {
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
     };
-    const pins = { list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
+    const pins = { watch: jest.fn(async () => null), list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, {} as never, undefined, pins as never);
     return { ctrl, kc, pins, audit };
@@ -276,7 +276,7 @@ describe('AdminSecurityController sign-in time notice', () => {
       readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
       listProviderAddresses: jest.fn(async () => []),
     };
-    const pins = { list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
+    const pins = { watch: jest.fn(async () => null), list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never, undefined, checks as never);
     const { methods } = await ctrl.checkSaml(user);
     expect(methods[0]).toMatchObject({ alias: 'campus', authTimeMissing: true });
@@ -384,7 +384,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     const { ctrl, kc, pins, audit, digest } = build();
     await expect(ctrl.replaceSamlMetadata(user, 'campus', accept(digest))).resolves.toMatchObject({ ok: true, entityIdChanged: false, warnings: ['w'] });
     expect(kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ alias: 'campus', preset: 'entra' }));
-    expect(pins.set).toHaveBeenCalledWith('o', 'campus', OLD, 'entra');
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', OLD, 'entra', null);
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'succeeded', detail: expect.objectContaining({ op: 'replace-metadata', entityIdChanged: false, phase: 'finished' }) }));
   });
 
@@ -409,7 +409,7 @@ describe('AdminSecurityController.replaceSamlMetadata', () => {
     await expect(ctrl.replaceSamlMetadata(user, 'campus', xml)).resolves.toMatchObject({ needsConfirm: true, entityIdChanged: true, current: { entityId: OLD }, next: { entityId: 'https://new.example.org/saml' } });
     expect(kc.replaceSamlMetadata).not.toHaveBeenCalled();
     await expect(ctrl.replaceSamlMetadata(user, 'campus', accept(digest))).resolves.toMatchObject({ ok: true, entityIdChanged: true });
-    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://new.example.org/saml', 'entra');
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://new.example.org/saml', 'entra', null);
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.objectContaining({ entityIdChanged: true, previousEntityId: OLD, entityId: 'https://new.example.org/saml' }) }));
   });
 

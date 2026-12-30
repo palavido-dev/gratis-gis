@@ -69,3 +69,33 @@ describe('replace metadata answers', () => {
     expect(samlReplaceOutcome(true, { ok: false })).toEqual({ kind: 'error', message: null });
   });
 });
+
+describe('certificate states', () => {
+  const now = new Date('2026-12-30T12:00:00Z');
+  const day = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOString();
+  it('tells valid, soon, week and ended apart', async () => {
+    const { samlCertState } = await import('./saml-ui');
+    expect(samlCertState(day(90), now).state).toBe('ok');
+    expect(samlCertState(day(20), now).state).toBe('soon');
+    expect(samlCertState(day(5), now).state).toBe('week');
+    expect(samlCertState(day(-1), now).state).toBe('ended');
+  });
+  it('judges a method by the certificate that ends last', async () => {
+    const { samlCertsTone, samlCertsNeedAttention } = await import('./saml-ui');
+    expect(samlCertsTone([{ notAfter: day(-5) }, { notAfter: day(200) }], now)).toBe('ok');
+    expect(samlCertsTone([{ notAfter: day(-5) }, { notAfter: day(-1) }], now)).toBe('bad');
+    expect(samlCertsTone([{ notAfter: day(3) }], now)).toBe('warn');
+    expect(samlCertsNeedAttention({ certificates: [{ fingerprint: 'a', notAfter: day(300) }], certWatch: { hasAddress: true, lastFetchOkAt: null, unreachableSince: null, pending: { fresh: [], gone: ['x'], entityChanged: false, seenAt: null, digest: 'd' } } }, now)).toBe(true);
+    expect(samlCertsNeedAttention({ certificates: [{ fingerprint: 'a', notAfter: day(300) }] }, now)).toBe(false);
+  });
+});
+
+describe('certificates that start later', () => {
+  const now = new Date('2026-12-30T12:00:00Z');
+  it('does not count one that starts later as keeping sign-in working', async () => {
+    const { samlCertState, samlCertsTone } = await import('./saml-ui');
+    expect(samlCertState('2100-01-01T00:00:00Z', now, '2099-01-01T00:00:00Z').state).toBe('later');
+    expect(samlCertsTone([{ notAfter: '2100-01-01T00:00:00Z', notBefore: '2099-01-01T00:00:00Z' }], now)).toBe('bad');
+    expect(samlCertsTone([{ notAfter: '2100-01-01T00:00:00Z', notBefore: '2099-01-01T00:00:00Z' }, { notAfter: '2030-01-01T00:00:00Z', notBefore: '2020-01-01T00:00:00Z' }], now)).toBe('ok');
+  });
+});
