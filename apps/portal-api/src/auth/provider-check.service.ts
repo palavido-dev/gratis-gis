@@ -253,22 +253,36 @@ export class ProviderCheckService {
   }
 
   /**
-   * Sign out everyone the portal has a sign-in record for on one method: their sessions in Keycloak end and any access
-   * token already issued is refused from now on. Goes on past a failure and counts it.
+   * Sign out everyone on one method: the people the portal has a sign-in record for, plus every Keycloak user id given
+   * (everyone linked to the method there, including people who never opened the portal). Their sessions in Keycloak
+   * end, browser and offline (phones, plugins), and any access token already issued to a person the portal knows is
+   * refused from now on. Goes on past a failure and counts it.
    */
-  async endMethodSessions(orgId: string, alias: string): Promise<{ total: number; failed: number }> {
+  async endMethodSessions(orgId: string, alias: string, keycloakIds: string[] = []): Promise<{ total: number; failed: number }> {
     const people = await this.store.usersOfMethod(orgId, alias);
     const now = this.now();
+    const seen = new Set<string>();
     let failed = 0;
     for (const p of people) {
+      const kc = p.keycloakId !== '' ? p.keycloakId : p.userId;
+      seen.add(kc);
       try {
         await this.store.markSessionsCut(p.userId, now);
-        await this.gateway.endSessions(p.keycloakId !== '' ? p.keycloakId : p.userId);
+        await this.gateway.endSessions(kc);
       } catch {
         failed += 1;
       }
     }
-    return { total: people.length, failed };
+    for (const kc of keycloakIds) {
+      if (kc === '' || seen.has(kc)) continue;
+      seen.add(kc);
+      try {
+        await this.gateway.endSessions(kc);
+      } catch {
+        failed += 1;
+      }
+    }
+    return { total: seen.size, failed };
   }
 
   prepareProvider(alias: string): Promise<void> {

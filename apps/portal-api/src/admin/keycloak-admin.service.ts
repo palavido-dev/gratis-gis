@@ -1668,6 +1668,27 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return { undo: () => put(before) };
   }
 
+  /**
+   * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
+   * signed in through the method and never opened the portal.
+   */
+  async linkedUserIds(alias: string): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const ids: string[] = [];
+    const PAGE = 100;
+    for (let first = 0; first < 100_000; first += PAGE) {
+      const res = await keycloakFetch(
+        this.adminUrl(`/users?idpAlias=${encodeURIComponent(alias)}&first=${first}&max=${PAGE}&briefRepresentation=true`),
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) throw new BadGatewayException(`Could not list the people linked to this method (${res.status}).`);
+      const rows = (await res.json()) as Array<{ id?: string }>;
+      for (const r of rows) if (r.id) ids.push(r.id);
+      if (rows.length < PAGE) break;
+    }
+    return ids;
+  }
+
   /** Brings the person's email and names across, and names the account by its email when there is one. */
   private async addSamlAttributeMappers(alias: string, headers: Record<string, string>, preset: SamlPreset): Promise<void> {
     const names = SAML_PRESET_ATTRIBUTES[preset];

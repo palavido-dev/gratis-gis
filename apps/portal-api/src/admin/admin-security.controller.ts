@@ -1069,7 +1069,7 @@ export class AdminSecurityController {
     }
     let signedOut: { total: number; failed: number } | null = null;
     if (dto.signOutEveryone === true) {
-      signedOut = await this.providerCheck?.endMethodSessions(user.orgId, target).catch(() => ({ total: 0, failed: -1 })) ?? null;
+      signedOut = await this.signOutMethod(user.orgId, target);
     }
     void record('succeeded', { phase: 'finished', ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}) });
     return {
@@ -1079,6 +1079,24 @@ export class AdminSecurityController {
       certificates: found.certificates,
       ...(signedOut ? { signedOut: signedOut.total, signOutFailed: signedOut.failed } : {}),
     };
+  }
+
+  /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
+  private async signOutMethod(orgId: string, alias: string): Promise<{ total: number; failed: number } | null> {
+    if (!this.providerCheck) return null;
+    let linked: string[] = [];
+    let lookupFailed = 0;
+    try {
+      linked = await this.keycloak.linkedUserIds(alias);
+    } catch {
+      lookupFailed = 1;
+    }
+    try {
+      const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
+      return { total: out.total + lookupFailed, failed: out.failed + lookupFailed };
+    } catch {
+      return { total: lookupFailed, failed: 1 };
+    }
   }
 
   /**
@@ -1092,8 +1110,8 @@ export class AdminSecurityController {
     const target = assertAlias(alias);
     await this.assertOwned(user, target);
     if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    if (!this.providerCheck) throw new BadGatewayException('Signing people out is not available here.');
-    const out = await this.providerCheck.endMethodSessions(user.orgId, target);
+    const out = await this.signOutMethod(user.orgId, target);
+    if (out === null) throw new BadGatewayException('Signing people out is not available here.');
     await this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,

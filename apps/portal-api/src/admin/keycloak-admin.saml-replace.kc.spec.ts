@@ -188,4 +188,26 @@ d('Replace metadata on a SAML method against a real Keycloak', () => {
     expect(now).toEqual(good);
     expect(login('alice').kind).toBe('TOKEN');
   });
+
+  it('4 lists the person who signed in through the method and never opened the portal', async () => {
+    const ids = await svc.linkedUserIds('campus');
+    const aliceId = (await (
+      await fetch(
+        `${BASE}/admin/realms/${process.env.KEYCLOAK_REALM}/users?username=alice@campus.test&exact=true`,
+        {
+          headers: {
+            authorization: `Bearer ${(svc as unknown as { tokenCache: { accessToken: string } }).tokenCache.accessToken}`,
+          },
+        },
+      )
+    ).json()) as Array<{ id: string }>;
+    note(
+      'LIVE4 linked to the method:',
+      ids.length,
+      'alice among them',
+      ids.includes(aliceId[0]!.id),
+    );
+    expect(aliceId).toHaveLength(1);
+    expect(ids).toContain(aliceId[0]!.id);
+  });
 });
