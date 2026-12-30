@@ -39,6 +39,13 @@ export function ago(iso: string | null, now: number): { minutes: number } | null
   return { minutes: Math.max(0, Math.round((now - t) / 60_000)) };
 }
 
+/** Minutes as the largest sensible unit: minutes under two hours, then hours, then days. */
+export function agoUnit(minutes: number): { key: 'rcAgoMin' | 'rcAgoHours' | 'rcAgoDays'; n: number } {
+  if (minutes < 120) return { key: 'rcAgoMin', n: minutes };
+  if (minutes < 48 * 60) return { key: 'rcAgoHours', n: Math.round(minutes / 60) };
+  return { key: 'rcAgoDays', n: Math.round(minutes / 1440) };
+}
+
 /** `ok` when recent, `amber` after 15 minutes, `red` after an hour, judged on the last good answer. */
 export function healthOf(state: ProviderRecheckState, now: number): 'ok' | 'amber' | 'red' | 'none' {
   if (!state.enabled) return 'none';
@@ -234,7 +241,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       >
         {last === null
           ? t('adminSecurity.rcNeverChecked')
-          : t('adminSecurity.rcLastChecked', { when: `${last.minutes} min` })}
+          : t('adminSecurity.rcLastChecked', { when: t(`adminSecurity.${agoUnit(last.minutes).key}`, { n: agoUnit(last.minutes).n }) })}
         {health === 'amber' ? ` ${t('adminSecurity.rcAmber')}` : health === 'red' ? ` ${t('adminSecurity.rcRed')}` : ''}
       </p>
       {health === 'red' && last === null ? (

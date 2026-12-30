@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { DirectoryGroupPicker, type DirectoryGroup } from './directory-group-picker';
 import { Notice } from './sign-in-ui';
@@ -28,6 +28,10 @@ function namesOf(list: AdminImpact[] | undefined): string[] {
   return (list ?? [])
     .filter((a) => a.isYou !== true).map((a) => (a.fullName && a.fullName !== a.username ? `${a.fullName} (${a.username})` : a.username));
 }
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Name lookups already asked for in this page view, so a row change does not ask again. */
+const asked = new Set<string>();
 
 export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
@@ -92,9 +96,10 @@ export function GroupMappingEditor({
   /** Put a group picked by name into the first empty row (or a new one), and remember its name for the list. */
   function pickGroup(g: DirectoryGroup) {
     setRows((prev) => {
+      // A picked group starts with the role for people in no mapped group, never a bigger one.
       const at = prev.findIndex((r) => r.group.trim() === '');
-      if (at >= 0) return prev.map((r, j) => (j === at ? { ...r, group: g.id } : r));
-      return [...prev, { group: g.id, role: 'contributor' }];
+      if (at >= 0) return prev.map((r, j) => (j === at ? { group: g.id, role: defaultRole } : r));
+      return [...prev, { group: g.id, role: defaultRole }];
     });
     setNames((prev) => ({ ...prev, [g.id]: g.name }));
     // Keep the name for later (best effort): the roles list then shows it instead of the ID.
@@ -105,9 +110,24 @@ export function GroupMappingEditor({
     }).catch(() => undefined);
   }
 
+  // Rows whose group is a pasted ID with no known name: ask Microsoft for the names, once, quietly.
+  const unnamed = rows.map((r) => r.group.trim().toLowerCase()).filter((id) => GUID.test(id) && names[id] === undefined && !seen.some((g) => g.id.toLowerCase() === id && g.label));
+  const unnamedKey = [...new Set(unnamed)].slice(0, 20).join(',');
+  useEffect(() => {
+    if (!microsoft || !open || unnamedKey === '' || asked.has(unnamedKey)) return;
+    asked.add(unnamedKey);
+    void fetch(`/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/directory-groups/names?ids=${unnamedKey}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { ok?: boolean; names?: Record<string, string> } | null) => {
+        if (body?.ok && body.names) setNames((prev) => ({ ...body.names, ...prev }));
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [microsoft, open, unnamedKey, alias]);
+
   function nameOf(id: string): string | null {
     const key = id.trim();
-    return names[key] ?? seen.find((g) => g.id === key)?.label ?? null;
+    return names[key] ?? names[key.toLowerCase()] ?? seen.find((g) => g.id === key)?.label ?? null;
   }
 
   function showImpact(body: {
@@ -299,24 +319,26 @@ export function GroupMappingEditor({
                 >
                   {t('adminSecurity.remove')}
                 </button>
-                {nameOf(row.group) ? <span className="basis-full text-xs text-ink-1">{nameOf(row.group)}</span> : null}
+                {nameOf(row.group) ? <span className="basis-full text-sm text-ink-0">{nameOf(row.group)}</span> : null}
               </li>
             ))}
           </ul>
-          <button
-            type="button"
-            className="text-accent underline"
-            onClick={() => setRows((prev) => [...prev, { group: '', role: 'contributor' }])}
-          >
-            {t('adminSecurity.gmAdd')}
-          </button>
-          {microsoft ? (
-            <DirectoryGroupPicker
-              alias={alias}
-              onPick={pickGroup}
-              picked={new Set(rows.map((r) => r.group.trim()))}
-            />
-          ) : null}
+          <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+            <button
+              type="button"
+              className="text-accent underline"
+              onClick={() => setRows((prev) => [...prev, { group: '', role: 'contributor' }])}
+            >
+              {t('adminSecurity.gmAdd')}
+            </button>
+            {microsoft ? (
+              <DirectoryGroupPicker
+                alias={alias}
+                onPick={pickGroup}
+                picked={new Set(rows.map((r) => r.group.trim()))}
+              />
+            ) : null}
+          </div>
           <label className="block text-ink-0">
             {t('adminSecurity.gmDefault')}
             <select
