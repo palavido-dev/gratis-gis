@@ -76,6 +76,8 @@ class FeatureEditTest {
 
   @After
   fun tearDown() {
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = null
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen = null
     InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
     // Closing the screen can queue a last write: close it first, then wait for every queued write, then empty the
     // app-wide photo list, which the next test's models would watch.
@@ -913,6 +915,143 @@ class FeatureEditTest {
     Thread.sleep(1_500)
     assertEquals("the second submit is turned away, so done runs once", 1, done.get())
     assertEquals("one new record, not two", 1, queue().count { it.op == "insert" })
+  }
+
+  // A saved draft being opened: nothing may write the empty form over it while it is read.
+
+  private val twoQuestionForm = """
+    {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Two questions",
+     "questions":[{"id":"name","type":"text","label":"Name"},{"id":"note","type":"text","label":"Note"}]}
+  """.trimIndent()
+
+  private fun captureModel(draftId: String?): org.gratisgis.field.ui.formcapture.FormCaptureViewModel {
+    val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
+    val point = kotlinx.serialization.json.buildJsonObject {
+      put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+      put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+    }
+    lateinit var vm: org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, draftId, point) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
+    }
+    return vm
+  }
+
+  private fun storedDraft(id: String): String? = runBlocking(Dispatchers.IO) { app.db.drafts().get(id) }?.responseJson
+
+  /** A draft with "Stream A" in its name, stored and with no form open on it. Returns its id. */
+  private fun aSavedDraft(): String {
+    val vm = captureModel(null)
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Stream A"), "Stream A")
+    val id = vm.state.value.draftId
+    flow.waitFor(what = "the draft to be stored") { storedDraft(id)?.contains("Stream A") == true }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    runBlocking { EditDrafts.settle() }
+    return id
+  }
+
+  /** Reopen [draftId] with its load held at the point where the draft has not been read yet; [during] runs while it is held. */
+  private fun reopenHeld(draftId: String, during: (org.gratisgis.field.ui.formcapture.FormCaptureViewModel) -> Unit): org.gratisgis.field.ui.formcapture.FormCaptureViewModel {
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = { reached.set(true); gate.await() }
+    val vm = captureModel(draftId)
+    flow.waitFor(what = "the load to reach the held point") { reached.get() }
+    during(vm)
+    Thread.sleep(700)
+    gate.complete(Unit)
+    flow.waitFor(what = "the form to finish loading") { !vm.state.value.busy }
+    return vm
+  }
+
+  @Test
+  fun aSaveAskedForWhileADraftIsBeingOpenedDoesNotOverwriteIt() {
+    openMap(twoQuestionForm)
+    val id = aSavedDraft()
+    val vm = reopenHeld(id) { it.saveDraft() }
+    assertTrue("the draft is still the saved one", storedDraft(id)?.contains("Stream A") == true)
+    assertEquals("and the form has its answer", "Stream A", vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content)
+  }
+
+  @Test
+  fun anAnswerGivenWhileADraftIsBeingOpenedGoesInOnTopOfItAndIsNotLost() {
+    openMap(twoQuestionForm)
+    val id = aSavedDraft()
+    val vm = reopenHeld(id) { it.setAnswer("note", kotlinx.serialization.json.JsonPrimitive("late"), "late") }
+    flow.waitFor(what = "both answers to be stored") { storedDraft(id).let { it?.contains("Stream A") == true && it.contains("late") } }
+    assertEquals("Stream A", vm.state.value.snapshot.response["name"]?.jsonPrimitive?.content)
+    assertEquals("late", vm.state.value.snapshot.response["note"]?.jsonPrimitive?.content)
+  }
+
+  @Test
+  fun aFormLeftWhileItsDraftIsBeingOpenedLeavesTheDraftAsItWas() {
+    openMap(twoQuestionForm)
+    val id = aSavedDraft()
+    // Back pressed while the draft is still being read: leaving writes the draft on its way out, and the form has nothing in it yet.
+    val left = java.util.concurrent.atomic.AtomicBoolean(false)
+    reopenHeld(id) { it.leave { left.set(true) } }
+    flow.waitFor(what = "the form to close") { left.get() }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    runBlocking { EditDrafts.settle() }
+    Thread.sleep(1_000)
+    assertTrue("the draft is still the saved one", storedDraft(id)?.contains("Stream A") == true)
+  }
+
+  @Test
+  fun anEditLeftWhileItIsStillLoadingKeepsTheKeptEditAndItsHeldPhoto() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val ref = FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")
+    val key = EditDrafts.key(scope, ref)
+    val held = heldAttachment()
+    EditDrafts.keep(
+      app.db, key,
+      EditDrafts.Draft("""{"answers":{"name":"Kept edit"},"photos":{},"attachments":["$held"]}""", null, kotlinx.serialization.json.JsonObject(emptyMap())),
+    )
+    runBlocking { EditDrafts.settle() }
+    assertNotNull("the kept edit is stored", runBlocking(Dispatchers.IO) { app.db.forms().get(key) })
+
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen = { reached.set(true); gate.await() }
+    lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+          org.gratisgis.field.ui.details.FeatureEditViewModel(app, ref, null) as T
+      }
+      vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.details.FeatureEditViewModel::class.java]
+    }
+    flow.waitFor(what = "the edit load to reach the held point") { reached.get() }
+    // Back, while the edit is still loading: nothing is changed, so it leaves at once.
+    val left = java.util.concurrent.atomic.AtomicBoolean(false)
+    vm.leave { left.set(true) }
+    flow.waitFor(what = "the edit to close") { left.get() }
+    gate.complete(Unit)
+    runBlocking { EditDrafts.settle() }
+
+    assertNotNull("the kept edit is still there", runBlocking(Dispatchers.IO) { app.db.forms().get(key) })
+    assertEquals("and the photo it names is still held", BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().get(held) }?.state)
+  }
+
+  @Test
+  fun aDraftThatCannotBeOpenedIsLeftAsItIsAndTheFormSaysSo() {
+    openMap(twoQuestionForm)
+    val id = aSavedDraft()
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = { error("the draft could not be read") }
+    val vm = captureModel(id)
+    flow.waitFor(what = "the load to end") { !vm.state.value.busy }
+    assertNull("no form is shown over a draft that did not open", vm.state.value.model)
+    assertNotNull("the person is told", vm.state.value.message)
+    vm.saveDraft()
+    Thread.sleep(700)
+    assertTrue("the draft is untouched", storedDraft(id)?.contains("Stream A") == true)
   }
 
   private val repeatingVoiceForm = """
