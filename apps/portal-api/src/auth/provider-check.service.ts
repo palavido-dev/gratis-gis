@@ -266,12 +266,22 @@ export class ProviderCheckService {
     onProgress?: (c: { total: number; done: number; failed: number }) => Promise<boolean>,
   ): Promise<{ total: number; failed: number }> {
     const people = await this.store.usersOfMethod(orgId, alias);
-    const upper = people.length + keycloakIds.length;
+    const upper = people.length + keycloakIds.filter((k) => k !== '').length;
     let done = 0;
+    let lastBeat = Date.now();
+    // Told every 25 people or every 30 seconds, whichever comes first, so a slow Keycloak does not look like a dead worker.
+    const beat = async (failed: number, force = false): Promise<void> => {
+      if (!onProgress) return;
+      if (!force && done % 25 !== 0 && Date.now() - lastBeat < 30_000) return;
+      lastBeat = Date.now();
+      if (!(await onProgress({ total: upper, done, failed }))) throw new Error('replaced');
+    };
     const step = async (failed: number): Promise<void> => {
       done += 1;
-      if (onProgress && done % 25 === 0 && !(await onProgress({ total: upper, done, failed }))) throw new Error('replaced');
+      await beat(failed);
     };
+    // The total is known now, so the page shows it before the first person is done.
+    await beat(0, true);
     const now = this.now();
     const seen = new Set<string>();
     let failed = 0;

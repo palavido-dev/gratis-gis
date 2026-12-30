@@ -25,6 +25,17 @@ export interface SamlCheck {
   certWatch?: SamlCertWatch;
 }
 
+/** Where the background sign-out of a method stands. `stalled`: a worker took it and has gone quiet (the portal may have restarted). */
+export interface SamlSignOutView {
+  state: 'waiting' | 'running' | 'stalled' | 'done';
+  requestedAt: string;
+  total: number | null;
+  done: number | null;
+  failed: number | null;
+  /** stopped: an error ended it. lookup: the list of people linked to the method could not be read. */
+  error?: 'stopped' | 'lookup' | null;
+}
+
 export interface SamlCertWatch {
   hasAddress: boolean;
   lastFetchOkAt: string | null;
@@ -32,7 +43,7 @@ export interface SamlCertWatch {
   /** Metadata the portal's own checks refuse, and why (shown as written by the server, in English). */
   refused?: { reason: string; seenAt: string | null } | null;
   /** The sign-out of everyone on the method that runs in the background, or null when none was asked for. */
-  signOut?: { state: 'waiting' | 'running' | 'done'; requestedAt: string; total: number | null; done: number | null; failed: number | null } | null;
+  signOut?: SamlSignOutView | null;
   pending: {
     fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
     gone: string[];
@@ -265,5 +276,6 @@ export function samlIdentifyLabelKey(attribute: string | null | undefined): stri
 
 /** Whether the background sign-out still has work to do, so the page should keep looking. */
 export function samlSignOutActive(w: Pick<SamlCertWatch, 'signOut'> | undefined): boolean {
-  return w?.signOut?.state === 'waiting' || w?.signOut?.state === 'running';
+  const st = w?.signOut?.state;
+  return st === 'waiting' || st === 'running' || st === 'stalled';
 }

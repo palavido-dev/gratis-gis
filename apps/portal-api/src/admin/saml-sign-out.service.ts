@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { randomUUID } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
@@ -59,29 +61,37 @@ export class SamlSignOutService {
     if (this.running.has(key)) return false;
     this.running.add(key);
     try {
-      if (!(await this.pins.claimSignOut(orgId, alias, requestedAt, now))) return false;
+      // The worker's own id: every write below matches it, so a worker that was replaced can no longer write.
+      const worker = randomUUID();
+      if (!(await this.pins.claimSignOut(orgId, alias, requestedAt, worker, now))) return false;
       let linked: string[] = [];
-      let lookupFailed = 0;
+      let lookupFailed = false;
       try {
         linked = await this.keycloak.linkedUserIds(alias);
       } catch {
-        lookupFailed = 1;
+        lookupFailed = true;
       }
       const at = () => new Date();
       try {
         const out = await this.providerCheck.endMethodSessions(orgId, alias, linked, (c) =>
-          this.pins.signOutProgress(orgId, alias, requestedAt, at(), { total: c.total, done: c.done, failed: c.failed + lookupFailed }),
+          this.pins.signOutProgress(orgId, alias, requestedAt, worker, at(), { total: c.total, done: c.done, failed: c.failed }),
         );
-        await this.pins.signOutProgress(orgId, alias, requestedAt, at(), {
-          total: out.total + lookupFailed,
-          done: out.total + lookupFailed,
-          failed: out.failed + lookupFailed,
+        await this.pins.signOutProgress(orgId, alias, requestedAt, worker, at(), {
+          total: out.total,
+          done: out.total,
+          failed: out.failed,
           finished: true,
+          error: lookupFailed ? 'lookup' : null,
         });
       } catch (err) {
-        // Stopped by an error: shown as finished with a failure, so the admin sees it and asks again.
+        if (err instanceof Error && err.message === 'replaced') {
+          // A newer request or another worker took over: normal, and nothing more is written.
+          this.log.log(`SAML sign-out of ${alias} handed over`);
+          return true;
+        }
+        // Stopped by an error: shown as its own sentence, so the admin asks again. Not counted as a person.
         this.log.warn(`SAML sign-out of ${alias} stopped: ${err instanceof Error ? err.message : String(err)}`);
-        await this.pins.signOutProgress(orgId, alias, requestedAt, at(), { total: 0, done: 0, failed: 1, finished: true });
+        await this.pins.signOutProgress(orgId, alias, requestedAt, worker, at(), { total: 0, done: 0, failed: 0, finished: true, error: 'stopped' });
       }
       return true;
     } finally {

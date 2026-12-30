@@ -54,9 +54,10 @@ describe('replace metadata answers', () => {
     expect(samlReplaceOutcome(true, { ok: true, warnings: [], signOutError: true, signOutUnavailable: true })).toMatchObject({ signOutError: true, signOutUnavailable: true });
   });
   it('keeps looking while the background sign-out waits or runs, and stops when it is done or none was asked for', () => {
-    const so = (state: 'waiting' | 'running' | 'done') => ({ signOut: { state, requestedAt: 'x', total: 5, done: 1, failed: 0 } });
+    const so = (state: 'waiting' | 'running' | 'stalled' | 'done') => ({ signOut: { state, requestedAt: 'x', total: 5, done: 1, failed: 0 } });
     expect(samlSignOutActive(so('waiting'))).toBe(true);
     expect(samlSignOutActive(so('running'))).toBe(true);
+    expect(samlSignOutActive(so('stalled'))).toBe(true);
     expect(samlSignOutActive(so('done'))).toBe(false);
     expect(samlSignOutActive({ signOut: null })).toBe(false);
     expect(samlSignOutActive(undefined)).toBe(false);

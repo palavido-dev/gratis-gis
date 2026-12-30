@@ -14,28 +14,31 @@ export interface SamlPin {
 
 /** Where the background sign-out of a method stands. */
 export interface SamlSignOut {
-  state: 'waiting' | 'running' | 'done';
+  /** stalled: a worker took it and has not been heard from for a while (the portal may have restarted). */
+  state: 'waiting' | 'running' | 'stalled' | 'done';
   requestedAt: Date;
   total: number | null;
   done: number | null;
   failed: number | null;
+  /** stopped: an error ended it. lookup: the list of people linked to the method could not be read. */
+  error: 'stopped' | 'lookup' | null;
 }
 
 /** A worker that took a sign-out and has not been heard from is given up on after this long. */
 export const SIGN_OUT_STALE_MS = 10 * 60_000;
+/** The page shows a worker as paused after this long without a sign of life (they come every 30 seconds). */
+export const SIGN_OUT_QUIET_MS = 90_000;
 
 function toSignOut(
-  r: { signedOutAt: Date; signOutStartedAt: Date | null; signOutFinishedAt: Date | null; signOutTotal: number | null; signOutDone: number | null; signOutFailed: number | null },
+  r: { signedOutAt: Date; signOutStartedAt: Date | null; signOutFinishedAt: Date | null; signOutTotal: number | null; signOutDone: number | null; signOutFailed: number | null; signOutError: string | null },
   now: Date,
 ): SamlSignOut {
+  const finished = r.signOutFinishedAt !== null && r.signOutFinishedAt.getTime() >= r.signedOutAt.getTime();
+  const quiet = r.signOutStartedAt === null ? Infinity : now.getTime() - r.signOutStartedAt.getTime();
   return {
-    state:
-      r.signOutFinishedAt !== null && r.signOutFinishedAt.getTime() >= r.signedOutAt.getTime()
-        ? 'done'
-        : r.signOutStartedAt !== null && now.getTime() - r.signOutStartedAt.getTime() < SIGN_OUT_STALE_MS
-          ? 'running'
-          : 'waiting',
+    state: finished ? 'done' : quiet < SIGN_OUT_QUIET_MS ? 'running' : quiet < SIGN_OUT_STALE_MS ? 'stalled' : 'waiting',
     requestedAt: r.signedOutAt, total: r.signOutTotal, done: r.signOutDone, failed: r.signOutFailed,
+    error: r.signOutError === 'stopped' || r.signOutError === 'lookup' ? r.signOutError : null,
   };
 }
 
@@ -119,7 +122,10 @@ export class SamlPinStore {
    */
   async markSignedOut(orgId: string, alias: string, at: Date): Promise<void> {
     // A new request starts the count over; the background pass (saml-sign-out.service.ts) then picks it up.
-    const reset = { signedOutAt: at, signOutStartedAt: null, signOutFinishedAt: null, signOutTotal: null, signOutDone: null, signOutFailed: null };
+    const reset = {
+      signedOutAt: at, signOutStartedAt: null, signOutFinishedAt: null, signOutTotal: null, signOutDone: null, signOutFailed: null,
+      signOutWorker: null, signOutError: null,
+    };
     await this.prisma.providerSamlSignOut.upsert({ where: { orgId_alias: { orgId, alias } }, create: { orgId, alias, ...reset }, update: reset });
   }
 
@@ -135,8 +141,11 @@ export class SamlPinStore {
     return rows.flatMap((r) => (toSignOut(r, now).state === 'waiting' ? [{ orgId: r.orgId, alias: r.alias, requestedAt: r.signedOutAt }] : []));
   }
 
-  /** Take the sign-out requested at `requestedAt`. False when another worker has it, it is done, or a newer request replaced it. */
-  async claimSignOut(orgId: string, alias: string, requestedAt: Date, now: Date): Promise<boolean> {
+  /**
+   * Take the sign-out requested at `requestedAt` for the worker `worker`. False when another worker has it, it is done, or
+   * a newer request replaced it.
+   */
+  async claimSignOut(orgId: string, alias: string, requestedAt: Date, worker: string, now: Date): Promise<boolean> {
     const r = await this.prisma.providerSamlSignOut.updateMany({
       where: {
         orgId, alias, signedOutAt: requestedAt,
@@ -145,22 +154,30 @@ export class SamlPinStore {
           { OR: [{ signOutFinishedAt: null }, { signOutFinishedAt: { lt: requestedAt } }] },
         ],
       },
-      data: { signOutStartedAt: now, signOutDone: 0, signOutFailed: 0 },
+      data: { signOutStartedAt: now, signOutWorker: worker, signOutDone: 0, signOutFailed: 0, signOutError: null },
     });
     return r.count > 0;
   }
 
-  /** Record how far the sign-out has got. False when a newer request replaced this one, so the worker should stop. */
+  /**
+   * Record how far the sign-out has got, and that the worker is alive. Matches only the worker that holds the request, so
+   * False means this worker was replaced (a newer request, or it was given up on) and must stop.
+   */
   async signOutProgress(
     orgId: string,
     alias: string,
     requestedAt: Date,
+    worker: string,
     now: Date,
-    c: { total: number; done: number; failed: number; finished?: boolean },
+    c: { total: number; done: number; failed: number; finished?: boolean; error?: 'stopped' | 'lookup' | null },
   ): Promise<boolean> {
     const r = await this.prisma.providerSamlSignOut.updateMany({
-      where: { orgId, alias, signedOutAt: requestedAt },
-      data: { signOutStartedAt: now, signOutTotal: c.total, signOutDone: c.done, signOutFailed: c.failed, ...(c.finished === true ? { signOutFinishedAt: now } : {}) },
+      where: { orgId, alias, signedOutAt: requestedAt, signOutWorker: worker },
+      data: {
+        signOutStartedAt: now, signOutTotal: c.total, signOutDone: c.done, signOutFailed: c.failed,
+        ...(c.error !== undefined ? { signOutError: c.error } : {}),
+        ...(c.finished === true ? { signOutFinishedAt: now } : {}),
+      },
     });
     return r.count > 0;
   }

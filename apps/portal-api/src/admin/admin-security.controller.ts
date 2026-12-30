@@ -984,6 +984,19 @@ export class AdminSecurityController {
     return { methods };
   }
 
+  @Get('saml/:alias/sign-out')
+  async samlSignOutStatus(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const so = this.pins ? await this.pins.signOutState(user.orgId, target) : null;
+    return {
+      signOut: so
+        ? { state: so.state, requestedAt: so.requestedAt.toISOString(), total: so.total, done: so.done, failed: so.failed, error: so.error }
+        : null,
+    };
+  }
+
   /**
    * What removing a SAML method (to add it again) would do to the people who signed in through it. They would
    * have to link their account by an email link at their next sign-in. With no outgoing mail, all of them are
@@ -1181,6 +1194,7 @@ export class AdminSecurityController {
               total: signOut.total,
               done: signOut.done,
               failed: signOut.failed,
+              error: signOut.error,
             }
           : null,
         refused: watch?.refusedReason ? { reason: watch.refusedReason, seenAt: watch.refusedSeenAt?.toISOString() ?? null } : null,
