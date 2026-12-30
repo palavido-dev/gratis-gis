@@ -166,9 +166,10 @@ Where to set up the groups entry:
      never sent the secret, nor the token Microsoft gives back.
   2. In the Entra app registration, **API permissions**, **Add a permission**,
      **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
-     then **Grant admin consent**. It reads group names and nothing else (not
-     who is in a group). It is the smallest Graph permission that lists
-     groups as far as I could find (not yet checked against a live directory).
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
      If your organization already grants
      **Group.Read.All** or **GroupMember.Read.All**, either also works, but
      they allow more than this needs.

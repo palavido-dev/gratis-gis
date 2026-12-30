@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 
 import { safeFetch } from '../common/net-guards.js';
@@ -187,7 +189,8 @@ export class DirectoryGroupsService {
     const page = input.cursor !== undefined && input.cursor !== '' ? decodeCursor(input.cursor) : firstPageUrl(cleanQuery(input.q));
     if (page === null) return fail('unavailable');
 
-    const key = `${orgId}:${alias}`;
+    // The key holds a hash of the token address, client ID and secret, so a changed tenant or secret never reuses an old token.
+    const key = `${orgId}:${alias}:${createHash('sha256').update(`${provider.tokenUrl}\n${provider.clientId}\n${secret}`).digest('hex')}`;
     for (let attempt = 0; attempt < 2; attempt++) {
       let accessToken: string;
       const cached = this.tokens.get(key);
