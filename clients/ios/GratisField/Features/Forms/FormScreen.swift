@@ -32,6 +32,7 @@ struct FormScreen: View {
     @StateObject private var voice = VoiceInput()
     /// The one owner of the camera, the drawing screen, the recorders and the other screens that open over this form.
     @StateObject private var presenter = FormPresenter()
+    @StateObject private var scrollLock = FormScrollLock()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// With the keyboard up there is little room left, and the question being typed into must keep it: what only
@@ -179,6 +180,8 @@ struct FormScreen: View {
             .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
+        .scrollDisabled(scrollLock.locked)
+        .environment(\.formScrollLock, scrollLock)
     }
 
     /// The required questions the phone cannot answer, named at the top of the first page and again above Submit.

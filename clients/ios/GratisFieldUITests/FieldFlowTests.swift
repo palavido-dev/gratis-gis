@@ -554,6 +554,10 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(marker, 10, "a tap on the picture placed no point"))
         let before = marker.label
         let top = picture.frame.minY
+        // A tap on the point is not a move: it stays where it was and the form stays where it was.
+        marker.tap()
+        XCTAssertEqual(marker.label, before, "a tap on the point moved it")
+        XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "a tap on the point scrolled the form")
         // Drag the marker a little up and to the left, staying inside the part of the picture that is on screen.
         let start = marker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         // Held a moment first, as a finger is: the form's scroll view waits a short time before it hands a touch on, and a

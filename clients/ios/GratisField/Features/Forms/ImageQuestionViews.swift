@@ -150,6 +150,11 @@ struct ImageHotspotView: View {
     @State private var shown: Shown = .loading
     /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
     @State private var dragging: (index: Int, at: CGPoint)?
+    /// True from the moment a finger lands on a point until it lifts or the touch is cancelled; the form does not scroll meanwhile.
+    @GestureState private var touching = false
+    @Environment(\.formScrollLock) private var scrollLock
+    /// A touch that moves less than this is a tap on the point, which leaves it where it is.
+    private let dragSlop: CGFloat = 4
 
     /// How far a VoiceOver move action nudges a point: a twentieth of the picture.
     private let nudge = 0.05
@@ -224,6 +229,10 @@ struct ImageHotspotView: View {
             .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
     }
 
+    private func moved(_ g: DragGesture.Value) -> Bool {
+        hypot(g.translation.width, g.translation.height) >= dragSlop
+    }
+
     private func marker(_ i: Int, _ points: [HotspotPoints.Point], _ p: HotspotPoints.Point, _ size: CGSize) -> some View {
         let shownAt = dragging?.index == i ? dragging!.at : CGPoint(x: p.x * size.width, y: p.y * size.height)
         let described = String(format: String(localized: "form_hotspot_point"), i + 1, points.count, Int((p.x * 100).rounded()), Int((p.y * 100).rounded()))
@@ -233,20 +242,25 @@ struct ImageHotspotView: View {
         }
         .frame(width: 28, height: 28)
         .position(shownAt)
-        // The point takes the touch, so the form behind it does not scroll while it is dragged.
+        // The point takes the touch, so the form behind it does not scroll while it is dragged: the gesture starts at once
+        // (no minimum distance), and while it is down the form's scrolling is switched off.
         .highPriorityGesture(
-            DragGesture(minimumDistance: 4)
+            DragGesture(minimumDistance: 0)
+                .updating($touching) { _, state, _ in state = true }
                 .onChanged { g in
-                    guard enabled else { return }
-                    if dragging?.index != i { dragging = (i, CGPoint(x: p.x * size.width, y: p.y * size.height)) }
+                    guard enabled, moved(g) else { return }
                     dragging = (i, CGPoint(x: g.location.x, y: g.location.y))
                 }
                 .onEnded { g in
                     defer { dragging = nil }
-                    guard enabled, size.width > 0, size.height > 0 else { return }
+                    guard enabled, moved(g), size.width > 0, size.height > 0 else { return }
                     set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height))
                 }
         )
+        .onChange(of: touching) { down in
+            scrollLock?.locked = down
+            if !down { dragging = nil }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: described))
         .accessibilityIdentifier("form.hotspot.point.\(path).\(i + 1)")
