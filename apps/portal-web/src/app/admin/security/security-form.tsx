@@ -9,6 +9,7 @@ import { ProviderAdd, type NewProvider, type ProviderKind } from './provider-add
 import { ProviderDetail } from './provider-detail';
 import { SamlAdd } from './saml-add';
 import { SamlDetail } from './saml-detail';
+import { samlMissing, samlNeedsAttention, type SamlCheck } from './saml-ui';
 import { ProviderOnlyPanel, type ProviderOnlyState } from './provider-only-panel';
 import { expiryBadge, type SecretExpiry } from './secret-expiry-ui';
 import { Badge, CopyField, Notice, PRIMARY, SECONDARY, StepCard } from './sign-in-ui';
@@ -76,6 +77,21 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
   }, [view, focusAfter]);
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
+  // What the server's SAML check says, once, so a method that needs attention shows in the list.
+  const [samlChecks, setSamlChecks] = useState<SamlCheck[]>([]);
+  useEffect(() => {
+    let live = true;
+    void fetch('/api/portal/admin/security/saml/check')
+      .then((r) => (r.ok ? (r.json() as Promise<{ methods?: SamlCheck[] }>) : null))
+      .then((j) => {
+        if (live && j?.methods) setSamlChecks(j.methods);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const samlAttention = samlNeedsAttention(samlChecks);
   const [seen, setSeen] = useState<Record<string, Array<{ id: string; label: string | null }>>>({});
 
   const signedInVia = state.signedInVia ?? null;
@@ -142,7 +158,6 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
     step1 = (
       <SamlAdd
         issuer={issuer}
-        takenAliases={state.providers.map((p) => p.alias)}
         onAdded={(p, warnings) => onAdded(p, warnings)}
         onCancel={() => setView({ kind: 'list' })}
       />
@@ -234,6 +249,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                     : t('adminSignIn.listNotTested')}
                 </div>
               </div>
+              {p.providerId === 'saml' && samlAttention.has(p.alias) ? <Badge tone="bad">{t('adminSignIn.samlBadgeAttention')}</Badge> : null}
               {required === p.alias ? <Badge tone="ok">{t('adminSignIn.badgeRequired')}</Badge> : null}
               {(() => {
                 const b = p.microsoft === true ? expiryBadge(t, p.secretExpiry) : null;
@@ -252,6 +268,11 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
             </li>
           ))}
         </ul>
+        {samlMissing(samlChecks).map((a) => (
+          <Notice key={`missing-${a}`} tone="bad">
+            {t('adminSignIn.samlMissingRow', { name: a })}
+          </Notice>
+        ))}
         {state.providers
           .filter((p) => p.anyTenant)
           .map((p) => (

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
-import { samlCheckKey, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
+import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -39,7 +39,7 @@ export function SamlDetail({
   const [removing, setRemoving] = useState(false);
   const [typed, setTyped] = useState('');
   const typedRef = useRef<HTMLInputElement>(null);
-  const sp = samlServiceProvider(issuer, alias);
+  const sp = samlServiceProvider(issuer, alias, check?.spEntityId);
 
   async function load() {
     const res = await fetch('/api/portal/admin/security/saml/check').catch(() => null);
@@ -48,7 +48,9 @@ export function SamlDetail({
       return;
     }
     const j = (await res.json().catch(() => null)) as { methods?: SamlCheck[] } | null;
-    setCheck(j?.methods?.find((m) => m.alias === alias) ?? null);
+    const found = j?.methods?.find((m) => m.alias === alias) ?? null;
+    setCheck(found);
+    if (found) setPreset(samlDefaultPreset(found));
   }
   useEffect(() => {
     void load();
@@ -104,6 +106,9 @@ export function SamlDetail({
         <Notice tone={samlCheckTone(check.state)}>
           {t(samlCheckKey(check.state), { problems: check.problems.join('; ') })}
           {samlNextKey(check.state) ? <p className="mt-2">{t(samlNextKey(check.state)!)}</p> : null}
+          {check.state === 'not_pinned' && check.problems.length > 1 ? (
+            <p className="mt-2">{t('adminSignIn.samlNotPinnedProblems', { problems: check.problems.slice(1).join('; ') })}</p>
+          ) : null}
           {check.state === 'not_pinned' && check.entityId ? (
             <div className="mt-2">
               <Row label={t('adminSignIn.samlProviderId')} value={check.entityId} mono />

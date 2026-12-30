@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { samlCheckKey, samlNextKey, samlCheckTone, samlServiceProvider } from './saml-ui';
+import { samlCheckKey, samlDefaultPreset, samlMissing, samlNeedsAttention, samlNextKey, type SamlCheck, samlCheckTone, samlServiceProvider } from './saml-ui';
 
 describe('SAML page helpers', () => {
   it('gives the identity team the three addresses', () => {
@@ -23,5 +23,19 @@ describe('SAML page helpers', () => {
     expect(samlNextKey('ok')).toBeNull();
     expect(samlNextKey('changed')).not.toBeNull();
     expect(samlNextKey('unsafe')).not.toBeNull();
+  });
+  const c = (alias: string, state: SamlCheck['state']): SamlCheck => ({ alias, state, problems: [], entityId: null, preset: null });
+  it('lists methods needing attention and pins with no method', () => {
+    const checks = [c('a', 'ok'), c('b', 'changed'), c('c', 'missing_method'), c('d', 'not_pinned')];
+    expect([...samlNeedsAttention(checks)].sort()).toEqual(['b', 'c', 'd']);
+    expect(samlMissing(checks)).toEqual(['c']);
+  });
+  it('offers Entra for a method that requires signed assertions', () => {
+    expect(samlDefaultPreset({ signedAssertions: true })).toBe('entra');
+    expect(samlDefaultPreset({ signedAssertions: false })).toBe('other');
+    expect(samlDefaultPreset({})).toBe('other');
+  });
+  it('shows the ID Keycloak reports when there is one', () => {
+    expect(samlServiceProvider('https://a.example.org/realms/r', 'x', 'https://real.example.org/realms/r').entityId).toBe('https://real.example.org/realms/r');
   });
 });

@@ -234,6 +234,8 @@ account's password (or its other linked provider). So:
   address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
   given to someone else, lets that person finish the email link for the account.
 
+All SAML methods on one install share the same portal ID (entity ID). Some providers, Microsoft Entra ID among them, will not register two applications with the same ID in one tenant, so a second SAML method for the same Entra tenant cannot be set up.
+
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
 for example by assigning the application only to the right people or groups.

@@ -238,6 +238,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/admin/security/saml': op(),
   'GET /api/admin/security/saml/check': op(),
+  'GET /api/admin/security/saml/next-alias': op(),
   'PUT /api/admin/security/saml/:alias/pin': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),

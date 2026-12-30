@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY } from './sign-in-ui';
 import { samlServiceProvider, type SamlPresetChoice } from './saml-ui';
 import type { NewProvider } from './provider-add';
-
-/** A name for the method that is fixed while the form is open, so the addresses given to the identity team cannot change. */
-function newAlias(taken: string[]): string {
-  for (;;) {
-    const a = `saml-${Math.random().toString(36).slice(2, 8)}`;
-    if (!taken.includes(a)) return a;
-  }
-}
 
 const MAX_FILE = 1_000_000;
 
@@ -23,12 +15,10 @@ const MAX_FILE = 1_000_000;
  */
 export function SamlAdd({
   issuer,
-  takenAliases,
   onAdded,
   onCancel,
 }: {
   issuer: string;
-  takenAliases: string[];
   onAdded: (provider: NewProvider, warnings: string[]) => void;
   onCancel: () => void;
 }) {
@@ -39,15 +29,32 @@ export function SamlAdd({
   const [metaXml, setMetaXml] = useState('');
   const [defaultRole, setDefaultRole] = useState<'viewer' | 'contributor'>('viewer');
   const [domain, setDomain] = useState('');
-  const [alias] = useState(() => newAlias(takenAliases));
+  // The server keeps the same name for the organization until a method uses it, so the addresses given to
+  // an identity team still work when the form is opened again days later.
+  const [alias, setAlias] = useState<string | null>(null);
+  const [aliasFailed, setAliasFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void fetch('/api/portal/admin/security/saml/next-alias')
+      .then((r) => (r.ok ? (r.json() as Promise<{ alias: string }>) : null))
+      .then((j) => {
+        if (!live) return;
+        if (j?.alias) setAlias(j.alias);
+        else setAliasFailed(true);
+      })
+      .catch(() => live && setAliasFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [fileName, setFileName] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sp = samlServiceProvider(issuer, alias);
-  const ready = name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '');
+  const sp = alias ? samlServiceProvider(issuer, alias) : null;
+  const ready = alias !== null && name.trim() !== '' && (metaUrl.trim() !== '' || metaXml.trim() !== '');
 
   async function readFile(file: File | undefined) {
     if (!file) return;
@@ -67,7 +74,7 @@ export function SamlAdd({
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        alias,
+        alias: alias ?? '',
         displayName: name.trim(),
         preset,
         ...(metaUrl.trim() !== '' ? { metadataUrl: metaUrl.trim() } : { metadataXml: metaXml }),
@@ -82,7 +89,7 @@ export function SamlAdd({
       return;
     }
     const warnings = Array.isArray(body?.warnings) ? (body.warnings as unknown[]).filter((w): w is string => typeof w === 'string') : [];
-    onAdded({ alias, displayName: name.trim(), domain: domain.trim().toLowerCase() || null }, warnings);
+    onAdded({ alias: alias ?? '', displayName: name.trim(), domain: domain.trim().toLowerCase() || null }, warnings);
   }
 
   return (
@@ -93,11 +100,15 @@ export function SamlAdd({
       <div className="mt-3 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
         <p className="mt-1 text-xs text-ink-1">{t('adminSignIn.samlGiveBody')}</p>
-        <div className="mt-2 space-y-2">
-          <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
-          <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
-          <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
-        </div>
+        {sp ? (
+          <div className="mt-2 space-y-2">
+            <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
+            <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
+            <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-ink-1">{aliasFailed ? t('adminSignIn.samlAliasFailed') : t('adminSignIn.samlChecking')}</p>
+        )}
       </div>
 
       <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.samlNameHint')}>
