@@ -244,7 +244,7 @@ struct ImageHotspotView: View {
     private func grabbed(_ points: [HotspotPoints.Point], at: CGPoint, _ size: CGSize) -> Int? {
         var best: (index: Int, distance: CGFloat)?
         for (i, p) in points.enumerated() {
-            let d = hypot(p.x * size.width - at.x, p.y * size.height - at.y)
+            let d = CGFloat(hypot(CGFloat(p.x) * size.width - at.x, CGFloat(p.y) * size.height - at.y))
             if d <= grabRadius, best == nil || d < best!.distance { best = (i, d) }
         }
         return best?.index
