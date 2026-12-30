@@ -7,4 +7,10 @@ enum PersonChange {
         guard let before else { return false }
         return before != now
     }
+
+    /// Whose open screens a sign-in started from the banner replaces: the person in the stored session, else the signed-in person
+    /// the screens were built for (the same fallback as Android). Nil when nobody is signed in.
+    static func previous(stored: String?, signedIn: String?) -> String? {
+        stored ?? signedIn
+    }
 }

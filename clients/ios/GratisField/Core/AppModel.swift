@@ -1825,7 +1825,7 @@ final class AppModel: ObservableObject {
             // browser from carrying them into this sign-in; when that still cannot be done the page opens in a private session.
             let ended = await auth.prepareSignIn()
             // Signing in again from the "please sign in again" banner happens with the first person's screens still open.
-            let previousSubject = isSignedIn ? await auth.currentTokens?.subject : nil
+            let previousSubject = isSignedIn ? PersonChange.previous(stored: await auth.currentTokens?.subject, signedIn: signedInSubject) : nil
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
