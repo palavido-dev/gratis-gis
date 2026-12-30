@@ -216,27 +216,15 @@ export function TemplateInput({
         </div>
       )}
 
-      {multiline ? (
-        <textarea
-          ref={areaRef}
-          id={inputId}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          rows={rows}
-          className="w-full rounded border border-border bg-surface-0 px-2 py-1.5 font-mono text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-        />
-      ) : (
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="h-8 w-full rounded border border-border bg-surface-1 px-2 font-mono text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
-        />
-      )}
+      <textarea
+        ref={areaRef}
+        id={inputId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={rows}
+        className="w-full rounded border border-border bg-surface-0 px-2 py-1.5 font-mono text-xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+      />
 
       {preview !== null ? (
         <div>

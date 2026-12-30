@@ -47,6 +47,9 @@ final class SpeechLoop {
     private let hints: () -> [String]
     private let onHeard: (Heard) -> Void
     private let onStatus: (SpeechStatus) -> Void
+    /// What is being said right now, as the recognizer hears it, or nil when nothing is. For the screen only: it is never
+    /// acted on, stored or logged, and a value is only taken from a final result.
+    private let onPartial: (String?) -> Void
 
     private var engine = AVAudioEngine()
     private let sink = BufferSink()
@@ -70,12 +73,14 @@ final class SpeechLoop {
     /// A request is renewed at least this often (the system ends a long one).
     private static let maxRequest: TimeInterval = 50
 
-    init?(hints: @escaping () -> [String], locale: Locale, onHeard: @escaping (Heard) -> Void, onStatus: @escaping (SpeechStatus) -> Void) {
+    init?(hints: @escaping () -> [String], locale: Locale, onHeard: @escaping (Heard) -> Void, onStatus: @escaping (SpeechStatus) -> Void,
+          onPartial: @escaping (String?) -> Void = { _ in }) {
         guard let r = SFSpeechRecognizer(locale: locale) else { return nil }
         recognizer = r
         self.hints = hints
         self.onHeard = onHeard
         self.onStatus = onStatus
+        self.onPartial = onPartial
     }
 
     /// True when this phone can recognise speech in this language with no connection.
@@ -242,6 +247,7 @@ final class SpeechLoop {
                 return
             }
             onStatus(.hearing)
+            if !isFinal, let first = heard.alternatives.first { onPartial(first) }
             // A pause ends the phrase: the recognizer is told no more audio is coming, and answers with its final guess.
             silenceTimer?.invalidate()
             silenceTimer = Timer.scheduledTimer(withTimeInterval: Self.silence, repeats: false) { [weak self] _ in
@@ -293,6 +299,7 @@ final class SpeechLoop {
 
     private func end(cancelTask: Bool) {
         generation += 1
+        onPartial(nil)
         silenceTimer?.invalidate(); silenceTimer = nil
         finalTimer?.invalidate(); finalTimer = nil
         maxTimer?.invalidate(); maxTimer = nil

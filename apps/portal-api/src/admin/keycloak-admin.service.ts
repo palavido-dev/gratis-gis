@@ -497,12 +497,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   /** GET /users or /users?search=... */
   async listUsers(opts: {
     search?: string;
+    idpAlias?: string;
     first?: number;
     max?: number;
   } = {}): Promise<KeycloakUserRep[]> {
     const token = await this.getAccessToken();
     const qs = new URLSearchParams();
     if (opts.search) qs.set('search', opts.search);
+    if (opts.idpAlias) qs.set('idpAlias', opts.idpAlias);
     qs.set('first', String(opts.first ?? 0));
     qs.set('max', String(opts.max ?? 100));
     qs.set('briefRepresentation', 'false');
@@ -1906,32 +1908,52 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * Who has signed in through a method, and how many of them have no email address on their account. Used to say
-   * how many people would be stuck if the method were removed and added again: they must link their account by
-   * an email link, which people without an address cannot get. Checks up to `limit` accounts.
+   * Who is linked to a method, for the warning before it is removed. The number of linked people is exact (one call
+   * to Keycloak's own count). Then up to `limit` of them are read to see who has no email address and who has no
+   * password, because a person with a password can link their account again by typing it, and one with an email
+   * address can use the email link. `partial` is true when more people are linked than were read.
    */
-  async linkedMembers(alias: string, limit = 1000): Promise<{ linked: number; noEmail: number; partial: boolean }> {
-    const serviceAccounts = await this.listServiceAccountUsernames();
+  async linkedMembers(
+    alias: string,
+    limit = 1000,
+  ): Promise<{ linked: number; noEmail: number; noPassword: number; noEmailNoPassword: number; partial: boolean }> {
     const token = await this.getAccessToken();
-    let linked = 0;
+    const cres = await keycloakFetch(this.adminUrl(`/users/count?idpAlias=${encodeURIComponent(alias)}`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!cres.ok) throw new BadGatewayException(`Could not count linked sign-ins (${cres.status}).`);
+    const linked = Number(await cres.json());
+    if (!Number.isFinite(linked)) throw new BadGatewayException('Could not count linked sign-ins.');
+    const serviceAccounts = await this.listServiceAccountUsernames();
     let noEmail = 0;
+    let noPassword = 0;
+    let noEmailNoPassword = 0;
+    let read = 0;
     const PAGE = 100;
-    for (let first = 0; first < limit; first += PAGE) {
-      const page = await this.listUsers({ first, max: Math.min(PAGE, limit - first) });
-      for (const u of page) {
-        if (serviceAccounts.has(u.username.toLowerCase())) continue;
-        const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/federated-identity`), {
-          headers: { authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) throw new BadGatewayException(`Could not read linked sign-ins (${res.status}).`);
-        const links = (await res.json()) as Array<{ identityProvider?: string }>;
-        if (!links.some((l) => l.identityProvider === alias)) continue;
-        linked += 1;
-        if (!u.email || u.email.trim() === '') noEmail += 1;
+    for (let first = 0; first < Math.min(limit, linked); first += PAGE) {
+      const page = await this.listUsers({ idpAlias: alias, first, max: Math.min(PAGE, limit - first) });
+      const people = page.filter((u) => u.enabled !== false && !serviceAccounts.has(u.username.toLowerCase()));
+      // Ten at a time, so a big list is not one request after another.
+      for (let i = 0; i < people.length; i += 10) {
+        await Promise.all(
+          people.slice(i, i + 10).map(async (u) => {
+            const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/credentials`), {
+              headers: { authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) throw new BadGatewayException(`Could not read sign-in details (${res.status}).`);
+            const creds = (await res.json()) as Array<{ type?: string }>;
+            const hasPassword = creds.some((c) => c.type === 'password');
+            const hasEmail = Boolean(u.email && u.email.trim() !== '');
+            if (!hasEmail) noEmail += 1;
+            if (!hasPassword) noPassword += 1;
+            if (!hasEmail && !hasPassword) noEmailNoPassword += 1;
+          }),
+        );
       }
-      if (page.length < PAGE) return { linked, noEmail, partial: false };
+      read += page.length;
+      if (page.length < PAGE) break;
     }
-    return { linked, noEmail, partial: true };
+    return { linked, noEmail, noPassword, noEmailNoPassword, partial: read < linked };
   }
 
   /** Whether the portal has outgoing mail set up, which Keycloak's email links need. */

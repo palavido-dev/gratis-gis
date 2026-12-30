@@ -144,7 +144,56 @@ struct FormContentView: View {
     }
 }
 
+private struct VoiceHintsKey: EnvironmentKey { static let defaultValue = VoiceHints.none }
+extension EnvironmentValues {
+    /// What voice is doing to the open form, for the questions to light up (Android's `VoiceHints`).
+    var voiceHints: VoiceHints {
+        get { self[VoiceHintsKey.self] }
+        set { self[VoiceHintsKey.self] = newValue }
+    }
+}
+
+/// While voice listens every question gets the same padding and a border (clear unless lit), so lighting one never
+/// shifts the layout. The question just set is tinted with a "just set" badge on its top border; the next one to
+/// answer is outlined with a dashed line and a "Next question" badge, read first by VoiceOver.
+private struct VoiceQuestionFrame<Content: View>: View {
+    let path: String
+    let hints: VoiceHints
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let lit = hints.lit == path
+        let next = !lit && hints.next == path
+        content
+            .padding(Spacing.s8)
+            .background(lit ? Contour.accent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(lit ? Contour.accent : Color.clear, lineWidth: 2))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.md)
+                    .stroke(Contour.muted, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                    .opacity(next ? 1 : 0)
+            )
+            .overlay(alignment: .topTrailing) {
+                if lit || next {
+                    Text(LocalizedStringKey(lit ? "voice_just_set" : "voice_next_question"))
+                        .font(FieldFont.caption)
+                        .foregroundStyle(lit ? Color.white : Contour.ink)
+                        .padding(.horizontal, Spacing.s8).padding(.vertical, 2)
+                        .background(lit ? Contour.accent : Contour.surface0, in: RoundedRectangle(cornerRadius: Radius.sm))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(lit ? Contour.accent : Contour.muted, lineWidth: 1))
+                        .padding(.trailing, Spacing.s12)
+                        .offset(y: -10)
+                        .accessibilityIdentifier(lit ? "form.voice.justset" : "form.voice.next")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(next ? 1 : 0)
+            .id(path)
+    }
+}
+
 private struct QuestionRow: View {
+    @Environment(\.voiceHints) private var hints
     let question: FormQuestion
     @ObservedObject var controller: FormController
     let host: FormHost
@@ -178,14 +227,22 @@ private struct QuestionRow: View {
                     if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
                 }
             default:
-                VStack(alignment: .leading, spacing: Spacing.s8) {
-                    QuestionBody(question: q, path: path, scope: scope, state: state, controller: controller, host: host)
-                    if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
-                    if let error = controller.snapshot.errors[path] {
-                        Text(verbatim: error).font(FieldFont.caption).foregroundStyle(Contour.danger)
-                            .accessibilityIdentifier("form.error.\(path)")
-                    }
+                if hints.on {
+                    VoiceQuestionFrame(path: path, hints: hints) { plain(q, path, state) }
+                } else {
+                    plain(q, path, state)
                 }
+            }
+        }
+    }
+
+    private func plain(_ q: FormQuestion, _ path: String, _ state: QuestionState?) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            QuestionBody(question: q, path: path, scope: scope, state: state, controller: controller, host: host)
+            if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+            if let error = controller.snapshot.errors[path] {
+                Text(verbatim: error).font(FieldFont.caption).foregroundStyle(Contour.danger)
+                    .accessibilityIdentifier("form.error.\(path)")
             }
         }
     }

@@ -60,6 +60,7 @@ import {
 import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
@@ -173,6 +174,9 @@ class EmbedOriginsDto {
   origins!: string[];
 }
 
+/** How long the removal warning waits for the count of linked people before calling it unknown. */
+const SAML_IMPACT_TIMEOUT_MS = 10_000;
+
 /**
  * Sign-in methods an admin can add without opening the Keycloak
  * console. One OpenID Connect provider at a time, plus the realm
@@ -197,6 +201,7 @@ export class AdminSecurityController {
     @Optional() private readonly expiries?: SecretExpiryStore,
     @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
+    @Optional() private readonly checks?: ProviderCheckSettingsService,
   ) {}
 
   /**
@@ -473,6 +478,11 @@ export class AdminSecurityController {
     const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
     if (bgName || envName) {
       breakGlassId = await this.checkEmergencyAdmin(user.orgId, (bgName || envName)!, !bgName);
+    }
+    if (this.checks?.authTimeMissing(alias) === true) {
+      throw new BadRequestException(
+        'The daily sign-in limit is not working for this method, because its sign-ins carry no sign-in time (the sign-in setup is incomplete). Run the install or upgrade step again, sign in through the method again, then turn this on.',
+      );
     }
     // Tokens carry the sign-in method only once every client reports it.
     await this.keycloak.ensureAliasClaim();
@@ -913,6 +923,8 @@ export class AdminSecurityController {
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
         spEntityId: method?.config.entityId ? method.config.entityId : null,
+        // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
+        authTimeMissing: this.checks?.authTimeMissing(alias) === true,
       });
     }
     return { methods };
@@ -931,8 +943,18 @@ export class AdminSecurityController {
       // The account list is realm-wide, so a count would mix organizations.
       return { linked: null, noEmail: null, stuck: null, mailConfigured: await this.keycloak.mailConfigured(), partial: true };
     }
-    const [r, mail] = await Promise.all([this.keycloak.linkedMembers(target), this.keycloak.mailConfigured()]);
-    return { linked: r.linked, noEmail: r.noEmail, stuck: mail ? r.noEmail : r.linked, mailConfigured: mail, partial: r.partial };
+    const mail = await this.keycloak.mailConfigured();
+    // The count must never hold removal back: after about 10 seconds it is "unknown" and removal needs only the confirm.
+    const r = await Promise.race([
+      this.keycloak.linkedMembers(target).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), SAML_IMPACT_TIMEOUT_MS)),
+    ]);
+    if (r === null) return { linked: null, noEmail: null, stuck: null, mailConfigured: mail, partial: true };
+    // A person with a password can link their account again by typing it, unless "require this provider" has locked passwords.
+    const passwordsLocked = (await this.providerOnly.policyFor(user.orgId)) !== null;
+    const stuck = mail ? (passwordsLocked ? r.noEmail : r.noEmailNoPassword) : passwordsLocked ? r.linked : r.noPassword;
+    // When not everyone could be read, a zero is not a promise: treat it as unknown.
+    return { linked: r.linked, noEmail: r.noEmail, stuck: r.partial && stuck === 0 ? null : stuck, mailConfigured: mail, partial: r.partial };
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
@@ -1143,6 +1165,15 @@ export class AdminSecurityController {
     return { id: groupId, label: label === '' ? null : label };
   }
 
+  /** The names of groups already mapped by ID (up to 20, comma separated), so the roles list can show them. */
+  @Get('oidc/:alias/directory-groups/names')
+  async directoryGroupNames(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Query('ids') ids?: string) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.directory) throw new BadRequestException('Looking up groups is not available.');
+    return this.directory.names(user.orgId, target, (ids ?? '').split(',').map((i) => i.trim()));
+  }
+
   /** Record, change or clear the end date of a client secret without changing the secret. */
   @Put('oidc/:alias/secret-expiry')
   async setSecretExpiry(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: SecretExpiryDto) {
@@ -1182,11 +1213,12 @@ export class AdminSecurityController {
         'Everyone is required to sign in through this method. Turn that requirement off before removing it.',
       );
     }
-    const wasSaml = (await this.pins?.get(user.orgId, target)) != null;
+    // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
+    const wasSaml = (await this.pins?.get(user.orgId, target)) != null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
-    await this.pins?.forget(user.orgId, target);
+    await this.pins?.forget(user.orgId, target, wasSaml);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({

@@ -1,0 +1,65 @@
+{
+  "name": "narrow-number-source",
+  "description": "A number source matches a text column by its text (1 matches \"1\").",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "level",
+        "type": "integer",
+        "label": "Level"
+      },
+      {
+        "id": "item",
+        "type": "select-one",
+        "label": "Item",
+        "choices": [
+          {
+            "value": "x",
+            "label": "X",
+            "values": {
+              "level": "1"
+            }
+          },
+          {
+            "value": "y",
+            "label": "Y",
+            "values": {
+              "level": "2"
+            }
+          },
+          {
+            "value": "z",
+            "label": "Z",
+            "values": {
+              "level": "1.0"
+            }
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "level",
+              "source": "level"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "level": 1
+  },
+  "expected": {
+    "state": {
+      "item": {
+        "allowed": [
+          0
+        ],
+        "waiting": false
+      }
+    }
+  }
+}

@@ -227,17 +227,55 @@ describe('AdminSecurityController.nextSamlAlias', () => {
 
 describe('AdminSecurityController.samlRemovalImpact', () => {
   const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
-  function build(mail: boolean) {
+  const counts = { linked: 10, noEmail: 3, noPassword: 6, noEmailNoPassword: 2, partial: false };
+  function build(mail: boolean, opts: { locked?: boolean; members?: () => Promise<unknown> } = {}) {
     const kc = {
-      linkedMembers: jest.fn(async () => ({ linked: 10, noEmail: 3, partial: false })),
+      linkedMembers: jest.fn(opts.members ?? (async () => counts)),
       mailConfigured: jest.fn(async () => mail),
     };
-    return new AdminSecurityController(kc as never, {} as never, {} as never);
+    const providerOnly = { policyFor: jest.fn(async () => (opts.locked ? { alias: 'campus' } : null)) };
+    return new AdminSecurityController(kc as never, {} as never, providerOnly as never);
   }
-  it('counts everyone as stuck when there is no outgoing mail', async () => {
-    await expect(build(false).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 10, mailConfigured: false });
+  it('with no outgoing mail, counts only people with no password as stuck', async () => {
+    await expect(build(false).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 6, mailConfigured: false });
   });
-  it('counts only people with no email address as stuck when mail works', async () => {
-    await expect(build(true).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 3, mailConfigured: true });
+  it('with mail, counts people with no email and no password', async () => {
+    await expect(build(true).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ linked: 10, stuck: 2, mailConfigured: true });
+  });
+  it('counts passwords for nothing when "require this provider" has locked them', async () => {
+    await expect(build(false, { locked: true }).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ stuck: 10 });
+    await expect(build(true, { locked: true }).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ stuck: 3 });
+  });
+  it('calls a zero unknown when not everyone could be read', async () => {
+    const r = await build(true, { members: async () => ({ ...counts, noEmailNoPassword: 0, partial: true }) }).samlRemovalImpact(user, 'campus');
+    expect(r).toMatchObject({ stuck: null, partial: true });
+  });
+  it('calls the count unknown when Keycloak fails, and when it takes too long', async () => {
+    await expect(build(true, { members: async () => { throw new Error('down'); } }).samlRemovalImpact(user, 'campus')).resolves.toMatchObject({ stuck: null, linked: null });
+    jest.useFakeTimers();
+    try {
+      const p = build(true, { members: () => new Promise(() => undefined) }).samlRemovalImpact(user, 'campus');
+      await jest.advanceTimersByTimeAsync(10_500);
+      await expect(p).resolves.toMatchObject({ stuck: null, linked: null });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('AdminSecurityController sign-in time notice', () => {
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+  it('shows on the check, and refuses "require this provider" for that method', async () => {
+    const checks = { authTimeMissing: (a: string) => a === 'campus' };
+    const kc = {
+      listIdentityProviders: jest.fn(async () => [{ alias: 'campus', providerId: 'saml', enabled: true }]),
+      readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
+      listProviderAddresses: jest.fn(async () => []),
+    };
+    const pins = { list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never, undefined, checks as never);
+    const { methods } = await ctrl.checkSaml(user);
+    expect(methods[0]).toMatchObject({ alias: 'campus', authTimeMissing: true });
+    await expect(ctrl.putProviderOnly(user, { enabled: true, alias: 'campus' } as never)).rejects.toThrow('sign-in setup is incomplete');
   });
 });

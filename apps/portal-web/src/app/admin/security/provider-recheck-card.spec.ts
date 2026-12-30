@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ago, healthOf, type ProviderRecheckState } from './provider-recheck-card';
+import { agoUnit, ago, healthOf, type ProviderRecheckState } from './provider-recheck-card';
 
 const base: ProviderRecheckState = {
   enabled: true,
@@ -33,5 +33,14 @@ describe('provider recheck card helpers', () => {
     // Tried but never a good answer: red, not neutral.
     expect(healthOf({ ...base, lastGoodAnswerAt: null, lastAttemptAt: minutesAgo(3) }, now)).toBe('red');
     expect(healthOf({ ...base, enabled: false, lastGoodAnswerAt: null, lastAttemptAt: minutesAgo(3) }, now)).toBe('none');
+  });
+});
+
+describe('agoUnit', () => {
+  it('turns minutes into hours and days', () => {
+    expect(agoUnit(5)).toEqual({ key: 'rcAgoMin', n: 5 });
+    expect(agoUnit(119)).toEqual({ key: 'rcAgoMin', n: 119 });
+    expect(agoUnit(607)).toEqual({ key: 'rcAgoHours', n: 10 });
+    expect(agoUnit(3 * 1440)).toEqual({ key: 'rcAgoDays', n: 3 });
   });
 });

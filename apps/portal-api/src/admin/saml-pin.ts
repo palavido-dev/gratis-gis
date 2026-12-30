@@ -38,8 +38,12 @@ export class SamlPinStore {
   }
 
   /** The method was removed. The row stays, marked, so the name is never given out again. */
-  async forget(orgId: string, alias: string): Promise<void> {
-    await this.prisma.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { removedAt: new Date() } });
+  async forget(orgId: string, alias: string, wasSaml = false): Promise<void> {
+    const r = await this.prisma.providerSamlPin.updateMany({ where: { orgId, alias, removedAt: null }, data: { removedAt: new Date() } });
+    if (r.count > 0 || !wasSaml) return;
+    // A SAML method that was never pinned (made in Keycloak by hand, or its pin was lost) still keeps its name.
+    const any = await this.prisma.providerSamlPin.findFirst({ where: { orgId, alias }, select: { alias: true } });
+    if (any === null) await this.prisma.providerSamlPin.create({ data: { orgId, alias, entityId: '', preset: 'other', removedAt: new Date() } });
   }
 
   /** Every short name this organization has used for a SAML method, removed ones included. */

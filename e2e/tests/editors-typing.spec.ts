@@ -181,3 +181,20 @@ test('links: a field chip on its own can be linked, and the link reopens as stor
   await expect(stored(page, 'body')).toHaveText(saved);
   await expect(page.getByTestId('body-writes')).toHaveText('0');
 });
+
+test('links: undoing a link made around a field chip is one step', async ({ page }) => {
+  await open(page);
+  await bodyBox(page).click();
+  await page.keyboard.type('Owner: ');
+  await addField(page, 'body', 'own');
+  await page.keyboard.type(' end');
+  const before = (await stored(page, 'body').textContent()) ?? '';
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Web address (https://...)' }).fill('example.com/o');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(stored(page, 'body')).toContainText('<a href="https://example.com/o">');
+  await bodyBox(page).click();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await expect(stored(page, 'body')).toHaveText(before);
+});

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
-import { walkQuestions } from '@gratis-gis/form-schema';
+import { choiceFilterProblems, walkQuestions } from '@gratis-gis/form-schema';
 import type { FormSchema } from '@gratis-gis/form-schema';
 
 /**
@@ -19,6 +19,15 @@ import type { FormSchema } from '@gratis-gis/form-schema';
  * the same key itself has it treated as any other unknown key.
  */
 export const RETAINED_KEY = '__retained';
+
+/**
+ * Answers the server accepted but flagged for review, kept in the stored
+ * response beside the answers. Added after cleaning, like RETAINED_KEY; a
+ * request that sends it has it treated as any other unknown key. Today:
+ * `narrowedOutside`, answers outside the narrowed choice list because the
+ * list or filter changed while the phone was offline (never a refusal).
+ */
+export const REVIEW_KEY = '__review';
 
 /** Question ids a form once had and no longer has, kept on the form. */
 export const RETIRED_IDS_KEY = 'retiredQuestionIds';
@@ -41,11 +50,29 @@ export const MAX_REMOVED_BYTES = 256 * 1024;
 export function assertNoReservedQuestionIds(data: unknown): void {
   if (!isPlainObject(data) || !Array.isArray(data.questions)) return;
   for (const q of walkQuestions(data as unknown as FormSchema)) {
-    if (q.id === RETAINED_KEY) {
+    if (q.id === RETAINED_KEY || q.id === REVIEW_KEY) {
       throw new BadRequestException(
-        `The question id "${RETAINED_KEY}" is reserved. Choose another id.`,
+        `The question id "${q.id}" is reserved. Choose another id.`,
       );
     }
+  }
+}
+
+/**
+ * Throws when a question's choice filter names a source that is missing, later
+ * in the form, at another level, or the question itself, or a column no choice
+ * has. Clearing a filtered answer settles in one pass only because a filter
+ * names an earlier question, so every way a form is saved (the designer, the
+ * API, an archive import) goes through this.
+ */
+export function assertValidChoiceFilters(data: unknown): void {
+  if (!isPlainObject(data) || !Array.isArray(data.questions)) return;
+  const problems = choiceFilterProblems(data as unknown as FormSchema);
+  if (problems.length > 0) {
+    const first = problems[0]!;
+    throw new BadRequestException(
+      `Question "${first.questionId}": ${first.message}` + (problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''),
+    );
   }
 }
 

@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
-import { assertNoReservedQuestionIds, withoutRetiredIds } from '../forms/submission-orphans.js';
+import { assertNoReservedQuestionIds, assertValidChoiceFilters, withoutRetiredIds } from '../forms/submission-orphans.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
 import {
@@ -76,6 +76,7 @@ export async function checkImportedItem(item: {
     assertRenderSafeData(type, data);
     if (type === 'form') {
       assertNoReservedQuestionIds(data);
+      assertValidChoiceFilters(data);
       const stamped = stampFormEngineVersion(data as Json);
       assertFormPatternsCompile(stamped);
       assertFormNotifyLimits(stamped);

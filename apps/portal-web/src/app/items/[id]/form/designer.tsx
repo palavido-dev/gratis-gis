@@ -577,6 +577,7 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
         survey: sheetTo('survey'),
         choices: sheetTo('choices'),
         settings: sheetTo('settings'),
+        external_choices: sheetTo('external_choices'),
       };
       if (workbook.survey.length === 0) {
         setError(t('formDesigner.errors.xlsformEmpty'));
@@ -590,7 +591,21 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
       );
       return;
     }
-    const { schema, warnings } = importXlsForm(workbook, { itemId });
+    let imported: ReturnType<typeof importXlsForm>;
+    try {
+      imported = importXlsForm(workbook, { itemId });
+    } catch (err) {
+      setError(
+        t('formDesigner.errors.xlsformReadFailed', {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return;
+    }
+    const { schema } = imported;
+    // Required and visibility notes first: they change who can submit.
+    const rank = (w: string): number => (/Required was turned off|relevant /.test(w) ? 0 : 1);
+    const warnings = [...imported.warnings].sort((a, b) => rank(a) - rank(b));
     const hasContent = form.questions.length > 0;
     if (hasContent) {
       const ok = await confirmDialog({
@@ -614,12 +629,7 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
         t('formDesigner.errors.importedWithWarnings', {
           count: warnings.length,
           list:
-            warnings.slice(0, 12).join('\n') +
-            (warnings.length > 12
-              ? `\n${t('formDesigner.errors.importedWithWarningsMore', {
-                  count: warnings.length - 12,
-                })}`
-              : ''),
+            warnings.join('\n'),
         }),
       );
     }

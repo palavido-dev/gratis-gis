@@ -61,12 +61,18 @@ export function SamlDetail({
     if (!removing) return;
     typedRef.current?.focus();
     let live = true;
-    void fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/removal-impact`)
+    // A slow or stalled count must never hold removal back: after about 10 seconds the count is "unknown".
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10_000);
+    void fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/removal-impact`, { signal: ctl.signal })
       .then((r) => (r.ok ? (r.json() as Promise<SamlRemovalImpact>) : null))
       .then((j) => live && setImpact(j))
-      .catch(() => live && setImpact(null));
+      .catch(() => live && setImpact(null))
+      .finally(() => clearTimeout(timer));
     return () => {
       live = false;
+      clearTimeout(timer);
+      ctl.abort();
     };
   }, [removing, alias]);
   const stuck = impact?.stuck ?? null;
@@ -141,15 +147,22 @@ export function SamlDetail({
           ) : null}
         </Notice>
       ) : null}
+      {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
 
       <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
-        <div className="mt-2 space-y-2">
-          <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
-          <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
-          <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
-        </div>
+        {sp ? (
+          <div className="mt-2 space-y-2">
+            <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
+            <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
+            <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
+          </div>
+        ) : (
+          <div className="mt-2">
+            <Notice tone="bad">{t('adminSignIn.redirectMissing')}</Notice>
+          </div>
+        )}
       </div>
 
       <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>
