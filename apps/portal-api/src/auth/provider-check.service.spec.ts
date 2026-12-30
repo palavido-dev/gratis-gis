@@ -249,4 +249,40 @@ describe('ProviderCheckService under failure', () => {
     expect(r).toEqual({ total: 3, failed: 1 });
     expect(ended.sort()).toEqual([`kc-${USER}`, 'kc-never-opened'].sort());
   });
+
+  it('reports the total first, then every 25 people or every 30 seconds, and stops when told the request was replaced', async () => {
+    const { svc, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async () => undefined;
+    const ids = Array.from({ length: 60 }, (_, n) => `kc-n${n}`);
+    const seen: Array<{ total: number; done: number; failed: number }> = [];
+    await svc.endMethodSessions(ORG, ALIAS, ids, async (c) => {
+      seen.push(c);
+      return true;
+    });
+    expect(seen).toEqual([
+      { total: 60, done: 0, failed: 0 },
+      { total: 60, done: 25, failed: 0 },
+      { total: 60, done: 50, failed: 0 },
+    ]);
+    // A slow Keycloak: a sign of life after 30 seconds even when fewer than 25 people are done.
+    const clock = jest.spyOn(Date, 'now');
+    let t = 1_000_000;
+    clock.mockImplementation(() => t);
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async () => {
+      t += 20_000;
+    };
+    const slow: number[] = [];
+    await svc.endMethodSessions(ORG, ALIAS, ids.slice(0, 6), async (c) => {
+      slow.push(c.done);
+      return true;
+    });
+    clock.mockRestore();
+    expect(slow).toEqual([0, 2, 4, 6]);
+    const stopped: string[] = [];
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async (id: string) => {
+      stopped.push(id);
+    };
+    await expect(svc.endMethodSessions(ORG, ALIAS, ids, async (c) => c.done === 0)).rejects.toThrow('replaced');
+    expect(stopped).toHaveLength(25);
+  });
 });
