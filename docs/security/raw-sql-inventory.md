@@ -721,7 +721,7 @@ the statement they set up.
 | 371r | `engine/data-layer.ts:2113` | prisma | `rewriteHeadQuietly` | observation | item id, layer id and record id of the claimed job, bound as values | **item-scoped** | Reads the head, then the caller appends the road-line fill with the head's own author and times. |
 | 371s | `data-layer/route-fill.service.ts:123` | prisma | `renew` | route_fill_job | job ids this worker claimed, bound as values | **system** | Extends the claim on jobs the worker still holds, under the job-claim stamp. |
 | 371t | `data-layer/map-rules-load.ts:16` | prisma | `loadMapRules` | item (forms linked to the layer item) | item id of the observation's scope, bound as a value | **item-scoped** | Read only. The layer's form rules, so only answers to real route questions are queued. Same statement as the features service's. |
-| 371u | `admin/saml-pin.ts:81` | prisma | `withLock` | none (advisory lock only, no table) | org id and method name of the request, bound as a value | **system** | `pg_advisory_xact_lock` on a hash of the org and method name, so two writers of one method's certificates wait for each other. Reads and writes no rows. |
+| 371u | `admin/saml-pin.ts:108` | prisma | `withLock` | none (advisory lock only, no table) | org id and method name of the request, bound as a value | **system** | `pg_advisory_xact_lock` on a hash of the org and method name, so two writers of one method's certificates wait for each other. Reads and writes no rows. |
 
 ## Keeping this up to date
 

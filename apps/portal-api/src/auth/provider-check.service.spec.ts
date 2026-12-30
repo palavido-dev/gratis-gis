@@ -249,4 +249,25 @@ describe('ProviderCheckService under failure', () => {
     expect(r).toEqual({ total: 3, failed: 1 });
     expect(ended.sort()).toEqual([`kc-${USER}`, 'kc-never-opened'].sort());
   });
+
+  it('reports progress every 25 people, and stops when told the request was replaced', async () => {
+    const { svc, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async () => undefined;
+    const ids = Array.from({ length: 60 }, (_, n) => `kc-n${n}`);
+    const seen: Array<{ total: number; done: number; failed: number }> = [];
+    await svc.endMethodSessions(ORG, ALIAS, ids, async (c) => {
+      seen.push(c);
+      return true;
+    });
+    expect(seen).toEqual([
+      { total: 60, done: 25, failed: 0 },
+      { total: 60, done: 50, failed: 0 },
+    ]);
+    const stopped: string[] = [];
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async (id: string) => {
+      stopped.push(id);
+    };
+    await expect(svc.endMethodSessions(ORG, ALIAS, ids, async () => false)).rejects.toThrow('replaced');
+    expect(stopped).toHaveLength(25);
+  });
 });

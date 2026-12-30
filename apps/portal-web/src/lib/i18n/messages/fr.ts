@@ -5517,6 +5517,8 @@ export const fr: Partial<CatalogShape> = {
     samlReplaceSignedOut: "{n} personnes ont été déconnectées. Cela peut prendre jusqu'à une demi-minute pour s'appliquer partout.",
     samlReplaceSignOutFailed: "{n} n'ont pas pu être déconnectées. Leurs sessions se terminent quand elles se seraient terminées de toute façon.",
     samlReplaceSignOutError: "Les nouvelles métadonnées sont en place, mais la déconnexion des personnes a échoué ou s'est arrêtée en cours de route : certaines peuvent rester connectées. Réessayez. Si cela échoue encore, déconnectez tout le monde depuis le fournisseur et vérifiez les connexions de cette méthode.",
+    samlSignOutWaiting: "La déconnexion des personnes est en file d'attente et démarre dans la minute. Les connexions antérieures à maintenant sont déjà refusées.",
+    samlSignOutRunning: "Déconnexion en cours : {done} sur {total} pour l'instant. Cela se fait en arrière-plan et reprend si le portail redémarre.",
     samlReplaceSignOutUnavailable: "Les nouvelles métadonnées sont en place, mais la déconnexion n'est pas disponible ici : personne n'a été déconnecté. Déconnectez les personnes depuis le fournisseur.",
     samlNoIssuer: "Le portail n'a pas pu déterminer sa propre adresse publique, ces valeurs ne sont donc pas affichées. Rechargez la page ou demandez à la personne qui gère le serveur de vérifier l'adresse publique du portail.",
     samlLimitsTitle: "Durée de connexion des personnes",

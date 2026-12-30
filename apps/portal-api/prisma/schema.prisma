@@ -3592,6 +3592,13 @@ model ProviderSamlSignOut {
   orgId       String   @map("org_id") @db.Uuid
   alias       String
   signedOutAt DateTime @map("signed_out_at") @db.Timestamptz(6)
+  /// The background sign-out that follows it: when a worker took it, when it finished, and its counts so far. Waiting
+  /// means finished is empty or older than signed_out_at. A worker that took it and went quiet is replaced after ten minutes.
+  signOutStartedAt  DateTime? @map("sign_out_started_at") @db.Timestamptz(6)
+  signOutFinishedAt DateTime? @map("sign_out_finished_at") @db.Timestamptz(6)
+  signOutTotal      Int?      @map("sign_out_total")
+  signOutDone       Int?      @map("sign_out_done")
+  signOutFailed     Int?      @map("sign_out_failed")
 
   @@id([orgId, alias], map: "provider_saml_sign_out_pkey")
   @@map("provider_saml_sign_out")

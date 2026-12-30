@@ -258,8 +258,20 @@ export class ProviderCheckService {
    * end, browser and offline (phones, plugins), and any access token already issued to a person the portal knows is
    * refused from now on. Goes on past a failure and counts it.
    */
-  async endMethodSessions(orgId: string, alias: string, keycloakIds: string[] = []): Promise<{ total: number; failed: number }> {
+  async endMethodSessions(
+    orgId: string,
+    alias: string,
+    keycloakIds: string[] = [],
+    /** Told how far it got every few people; returning false stops the pass (a newer request replaced it). */
+    onProgress?: (c: { total: number; done: number; failed: number }) => Promise<boolean>,
+  ): Promise<{ total: number; failed: number }> {
     const people = await this.store.usersOfMethod(orgId, alias);
+    const upper = people.length + keycloakIds.length;
+    let done = 0;
+    const step = async (failed: number): Promise<void> => {
+      done += 1;
+      if (onProgress && done % 25 === 0 && !(await onProgress({ total: upper, done, failed }))) throw new Error('replaced');
+    };
     const now = this.now();
     const seen = new Set<string>();
     let failed = 0;
@@ -272,6 +284,7 @@ export class ProviderCheckService {
       } catch {
         failed += 1;
       }
+      await step(failed);
     }
     for (const kc of keycloakIds) {
       if (kc === '' || seen.has(kc)) continue;
@@ -281,6 +294,7 @@ export class ProviderCheckService {
       } catch {
         failed += 1;
       }
+      await step(failed);
     }
     return { total: seen.size, failed };
   }

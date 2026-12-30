@@ -44,6 +44,7 @@ import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
+import { SamlSignOutService } from './saml-sign-out.service.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
 import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, assertIdentifyAttribute, type SamlPreset } from './saml-metadata.js';
 import { certDelta, lastValidDay, trustDigest, withTrusted, withoutCertificate } from './saml-certificates.js';
@@ -62,7 +63,6 @@ import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
-import { ProviderCheckService } from '../auth/provider-check.service.js';
 import { KEY_WINDOW_DEFAULT_DAYS, KEY_WINDOW_MAX_DAYS, KEY_WINDOW_MIN_DAYS } from '../auth/provider-check.js';
 import { SAML_DEFAULT_LIMIT_HOURS, SAML_MAX_LIMIT_HOURS, SAML_MIN_LIMIT_HOURS } from '../auth/provider-enforce.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
@@ -238,7 +238,7 @@ export class AdminSecurityController {
     @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
     @Optional() private readonly checks?: ProviderCheckSettingsService,
-    @Optional() private readonly providerCheck?: ProviderCheckService,
+    @Optional() private readonly signOutJob?: SamlSignOutService,
   ) {}
 
   /**
@@ -1125,10 +1125,11 @@ export class AdminSecurityController {
     if (result.ok !== true) return result;
     const { detail, ...reply } = result;
     if (dto.signOutEveryone !== true) return reply;
-    // The replace has happened. A failure here must not look like the replace failed, so it is reported beside it.
-    let signedOut: { total: number; failed: number } | null = null;
+    // The replace has happened. Signing people out is only asked for here and done in the background, so a long list
+    // cannot hold this request. A failure to ask is reported beside the replace, never as if the replace failed.
+    let queued: 'queued' | 'unavailable';
     try {
-      signedOut = await this.signOutMethod(user.orgId, target);
+      queued = await this.queueSignOut(user.orgId, target);
     } catch (e) {
       void this.audit?.record({
         orgId: user.orgId,
@@ -1147,12 +1148,11 @@ export class AdminSecurityController {
       action: 'admin.security',
       targetType: 'saml',
       targetId: target,
-      outcome: 'succeeded',
-      detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
+      outcome: queued === 'queued' ? 'succeeded' : 'failed',
+      detail: { ...detail, phase: 'sign-out', queued: queued === 'queued' },
     });
-    // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
-    if (signedOut === null) return { ...reply, signOutError: true as const, signOutUnavailable: true as const };
-    return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
+    if (queued === 'unavailable') return { ...reply, signOutError: true as const, signOutUnavailable: true as const };
+    return { ...reply, signOutQueued: true as const };
   }
 
   /** Keep the date the last signing certificate of a method runs out, so the notices need no admin entry. */
@@ -1167,12 +1167,22 @@ export class AdminSecurityController {
   private async samlCertView(orgId: string, alias: string, config: Record<string, string> | null) {
     const watch = this.pins ? await this.pins.watch(orgId, alias) : null;
     const pending = watch?.pending ?? null;
+    const signOut = this.pins ? await this.pins.signOutState(orgId, alias) : null;
     return {
       certificates: config === null ? [] : samlFactsOf(config).certificates,
       certWatch: {
         hasAddress: watch?.metadataUrl != null,
         lastFetchOkAt: watch?.fetchOkAt?.toISOString() ?? null,
         unreachableSince: watch?.unreachableSince?.toISOString() ?? null,
+        signOut: signOut
+          ? {
+              state: signOut.state,
+              requestedAt: signOut.requestedAt.toISOString(),
+              total: signOut.total,
+              done: signOut.done,
+              failed: signOut.failed,
+            }
+          : null,
         refused: watch?.refusedReason ? { reason: watch.refusedReason, seenAt: watch.refusedSeenAt?.toISOString() ?? null } : null,
         pending:
           pending === null
@@ -1303,34 +1313,18 @@ export class AdminSecurityController {
     return { ok: true as const, certificates: samlFactsOf(after).certificates };
   }
 
-  /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
-  private async signOutMethod(orgId: string, alias: string): Promise<{ total: number; failed: number } | null> {
-    if (!this.providerCheck) return null;
-    let linked: string[] = [];
-    let lookupFailed = 0;
-    try {
-      linked = await this.keycloak.linkedUserIds(alias);
-    } catch {
-      lookupFailed = 1;
-    }
-    // The time is written first: from then on a token of the method issued before it is refused, even for a person the
-    // portal has no row for, while the sessions are being ended below. It comes from Keycloak's clock, as sign-in times do.
-    // A time that could not be kept counts as a failure (it never makes or changes a trust record), so the page never says everyone was signed out when it was not.
-    let cutFailed = 0;
-    try {
-      // The time is Keycloak's own, from a token it just issued. Without it nothing is written and the result is red.
-      if (!this.pins) throw new Error('no store');
-      await this.pins.markSignedOut(orgId, alias, await this.keycloak.serverTime());
-    } catch {
-      cutFailed = 1;
-    }
+  /**
+   * Ask for everyone on the method to be signed out. The sign-out time comes first, from Keycloak's own clock (a token it
+   * just issued), which at once refuses every token of the method issued before it; the sessions are then ended in the
+   * background, where the page shows how far it is. A time that could not be had or kept throws, never a quiet success.
+   */
+  private async queueSignOut(orgId: string, alias: string): Promise<'queued' | 'unavailable'> {
+    if (!this.pins || !this.signOutJob) return 'unavailable';
+    const at = await this.keycloak.serverTime();
+    await this.pins.markSignedOut(orgId, alias, at);
     this.checks?.invalidateSaml();
-    try {
-      const out = await this.providerCheck.endMethodSessions(orgId, alias, linked);
-      return { total: out.total + lookupFailed + cutFailed, failed: out.failed + lookupFailed + cutFailed };
-    } catch {
-      return { total: lookupFailed + cutFailed, failed: 1 + cutFailed };
-    }
+    this.signOutJob.kick(orgId, alias, at);
+    return 'queued';
   }
 
   /**
@@ -1344,18 +1338,18 @@ export class AdminSecurityController {
     const target = assertAlias(alias);
     await this.assertOwned(user, target);
     if ((await this.keycloak.readSamlMethod(target)) === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    const out = await this.signOutMethod(user.orgId, target);
-    if (out === null) throw new BadGatewayException('Signing people out is not available here.');
+    const queued = await this.queueSignOut(user.orgId, target);
+    if (queued === 'unavailable') throw new BadGatewayException('Signing people out is not available here.');
     await this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
       action: 'admin.security',
       targetType: 'saml',
       targetId: target,
-      outcome: out.failed === 0 ? 'succeeded' : 'failed',
-      detail: { op: 'sign-out-all', signedOut: out.total - out.failed, failed: out.failed },
+      outcome: 'succeeded',
+      detail: { op: 'sign-out-all', queued: true },
     });
-    return { ok: out.failed === 0, signedOut: out.total - out.failed, signOutFailed: out.failed };
+    return { ok: true as const, signOutQueued: true as const };
   }
 
   /** What a SAML method holds people to: how long they stay signed in, and how long their own keys outlast a sign-in. */

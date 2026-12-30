@@ -31,6 +31,8 @@ export interface SamlCertWatch {
   unreachableSince: string | null;
   /** Metadata the portal's own checks refuse, and why (shown as written by the server, in English). */
   refused?: { reason: string; seenAt: string | null } | null;
+  /** The sign-out of everyone on the method that runs in the background, or null when none was asked for. */
+  signOut?: { state: 'waiting' | 'running' | 'done'; requestedAt: string; total: number | null; done: number | null; failed: number | null } | null;
   pending: {
     fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
     gone: string[];
@@ -172,7 +174,7 @@ export interface SamlFactsView {
 
 /** What the server answered to a replace-metadata request: done, a preview to compare and send back, or an error. */
 export type SamlReplaceOutcome =
-  | { kind: 'done'; warnings: string[]; signedOut: { total: number; failed: number } | null; signOutError: boolean; signOutUnavailable: boolean }
+  | { kind: 'done'; warnings: string[]; signOutError: boolean; signOutUnavailable: boolean }
   | {
       kind: 'confirm';
       digest: string;
@@ -207,8 +209,7 @@ export function samlReplaceOutcome(ok: boolean, body: unknown): SamlReplaceOutco
     return { kind: 'error', message: null };
   }
   if (b.ok === true) {
-    const signedOut = typeof b.signedOut === 'number' ? { total: b.signedOut, failed: typeof b.signOutFailed === 'number' ? b.signOutFailed : 0 } : null;
-    return { kind: 'done', warnings, signedOut, signOutError: b.signOutError === true || (signedOut?.failed ?? 0) > 0, signOutUnavailable: b.signOutUnavailable === true };
+    return { kind: 'done', warnings, signOutError: b.signOutError === true, signOutUnavailable: b.signOutUnavailable === true };
   }
   return { kind: 'error', message: null };
 }
@@ -260,4 +261,9 @@ export function samlIdentifyValue(choice: SamlIdentifyKey, custom: string): stri
 export function samlIdentifyLabelKey(attribute: string | null | undefined): string | null {
   if (!attribute) return null;
   return SAML_IDENTIFY_CHOICES.find((c) => c.name === attribute)?.label ?? null;
+}
+
+/** Whether the background sign-out still has work to do, so the page should keep looking. */
+export function samlSignOutActive(w: Pick<SamlCertWatch, 'signOut'> | undefined): boolean {
+  return w?.signOut?.state === 'waiting' || w?.signOut?.state === 'running';
 }

@@ -12,6 +12,33 @@ export interface SamlPin {
   identifyAttribute: string | null;
 }
 
+/** Where the background sign-out of a method stands. */
+export interface SamlSignOut {
+  state: 'waiting' | 'running' | 'done';
+  requestedAt: Date;
+  total: number | null;
+  done: number | null;
+  failed: number | null;
+}
+
+/** A worker that took a sign-out and has not been heard from is given up on after this long. */
+export const SIGN_OUT_STALE_MS = 10 * 60_000;
+
+function toSignOut(
+  r: { signedOutAt: Date; signOutStartedAt: Date | null; signOutFinishedAt: Date | null; signOutTotal: number | null; signOutDone: number | null; signOutFailed: number | null },
+  now: Date,
+): SamlSignOut {
+  return {
+    state:
+      r.signOutFinishedAt !== null && r.signOutFinishedAt.getTime() >= r.signedOutAt.getTime()
+        ? 'done'
+        : r.signOutStartedAt !== null && now.getTime() - r.signOutStartedAt.getTime() < SIGN_OUT_STALE_MS
+          ? 'running'
+          : 'waiting',
+    requestedAt: r.signedOutAt, total: r.signOutTotal, done: r.signOutDone, failed: r.signOutFailed,
+  };
+}
+
 export interface SamlWatch {
   orgId: string;
   alias: string;
@@ -91,11 +118,51 @@ export class SamlPinStore {
    * here makes or changes a pin.
    */
   async markSignedOut(orgId: string, alias: string, at: Date): Promise<void> {
-    await this.prisma.providerSamlSignOut.upsert({
-      where: { orgId_alias: { orgId, alias } },
-      create: { orgId, alias, signedOutAt: at },
-      update: { signedOutAt: at },
+    // A new request starts the count over; the background pass (saml-sign-out.service.ts) then picks it up.
+    const reset = { signedOutAt: at, signOutStartedAt: null, signOutFinishedAt: null, signOutTotal: null, signOutDone: null, signOutFailed: null };
+    await this.prisma.providerSamlSignOut.upsert({ where: { orgId_alias: { orgId, alias } }, create: { orgId, alias, ...reset }, update: reset });
+  }
+
+  /** Where the sign-out of one method stands, or null when none was ever asked for. */
+  async signOutState(orgId: string, alias: string, now: Date = new Date()): Promise<SamlSignOut | null> {
+    const row = await this.prisma.providerSamlSignOut.findFirst({ where: { orgId, alias } });
+    return row ? toSignOut(row, now) : null;
+  }
+
+  /** The sign-outs that nobody is working on, oldest request first. */
+  async waitingSignOuts(now: Date): Promise<Array<{ orgId: string; alias: string; requestedAt: Date }>> {
+    const rows = await this.prisma.providerSamlSignOut.findMany({ orderBy: { signedOutAt: 'asc' } });
+    return rows.flatMap((r) => (toSignOut(r, now).state === 'waiting' ? [{ orgId: r.orgId, alias: r.alias, requestedAt: r.signedOutAt }] : []));
+  }
+
+  /** Take the sign-out requested at `requestedAt`. False when another worker has it, it is done, or a newer request replaced it. */
+  async claimSignOut(orgId: string, alias: string, requestedAt: Date, now: Date): Promise<boolean> {
+    const r = await this.prisma.providerSamlSignOut.updateMany({
+      where: {
+        orgId, alias, signedOutAt: requestedAt,
+        AND: [
+          { OR: [{ signOutStartedAt: null }, { signOutStartedAt: { lt: new Date(now.getTime() - SIGN_OUT_STALE_MS) } }] },
+          { OR: [{ signOutFinishedAt: null }, { signOutFinishedAt: { lt: requestedAt } }] },
+        ],
+      },
+      data: { signOutStartedAt: now, signOutDone: 0, signOutFailed: 0 },
     });
+    return r.count > 0;
+  }
+
+  /** Record how far the sign-out has got. False when a newer request replaced this one, so the worker should stop. */
+  async signOutProgress(
+    orgId: string,
+    alias: string,
+    requestedAt: Date,
+    now: Date,
+    c: { total: number; done: number; failed: number; finished?: boolean },
+  ): Promise<boolean> {
+    const r = await this.prisma.providerSamlSignOut.updateMany({
+      where: { orgId, alias, signedOutAt: requestedAt },
+      data: { signOutStartedAt: now, signOutTotal: c.total, signOutDone: c.done, signOutFailed: c.failed, ...(c.finished === true ? { signOutFinishedAt: now } : {}) },
+    });
+    return r.count > 0;
   }
 
   /** The certificate watch of one method, or null when it has no row. */

@@ -5505,6 +5505,8 @@ export const ptBR: Partial<CatalogShape> = {
     samlReplaceSignedOut: "{n} pessoas foram desconectadas. Pode levar até meio minuto para valer em todos os lugares.",
     samlReplaceSignOutFailed: "{n} não puderam ser desconectadas. As sessões delas terminam quando terminariam de qualquer forma.",
     samlReplaceSignOutError: "Os novos metadados estão aplicados, mas a saída das pessoas falhou ou parou no meio, então algumas podem continuar conectadas. Tente de novo. Se continuar falhando, desconecte todos pelo provedor e confira os logins deste método.",
+    samlSignOutWaiting: "A saída das pessoas está na fila e começa em até um minuto. Os logins anteriores a agora já são recusados.",
+    samlSignOutRunning: "Desconectando pessoas: {done} de {total} até agora. Isso roda em segundo plano e continua se o portal reiniciar.",
     samlReplaceSignOutUnavailable: "Os novos metadados estão aplicados, mas sair das sessões não está disponível aqui, então ninguém foi desconectado. Desconecte as pessoas pelo provedor.",
     samlNoIssuer: "O portal não conseguiu descobrir o próprio endereço público, então estes valores não são mostrados. Recarregue a página ou peça a quem administra o servidor para verificar o endereço público do portal.",
     samlLimitsTitle: "Quanto tempo as pessoas ficam conectadas",

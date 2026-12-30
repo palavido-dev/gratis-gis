@@ -5502,6 +5502,8 @@ export const es: Partial<CatalogShape> = {
     samlReplaceSignedOut: "Se cerró la sesión de {n} personas. Puede tardar hasta medio minuto en surtir efecto en todas partes.",
     samlReplaceSignOutFailed: "No se pudo cerrar la sesión de {n}. Sus sesiones terminan cuando habrían terminado de todos modos.",
     samlReplaceSignOutError: "Los nuevos metadatos están aplicados, pero el cierre de sesión de las personas falló o se detuvo a medias, así que algunas pueden seguir con la sesión abierta. Inténtelo de nuevo. Si sigue fallando, cierre todas las sesiones desde el proveedor y revise los inicios de sesión de este método.",
+    samlSignOutWaiting: "El cierre de sesión de las personas está en cola y empieza en menos de un minuto. Los inicios de sesión anteriores a ahora ya se rechazan.",
+    samlSignOutRunning: "Cerrando sesiones: {done} de {total} hasta ahora. Se hace en segundo plano y continúa si el portal se reinicia.",
     samlReplaceSignOutUnavailable: "Los nuevos metadatos están aplicados, pero cerrar sesiones no está disponible aquí, así que nadie fue desconectado. Cierre sus sesiones desde el proveedor.",
     samlNoIssuer: "El portal no pudo determinar su propia dirección pública, así que estos valores no se muestran. Recargue la página o pida a quien administra el servidor que revise la dirección pública del portal.",
     samlLimitsTitle: "Cuánto tiempo permanecen conectadas las personas",

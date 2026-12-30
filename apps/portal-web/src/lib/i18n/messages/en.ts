@@ -5892,6 +5892,8 @@ export const en = {
     samlReplaceSignedOut: "{n} people were signed out. It can take up to half a minute to take effect everywhere.",
     samlReplaceSignOutFailed: "{n} could not be signed out. Their sessions end when they would have ended anyway.",
     samlReplaceSignOutError: "The new metadata is in place, but signing people out failed or stopped partway, so some people may still be signed in. Try again. If it keeps failing, sign everyone out from the provider and check this method's sign-ins.",
+    samlSignOutWaiting: "Signing people out is queued and starts within a minute. Sign-ins from before now are refused already.",
+    samlSignOutRunning: "Signing people out: {done} of {total} so far. This runs in the background and carries on if the portal restarts.",
     samlReplaceSignOutUnavailable: "The new metadata is in place, but signing people out is not available here, so nobody was signed out. Sign them out at the provider.",
     samlNoIssuer: "The portal could not work out its own public address, so these values are not shown. Reload the page, or ask whoever runs the server to check the portal's public address setting.",
     samlLimitsTitle: "How long people stay signed in",

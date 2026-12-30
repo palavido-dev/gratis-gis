@@ -5528,6 +5528,8 @@ export const de: Partial<CatalogShape> = {
     samlReplaceSignedOut: "{n} Personen wurden abgemeldet. Es kann bis zu einer halben Minute dauern, bis es überall wirkt.",
     samlReplaceSignOutFailed: "{n} konnten nicht abgemeldet werden. Ihre Sitzungen enden, wenn sie ohnehin geendet hätten.",
     samlReplaceSignOutError: "Die neuen Metadaten sind übernommen, aber das Abmelden der Personen ist fehlgeschlagen oder wurde zur Hälfte abgebrochen. Einige Personen können noch angemeldet sein. Versuchen Sie es erneut. Schlägt es weiter fehl, melden Sie alle beim Anbieter ab und prüfen Sie die Anmeldungen dieser Methode.",
+    samlSignOutWaiting: "Das Abmelden der Personen ist eingeplant und beginnt innerhalb einer Minute. Anmeldungen von vor jetzt werden bereits abgelehnt.",
+    samlSignOutRunning: "Personen werden abgemeldet: bisher {done} von {total}. Das läuft im Hintergrund und wird nach einem Neustart des Portals fortgesetzt.",
     samlReplaceSignOutUnavailable: "Die neuen Metadaten sind übernommen, aber das Abmelden ist hier nicht verfügbar, daher wurde niemand abgemeldet. Melden Sie die Personen beim Anbieter ab.",
     samlNoIssuer: "Das Portal konnte seine eigene öffentliche Adresse nicht ermitteln, deshalb werden diese Werte nicht angezeigt. Laden Sie die Seite neu oder bitten Sie die Betreiber des Servers, die öffentliche Adresse des Portals zu prüfen.",
     samlLimitsTitle: "Wie lange Personen angemeldet bleiben",
