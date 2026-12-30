@@ -93,6 +93,7 @@ import {
   type XlsFormWorkbook,
 } from '@gratis-gis/form-schema';
 import { useConfirm } from '@/components/dialog-provider';
+import { LogicReviewPanel } from './logic-review-panel';
 import { BuilderShell } from '@/components/builder-shell/builder-shell';
 import {
   Dialog,
@@ -863,6 +864,9 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
                 date: fmt.dateTime(savedAt),
               })}
             </p>
+          ) : null}
+          {tab === 'design' && canEdit ? (
+            <LogicReviewPanel form={form} onChange={setForm} onSelect={setSelectedId} />
           ) : null}
           <div className="flex-1 overflow-auto">
             {tab === 'design' ? (

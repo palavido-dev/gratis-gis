@@ -4636,6 +4636,12 @@ export const es: Partial<CatalogShape> = {
     done: 'Hecho',
   },
   sharing: {
+    logicWarning: {
+      title: "Parte de la lógica importada aún no hace nada",
+      message: "{count, plural, one {# regla de la encuesta importada aún no funciona} other {# reglas de la encuesta importada aún no funcionan}}: {forms}. La gente verá el formulario sin esas reglas. ¿Compartir de todos modos?",
+      confirm: "Compartir de todos modos",
+      cancel: "Volver",
+    },
     networkError: "No se pudo contactar con el portal. No se cambió nada.",
     sharing: 'Compartir',
     dialogLabel: 'Compartición de {title}',
@@ -6823,6 +6829,23 @@ export const es: Partial<CatalogShape> = {
 
   /** Form designer + runtime (#162). */
   formDesigner: {
+    logicReview: {
+      title: "{count, plural, one {# regla importada no se trasladó} other {# reglas importadas no se trasladaron}}",
+      intro: "Vienen de la hoja de cálculo pero aún no hacen nada. Cada una muestra qué hace el formulario en su lugar.",
+      show: "Mostrar",
+      hide: "Ocultar",
+      handled: "Marcar como atendida",
+      select: "Ir a la pregunta",
+      original: "De la hoja de cálculo",
+      effect: "En su lugar",
+      col_relevant: "Regla de visibilidad",
+      col_constraint: "Comprobación de la respuesta",
+      col_calculation: "Valor calculado",
+      col_required: "Regla de obligatorio",
+      col_read_only: "Regla de solo lectura",
+      col_choice_filter: "Reducir la lista",
+      col_repeat_count: "Número de repeticiones",
+    },
     shell: {
       title: "Diseñador de formularios",
       untitledPlaceholder: "Formulario sin título",

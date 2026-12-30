@@ -157,6 +157,7 @@ import { FormActionsRow } from './form/actions-row';
 import { PairedLayerSharingNotice } from './form/paired-layer-sharing-notice';
 import { DataCollectionDetail } from './data-collection/data-collection-detail';
 import { collectionNoteOf } from './data-collection/collection-note';
+import { logicWarningsFor } from './logic-share-warning';
 import type { LayerAccessSummaryData } from './data-collection/layer-access-summary';
 import { FileDetail } from './file/file-detail';
 import { OgcServiceEditor } from './ogc-service/editor';
@@ -700,6 +701,7 @@ export default async function ItemDetailPage(props: Props) {
             // closes and the literal 'editor' type goes away.
             itemType={isEditorItem(item) ? 'editor' : item.type}
             collectionNote={item.type === 'data_collection' ? collectionNoteOf(item.data) : undefined}
+            logicWarnings={await logicWarningsFor(item)}
             initialAccess={item.access}
             initialShares={item.shares}
             // #80: tier-level geo-boundary refs surface in

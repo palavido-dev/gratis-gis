@@ -58,6 +58,8 @@ import {
   type AccessAnswers,
 } from '@/lib/principal-access';
 import { getItemTypeLabel } from '@/lib/item-type-icon';
+import { useConfirm } from '@/components/dialog-provider';
+import type { LogicWarning } from './logic-share-warning';
 import { ItemAccessMatrix } from '@/components/item-access-matrix';
 import { PublicCascadeDialog } from '@/components/public-cascade-dialog';
 import { PublicCascadeRevertDialog } from '@/components/public-cascade-revert-dialog';
@@ -122,6 +124,8 @@ interface Props {
   orgLabel?: string;
   /** For a data collection: what its saved collector setting lets crews do. Decides the note under the picker. */
   collectionNote?: CollectionNote | undefined;
+  /** Forms behind this item with imported survey logic that does nothing yet. Asks before the item is shared. */
+  logicWarnings?: LogicWarning[] | undefined;
 }
 
 /**
@@ -148,8 +152,29 @@ export function SharingPanel({
   geoBoundaryItems = [],
   orgLabel = 'Your organization',
   collectionNote,
+  logicWarnings,
 }: Props) {
   const t = useT();
+  const confirmDialog = useConfirm();
+  const logicAsked = useRef(false);
+
+  /**
+   * Imported survey logic that does nothing yet is the author's to know about before people can open the
+   * form. Asked once while this page is open; it stops asking when the pieces are written or marked handled.
+   */
+  async function okToShare(): Promise<boolean> {
+    if (!logicWarnings || logicWarnings.length === 0 || logicAsked.current) return true;
+    const count = logicWarnings.reduce((n, w) => n + w.count, 0);
+    const ok = await confirmDialog({
+      title: t('sharing.logicWarning.title'),
+      message: t('sharing.logicWarning.message', { count, forms: logicWarnings.map((w) => w.title).join(', ') }),
+      confirmLabel: t('sharing.logicWarning.confirm'),
+      cancelLabel: t('sharing.logicWarning.cancel'),
+      variant: 'default',
+    });
+    if (ok) logicAsked.current = true;
+    return ok;
+  }
   const router = useRouter();
   const [access, setAccess] = useState<ItemAccess>(initialAccess);
   const [accessSaveState, setAccessSaveState] = useState<RowSaveState>('idle');
@@ -186,6 +211,7 @@ export function SharingPanel({
 
   async function updateAccess(next: ItemAccess) {
     if (next === access) return;
+    if (next !== 'private' && !(await okToShare())) return;
     const prev = access;
     setAccess(next); // optimistic
     setAccessSaveState('saving');
@@ -848,6 +874,7 @@ export function SharingPanel({
     principalName: string,
   ) {
     setError(null);
+    if (!(await okToShare())) return;
     if (!auditsDependencies) {
       void addShare(principalType, principalId);
       return;

@@ -435,6 +435,7 @@ export function importXlsForm(
     };
     const label = (q as { label?: string }).label ?? q.id;
     const raw: Record<string, string> = {};
+    const notes: Record<string, { reason?: string; effect?: string }> = {};
     const note = (column: XlsFormLogicItem['column'], original: string, status: XlsFormLogicItem['status'], reason?: string, effect?: string): void => {
       logic.push({
         row: p.rowNo,
@@ -448,6 +449,7 @@ export function importXlsForm(
       });
       if (status === 'not-carried') {
         raw[column] = original;
+        notes[column] = { ...(reason ? { reason } : {}), ...(effect ? { effect } : {}) };
         warnings.push(`Row ${p.rowNo} ("${label}"): ${column} "${original}" was not carried over. ${reason ?? ''} ${effect ?? ''}`.replace(/\s+/g, ' ').trim());
       }
     };
@@ -533,7 +535,7 @@ export function importXlsForm(
     }
     if (Object.keys(raw).length > 0) {
       const prev = ((q.meta as { xlsform?: Record<string, string> } | undefined)?.xlsform) ?? {};
-      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw } };
+      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw }, xlsformNotes: notes };
     }
   }
 

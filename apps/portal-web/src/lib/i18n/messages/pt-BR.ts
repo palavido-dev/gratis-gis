@@ -4637,6 +4637,12 @@ export const ptBR: Partial<CatalogShape> = {
     done: 'Concluído',
   },
   sharing: {
+    logicWarning: {
+      title: "Parte da lógica importada ainda não faz nada",
+      message: "{count, plural, one {# regra da pesquisa importada ainda não funciona} other {# regras da pesquisa importada ainda não funcionam}}: {forms}. As pessoas verão o formulário sem essas regras. Compartilhar mesmo assim?",
+      confirm: "Compartilhar mesmo assim",
+      cancel: "Voltar",
+    },
     networkError: "Não foi possível acessar o portal. Nada foi alterado.",
     sharing: 'Compartilhamento',
     dialogLabel: 'Compartilhamento de {title}',
@@ -6742,6 +6748,23 @@ export const ptBR: Partial<CatalogShape> = {
 
   /** Form designer + runtime (#162). */
   formDesigner: {
+    logicReview: {
+      title: "{count, plural, one {# regra importada não foi trazida} other {# regras importadas não foram trazidas}}",
+      intro: "Elas vieram da planilha, mas ainda não fazem nada. Cada uma mostra o que o formulário faz no lugar.",
+      show: "Mostrar",
+      hide: "Ocultar",
+      handled: "Marcar como tratada",
+      select: "Ir para a pergunta",
+      original: "Da planilha",
+      effect: "No lugar",
+      col_relevant: "Regra de visibilidade",
+      col_constraint: "Verificação da resposta",
+      col_calculation: "Valor calculado",
+      col_required: "Regra de obrigatório",
+      col_read_only: "Regra de somente leitura",
+      col_choice_filter: "Reduzir a lista",
+      col_repeat_count: "Número de repetições",
+    },
     shell: {
       title: "Designer de formulário",
       untitledPlaceholder: "Untitled form",

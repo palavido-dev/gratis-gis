@@ -3349,6 +3349,13 @@ export {
   type ExpressionOp,
 } from './engine-version';
 
+export {
+  unresolvedLogic,
+  markLogicHandled,
+  type LogicColumn,
+  type UnresolvedLogic,
+} from './logic-review';
+
 export { featureName } from './feature-name';
 
 // #103: XLSForm / Survey123 importer.  Pure translator from a
