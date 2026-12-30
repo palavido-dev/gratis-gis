@@ -35,7 +35,7 @@ console.
 
 Any provider that speaks **OpenID Connect** works: Authentik,
 Microsoft Entra ID, Okta, Google Workspace, Authelia, another Keycloak,
-and most others. SAML is not offered in the admin page.
+and most others. SAML is not available yet.
 
 ## What you need first
 
