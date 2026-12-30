@@ -5581,6 +5581,7 @@ export const de: Partial<CatalogShape> = {
     samlLimitsSaved: "Gespeichert.",
     samlLimitsFailed: "Das konnte nicht gespeichert werden. Prüfen Sie die Zahlen und versuchen Sie es erneut.",
     samlNoAuthTime: "Die tägliche Anmeldegrenze funktioniert für diese Methode nicht. Ihre Anmeldungen enthalten keine Anmeldezeit, die Anmelde-Einrichtung ist also unvollständig. Führen Sie den Installations- oder Aktualisierungsschritt erneut aus (er startet infra/keycloak/reconcile-sign-in.py) und melden Sie sich dann erneut über diese Methode an. Bis dahin können Personen über die Grenze hinaus angemeldet bleiben.",
+    samlNoAliasClaim: "Anmelde-Token sagen nicht, welche Methode die Person genutzt hat. Deshalb werden Personen, die sich über diese Methode anmelden, wie Passwort-Anmeldungen behandelt und unterliegen ihrem Anmeldelimit nicht. Führen Sie den Installations- oder Upgrade-Schritt erneut aus und lassen Sie die Personen sich neu anmelden.",
     samlImpactChecking: "Betroffene werden gezählt …",
     samlUnderstand: "Ich weiß, dass Personen ausgesperrt sein können",
     addEntraTitle: "Microsoft (Entra ID) hinzufügen",

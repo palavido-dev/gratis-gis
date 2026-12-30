@@ -5570,6 +5570,7 @@ export const fr: Partial<CatalogShape> = {
     samlLimitsSaved: "Enregistré.",
     samlLimitsFailed: "Impossible d'enregistrer. Vérifiez les nombres et réessayez.",
     samlNoAuthTime: "La limite quotidienne de connexion ne fonctionne pas pour cette méthode. Ses connexions ne portent pas l'heure de connexion, ce qui signifie que la configuration de connexion est incomplète. Relancez l'étape d'installation ou de mise à jour (elle exécute infra/keycloak/reconcile-sign-in.py), puis reconnectez-vous par cette méthode. D'ici là, les personnes peuvent rester connectées au-delà de la limite.",
+    samlNoAliasClaim: "Les jetons de connexion n'indiquent pas quelle méthode la personne a utilisée : les personnes qui se connectent par cette méthode sont traitées comme des connexions par mot de passe et ne sont pas soumises à sa limite. Relancez l'étape d'installation ou de mise à niveau, puis faites reconnecter les personnes.",
     samlImpactChecking: "Comptage des personnes concernées…",
     samlUnderstand: "Je comprends que des personnes peuvent être bloquées",
     addEntraTitle: "Ajouter Microsoft (Entra ID)",

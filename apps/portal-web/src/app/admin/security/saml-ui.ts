@@ -13,6 +13,8 @@ export interface SamlCheck {
   spEntityId?: string | null;
   /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
   authTimeMissing?: boolean;
+  /** A sign-in client's tokens do not carry the sign-in method, so SAML sessions are not limited. */
+  aliasClaimMissing?: boolean;
   /** The attribute people are identified by instead of the ID sent with the sign-in; null for that ID. */
   identifyAttribute?: string | null;
   /** What people of this method are held to. */
@@ -137,7 +139,7 @@ export function samlCertsNeedAttention(c: Pick<SamlCheck, 'certificates' | 'cert
 
 /** The aliases whose check needs the admin's attention: anything but ok. */
 export function samlNeedsAttention(checks: SamlCheck[]): Set<string> {
-  return new Set(checks.filter((c) => c.state !== 'ok' || c.authTimeMissing === true).map((c) => c.alias));
+  return new Set(checks.filter((c) => c.state !== 'ok' || c.authTimeMissing === true || c.aliasClaimMissing === true).map((c) => c.alias));
 }
 
 /** Pins whose method is gone from the sign-in server, which have no row in the list. */

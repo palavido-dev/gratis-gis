@@ -5555,6 +5555,7 @@ export const es: Partial<CatalogShape> = {
     samlLimitsSaved: "Guardado.",
     samlLimitsFailed: "No se pudo guardar. Revise los números e inténtelo de nuevo.",
     samlNoAuthTime: "El límite diario de inicio de sesión no funciona para este método. Sus inicios de sesión no traen la hora de inicio, lo que significa que la configuración de inicio de sesión está incompleta. Vuelva a ejecutar el paso de instalación o actualización (ejecuta infra/keycloak/reconcile-sign-in.py) y luego inicie sesión de nuevo por este método. Hasta entonces, las personas pueden seguir con la sesión abierta más allá del límite.",
+    samlNoAliasClaim: "Los tokens de inicio de sesión no indican qué método usó la persona, así que quienes inician sesión con este método se tratan como inicios con contraseña y no se les aplica su límite. Ejecute de nuevo el paso de instalación o actualización y pida a las personas que inicien sesión otra vez.",
     samlImpactChecking: "Contando a quién afectaría…",
     samlUnderstand: "Entiendo que algunas personas pueden quedar bloqueadas",
     addEntraTitle: "Añadir Microsoft (Entra ID)",

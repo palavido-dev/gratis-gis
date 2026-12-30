@@ -5558,6 +5558,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlLimitsSaved: "Salvo.",
     samlLimitsFailed: "Não foi possível salvar. Confira os números e tente de novo.",
     samlNoAuthTime: "O limite diário de login não está funcionando para este método. Os logins por ele não trazem o horário do login, o que significa que a configuração de login está incompleta. Execute de novo a etapa de instalação ou atualização (ela roda infra/keycloak/reconcile-sign-in.py) e depois entre de novo por este método. Até lá, as pessoas podem continuar conectadas além do limite.",
+    samlNoAliasClaim: "Os tokens de login não dizem qual método a pessoa usou, então quem entra por este método é tratado como login por senha e não fica sujeito ao limite dele. Execute de novo a etapa de instalação ou atualização e peça que as pessoas entrem novamente.",
     samlImpactChecking: "Contando quem seria afetado…",
     samlUnderstand: "Entendo que pessoas podem ficar bloqueadas",
     addEntraTitle: "Adicionar Microsoft (Entra ID)",

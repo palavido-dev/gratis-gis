@@ -5945,6 +5945,7 @@ export const en = {
     samlLimitsSaved: "Saved.",
     samlLimitsFailed: "That could not be saved. Check the numbers and try again.",
     samlNoAuthTime: "The daily sign-in limit is not working for this method. Its sign-ins carry no sign-in time, which means the sign-in setup is incomplete. Run the install or upgrade step again (it runs infra/keycloak/reconcile-sign-in.py), then sign in through this method again. Until then people can stay signed in past the limit.",
+    samlNoAliasClaim: "Sign-in tokens do not say which method people used, so people who sign in through this method are treated like password sign-ins and are not held to its sign-in limit. Run the install or upgrade step again (it runs infra/keycloak/reconcile-sign-in.py), then have people sign in again.",
     samlImpactChecking: "Counting who would be affected…",
     samlUnderstand: "I understand people may be locked out",
     addEntraTitle: "Add Microsoft (Entra ID)",

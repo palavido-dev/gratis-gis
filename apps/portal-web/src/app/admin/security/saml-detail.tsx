@@ -165,6 +165,7 @@ export function SamlDetail({
         </Notice>
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
+      {check?.aliasClaimMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAliasClaim')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
       {check && check.state !== 'missing_method' ? (
         <section className="mt-4 rounded-md border border-border p-4">

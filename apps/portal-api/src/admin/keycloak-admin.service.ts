@@ -2275,6 +2275,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /** The sign-in clients whose tokens do not carry the sign-in method (`idp_alias`). A client the realm does not have is not listed. */
+  async aliasClaimMissingClients(): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const missing: string[] = [];
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      const found = await keycloakFetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), { headers });
+      if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
+      const client = ((await found.json()) as Array<{ protocolMappers?: Array<{ config?: Record<string, string> }>; id?: string }>)[0];
+      if (!client?.id) continue;
+      const has = (client.protocolMappers ?? []).some(
+        (m) => m.config?.['claim.name'] === 'idp_alias' && m.config?.['access.token.claim'] === 'true',
+      );
+      if (!has) missing.push(clientId);
+    }
+    return missing;
+  }
+
   private async ensureClientClaim(
     clientId: string,
     attribute: string,
