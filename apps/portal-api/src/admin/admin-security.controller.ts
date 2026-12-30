@@ -60,8 +60,12 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ANY_TENANTS, checkNewMicrosoftMethod, looksLikeSecretId, microsoftTenantOf, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
 import { ProviderSignInService } from '../auth/provider-sign-in.js';
+import { DirectoryGroupsService } from './directory-groups.js';
+import { MAX_GROUPS_SEEN } from '../auth/provider-groups-seen.js';
+import { assertAcceptableExpiry, SecretExpiryStore, SECRET_KINDS, type SecretKind } from './secret-expiry.js';
 
 class CreateOidcDto {
   @IsString() @MinLength(1) @MaxLength(40) alias!: string;
@@ -73,6 +77,8 @@ class CreateOidcDto {
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   /** Role a first-time sign-in gets. Admin is never offered here. */
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+  /** When the client secret ends (YYYY-MM-DD), as shown next to it at the provider. */
+  @IsOptional() @IsString() @MaxLength(10) secretExpiresOn?: string;
 }
 
 class UpdateOidcDto {
@@ -84,11 +90,21 @@ class UpdateOidcDto {
   @IsOptional() @IsString() @MaxLength(2048) tokenUrl?: string;
   @IsOptional() @IsString() @MaxLength(253) domain?: string | null;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+  /** The end date of a new client secret (YYYY-MM-DD). Null clears it. A new secret without one clears the old date. */
+  @IsOptional() @IsString() @MaxLength(10) secretExpiresOn?: string | null;
+}
+
+class SecretExpiryDto {
+  @IsIn(['signin', 'check']) kind!: SecretKind;
+  /** YYYY-MM-DD, or null to clear it. */
+  @IsOptional() @IsString() @MaxLength(10) expiresOn?: string | null;
 }
 
 class GroupLabelDto {
   /** The name shown for a provider group id. Empty clears it. */
   @IsString() @MaxLength(120) label!: string;
+  /** Add the group to the list when it has not been seen at a sign-in yet (a group picked from the directory). */
+  @IsOptional() @IsBoolean() add?: boolean;
 }
 
 class DiscoverOidcDto {
@@ -157,6 +173,8 @@ export class AdminSecurityController {
     private readonly providerOnly: ProviderOnlyService,
     @Optional() private readonly audit?: AdminAuditService,
     @Optional() private readonly signIns?: ProviderSignInService,
+    @Optional() private readonly expiries?: SecretExpiryStore,
+    @Optional() private readonly directory?: DirectoryGroupsService,
   ) {}
 
   /**
@@ -214,6 +232,7 @@ export class AdminSecurityController {
     ]);
     const maps = readIdpGroupMappings(org?.idpGroupMappings);
     const records = (await this.signIns?.records(user.orgId)) ?? {};
+    const expiries = (await this.expiries?.forOrg(user.orgId)) ?? {};
     // Where one realm serves several organizations, show only this organization's methods.
     // When ownership cannot be told, show none of the shared ones.
     let providers = allProviders;
@@ -233,6 +252,8 @@ export class AdminSecurityController {
         testedThisSession: signedInAfterChange(user, p.alias, records[p.alias]?.changedAt),
         // The portal accepted a sign-in through it with the settings in place now.
         tested: acceptedSinceChange(records[p.alias]?.acceptedAt, records[p.alias]?.changedAt),
+        // When the sign-in client secret ends, as an admin entered it, or null when no date was entered.
+        secretExpiry: expiries[`${p.alias}:signin`] ?? null,
       })),
       mfaRequired,
       providerOnly: await this.providerOnlyState(user.orgId),
@@ -701,6 +722,20 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
+    const secretExpiresOn = dto.secretExpiresOn ? assertAcceptableExpiry(dto.secretExpiresOn) : null;
+    let authorizationUrl = await assertPublicHttps(dto.authorizationUrl);
+    let tokenUrl = await assertPublicHttps(dto.tokenUrl);
+    // A Microsoft method is checked with Microsoft before anything is saved, so a mixed-up
+    // ID or the wrong secret is told apart here and not by an error code at the first sign-in.
+    const tenant = microsoftTenantOf(tokenUrl);
+    if (tenant !== null && !ANY_TENANTS.has(tenant)) {
+      const found = await checkNewMicrosoftMethod(
+        { tenant, clientId: dto.clientId, secret: dto.clientSecret },
+        this.keycloak.microsoft,
+      );
+      authorizationUrl = found.authorizationUrl;
+      tokenUrl = found.tokenUrl;
+    }
     // Before the method exists: a record left from a method that used this name must not
     // let an older sign-in count for the new one. If this fails nothing is created.
     await this.signIns?.markChanged(user.orgId, newAlias);
@@ -709,12 +744,13 @@ export class AdminSecurityController {
       displayName: dto.displayName.trim(),
       clientId: dto.clientId.trim(),
       clientSecret: dto.clientSecret,
-      authorizationUrl: await assertPublicHttps(dto.authorizationUrl),
-      tokenUrl: await assertPublicHttps(dto.tokenUrl),
+      authorizationUrl,
+      tokenUrl,
       orgSlug: user.orgSlug,
       domain,
       defaultRole: dto.defaultRole ?? 'viewer',
     });
+    if (secretExpiresOn !== null) await this.expiries?.set(user.orgId, newAlias, 'signin', secretExpiresOn);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -736,7 +772,12 @@ export class AdminSecurityController {
   async getOne(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
     const target = assertAlias(alias);
     await this.assertOwned(user, target);
-    return this.keycloak.getOidcProvider(target);
+    return { ...(await this.keycloak.getOidcProvider(target)), secretExpiry: await this.expiryOf(user.orgId, target) };
+  }
+
+  /** The end date entered for a method's sign-in client secret, or null. */
+  private async expiryOf(orgId: string, alias: string) {
+    return ((await this.expiries?.forOrg(orgId)) ?? {})[`${alias}:signin`] ?? null;
   }
 
   /**
@@ -771,6 +812,15 @@ export class AdminSecurityController {
         );
       }
     }
+    const newExpiry =
+      dto.secretExpiresOn === undefined || dto.secretExpiresOn === null || dto.secretExpiresOn === ''
+        ? dto.secretExpiresOn
+        : assertAcceptableExpiry(dto.secretExpiresOn);
+    // A new secret on a Microsoft method that is the secret's ID, not its value, can never work.
+    if (dto.clientSecret && looksLikeSecretId(dto.clientSecret)) {
+      const row = (await this.keycloak.listIdentityProviders()).find((p) => p.alias === target);
+      if (row?.microsoft) throw new BadRequestException(SECRET_ID_MESSAGE);
+    }
     let domain: string | null | undefined;
     if (dto.domain !== undefined) {
       domain = dto.domain?.trim().toLowerCase() || null;
@@ -800,6 +850,11 @@ export class AdminSecurityController {
     });
     // Nothing signed in before this change proves the new settings.
     if (identityChanged) await this.signIns?.markChanged(user.orgId, target);
+    // A new secret has a new end date. Without one, the old date is no longer true, so it is cleared.
+    if (typeof newExpiry === 'string' && newExpiry !== '') await this.expiries?.set(user.orgId, target, 'signin', newExpiry);
+    else if (newExpiry === null || newExpiry === '' || (dto.clientSecret && newExpiry === undefined)) {
+      await this.expiries?.set(user.orgId, target, 'signin', null);
+    }
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -815,7 +870,7 @@ export class AdminSecurityController {
           .map(([k]) => k),
       },
     });
-    return this.keycloak.getOidcProvider(target);
+    return { ...(await this.keycloak.getOidcProvider(target)), secretExpiry: await this.expiryOf(user.orgId, target) };
   }
 
   /** Groups the provider reported at sign-in, newest first, with any name an admin gave them. */
@@ -831,6 +886,24 @@ export class AdminSecurityController {
     return {
       groups: rows.map((r) => ({ id: r.groupId, label: r.label, lastSeen: r.lastSeen.toISOString() })),
     };
+  }
+
+  /**
+   * The names of the directory's security groups, so an admin can pick one instead of pasting its ID. Microsoft
+   * Entra only. Answers 200 with `ok: false` and a reason when it cannot (no secret kept, the secret refused, the
+   * permission missing), so the page can say so in plain words. Never carries the secret or the token.
+   */
+  @Get('oidc/:alias/directory-groups')
+  async directoryGroups(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Query('q') q?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.directory) throw new BadRequestException('Looking up groups is not available.');
+    return this.directory.list(user.orgId, target, { q, cursor });
   }
 
   /** Give a provider group id a friendly name. An empty name clears it. */
@@ -849,8 +922,42 @@ export class AdminSecurityController {
       where: { orgId: user.orgId, alias: target, groupId },
       data: { label: label === '' ? null : label },
     });
-    if (res.count === 0) throw new BadRequestException('That group has not been seen in a sign-in yet.');
+    if (res.count === 0) {
+      // A group picked from the directory is added with its name. Only a real ID, and never past the list's cap.
+      if (dto.add !== true || label === '' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(groupId)) {
+        throw new BadRequestException('That group has not been seen in a sign-in yet.');
+      }
+      const known = await this.prisma.providerGroupSeen.count({ where: { orgId: user.orgId, alias: target } });
+      if (known >= MAX_GROUPS_SEEN) throw new BadRequestException('The list of groups is full.');
+      await this.prisma.providerGroupSeen.createMany({
+        data: [{ orgId: user.orgId, alias: target, groupId: groupId.toLowerCase(), label }],
+        skipDuplicates: true,
+      });
+    }
     return { id: groupId, label: label === '' ? null : label };
+  }
+
+  /** Record, change or clear the end date of a client secret without changing the secret. */
+  @Put('oidc/:alias/secret-expiry')
+  async setSecretExpiry(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: SecretExpiryDto) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!SECRET_KINDS.includes(dto.kind)) throw new BadRequestException('Unknown secret.');
+    const known = await this.keycloak.listIdentityProviders();
+    if (!known.some((p) => p.alias === target)) throw new BadRequestException('That sign-in method does not exist.');
+    const when = dto.expiresOn ? assertAcceptableExpiry(dto.expiresOn) : null;
+    await this.expiries?.set(user.orgId, target, dto.kind, when);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'oidc',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'secret-expiry', kind: dto.kind, cleared: when === null },
+    });
+    return { ok: true };
   }
 
   @Post('oidc/discover')
@@ -871,6 +978,7 @@ export class AdminSecurityController {
     }
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
+    await this.expiries?.forget(user.orgId, target);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({

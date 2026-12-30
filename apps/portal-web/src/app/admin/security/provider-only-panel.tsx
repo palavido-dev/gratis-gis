@@ -244,6 +244,9 @@ export function ProviderOnlyPanel({
   return (
     <div>
       <p className="text-sm text-ink-1">{t('adminSignIn.reqIntro', { name: chosenName || t('adminSignIn.reqThisMethod') })}</p>
+      {!signedIn ? (
+        <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.reqSignInNote', { name: chosenName || t('adminSignIn.reqThisMethod') })}</p>
+      ) : null}
       {usable.length > 1 ? (
         <Labeled label={t('adminSignIn.reqChoose')}>
           <select className={FIELD} value={alias} onChange={(e) => setAlias(e.target.value)}>

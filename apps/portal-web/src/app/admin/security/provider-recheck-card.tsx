@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { SecretEndField, SecretEndRow, type SecretExpiry } from './secret-expiry-ui';
 
 /** What the server says about one method's provider check (GET /admin/security/oidc/:alias/recheck). */
 export interface ProviderRecheckState {
@@ -14,6 +15,8 @@ export interface ProviderRecheckState {
   minLimitHours: number;
   maxLimitHours: number;
   hasClientSecret: boolean;
+  /** When the stored copy of the client secret ends, as an admin entered it, or null. */
+  secretExpiry?: SecretExpiry | null;
   forcedByOperator: 'off' | null;
   people: Record<string, number>;
   capturedPeople?: number;
@@ -57,6 +60,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
   const [state, setState] = useState<ProviderRecheckState | null>(initial ?? null);
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
   const [secret, setSecret] = useState('');
+  const [secretEnds, setSecretEnds] = useState('');
   const [changeSecret, setChangeSecret] = useState(false);
   const [noLimit, setNoLimit] = useState(initial ? initial.limitHours === null : false);
   const [hours, setHours] = useState(String(initial?.limitHours ?? 72));
@@ -101,7 +105,10 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
     // Leave the limit out unless the admin changed it, so the default is not turned into a choice.
     const body: Record<string, unknown> = { enabled };
     if (limitTouched || state?.limitSaved === true) body.limitHours = noLimit ? null : Number.parseInt(hours, 10);
-    if (secret.trim() !== '') body.clientSecret = secret.trim();
+    if (secret.trim() !== '') {
+      body.clientSecret = secret.trim();
+      if (secretEnds !== '') body.clientSecretExpiresOn = secretEnds;
+    }
     if (!enabled && state?.enabled === true && clearTokens) body.clearStoredTokens = true;
     const res = await fetch(base, {
       method: 'PUT',
@@ -115,6 +122,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       setStorageWarn(out.tokenStorageStillOn === true);
       setDeleteWarn(out.deleteFailed === true);
       setSecret('');
+      setSecretEnds('');
       setChangeSecret(false);
       // The box stays ticked when the delete failed, so saving again tries it again.
       setClearTokens(out.deleteFailed === true);
@@ -151,6 +159,7 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
       </label>
 
       {needSecret ? (
+        <>
         <label className="mt-3 block text-sm text-ink-0">
           {t('adminSecurity.rcSecretLabel')}
           <input
@@ -162,13 +171,23 @@ export function ProviderRecheckCard({ alias, initial }: { alias: string; initial
           />
           <span className="mt-1 block text-xs text-muted">{t('adminSecurity.rcSecretNeeded')}</span>
         </label>
+        {secret.trim() !== '' ? <SecretEndField value={secretEnds} onChange={setSecretEnds} hint={t('adminSignIn.expRenew')} /> : null}
+        </>
       ) : (
-        <p className="mt-3 text-sm text-ink-1">
-          {t('adminSecurity.rcSecretSaved')}{' '}
-          <button type="button" className="underline" onClick={() => setChangeSecret(true)}>
-            {t('adminSecurity.rcSecretChange')}
-          </button>
-        </p>
+        <>
+          <p className="mt-3 text-sm text-ink-1">
+            {t('adminSecurity.rcSecretSaved')}{' '}
+            <button type="button" className="underline" onClick={() => setChangeSecret(true)}>
+              {t('adminSecurity.rcSecretChange')}
+            </button>
+          </p>
+          <SecretEndRow
+            url={`${base.replace(/\/recheck$/, '')}/secret-expiry`}
+            kind="check"
+            value={state.secretExpiry ?? null}
+            onChanged={(n) => setState((cur) => (cur ? { ...cur, secretExpiry: n } : cur))}
+          />
+        </>
       )}
       <p className="mt-2 text-xs text-muted">{t('adminSecurity.rcStoredNote')}</p>
       {state.enabled && !enabled ? (
