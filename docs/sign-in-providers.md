@@ -187,12 +187,19 @@ account's password (or its other linked provider). So:
   through the provider). They are stuck on that page, and changing only the email on the old account
   does not free them: the old account's username is also the email, and Keycloak checks both. Do this
   instead:
+  0. Before anything else, ask the person to open the phone app and send all waiting work, and note
+     down what the old account has that will not carry over (see below).
   1. In **Admin -> Items**, change the owner of everything the old account owns (items and groups,
      including items in the trash) to someone else. Removing an account that still owns any is refused.
   2. In **Admin -> Users**, remove the old account.
   3. Ask the person to sign in again. They get a fresh account. Items you reassigned stay with the
      person you gave them to, and an admin can reassign them to the new account. Records the old
      account created remain, labelled as from a removed user.
+  A removed account takes more with it than its items: group memberships, role, direct shares, API
+  keys, connected apps and notification settings. Note the groups, role and shares first and add them
+  to the new account, and have the person make new API keys (the old ones stop working). In rare
+  cases the person's phone shows "account deleted" if it still holds unsent work from the old account:
+  have them sign out and in again, then re-enter the lost work, which is why sending first matters.
   Do not rename the old address to something like `-old` and leave the account in place. The username
   cannot be changed in **Admin -> Users**. If you only want to keep an old account out of the way,
   give it an address that cannot receive mail, such as `jdoe@example.org.invalid`, and leave it

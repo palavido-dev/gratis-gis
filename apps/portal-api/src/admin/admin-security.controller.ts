@@ -43,7 +43,7 @@ import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
-import { SamlPinStore } from './saml-pin.js';
+import { SamlPinStore, type SamlPin } from './saml-pin.js';
 import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
@@ -91,6 +91,12 @@ class CreateSamlDto {
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+}
+
+class PinSamlDto {
+  /** The entity ID the admin was shown. Refused when Keycloak holds a different one now. */
+  @IsString() @MinLength(1) @MaxLength(2048) entityId!: string;
+  @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
 }
 
 class UpdateOidcDto {
@@ -823,7 +829,7 @@ export class AdminSecurityController {
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, newAlias, made.entityId);
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset);
       await this.signIns?.markChanged(user.orgId, newAlias);
     } catch (e) {
       // A method the portal cannot keep track of is removed again, so none is left half known.
@@ -849,9 +855,19 @@ export class AdminSecurityController {
   async checkSaml(@CurrentUser() user: AuthUser) {
     const [providers, pins] = await Promise.all([
       this.keycloak.listIdentityProviders(),
-      this.pins?.list(user.orgId) ?? Promise.resolve({} as Record<string, string>),
+      this.pins?.list(user.orgId) ?? Promise.resolve({} as Record<string, SamlPin>),
     ]);
-    const live = providers.filter((p) => p.providerId === 'saml').map((p) => p.alias);
+    // Where one realm serves several organizations, report only this organization's methods.
+    // When ownership cannot be told, report none of the shared ones.
+    let mine = providers;
+    if (isMultiTenant()) {
+      const owners = new Map((await this.keycloak.listProviderAddresses()).map((p) => [p.alias, p.owner]));
+      mine = providers.filter((p) => {
+        const o = owners.get(p.alias);
+        return o?.state === 'bound' && o.slug === user.orgSlug;
+      });
+    }
+    const live = mine.filter((p) => p.providerId === 'saml').map((p) => p.alias);
     const aliases = [...new Set([...live, ...Object.keys(pins)])].sort();
     const methods = [];
     for (const alias of aliases) {
@@ -863,17 +879,24 @@ export class AdminSecurityController {
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
   @Put('saml/:alias/pin')
-  async pinSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+  async pinSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: PinSamlDto) {
     assertNotLocked();
     const target = assertAlias(alias);
     await this.assertOwned(user, target);
     const method = await this.keycloak.readSamlMethod(target);
     if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
-    const problems = samlSafetyProblems(method.config);
+    const current = method.config.idpEntityId ?? '';
+    if (current !== dto.entityId) {
+      throw new ConflictException(
+        'The provider\'s entity ID is not the one you were shown. Reload the page and check it before saving.',
+      );
+    }
+    const problems = samlSafetyProblems(method.config, undefined, dto.preset);
     if (problems.length > 0) {
       throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
     }
-    await this.pins?.set(user.orgId, target, method.config.idpEntityId!);
+    const before = await this.pins?.get(user.orgId, target);
+    await this.pins?.set(user.orgId, target, current, dto.preset);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -881,7 +904,7 @@ export class AdminSecurityController {
       targetType: 'saml',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'pin' },
+      detail: { op: 'pin', previousEntityId: before?.entityId ?? null, entityId: current, preset: dto.preset },
     });
     return { ok: true };
   }

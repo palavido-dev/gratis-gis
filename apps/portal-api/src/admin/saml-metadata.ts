@@ -289,7 +289,7 @@ export interface SamlPinReport {
  * (added before the pin existed, or restored from an older database).
  */
 export function samlPinReport(
-  pin: string | null,
+  pin: { entityId: string; preset: SamlPreset } | null,
   method: { config: Record<string, string> } | null,
 ): SamlPinReport {
   if (method === null) {
@@ -303,7 +303,7 @@ export function samlPinReport(
       problems: ['This method is not pinned yet. Open it and save to pin it.', ...samlSafetyProblems(method.config)],
     };
   }
-  const problems = samlSafetyProblems(method.config, pin);
+  const problems = samlSafetyProblems(method.config, pin.entityId, pin.preset);
   if (problems.length === 0) return { state: 'ok', problems };
-  return { state: method.config.idpEntityId !== pin ? 'changed' : 'unsafe', problems };
+  return { state: method.config.idpEntityId !== pin.entityId ? 'changed' : 'unsafe', problems };
 }

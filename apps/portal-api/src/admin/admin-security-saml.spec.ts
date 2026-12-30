@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadGatewayException, BadRequestException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { AdminSecurityController } from './admin-security.controller.js';
 import { CERT_RSA_2048 } from './saml-test-certs.js';
 
@@ -31,7 +32,7 @@ describe('AdminSecurityController.createSaml', () => {
   it('writes nothing in the portal until the method is saved, then records it', async () => {
     const { ctrl, signIns, pins, audit } = build();
     await expect(ctrl.createSaml(user, dto)).resolves.toMatchObject({ ok: true });
-    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml');
+    expect(pins.set).toHaveBeenCalledWith('o', 'campus', 'https://idp.example.org/saml', 'entra');
     expect(signIns.markChanged).toHaveBeenCalledWith('o', 'campus');
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'succeeded', targetType: 'saml' }));
   });
@@ -67,6 +68,7 @@ describe('AdminSecurityController.createSaml', () => {
 });
 
 describe('AdminSecurityController SAML check and pin', () => {
+  const pin = (entityId: string, preset: 'entra' | 'other' = 'other') => ({ entityId, preset });
   const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
   const good = {
     config: {
@@ -86,34 +88,71 @@ describe('AdminSecurityController SAML check and pin', () => {
     } as Record<string, string>,
   };
 
-  function build(methods: Record<string, { config: Record<string, string> } | null>, pinned: Record<string, string>) {
+  function build(methods: Record<string, { config: Record<string, string> } | null>, pinned: Record<string, { entityId: string; preset: 'entra' | 'other' }>) {
     const kc = {
       listIdentityProviders: jest.fn(async () =>
         Object.entries(methods).filter(([, m]) => m !== null).map(([alias]) => ({ alias, providerId: 'saml' })),
       ),
       readSamlMethod: jest.fn(async (a: string) => methods[a] ?? null),
     };
-    const pins = { list: jest.fn(async () => pinned), set: jest.fn(async () => undefined) };
+    const pins = { list: jest.fn(async () => pinned), get: jest.fn(async () => pinned.a ?? null), set: jest.fn(async () => undefined) };
     const audit = { record: jest.fn(async () => undefined) };
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, {} as never, undefined, pins as never);
-    return { ctrl, pins };
+    return { ctrl, kc, pins, audit };
   }
 
   it('reports each case: ok or changed, missing after a restore, and not pinned yet', async () => {
     const { ctrl } = build(
       { a: good, b: { config: { ...good.config, idpEntityId: 'https://other.example.org/x' } }, c: good },
-      { a: 'https://idp.example.org/saml', b: 'https://idp.example.org/saml', gone: 'https://idp.example.org/saml' },
+      { a: pin('https://idp.example.org/saml'), b: pin('https://idp.example.org/saml'), gone: pin('https://idp.example.org/saml') },
     );
     const { methods } = await ctrl.checkSaml(user);
     const by = Object.fromEntries(methods.map((m: { alias: string; state: string }) => [m.alias, m.state]));
     expect(by).toMatchObject({ a: 'ok', b: 'changed', gone: 'missing_method', c: 'not_pinned' });
   });
 
-  it('pins the current entity ID, but not while a required setting is off', async () => {
+  it('pins the entity ID the admin saw, with its preset, and records old and new', async () => {
+    const { ctrl, pins, audit } = build({ a: good }, { a: pin('https://old.example.org/x') });
+    const dto = { entityId: 'https://idp.example.org/saml', preset: 'entra' } as never;
+    await expect(ctrl.pinSaml(user, 'a', dto)).rejects.toBeInstanceOf(BadRequestException); // entra needs signed assertions
+    const ok = { entityId: 'https://idp.example.org/saml', preset: 'other' } as never;
+    await expect(ctrl.pinSaml(user, 'a', ok)).resolves.toEqual({ ok: true });
+    expect(pins.set).toHaveBeenCalledWith('o', 'a', 'https://idp.example.org/saml', 'other');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ previousEntityId: 'https://old.example.org/x', entityId: 'https://idp.example.org/saml' }) }),
+    );
+  });
+
+  it('refuses when Keycloak holds a different entity ID than the one shown, or a setting is off', async () => {
     const { ctrl, pins } = build({ a: good, b: { config: { ...good.config, validateSignature: 'false' } } }, {});
-    await expect(ctrl.pinSaml(user, 'a')).resolves.toEqual({ ok: true });
-    expect(pins.set).toHaveBeenCalledWith('o', 'a', 'https://idp.example.org/saml');
-    await expect(ctrl.pinSaml(user, 'b')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(ctrl.pinSaml(user, 'zz')).rejects.toThrow('does not exist');
+    await expect(ctrl.pinSaml(user, 'a', { entityId: 'https://elsewhere.example.org', preset: 'other' } as never)).rejects.toBeInstanceOf(ConflictException);
+    await expect(ctrl.pinSaml(user, 'b', { entityId: 'https://idp.example.org/saml', preset: 'other' } as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(ctrl.pinSaml(user, 'zz', { entityId: 'x', preset: 'other' } as never)).rejects.toThrow('does not exist');
+    expect(pins.set).not.toHaveBeenCalled();
+  });
+
+  it('checks the Entra signed-assertion rule for a method pinned as Entra', async () => {
+    const { ctrl } = build({ a: good }, { a: pin('https://idp.example.org/saml', 'entra') });
+    const { methods } = await ctrl.checkSaml(user);
+    expect(methods[0]).toMatchObject({ state: 'unsafe' });
+  });
+
+  it('shows only this organization\'s methods when one realm serves several', async () => {
+    const prev = process.env.GRATIS_TENANCY;
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+    try {
+      const { ctrl, kc } = build({ a: good, other: good }, {});
+      (kc as Record<string, unknown>).listProviderAddresses = jest.fn(async () => [
+        { alias: 'a', owner: { state: 'bound', slug: 'acme' } },
+        { alias: 'other', owner: { state: 'bound', slug: 'rival' } },
+      ]);
+      const { methods } = await ctrl.checkSaml(user);
+      expect(methods.map((m: { alias: string }) => m.alias)).toEqual(['a']);
+    } finally {
+      if (prev === undefined) delete process.env.GRATIS_TENANCY;
+      else process.env.GRATIS_TENANCY = prev;
+      resetTenancyModeForTests();
+    }
   });
 });

@@ -3574,6 +3574,8 @@ model ProviderSamlPin {
   orgId     String   @map("org_id") @db.Uuid
   alias     String
   entityId  String   @map("entity_id")
+  /// The preset the method was added with (entra or other), so its preset-only rules are checked later.
+  preset    String   @default("other")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@id([orgId, alias], map: "provider_saml_pin_pkey")
