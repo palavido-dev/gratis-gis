@@ -2253,6 +2253,13 @@ export const es: Partial<CatalogShape> = {
     removeClauseAria: 'Eliminar cláusula',
   },
   fieldChips: {
+    badName: 'No se puede usar en una plantilla: el nombre tiene un espacio o un símbolo',
+    keyboardHint: 'Con el cursor junto a un campo, pulse {keys} para cambiar su formato o quitarlo.',
+    missing: 'no está en esta capa',
+    missingHint: '{name} no está en esta capa, así que no muestra nada. Reemplácelo o quítelo.',
+    replaceWith: 'Reemplazar por',
+    chipAria: 'Campo {name}',
+    chipAriaFormat: 'Campo {name}, {format}',
     addField: 'Añadir campo',
     searchFields: 'Buscar campos',
     noMatch: 'Ningún campo coincide',

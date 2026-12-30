@@ -2260,6 +2260,13 @@ export const de: Partial<CatalogShape> = {
     removeClauseAria: 'Klausel entfernen',
   },
   fieldChips: {
+    badName: 'In einer Vorlage nicht nutzbar: Der Name enthält ein Leerzeichen oder Sonderzeichen',
+    keyboardHint: 'Steht der Cursor neben einem Feld, ändern Sie mit {keys} sein Format oder entfernen es.',
+    missing: 'nicht in dieser Ebene',
+    missingHint: '{name} ist nicht in dieser Ebene und zeigt daher nichts an. Ersetzen oder entfernen Sie es.',
+    replaceWith: 'Ersetzen durch',
+    chipAria: 'Feld {name}',
+    chipAriaFormat: 'Feld {name}, {format}',
     addField: 'Feld hinzufügen',
     searchFields: 'Felder suchen',
     noMatch: 'Kein passendes Feld',

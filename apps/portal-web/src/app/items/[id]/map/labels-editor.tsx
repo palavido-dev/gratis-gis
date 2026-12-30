@@ -7,6 +7,9 @@ import type { LayerMetadata } from './layer-metadata';
 import { useT } from '@/lib/i18n/locale-context';
 import { FieldChipInput } from '@/components/field-chip-input';
 
+/** What the map's label expression can apply. Anything else would be offered and then ignored. */
+const LABEL_FORMATS = ['upper', 'lower', 'number'] as const;
+
 interface Props {
   value: MapLayerLabels;
   metadata: LayerMetadata;
@@ -78,6 +81,8 @@ export function LabelsEditor({ value, metadata, onChange }: Props) {
               fields={metadata.fields}
               ariaLabel={t('mapLabelsEditor.labelText')}
               placeholder={t('fieldChips.placeholder')}
+              multiline
+              formats={LABEL_FORMATS}
             />
             <p className="mt-1 text-2xs text-muted">
               {t('mapLabelsEditor.templateHint')}

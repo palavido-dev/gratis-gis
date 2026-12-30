@@ -2253,6 +2253,13 @@ export const ptBR: Partial<CatalogShape> = {
     removeClauseAria: 'Remover cláusula',
   },
   fieldChips: {
+    badName: 'Não pode ser usado em um modelo: o nome tem espaço ou símbolo',
+    keyboardHint: 'Com o cursor ao lado de um campo, pressione {keys} para mudar o formato ou remover.',
+    missing: 'não está nesta camada',
+    missingHint: '{name} não está nesta camada e não mostra nada. Substitua ou remova.',
+    replaceWith: 'Substituir por',
+    chipAria: 'Campo {name}',
+    chipAriaFormat: 'Campo {name}, {format}',
     addField: 'Adicionar campo',
     searchFields: 'Buscar campos',
     noMatch: 'Nenhum campo correspondente',

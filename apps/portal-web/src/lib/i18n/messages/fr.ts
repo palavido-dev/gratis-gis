@@ -2257,6 +2257,13 @@ export const fr: Partial<CatalogShape> = {
     removeClauseAria: 'Supprimer la clause',
   },
   fieldChips: {
+    badName: 'Inutilisable dans un modèle : le nom contient une espace ou un symbole',
+    keyboardHint: 'Le curseur à côté d’un champ, appuyez sur {keys} pour changer son format ou le retirer.',
+    missing: 'absent de cette couche',
+    missingHint: '{name} n’est pas dans cette couche et n’affiche donc rien. Remplacez-le ou retirez-le.',
+    replaceWith: 'Remplacer par',
+    chipAria: 'Champ {name}',
+    chipAriaFormat: 'Champ {name}, {format}',
     addField: 'Ajouter un champ',
     searchFields: 'Rechercher des champs',
     noMatch: 'Aucun champ correspondant',

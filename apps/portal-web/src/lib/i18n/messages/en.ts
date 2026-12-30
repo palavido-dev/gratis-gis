@@ -2418,6 +2418,13 @@ export const en = {
     removeClauseAria: 'Remove clause',
   },
   fieldChips: {
+    badName: 'Can\'t be used in a template: the name has a space or symbol',
+    keyboardHint: 'With the cursor next to a field, press {keys} to change its format or remove it.',
+    missing: 'not in this layer',
+    missingHint: '{name} is not in this layer, so it shows nothing. Replace or remove it.',
+    replaceWith: 'Replace with',
+    chipAria: 'Field {name}',
+    chipAriaFormat: 'Field {name}, {format}',
     addField: 'Add field',
     searchFields: 'Search fields',
     noMatch: 'No matching field',

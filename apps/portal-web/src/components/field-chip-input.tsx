@@ -17,7 +17,6 @@ import {
   FIELD_FORMATS,
   fieldPlaceholder,
   parseFieldTemplate,
-  withFormat,
   type FieldChipStyle,
   type FieldTemplatePart,
 } from '@/lib/field-template-chips';
@@ -30,8 +29,14 @@ interface Props {
   fields: string[];
   /** `double` is `{{field}}` (popups, labels, search); `single` is `{field}` (geocoder). */
   style?: FieldChipStyle | undefined;
-  /** Offer a format menu on chips. Default: yes for the double style, never for the single. */
-  formats?: boolean | undefined;
+  /**
+   * The formats a chip's menu offers: true for all, false for none, or the list of the ones this place
+   * can really apply (a map label can only do upper, lower and number). Default: all for the double
+   * style, none for the single.
+   */
+  formats?: boolean | readonly string[] | undefined;
+  /** Allow line breaks (Enter inserts one). The map label text keeps its lines. */
+  multiline?: boolean | undefined;
   placeholder?: string | undefined;
   disabled?: boolean | undefined;
   /** Accessible name for the text box. */
@@ -45,27 +50,106 @@ function chipText(p: FieldPart): string {
   return p.format ? `${p.name} \u00b7 ${p.format.split(':')[0]}` : p.name;
 }
 
-/** The text box's content, read back from its elements. */
-function readValue(root: HTMLElement): string {
+/** Whether a field name survives being written as a placeholder and read back (spaces and symbols do not). */
+export function fieldNameUsable(name: string, style: FieldChipStyle): boolean {
+  const parts = parseFieldTemplate(fieldPlaceholder(name, '', style), style);
+  return parts.length === 1 && parts[0]!.kind === 'field' && (parts[0] as FieldPart).name === name;
+}
+
+/**
+ * The text box's content, read back from its elements at any depth: a browser may wrap typed text in
+ * spans, bold tags or blocks, and none of it may be lost. Chips are read from `data-raw` only.
+ */
+function readValue(root: HTMLElement, multiline: boolean): string {
   let out = '';
-  root.childNodes.forEach((n) => {
-    if (n.nodeType === Node.TEXT_NODE) out += (n.textContent ?? '').replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ');
-    else if (n instanceof HTMLElement && n.dataset.raw !== undefined) out += n.dataset.raw;
-    // Anything else a browser slips in (a <br>) is not content.
-  });
+  const walk = (node: Node): void => {
+    node.childNodes.forEach((n) => {
+      if (n.nodeType === Node.TEXT_NODE) {
+        const text = (n.textContent ?? '').replace(/\u00a0/g, ' ');
+        out += multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, ' ');
+      } else if (n instanceof HTMLElement) {
+        if (n.dataset.raw !== undefined) {
+          out += n.dataset.raw;
+          return;
+        }
+        if (n.tagName === 'BR') {
+          // The browser keeps one spare <br> at the very end; it is not a line break.
+          if (multiline && !(n.parentNode === root && n === root.lastChild)) out += '\n';
+          return;
+        }
+        if (multiline && /^(DIV|P)$/.test(n.tagName) && out !== '' && !out.endsWith('\n')) out += '\n';
+        walk(n);
+      }
+    });
+  };
+  walk(root);
   return out;
 }
 
-export function FieldChipInput({ value, onChange, fields, style = 'double', formats, placeholder, disabled, ariaLabel, id }: Props) {
+function chipOf(n: Node | null | undefined): HTMLElement | null {
+  return n instanceof HTMLElement && n.dataset.raw !== undefined ? n : null;
+}
+
+/** The chip right before the caret, else right after it. */
+function chipNextToCaret(root: HTMLElement): HTMLElement | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!root.contains(r.startContainer)) return null;
+  const c = r.startContainer;
+  const o = r.startOffset;
+  if (c === root) return chipOf(root.childNodes[o - 1]) ?? chipOf(root.childNodes[o]);
+  if (c.nodeType === Node.TEXT_NODE) {
+    if (o === 0) return chipOf(c.previousSibling);
+    if (o === (c.textContent?.length ?? 0)) return chipOf(c.nextSibling);
+  }
+  return null;
+}
+
+const HISTORY_MAX = 100;
+const TYPING_MERGE_MS = 1000;
+
+export function FieldChipInput({ value, onChange, fields, style = 'double', formats, multiline = false, placeholder, disabled, ariaLabel, id }: Props) {
   const t = useT();
   const uid = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastEmitted = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
+  // Our own undo: the browser's history cannot see chips added or text pasted by script.
+  const history = useRef<{ list: string[]; at: number; typedAt: number }>({ list: [value], at: 0, typedAt: 0 });
   const [empty, setEmpty] = useState(value === '');
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState<{ el: HTMLElement; x: number; y: number } | null>(null);
-  const showFormats = formats ?? style === 'double';
+
+  const allowedFormats: string[] = useMemo(() => {
+    const all = FIELD_FORMATS.map((f) => f.value);
+    const want = formats ?? style === 'double';
+    if (want === false) return [];
+    if (want === true) return all;
+    return ['', ...want.filter((f) => f !== '')];
+  }, [formats, style]);
+
+  const isMissing = (name: string): boolean => fieldsRef.current.length > 0 && !fieldsRef.current.includes(name);
+
+  const paintChip = useCallback(
+    (el: HTMLElement) => {
+      const name = el.dataset.name ?? '';
+      const format = el.dataset.format ?? '';
+      const missing = fieldsRef.current.length > 0 && !fieldsRef.current.includes(name);
+      const formatLabel = FIELD_FORMATS.find((f) => f.value === format);
+      const spoken = format ? t('fieldChips.chipAriaFormat', { name, format: formatLabel ? t(formatLabel.labelKey) : format }) : t('fieldChips.chipAria', { name });
+      el.setAttribute('aria-label', missing ? `${spoken}, ${t('fieldChips.missing')}` : spoken);
+      el.title = missing ? t('fieldChips.missingHint', { name }) : t('fieldChips.chipHint', { name });
+      el.className = `mx-0.5 inline-flex cursor-pointer select-none items-center gap-1 rounded-md border px-1.5 py-px align-baseline text-xs font-medium text-ink-1 ${
+        missing ? 'border-warning bg-warning/10 line-through decoration-warning' : 'border-accent/40 bg-accent/10'
+      }`;
+      const label = el.firstElementChild;
+      if (label) label.textContent = chipText({ kind: 'field', name, format, raw: el.dataset.raw ?? '' });
+    },
+    [t],
+  );
 
   const makeChip = useCallback(
     (p: FieldPart): HTMLElement => {
@@ -76,15 +160,11 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
       el.dataset.format = p.format;
       el.setAttribute('role', 'button');
       el.tabIndex = -1;
-      el.className =
-        'mx-0.5 inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-1.5 py-px align-baseline text-xs font-medium text-ink-1';
-      el.title = t('fieldChips.chipHint', { name: p.name });
-      const label = document.createElement('span');
-      label.textContent = chipText(p);
-      el.append(label);
+      el.append(document.createElement('span'));
+      paintChip(el);
       return el;
     },
-    [t],
+    [paintChip],
   );
 
   const render = useCallback(
@@ -96,28 +176,115 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
         if (part.kind === 'text') root.append(document.createTextNode(part.text));
         else root.append(makeChip(part));
       }
+      // A text box ending in a line break needs a spare <br> or the last empty line does not show.
+      if (multiline && text.endsWith('\n')) root.append(document.createElement('br'));
       setEmpty(text === '');
     },
-    [makeChip, style],
+    [makeChip, style, multiline],
   );
+
+  // The browser's own beforeinput (React's onBeforeInput does not carry the input type): no bold,
+  // italic or other formatting, and no browser undo, which cannot see chips added or text pasted by script.
+  const undoRef = useRef<() => void>(() => {});
+  const redoRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onBefore = (e: InputEvent) => {
+      const type = e.inputType ?? '';
+      if (type.startsWith('format')) e.preventDefault();
+      else if (type === 'historyUndo') {
+        e.preventDefault();
+        undoRef.current();
+      } else if (type === 'historyRedo') {
+        e.preventDefault();
+        redoRef.current();
+      }
+    };
+    root.addEventListener('beforeinput', onBefore);
+    return () => root.removeEventListener('beforeinput', onBefore);
+  }, []);
+
+  const caretToEnd = () => {
+    const root = rootRef.current;
+    if (!root || document.activeElement !== root) return;
+    const r = document.createRange();
+    r.selectNodeContents(root);
+    r.collapse(false);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(r);
+  };
 
   // Show the value from outside (first load, another layer picked, reset) unless it is what we just wrote.
   useEffect(() => {
     if (value !== lastEmitted.current) {
       render(value);
       lastEmitted.current = value;
+      history.current = { list: [value], at: 0, typedAt: 0 };
     }
   }, [value, render]);
 
-  const emit = useCallback(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const next = readValue(root);
-    setEmpty(next === '' && root.childNodes.length === 0);
-    if (next === lastEmitted.current) return;
+  // Chips for fields the layer no longer has are marked as soon as the field list is known.
+  useEffect(() => {
+    rootRef.current?.querySelectorAll<HTMLElement>('[data-raw]').forEach(paintChip);
+  }, [fields, paintChip]);
+
+  /** Record `next` as the current value. Typing in a quick run is one undo step. */
+  const commit = useCallback(
+    (next: string, typing: boolean) => {
+      const h = history.current;
+      if (next === h.list[h.at]) return;
+      const now = Date.now();
+      h.list = h.list.slice(0, h.at + 1);
+      if (typing && h.typedAt && now - h.typedAt < TYPING_MERGE_MS && h.at > 0) h.list[h.at] = next;
+      else {
+        h.list.push(next);
+        if (h.list.length > HISTORY_MAX) h.list.shift();
+        h.at = h.list.length - 1;
+      }
+      h.typedAt = typing ? now : 0;
+    },
+    [],
+  );
+
+  const emit = useCallback(
+    (typing = false) => {
+      const root = rootRef.current;
+      if (!root) return;
+      const next = readValue(root, multiline);
+      setEmpty(next === '' && root.childNodes.length === 0);
+      if (next === lastEmitted.current) return;
+      lastEmitted.current = next;
+      commit(next, typing);
+      onChange(next);
+    },
+    [onChange, commit, multiline],
+  );
+
+  const apply = (next: string) => {
     lastEmitted.current = next;
+    render(next);
     onChange(next);
-  }, [onChange]);
+    caretToEnd();
+  };
+
+  const undo = () => {
+    const h = history.current;
+    if (h.at === 0) return;
+    h.at--;
+    h.typedAt = 0;
+    apply(h.list[h.at]!);
+  };
+  const redo = () => {
+    const h = history.current;
+    if (h.at >= h.list.length - 1) return;
+    h.at++;
+    h.typedAt = 0;
+    apply(h.list[h.at]!);
+  };
+
+  undoRef.current = undo;
+  redoRef.current = redo;
 
   const saveRange = () => {
     const sel = window.getSelection();
@@ -127,35 +294,47 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
 
   function insertField(name: string) {
     const root = rootRef.current;
-    if (!root) return;
-    const chip = makeChip(parseFieldTemplate(fieldPlaceholder(name, '', style), style)[0] as FieldPart);
+    if (!root || !fieldNameUsable(name, style)) return;
+    const part = parseFieldTemplate(fieldPlaceholder(name, '', style), style)[0];
+    if (!part || part.kind !== 'field') return;
+    const chip = makeChip(part);
     const range = savedRange.current && root.contains(savedRange.current.startContainer) ? savedRange.current : null;
     if (range) {
       range.deleteContents();
       range.insertNode(chip);
-      range.setStartAfter(chip);
-      range.collapse(true);
     } else {
       root.append(chip);
     }
     root.focus();
-    const sel = window.getSelection();
     const r = document.createRange();
     r.setStartAfter(chip);
     r.collapse(true);
-    sel?.removeAllRanges();
-    sel?.addRange(r);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(r);
     savedRange.current = r.cloneRange();
     emit();
   }
 
-  function changeFormat(el: HTMLElement, format: string) {
-    const part: FieldPart = { kind: 'field', name: el.dataset.name ?? '', format: el.dataset.format ?? '', raw: el.dataset.raw ?? '' };
-    const next = withFormat(part, format, style) as FieldPart;
-    el.dataset.raw = next.raw;
-    el.dataset.format = next.format;
-    const label = el.firstElementChild;
-    if (label) label.textContent = chipText(next);
+  /** Plain text in at the caret (paste and drop): nothing but characters gets in. */
+  function insertPlainText(text: string) {
+    const root = rootRef.current;
+    if (!root) return;
+    const clean = multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, ' ');
+    document.execCommand('insertText', false, clean);
+    const next = readValue(root, multiline);
+    lastEmitted.current = next;
+    commit(next, false);
+    render(next);
+    onChange(next);
+    caretToEnd();
+  }
+
+  function setChip(el: HTMLElement, name: string, format: string) {
+    const raw = fieldPlaceholder(name, format, style);
+    el.dataset.raw = raw;
+    el.dataset.name = name;
+    el.dataset.format = format;
+    paintChip(el);
     emit();
   }
 
@@ -166,6 +345,13 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
     emit();
   }
 
+  function openMenuFor(chip: HTMLElement) {
+    const b = chip.getBoundingClientRect();
+    const x = Math.max(8, Math.min(b.left, window.innerWidth - 216));
+    setMenu({ el: chip, x, y: b.bottom + 4 });
+  }
+
+  const hintId = `${uid}-hint`;
   return (
     <div className="space-y-1.5">
       <div className="flex items-start gap-1.5">
@@ -174,49 +360,57 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             ref={rootRef}
             id={id}
             role="textbox"
-            aria-multiline="false"
+            aria-multiline={multiline}
             aria-label={ariaLabel}
+            aria-describedby={hintId}
             aria-disabled={disabled || undefined}
             contentEditable={!disabled}
             suppressContentEditableWarning
             tabIndex={disabled ? -1 : 0}
             spellCheck={false}
-            onInput={emit}
+            onInput={() => emit(true)}
             onKeyUp={saveRange}
             onMouseUp={saveRange}
             onBlur={saveRange}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') e.preventDefault();
+              const mod = e.ctrlKey || e.metaKey;
+              if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                if (e.shiftKey) redo();
+                else undo();
+                return;
+              }
+              if (mod && !e.altKey && e.key.toLowerCase() === 'y') {
+                e.preventDefault();
+                redo();
+                return;
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                const root = rootRef.current;
+                const chip = root ? chipNextToCaret(root) : null;
+                // Next to a chip, Enter (Alt+Enter in a box that takes line breaks) opens its menu.
+                if (chip && !disabled && (e.altKey || !multiline)) openMenuFor(chip);
+                else if (multiline && !e.altKey) document.execCommand('insertLineBreak');
+              }
             }}
             onPaste={(e) => {
-              // Plain text only; a pasted placeholder turns into a chip.
               e.preventDefault();
-              const text = e.clipboardData.getData('text/plain').replace(/[\r\n]+/g, ' ');
-              document.execCommand('insertText', false, text);
-              const root = rootRef.current;
-              if (root) {
-                const next = readValue(root);
-                lastEmitted.current = next;
-                render(next);
-                onChange(next);
-                const r = document.createRange();
-                r.selectNodeContents(root);
-                r.collapse(false);
-                window.getSelection()?.removeAllRanges();
-                window.getSelection()?.addRange(r);
-              }
+              insertPlainText(e.clipboardData.getData('text/plain'));
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              insertPlainText(e.dataTransfer.getData('text/plain'));
             }}
             onClick={(e) => {
-              const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-raw]');
-              if (chip && showFormats && !disabled) {
-                const b = chip.getBoundingClientRect();
-                setMenu({ el: chip, x: b.left, y: b.bottom + 4 });
-              } else if (chip && !disabled) {
-                removeChip(chip);
-              }
+              const chip = chipOf((e.target as HTMLElement).closest('[data-raw]'));
+              if (chip && !disabled) openMenuFor(chip);
             }}
             className={`min-h-8 w-full whitespace-pre-wrap break-words rounded border border-border bg-surface-1 px-2 py-1 text-sm leading-6 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30 ${disabled ? 'opacity-60' : ''}`}
           />
+          <span id={hintId} className="sr-only">
+            {t('fieldChips.keyboardHint', { keys: multiline ? 'Alt+Enter' : 'Enter' })}
+          </span>
           {empty && placeholder ? (
             <span aria-hidden className="pointer-events-none absolute left-2 top-1 text-sm leading-6 text-muted">
               {placeholder}
@@ -244,6 +438,7 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             <FieldPicker
               id={`${uid}-picker`}
               fields={fields}
+              usable={(f) => fieldNameUsable(f, style)}
               onPick={(f) => {
                 setPicker(false);
                 insertField(f);
@@ -263,8 +458,16 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
           y={menu.y}
           name={menu.el.dataset.name ?? ''}
           format={menu.el.dataset.format ?? ''}
+          formats={allowedFormats}
+          fields={fields.filter((f) => fieldNameUsable(f, style))}
+          missing={isMissing(menu.el.dataset.name ?? '')}
           onFormat={(f) => {
-            changeFormat(menu.el, f);
+            setChip(menu.el, menu.el.dataset.name ?? '', f);
+            setMenu(null);
+            rootRef.current?.focus();
+          }}
+          onReplace={(f) => {
+            setChip(menu.el, f, menu.el.dataset.format ?? '');
             setMenu(null);
             rootRef.current?.focus();
           }}
@@ -273,14 +476,13 @@ export function FieldChipInput({ value, onChange, fields, style = 'double', form
             setMenu(null);
             rootRef.current?.focus();
           }}
-          allowFormats={showFormats}
         />
       ) : null}
     </div>
   );
 }
 
-function FieldPicker({ id, fields, onPick, onClose }: { id: string; fields: string[]; onPick: (f: string) => void; onClose: () => void }) {
+function FieldPicker({ id, fields, usable, onPick, onClose }: { id: string; fields: string[]; usable: (f: string) => boolean; onPick: (f: string) => void; onClose: () => void }) {
   const t = useT();
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
@@ -324,7 +526,7 @@ function FieldPicker({ id, fields, onPick, onClose }: { id: string; fields: stri
             setAt((a) => Math.max(a - 1, 0));
           } else if (e.key === 'Enter') {
             e.preventDefault();
-            if (list[at]) onPick(list[at]!);
+            if (list[at] && usable(list[at]!)) onPick(list[at]!);
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
@@ -341,14 +543,16 @@ function FieldPicker({ id, fields, onPick, onClose }: { id: string; fields: stri
             id={`${id}-${i}`}
             role="option"
             aria-selected={i === at}
+            aria-disabled={!usable(f) || undefined}
             onMouseDown={(e) => {
               e.preventDefault();
-              onPick(f);
+              if (usable(f)) onPick(f);
             }}
             onMouseEnter={() => setAt(i)}
-            className={`cursor-pointer rounded px-2 py-1.5 text-xs ${i === at ? 'bg-accent/15 text-ink-1' : 'text-ink-1'}`}
+            className={`rounded px-2 py-1.5 text-xs ${usable(f) ? 'cursor-pointer text-ink-1' : 'cursor-not-allowed text-muted'} ${i === at ? 'bg-accent/15' : ''}`}
           >
             {f}
+            {usable(f) ? null : <span className="block text-2xs">{t('fieldChips.badName')}</span>}
           </li>
         ))}
       </ul>
@@ -361,8 +565,11 @@ function ChipMenu({
   y,
   name,
   format,
-  allowFormats,
+  formats,
+  fields,
+  missing,
   onFormat,
+  onReplace,
   onRemove,
   onClose,
 }: {
@@ -370,8 +577,11 @@ function ChipMenu({
   y: number;
   name: string;
   format: string;
-  allowFormats: boolean;
+  formats: string[];
+  fields: string[];
+  missing: boolean;
   onFormat: (f: string) => void;
+  onReplace: (f: string) => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -385,7 +595,9 @@ function ChipMenu({
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [onClose]);
-  const known = FIELD_FORMATS.some((f) => f.value === format);
+  const shown = FIELD_FORMATS.filter((f) => formats.includes(f.value));
+  const known = shown.some((f) => f.value === format);
+  const selectCls = 'mt-0.5 h-8 w-full rounded border border-border bg-surface-0 px-1 text-xs text-ink-1';
   return (
     <div
       ref={ref}
@@ -401,16 +613,26 @@ function ChipMenu({
       style={{ position: 'fixed', left: x, top: y }}
       className="z-40 w-52 space-y-1.5 rounded-lg border border-border bg-surface-1 p-2 shadow-raised"
     >
-      {allowFormats ? (
+      {missing ? <p className="text-2xs text-warning">{t('fieldChips.missingHint', { name })}</p> : null}
+      {missing && fields.length > 0 ? (
+        <label className="block text-2xs text-muted">
+          {t('fieldChips.replaceWith')}
+          <select value="" onChange={(e) => e.target.value && onReplace(e.target.value)} className={selectCls}>
+            <option value="" />
+            {fields.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {formats.length > 1 ? (
         <label className="block text-2xs text-muted">
           {t('fieldChips.format')}
-          <select
-            value={format}
-            onChange={(e) => onFormat(e.target.value)}
-            className="mt-0.5 h-8 w-full rounded border border-border bg-surface-0 px-1 text-xs text-ink-1"
-          >
+          <select value={format} onChange={(e) => onFormat(e.target.value)} className={selectCls}>
             {known ? null : <option value={format}>{format}</option>}
-            {FIELD_FORMATS.map((f) => (
+            {shown.map((f) => (
               <option key={f.value} value={f.value}>
                 {t(f.labelKey)}
               </option>
