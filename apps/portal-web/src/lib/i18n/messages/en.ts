@@ -5153,6 +5153,16 @@ export const en = {
     done: 'Done',
   },
   sharing: {
+    logicNotice: {
+      title: "Some imported logic does nothing yet",
+      message: "Imported survey logic is not working yet in these forms. Review the list before people use them:",
+    },
+    logicWarning: {
+      title: "Some imported logic does nothing yet",
+      message: "{count, plural, one {# piece of survey logic from the import is} other {# pieces of survey logic from the import are}} not working yet: {forms}. People will see the form without those rules. Share anyway?",
+      confirm: "Share anyway",
+      cancel: "Go back",
+    },
     networkError: "Could not reach the portal. Nothing was changed.",
     sharing: 'Sharing',
     dialogLabel: 'Sharing for {title}',
@@ -7248,6 +7258,24 @@ export const en = {
 
   /** Form designer + runtime (#162). */
   formDesigner: {
+    logicReview: {
+      title: "{count, plural, one {# piece of imported logic did not carry over} other {# pieces of imported logic did not carry over}}",
+      intro: "These came from the spreadsheet but do nothing yet. Each shows what the form does instead.",
+      show: "Show",
+      hide: "Hide",
+      handled: "Mark as handled",
+      select: "Go to question",
+      original: "From the spreadsheet",
+      effect: "Instead",
+      col_relevant: "Visibility rule",
+      col_constraint: "Check on the answer",
+      col_calculation: "Calculated value",
+      col_required: "Required rule",
+      col_read_only: "Read-only rule",
+      col_choice_filter: "Narrowing the list",
+      col_repeat_count: "Number of repeats",
+      col_trigger: "Recalculation trigger",
+    },
     shell: {
       title: "Form designer",
       untitledPlaceholder: "Untitled form",

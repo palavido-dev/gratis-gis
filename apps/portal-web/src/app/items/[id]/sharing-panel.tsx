@@ -58,6 +58,7 @@ import {
   type AccessAnswers,
 } from '@/lib/principal-access';
 import { getItemTypeLabel } from '@/lib/item-type-icon';
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { ItemAccessMatrix } from '@/components/item-access-matrix';
 import { PublicCascadeDialog } from '@/components/public-cascade-dialog';
 import { PublicCascadeRevertDialog } from '@/components/public-cascade-revert-dialog';
@@ -150,6 +151,10 @@ export function SharingPanel({
   collectionNote,
 }: Props) {
   const t = useT();
+  const logicGuard = useLogicShareGuard();
+
+  /** Imported survey logic that does nothing yet is the author's to know about before people can open the form. */
+  const okToShare = () => logicGuard.confirmBefore([itemId]);
   const router = useRouter();
   const [access, setAccess] = useState<ItemAccess>(initialAccess);
   const [accessSaveState, setAccessSaveState] = useState<RowSaveState>('idle');
@@ -186,6 +191,7 @@ export function SharingPanel({
 
   async function updateAccess(next: ItemAccess) {
     if (next === access) return;
+    if (next !== 'private' && !(await okToShare())) return;
     const prev = access;
     setAccess(next); // optimistic
     setAccessSaveState('saving');
@@ -552,8 +558,9 @@ export function SharingPanel({
         );
       }
       setDepAccess((prev) => withGrant(prev, depItemId, principal));
+      void logicGuard.noticeAbout([depItemId]);
     },
-    [],
+    [logicGuard],
   );
 
   async function updateSharePermission(
@@ -561,6 +568,8 @@ export function SharingPanel({
     nextPermission: SharePermission,
   ) {
     if (nextPermission === share.permission) return;
+    // Raising a share to collect or edit puts the form in front of more people.
+    if (nextPermission !== 'view' && !(await okToShare())) return;
     const k = keyOf(share);
     setRowState((m) => ({ ...m, [k]: 'saving' }));
     // Optimistic update so the dropdown stays on the new value while the
@@ -848,6 +857,7 @@ export function SharingPanel({
     principalName: string,
   ) {
     setError(null);
+    if (!(await okToShare())) return;
     if (!auditsDependencies) {
       void addShare(principalType, principalId);
       return;
@@ -923,6 +933,8 @@ export function SharingPanel({
           );
         }
       }
+      // The grants above reach forms and collections behind this item; say so once, without blocking.
+      void logicGuard.noticeAbout(pendingShare.missing.filter((n) => n.canAdmin !== false).map((n) => n.id));
       await addShare(
         pendingShare.principalType,
         pendingShare.principalId,

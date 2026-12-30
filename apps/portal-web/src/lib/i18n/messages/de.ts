@@ -4807,6 +4807,16 @@ export const de: Partial<CatalogShape> = {
     done: 'Fertig',
   },
   sharing: {
+    logicNotice: {
+      title: "Importierte Logik wirkt noch nicht",
+      message: "In diesen Formularen funktioniert importierte Umfragelogik noch nicht. Prüfen Sie die Liste, bevor Personen sie nutzen:",
+    },
+    logicWarning: {
+      title: "Importierte Logik tut noch nichts",
+      message: "{count, plural, one {# Teil der importierten Umfragelogik funktioniert} other {# Teile der importierten Umfragelogik funktionieren}} noch nicht: {forms}. Die Leute sehen das Formular ohne diese Regeln. Trotzdem teilen?",
+      confirm: "Trotzdem teilen",
+      cancel: "Zurück",
+    },
     networkError: "Das Portal war nicht erreichbar. Es wurde nichts geändert.",
     sharing: 'Freigabe',
     dialogLabel: 'Freigabe für {title}',
@@ -6978,6 +6988,24 @@ export const de: Partial<CatalogShape> = {
 
   /** Form designer + runtime (#162). */
   formDesigner: {
+    logicReview: {
+      title: "{count, plural, one {# importierte Logik wurde nicht übernommen} other {# importierte Logiken wurden nicht übernommen}}",
+      intro: "Diese stammen aus der Tabelle, tun aber noch nichts. Jede zeigt, was das Formular stattdessen tut.",
+      show: "Anzeigen",
+      hide: "Ausblenden",
+      handled: "Als erledigt markieren",
+      select: "Zur Frage",
+      original: "Aus der Tabelle",
+      effect: "Stattdessen",
+      col_relevant: "Sichtbarkeitsregel",
+      col_constraint: "Prüfung der Antwort",
+      col_calculation: "Berechneter Wert",
+      col_required: "Pflichtregel",
+      col_read_only: "Schreibschutzregel",
+      col_choice_filter: "Liste eingrenzen",
+      col_repeat_count: "Anzahl Wiederholungen",
+      col_trigger: "Auslöser für die Neuberechnung",
+    },
     shell: {
       title: "Formular-Designer",
       untitledPlaceholder: "Untitled form",

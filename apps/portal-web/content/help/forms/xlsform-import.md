@@ -86,6 +86,15 @@ visible, a `constraint` that is not carried applies no check, a
 required question would become impossible to answer because of that,
 **Required** is turned off and the warning says so.
 
+In the designer, a banner above the questions says how many pieces
+did not carry over. Open it to see each one: the text from the
+spreadsheet, why it was not carried, and what the form does instead.
+**Go to question** jumps to it. Write the rule yourself on the question
+and the piece drops off the list, or choose **Mark as handled** to keep
+the text on the question and stop counting it. Sharing the form, or a
+data collection that uses it, asks you to confirm while pieces are
+still unresolved.
+
 Not carried today:
 
 - **`round()`** (it rounds negative halves differently from our forms: -2.5

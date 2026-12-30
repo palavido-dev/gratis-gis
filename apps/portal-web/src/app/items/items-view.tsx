@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { listParams, type ListScope } from './list-params';
 import { useFormat } from '@/lib/i18n/format';
 
@@ -179,6 +180,7 @@ export function ItemsView({
   scope: listScope,
 }: Props) {
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   // The server render is capped at the API's default page size (500)
   // now, so the view keeps its own tail of pages fetched via "Load
   // more". Reset whenever a fresh first page arrives (navigation,
@@ -998,6 +1000,7 @@ export function ItemsView({
           t('items.bulkSharePartial', { done, skipped }),
         );
       }
+      if (done > 0) void logicGuard.noticeAbout([...selected]);
       setShowBulkShare(false);
       setSelected(new Set());
       router.refresh();
@@ -1068,6 +1071,7 @@ export function ItemsView({
           t('items.bulkAccessPartial', { done, skipped }),
         );
       }
+      if (updatedIds.length > 0) void logicGuard.noticeAbout(updatedIds);
       setShowBulkShare(false);
       setSelected(new Set());
       // After a bulk flip to public, surface the cascade prompt for
