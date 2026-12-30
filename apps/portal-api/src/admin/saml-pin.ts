@@ -18,6 +18,12 @@ export class SamlPinStore {
     return row?.entityId ?? null;
   }
 
+  /** Every pin of an organization, by method name. */
+  async list(orgId: string): Promise<Record<string, string>> {
+    const rows = await this.prisma.providerSamlPin.findMany({ where: { orgId }, select: { alias: true, entityId: true } });
+    return Object.fromEntries(rows.map((r) => [r.alias, r.entityId]));
+  }
+
   /** The method was removed. */
   async forget(orgId: string, alias: string): Promise<void> {
     await this.prisma.providerSamlPin.deleteMany({ where: { orgId, alias } });

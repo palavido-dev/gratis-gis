@@ -184,14 +184,31 @@ account's password (or its other linked provider). So:
 - **Same person, new id, mail set up.** They choose "Add to existing account" and open the link sent
   to the old address. Their work stays on the account.
 - **Same person, new id, no mail server, or an old account with no password** (it was only ever used
-  through the provider). They are stuck on that page. Either set up outgoing mail, or in
-  **Admin -> Users** change the email on the old account to something else (for example the old address
-  with `-old` in it). Their next provider sign-in then makes a fresh account. The old account and
-  everything it owns stay where they are, and an admin can move items to the new account.
+  through the provider). They are stuck on that page, and changing only the email on the old account
+  does not free them: the old account's username is also the email, and Keycloak checks both. Do this
+  instead:
+  1. In **Admin -> Items**, change the owner of everything the old account owns (items and groups,
+     including items in the trash) to someone else. Removing an account that still owns any is refused.
+  2. In **Admin -> Users**, remove the old account.
+  3. Ask the person to sign in again. They get a fresh account. Items you reassigned stay with the
+     person you gave them to, and an admin can reassign them to the new account. Records the old
+     account created remain, labelled as from a removed user.
+  Do not rename the old address to something like `-old` and leave the account in place. The username
+  cannot be changed in **Admin -> Users**. If you only want to keep an old account out of the way,
+  give it an address that cannot receive mail, such as `jdoe@example.org.invalid`, and leave it
+  disabled. That does not unblock the person's new sign-in, so it is not a fix for the case above.
 - **Someone who is not the same person** and was given a former employee's address. Whoever can open
   that mailbox can finish the email link and take over the old account. When someone leaves, change or
   remove the email on their account in **Admin -> Users** (or disable the account) before their
   address is given to anyone else. This applies to every provider, OpenID Connect and SAML alike.
+- **A mailbox that was renamed.** When a person's address changes at your organization, update the
+  address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
+  given to someone else, lets that person finish the email link for the account.
+
+What admins see for SAML people: with the Microsoft Entra preset the username is the sign-in name
+(UPN). With the Other preset it is the email, or, if the provider sent no email, the provider's
+permanent id (starting `g-`). The email and name arrive only at a person's first sign-in and are not
+refreshed afterward, so change them in **Admin -> Users** if they change.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,

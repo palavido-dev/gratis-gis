@@ -1262,7 +1262,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null; microsoft: boolean }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null; microsoft: boolean; providerId: string }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1280,12 +1280,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       alias?: string;
       displayName?: string;
       enabled?: boolean;
+      providerId?: string;
       config?: Record<string, string>;
     }>;
     return rows
       .filter((row) => typeof row.alias === 'string' && row.alias.length > 0)
       .map((row) => ({
         alias: row.alias!,
+        providerId: row.providerId ?? 'oidc',
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
@@ -1601,16 +1603,23 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
-  /** What is wrong with a SAML method's stored settings, empty when fine. For the drift check. */
-  async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
+  /** A SAML method's stored settings, or null when Keycloak has no SAML method under that name. */
+  async readSamlMethod(alias: string): Promise<{ config: Record<string, string> } | null> {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`), {
       headers: { authorization: `Bearer ${token}` },
     });
-    if (res.status === 404) throw new NotFoundException('That sign-in method does not exist.');
+    if (res.status === 404) return null;
     if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
     const row = (await res.json()) as { providerId?: string; config?: Record<string, string> };
-    return row.providerId === 'saml' ? samlSafetyProblems(row.config ?? {}, expectedEntityId) : [];
+    return row.providerId === 'saml' ? { config: row.config ?? {} } : null;
+  }
+
+  /** What is wrong with a SAML method's stored settings, empty when fine. */
+  async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
+    const method = await this.readSamlMethod(alias);
+    if (method === null) throw new NotFoundException('That sign-in method does not exist.');
+    return samlSafetyProblems(method.config, expectedEntityId);
   }
 
   /**

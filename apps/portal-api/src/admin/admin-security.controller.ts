@@ -44,7 +44,7 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, type SamlPreset } from './saml-metadata.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlPinReport, samlSafetyProblems, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -828,12 +828,62 @@ export class AdminSecurityController {
     } catch (e) {
       // A method the portal cannot keep track of is removed again, so none is left half known.
       await this.pins?.forget(user.orgId, newAlias).catch(() => undefined);
-      await this.keycloak.deleteIdentityProvider(newAlias).catch(() => undefined);
-      record('failed', { op: 'create', preset: dto.preset, reason: 'could not be recorded' });
+      const removed = await this.keycloak.deleteIdentityProvider(newAlias).then(() => true, () => false);
+      record('failed', { op: 'create', preset: dto.preset, reason: removed ? 'could not be recorded' : 'could not be recorded, and the method could not be removed again' });
+      if (!removed) {
+        throw new BadGatewayException(
+          'The method was added but could not be recorded, and could not be removed again. Remove it from the list, then add it again.',
+        );
+      }
       throw e;
     }
     record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
+  }
+
+  /**
+   * Where each SAML method stands against what the portal kept: all well, the provider's entity ID changed, a
+   * setting we require is off, the method is gone from the sign-in server (a restore), or it was never pinned.
+   */
+  @Get('saml/check')
+  async checkSaml(@CurrentUser() user: AuthUser) {
+    const [providers, pins] = await Promise.all([
+      this.keycloak.listIdentityProviders(),
+      this.pins?.list(user.orgId) ?? Promise.resolve({} as Record<string, string>),
+    ]);
+    const live = providers.filter((p) => p.providerId === 'saml').map((p) => p.alias);
+    const aliases = [...new Set([...live, ...Object.keys(pins)])].sort();
+    const methods = [];
+    for (const alias of aliases) {
+      const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
+      methods.push({ alias, ...samlPinReport(pins[alias] ?? null, method) });
+    }
+    return { methods };
+  }
+
+  /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
+  @Put('saml/:alias/pin')
+  async pinSaml(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const problems = samlSafetyProblems(method.config);
+    if (problems.length > 0) {
+      throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
+    }
+    await this.pins?.set(user.orgId, target, method.config.idpEntityId!);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'pin' },
+    });
+    return { ok: true };
   }
 
   /**

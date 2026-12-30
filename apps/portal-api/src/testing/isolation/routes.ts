@@ -237,6 +237,8 @@ export const ROUTES: Record<string, RouteEntry> = {
     single: { cls: 'operator-only', check: 'operator' },
   }),
   'POST /api/admin/security/saml': op(),
+  'GET /api/admin/security/saml/check': op(),
+  'PUT /api/admin/security/saml/:alias/pin': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),

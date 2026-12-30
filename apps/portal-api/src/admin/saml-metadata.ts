@@ -273,3 +273,37 @@ export function samlSafetyProblems(config: Record<string, string>, expectedEntit
   if (preset === 'entra' && !isTrue(config.wantAssertionsSigned)) problems.push('signed assertions are not required');
   return problems;
 }
+
+export type SamlPinState = 'ok' | 'changed' | 'unsafe' | 'missing_method' | 'not_pinned';
+
+export interface SamlPinReport {
+  state: SamlPinState;
+  /** In plain words, for the admin. Empty when all is well. */
+  problems: string[];
+}
+
+/**
+ * Where a SAML method stands against what the portal kept (the entity ID it was added with). `pin` is null when
+ * the portal holds none; `method` is null when Keycloak has no such SAML method. The cases a restore produces are
+ * reported, never passed over: a pin with no method (restored into a fresh Keycloak) and a method with no pin
+ * (added before the pin existed, or restored from an older database).
+ */
+export function samlPinReport(
+  pin: string | null,
+  method: { config: Record<string, string> } | null,
+): SamlPinReport {
+  if (method === null) {
+    return pin === null
+      ? { state: 'ok', problems: [] }
+      : { state: 'missing_method', problems: ['This method is missing from the sign-in server. Add it again.'] };
+  }
+  if (pin === null) {
+    return {
+      state: 'not_pinned',
+      problems: ['This method is not pinned yet. Open it and save to pin it.', ...samlSafetyProblems(method.config)],
+    };
+  }
+  const problems = samlSafetyProblems(method.config, pin);
+  if (problems.length === 0) return { state: 'ok', problems };
+  return { state: method.config.idpEntityId !== pin ? 'changed' : 'unsafe', problems };
+}
