@@ -5121,6 +5121,8 @@ export const ptBR: Partial<CatalogShape> = {
     addThen: "Depois preencha:",
     redirectLabel: "Endereço de redirecionamento",
     redirectKeep: "Mantenha este endereço registrado no provedor, ou a entrada deixa de funcionar.",
+    redirectMissing: "Não foi possível descobrir o endereço de login deste portal, então o endereço de redirecionamento não pode ser mostrado. Recarregue a página. Se continuar assim, confira o endereço do servidor de login nas configurações do portal (KEYCLOAK_URL).",
+    redirectHttp: "Este endereço não é https. A Microsoft só aceita endereços de redirecionamento https, exceto localhost.",
     tenantLabel: "ID do diretório (locatário)",
     tenantHint: "Na página Visão geral do registro do aplicativo. É um ID diferente do ID do aplicativo ao lado. Um ID longo, não “common” nem “organizations”.",
     errTenant: "Informe o ID do diretório (locatário), um ID longo. “common”, “organizations” e “consumers” não são aceitos.",

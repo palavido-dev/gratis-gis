@@ -5133,6 +5133,8 @@ export const fr: Partial<CatalogShape> = {
     addThen: "Renseignez ensuite :",
     redirectLabel: "Adresse de redirection",
     redirectKeep: "Gardez cette adresse enregistrée chez le fournisseur, sinon la connexion cesse de fonctionner.",
+    redirectMissing: "Impossible de déterminer l’adresse de connexion de ce portail, donc l’adresse de redirection ne peut pas être affichée. Rechargez la page. Si cela persiste, vérifiez l’adresse du serveur de connexion dans les paramètres du portail (KEYCLOAK_URL).",
+    redirectHttp: "Cette adresse n’est pas en https. Microsoft n’accepte que des adresses de redirection https, sauf localhost.",
     tenantLabel: "ID de l’annuaire (locataire)",
     tenantHint: "Sur la page Vue d’ensemble de l’inscription. C’est un identifiant différent de l’ID d’application à côté. Un long identifiant, pas « common » ni « organizations ».",
     errTenant: "Saisissez l’ID de l’annuaire (locataire), un long identifiant. « common », « organizations » et « consumers » ne sont pas acceptés.",

@@ -5118,6 +5118,8 @@ export const es: Partial<CatalogShape> = {
     addThen: "Después complete:",
     redirectLabel: "Dirección de redirección",
     redirectKeep: "Mantenga esta dirección registrada en el proveedor o el inicio de sesión dejará de funcionar.",
+    redirectMissing: "No se pudo determinar la dirección de inicio de sesión de este portal, así que no se puede mostrar la dirección de redirección. Recargue la página. Si sigue igual, revise la dirección del servidor de inicio de sesión en la configuración del portal (KEYCLOAK_URL).",
+    redirectHttp: "Esta dirección no es https. Microsoft solo acepta direcciones de redirección https, salvo localhost.",
     tenantLabel: "ID de directorio (inquilino)",
     tenantHint: "En la página de descripción general del registro de la aplicación. Es un ID distinto del ID de aplicación que tiene al lado. Un ID largo, no «common» ni «organizations».",
     errTenant: "Introduzca el ID de directorio (inquilino), un ID largo. No se aceptan «common», «organizations» ni «consumers».",
