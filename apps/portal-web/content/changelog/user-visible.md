@@ -23,8 +23,8 @@ new release banner when cutting a version tag.
 
 ## [2.7.4] - 2026-12-30
 
-## 2026-12-30 - The sign-in redirect address is complete again
-Admin > Sign-in shows the full redirect address to copy into Microsoft or Google again. Since 2.7.0 it was shown without its host, so a new method could not be set up by copying it. The group list in the roles step is also easier to use. If you already typed the right address by hand, there is nothing to change.
+## 2026-12-30 - The sign-in redirect address shows in full
+Admin > Sign-in shows the full redirect address to copy into Microsoft or Google. Since 2.7.0 it was shown without its host, so a new method could not be set up by copying it. The group list in the roles step is also easier to use, and it shows the names of saved groups when the group lookup is set up. If you already typed the right address by hand, there is nothing to change.
 
 ## [2.7.3] - 2026-12-30
 

@@ -13,7 +13,7 @@ Patch release. Fixes the redirect address on Admin > Sign-in, which since 2.7.0 
 Upgrading: there are no database changes, so the upgrade is quick. Anyone who already typed the right address by hand, in the Microsoft or Google setup, has nothing to change.
 
 - Fixed: Admin > Sign-in now shows the full redirect address to copy into Microsoft or Google, with its host. Since 2.7.0 the page showed only the path, so the address could not be copied as it stood. The page says so when the address cannot be worked out, instead of showing half of one, and notes that Microsoft does not accept an http address except for localhost. (#2447)
-- Changed: the roles step of a Microsoft Entra method shows the name of a group that was entered by its ID, a group picked by name or a new row starts with the role for people in no mapped group, the two links under the list no longer run together, "Last checked" shows hours and days, and a saved secret end date offers "Change the end date". The group name lookups run together and share about ten seconds, so a slow answer cannot hold the page. (#2447)
+- Changed: the roles step of a Microsoft Entra method shows the name of a group that was entered by its ID (only when the group lookup is set up), a group picked by name or a new row starts with the role for people in no mapped group, the two links under the list no longer run together, "Last checked" shows hours and days, and a saved secret end date offers "Change the end date". The group name lookups run together and share about ten seconds, so a slow answer cannot hold the page. (#2447)
 
 ## [2.7.3] - 2026-12-30
 
