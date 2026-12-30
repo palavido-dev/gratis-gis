@@ -113,8 +113,9 @@ function TitleEditor({
         value={value.titleTemplate}
         onChange={(next) => onPatch({ titleTemplate: next })}
         fields={metadata.fields}
+        labels={metadata.fieldLabels}
         sampleProperties={sample}
-        placeholder={t('mapPopupEditor.titlePlaceholder')}
+        placeholder={t('fieldChips.placeholderTitle')}
       />
     </div>
   );

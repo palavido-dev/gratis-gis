@@ -10,6 +10,13 @@ const PERSISTENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
 const XML = `<?xml version="1.0"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.org/saml"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:NameIDFormat>${PERSISTENT}</md:NameIDFormat></md:IDPSSODescriptor></md:EntityDescriptor>`;
 
 describe('AdminSecurityController.createSaml', () => {
+  beforeEach(() => {
+    process.env.GRATIS_SAML = 'on';
+  });
+  afterEach(() => {
+    delete process.env.GRATIS_SAML;
+  });
+
   const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
   const dto = { alias: 'campus', displayName: 'Campus', metadataXml: XML, preset: 'entra' } as never;
 
@@ -28,6 +35,13 @@ describe('AdminSecurityController.createSaml', () => {
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, signIns as never, undefined, pins as never);
     return { ctrl, kc, signIns, pins, audit };
   }
+
+  it('is refused unless the SAML switch is on', async () => {
+    delete process.env.GRATIS_SAML;
+    const { ctrl, kc } = build();
+    await expect(ctrl.createSaml(user, dto)).rejects.toThrow('not available yet');
+    expect(kc.createSamlProvider).not.toHaveBeenCalled();
+  });
 
   it('writes nothing in the portal until the method is saved, then records it', async () => {
     const { ctrl, signIns, pins, audit } = build();
@@ -113,14 +127,20 @@ describe('AdminSecurityController SAML check and pin', () => {
 
   it('pins the entity ID the admin saw, with its preset, and records old and new', async () => {
     const { ctrl, pins, audit } = build({ a: good }, { a: pin('https://old.example.org/x') });
-    const dto = { entityId: 'https://idp.example.org/saml', preset: 'entra' } as never;
-    await expect(ctrl.pinSaml(user, 'a', dto)).rejects.toBeInstanceOf(BadRequestException); // entra needs signed assertions
     const ok = { entityId: 'https://idp.example.org/saml', preset: 'other' } as never;
     await expect(ctrl.pinSaml(user, 'a', ok)).resolves.toEqual({ ok: true });
     expect(pins.set).toHaveBeenCalledWith('o', 'a', 'https://idp.example.org/saml', 'other');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ detail: expect.objectContaining({ previousEntityId: 'https://old.example.org/x', entityId: 'https://idp.example.org/saml' }) }),
     );
+  });
+
+  it('keeps the stored preset on a repin, so Entra cannot be repinned as Other', async () => {
+    const { ctrl, pins } = build({ a: good }, { a: pin('https://idp.example.org/saml', 'entra') });
+    await expect(
+      ctrl.pinSaml(user, 'a', { entityId: 'https://idp.example.org/saml', preset: 'other' } as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(pins.set).not.toHaveBeenCalled();
   });
 
   it('refuses when Keycloak holds a different entity ID than the one shown, or a setting is off', async () => {

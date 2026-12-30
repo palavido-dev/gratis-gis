@@ -347,7 +347,6 @@ fun AccountScreen(
     aboutRow()
     OutlinedButton(
       onClick = onSignOut,
-      enabled = name != null,
       modifier = Modifier.fillMaxWidth().testTag("account.sign_out"),
     ) { Text(stringResource(R.string.account_sign_out), color = MaterialTheme.colorScheme.error) }
   }

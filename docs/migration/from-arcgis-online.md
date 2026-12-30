@@ -6,9 +6,10 @@ to export from AGO, how to import, what survives the round-trip,
 and what doesn't.
 
 > **Status:** GratisGIS is a self-hosted portal, a field PWA, and
-> a QGIS plugin. Credible today for portal, sharing, field
-> collection, and QGIS. It is not a full ArcGIS Online
-> replacement. WebMap JSON import keeps FeatureServer URLs as
+> a QGIS plugin. It is not a full ArcGIS Online replacement. Forms,
+> field collection and the portal are ready for real work. The app
+> builder is smaller than Experience Builder, and XLSForm surveys
+> bring their questions but not their logic. WebMap JSON import keeps FeatureServer URLs as
 > live references and does not copy features. Admins can copy a
 > hosted feature service into a portal data layer from Admin,
 > Migrations, From ArcGIS Online. That same run rewrites web maps

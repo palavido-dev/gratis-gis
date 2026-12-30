@@ -65,6 +65,8 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ANY_TENANTS, checkNewMicrosoftMethod, looksLikeSecretId, microsoftTenantOf, SECRET_ID_MESSAGE } from './microsoft-tenant.js';
 import { acceptedSinceChange, signedInAfterChange } from './sign-in-tested.js';
 import { ProviderSignInService } from '../auth/provider-sign-in.js';
+import { DirectoryGroupsService } from './directory-groups.js';
+import { MAX_GROUPS_SEEN } from '../auth/provider-groups-seen.js';
 import { assertAcceptableExpiry, SecretExpiryStore, SECRET_KINDS, type SecretKind } from './secret-expiry.js';
 
 class CreateOidcDto {
@@ -121,6 +123,8 @@ class SecretExpiryDto {
 class GroupLabelDto {
   /** The name shown for a provider group id. Empty clears it. */
   @IsString() @MaxLength(120) label!: string;
+  /** Add the group to the list when it has not been seen at a sign-in yet (a group picked from the directory). */
+  @IsOptional() @IsBoolean() add?: boolean;
 }
 
 class DiscoverOidcDto {
@@ -191,6 +195,7 @@ export class AdminSecurityController {
     @Optional() private readonly signIns?: ProviderSignInService,
     @Optional() private readonly expiries?: SecretExpiryStore,
     @Optional() private readonly pins?: SamlPinStore,
+    @Optional() private readonly directory?: DirectoryGroupsService,
   ) {}
 
   /**
@@ -785,6 +790,10 @@ export class AdminSecurityController {
    */
   @Post('saml')
   async createSaml(@CurrentUser() user: AuthUser, @Body() dto: CreateSamlDto) {
+    // Off until the whole SAML stack (admin page, sign-in limit, nightly check, certificate notices) has shipped.
+    if (process.env.GRATIS_SAML !== 'on') {
+      throw new NotFoundException('SAML sign-in is not available yet.');
+    }
     assertNotLocked();
     const domain = dto.domain?.trim().toLowerCase() || null;
     if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
@@ -889,12 +898,14 @@ export class AdminSecurityController {
         'The provider\'s entity ID is not the one you were shown. Reload the page and check it before saving.',
       );
     }
-    const problems = samlSafetyProblems(method.config, undefined, dto.preset);
+    // A repin keeps the preset the method was added with, so the Entra signed-assertion rule cannot be dropped.
+    const before = await this.pins?.get(user.orgId, target);
+    const preset = before?.preset ?? dto.preset;
+    const problems = samlSafetyProblems(method.config, undefined, preset);
     if (problems.length > 0) {
       throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
     }
-    const before = await this.pins?.get(user.orgId, target);
-    await this.pins?.set(user.orgId, target, current, dto.preset);
+    await this.pins?.set(user.orgId, target, current, preset);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,
@@ -902,7 +913,7 @@ export class AdminSecurityController {
       targetType: 'saml',
       targetId: target,
       outcome: 'succeeded',
-      detail: { op: 'pin', previousEntityId: before?.entityId ?? null, entityId: current, preset: dto.preset },
+      detail: { op: 'pin', previousEntityId: before?.entityId ?? null, entityId: current, preset },
     });
     return { ok: true };
   }
@@ -1032,6 +1043,24 @@ export class AdminSecurityController {
     };
   }
 
+  /**
+   * The names of the directory's security groups, so an admin can pick one instead of pasting its ID. Microsoft
+   * Entra only. Answers 200 with `ok: false` and a reason when it cannot (no secret kept, the secret refused, the
+   * permission missing), so the page can say so in plain words. Never carries the secret or the token.
+   */
+  @Get('oidc/:alias/directory-groups')
+  async directoryGroups(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Query('q') q?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.directory) throw new BadRequestException('Looking up groups is not available.');
+    return this.directory.list(user.orgId, target, { q, cursor });
+  }
+
   /** Give a provider group id a friendly name. An empty name clears it. */
   @Put('oidc/:alias/groups-seen/:groupId')
   async nameGroup(
@@ -1048,7 +1077,18 @@ export class AdminSecurityController {
       where: { orgId: user.orgId, alias: target, groupId },
       data: { label: label === '' ? null : label },
     });
-    if (res.count === 0) throw new BadRequestException('That group has not been seen in a sign-in yet.');
+    if (res.count === 0) {
+      // A group picked from the directory is added with its name. Only a real ID, and never past the list's cap.
+      if (dto.add !== true || label === '' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(groupId)) {
+        throw new BadRequestException('That group has not been seen in a sign-in yet.');
+      }
+      const known = await this.prisma.providerGroupSeen.count({ where: { orgId: user.orgId, alias: target } });
+      if (known >= MAX_GROUPS_SEEN) throw new BadRequestException('The list of groups is full.');
+      await this.prisma.providerGroupSeen.createMany({
+        data: [{ orgId: user.orgId, alias: target, groupId: groupId.toLowerCase(), label }],
+        skipDuplicates: true,
+      });
+    }
     return { id: groupId, label: label === '' ? null : label };
   }
 

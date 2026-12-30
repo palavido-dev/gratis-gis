@@ -6,11 +6,12 @@
 [![PostgreSQL + PostGIS](https://img.shields.io/badge/PostgreSQL%20%2B%20PostGIS-17%20%2F%203.5-336791?logo=postgresql&logoColor=white)](https://postgis.net/)
 
 A self-hosted GIS portal, field PWA, and QGIS plugin. Built for teams
-that want data on their own hardware and want out of ArcGIS Online seat
-licenses. What is credible today is the portal (items, groups, sharing),
-field collection, and QGIS. It is not a full ArcGIS Online replacement,
-and it is not a drop-in for Experience Builder, Survey123, Field Maps,
-or enterprise identity depth.
+that want their data on their own hardware and want out of ArcGIS Online
+seat licenses. It is not a full ArcGIS Online replacement. Forms, field
+collection and the portal are ready for real work, with no seat fees. The
+app builder is smaller than Experience Builder, and nothing moves over as
+is: web maps, layers and Field Maps setups import, XLSForm surveys bring
+their questions but not their logic, and apps are rebuilt.
 
 **Status:** [v2.7.0](./CHANGELOG.md) (see the
 [latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).

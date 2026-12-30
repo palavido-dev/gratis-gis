@@ -142,7 +142,17 @@ fun CollectionsScreen(
       )
     }
     if (state.signInAgain) {
-      Banner(stringResource(R.string.collections_sign_in_again), FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
+      Banner(
+        stringResource(R.string.collections_sign_in_again),
+        FieldTone.Danger,
+        FieldIcons.alertTriangle,
+        Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
+        action = {
+          androidx.compose.material3.TextButton(onClick = { viewModel.signIn() }, modifier = Modifier.testTag("collections.sign_in_again")) {
+            Text(stringResource(R.string.signin_button))
+          }
+        },
+      )
     }
     state.error?.let {
       Banner(it, FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
