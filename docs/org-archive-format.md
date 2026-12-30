@@ -163,6 +163,7 @@ Every table of `schema.prisma` was decided on:
 | org_ai_provider | **Never exported** (secret). |
 | ago_oauth_connection | **Never exported** (secret and install-wide). |
 | provider_token, provider_check_secret | **Never exported** (secret). Rebuilt when people sign in again. |
+| provider_secret_expiry | Left out. The admin enters the end date of each client secret again. |
 | feature_oid, feature_oid_scope, featureserver_layer | Rebuilt on first use. |
 | feature_search_field, feature_search | Rebuilt by Build search indexes. |
 | search_index_build, offline_package, offline_request, osm_query_cache, area_of_interest | Rebuilt by the normal jobs or on demand. |
