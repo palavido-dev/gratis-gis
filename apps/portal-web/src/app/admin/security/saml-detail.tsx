@@ -4,12 +4,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
+import { SamlReplace } from './saml-replace';
 import { samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
- * for the provider's identity team, and removal. Settings come from the provider's metadata, so changing them
- * means removing the method and adding it again.
+ * for the provider's identity team, replacing the provider's metadata, and removal. Settings come from the
+ * provider's metadata, and new metadata replaces them without removing the method.
  */
 export function SamlDetail({
   alias,
@@ -37,11 +38,24 @@ export function SamlDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
+  const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOutAgain() {
+    setSigningOut(true);
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out-all`, { method: 'PUT' }).catch(() => null);
+    const body = (await res?.json().catch(() => null)) as { signedOut?: number; signOutFailed?: number } | null;
+    setSigningOut(false);
+    if (typeof body?.signedOut === 'number') setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
+  }
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
   const [understood, setUnderstood] = useState(false);
   const typedRef = useRef<HTMLInputElement>(null);
-  const sp = samlServiceProvider(issuer, alias, check?.spEntityId);
+  // Without the portal's public address the values would have no host, and must not be given to anyone.
+  const sp = issuer.trim() === '' ? null : samlServiceProvider(issuer, alias, check?.spEntityId);
 
   async function load() {
     const res = await fetch('/api/portal/admin/security/saml/check').catch(() => null);
@@ -149,6 +163,45 @@ export function SamlDetail({
       ) : null}
       {check?.authTimeMissing === true ? <Notice tone="bad">{t('adminSignIn.samlNoAuthTime')}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+
+      {replacedWarnings !== null ? (
+        <Notice tone={replacedWarnings.length > 0 || (signedOut?.failed ?? 0) > 0 ? 'warn' : 'ok'}>
+          {t('adminSignIn.samlReplaceDone')}
+          {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
+          {signedOut && signedOut.failed > 0 ? (
+            <p className="mt-1 font-medium">
+              {t('adminSignIn.samlReplaceSignOutFailed', { n: signedOut.failed })}{' '}
+              <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
+                {signingOut ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceTryAgain')}
+              </button>
+            </p>
+          ) : null}
+          {replacedWarnings.map((w) => (
+            <p key={w} className="mt-1">
+              {w}
+            </p>
+          ))}
+        </Notice>
+      ) : null}
+      {check && check.state !== 'missing_method' ? (
+        replacing ? (
+          <SamlReplace
+            alias={alias}
+            onCancel={() => setReplacing(false)}
+            onDone={(w, out) => {
+              setReplacing(false);
+              setReplacedWarnings(w);
+              setSignedOut(out);
+              setCheck(undefined);
+              void load();
+            }}
+          />
+        ) : (
+          <button type="button" className={`${SECONDARY} mt-3`} onClick={() => setReplacing(true)}>
+            {t('adminSignIn.samlReplaceButton')}
+          </button>
+        )
+      ) : null}
 
       <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
         <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>

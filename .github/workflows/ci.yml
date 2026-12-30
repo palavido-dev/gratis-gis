@@ -551,6 +551,9 @@ jobs:
           pnpm --filter @gratis-gis/portal-api exec prisma generate
           bash infra/portal-account.kc.test.sh
 
+      - name: Replace SAML metadata against a real Keycloak
+        run: bash infra/saml-replace.kc.test.sh
+
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This
   # runs portal-web under `next dev` with the UX fixture on, no API

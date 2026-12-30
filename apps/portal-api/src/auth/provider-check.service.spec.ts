@@ -219,4 +219,34 @@ describe('ProviderCheckService under failure', () => {
     await svc.check({ userId: USER, orgId: ORG });
     expect(gw.endpoint).not.toHaveBeenCalled();
   });
+
+  it('signs out everyone the portal knows on a method, refuses their older tokens, and counts a failure without stopping', async () => {
+    const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    const other = '33333333-3333-4333-8333-333333333333';
+    await store.recordSignIn(USER, ORG, ALIAS, T0);
+    await store.recordSignIn(other, ORG, ALIAS, T0);
+    await store.recordSignIn('44444444-4444-4444-8444-444444444444', ORG, 'another-method', T0);
+    const ended: string[] = [];
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async (id: string) => {
+      if (id === `kc-${other}`) throw new Error('keycloak down');
+      ended.push(id);
+    };
+    await expect(svc.endMethodSessions(ORG, ALIAS)).resolves.toEqual({ total: 2, failed: 1 });
+    expect(ended).toEqual([`kc-${USER}`]);
+    expect((await store.getToken(USER))?.sessionsCutBefore).toEqual(T0);
+    expect((await store.getToken('44444444-4444-4444-8444-444444444444'))?.sessionsCutBefore ?? null).toBeNull();
+  });
+
+  it('also signs out a person Keycloak links to the method who never opened the portal, once even when both lists name them', async () => {
+    const { svc, store, gw } = await setup(async () => ({ status: 200, body: { access_token: 'a' } }));
+    await store.recordSignIn(USER, ORG, ALIAS, T0);
+    const ended: string[] = [];
+    (gw as unknown as { endSessions: (id: string) => Promise<void> }).endSessions = async (id: string) => {
+      if (id === 'kc-broken') throw new Error('keycloak down');
+      ended.push(id);
+    };
+    const r = await svc.endMethodSessions(ORG, ALIAS, [`kc-${USER}`, 'kc-never-opened', 'kc-broken', '']);
+    expect(r).toEqual({ total: 3, failed: 1 });
+    expect(ended.sort()).toEqual([`kc-${USER}`, 'kc-never-opened'].sort());
+  });
 });

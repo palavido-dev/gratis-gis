@@ -104,3 +104,37 @@ describe('SamlPinStore.forget', () => {
     expect(b.prisma.providerSamlPin.create).not.toHaveBeenCalled();
   });
 });
+
+describe('KeycloakAdminService.linkedUserIds', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('pages through every person linked to the method, not only the first page', async () => {
+    const all = Array.from({ length: 250 }, (_, i) => ({ id: `u${i}` }));
+    globalThis.fetch = jest.fn(async (url: string) => {
+      const u = new URL(url);
+      const first = Number(u.searchParams.get('first'));
+      const max = Number(u.searchParams.get('max'));
+      expect(u.searchParams.get('idpAlias')).toBe('campus');
+      return new Response(JSON.stringify(all.slice(first, first + max)), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    const svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = { accessToken: 't', expiresAt: Date.now() + 60_000 };
+    const ids = await svc.linkedUserIds('campus');
+    expect(ids).toHaveLength(250);
+    expect(ids[249]).toBe('u249');
+  });
+
+  it('fails plainly when Keycloak refuses the list', async () => {
+    globalThis.fetch = jest.fn(async () => new Response('{}', { status: 500 })) as unknown as typeof fetch;
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    const svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = { accessToken: 't', expiresAt: Date.now() + 60_000 };
+    await expect(svc.linkedUserIds('campus')).rejects.toThrow('Could not list the people');
+  });
+});
