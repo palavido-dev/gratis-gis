@@ -43,6 +43,7 @@ import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, type SamlPreset } from './saml-metadata.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -77,6 +78,18 @@ class CreateOidcDto {
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
   /** When the client secret ends (YYYY-MM-DD), as shown next to it at the provider. */
   @IsOptional() @IsString() @MaxLength(10) secretExpiresOn?: string;
+}
+
+class CreateSamlDto {
+  @IsString() @MinLength(1) @MaxLength(40) alias!: string;
+  @IsString() @MinLength(1) @MaxLength(80) displayName!: string;
+  /** The provider's metadata address (https). Give this or the file text. */
+  @IsOptional() @IsString() @MaxLength(2048) metadataUrl?: string;
+  /** The provider's metadata file, as text. */
+  @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
+  @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
+  @IsOptional() @IsString() @MaxLength(253) domain?: string;
+  @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
 
 class UpdateOidcDto {
@@ -756,6 +769,47 @@ export class AdminSecurityController {
       detail: { op: 'create', defaultRole: dto.defaultRole ?? 'viewer' },
     });
     return { ok: true };
+  }
+
+  /**
+   * Add a SAML sign-in method from the provider's metadata (an address or the file's text). The safety settings are
+   * applied by the server and read back; nothing is saved unless they hold.
+   */
+  @Post('saml')
+  async createSaml(@CurrentUser() user: AuthUser, @Body() dto: CreateSamlDto) {
+    assertNotLocked();
+    const domain = dto.domain?.trim().toLowerCase() || null;
+    if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+      throw new BadRequestException('Enter a domain such as example.org.');
+    }
+    const newAlias = assertAlias(dto.alias);
+    if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
+      throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
+    }
+    const metadataXml =
+      dto.metadataUrl !== undefined && dto.metadataUrl !== ''
+        ? await fetchSamlMetadata(dto.metadataUrl)
+        : decodeMetadata(new TextEncoder().encode(dto.metadataXml ?? ''));
+    await this.signIns?.markChanged(user.orgId, newAlias);
+    const made = await this.keycloak.createSamlProvider({
+      alias: newAlias,
+      displayName: dto.displayName.trim(),
+      metadataXml,
+      preset: dto.preset,
+      orgSlug: user.orgSlug,
+      domain,
+      defaultRole: dto.defaultRole ?? 'viewer',
+    });
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'saml',
+      targetId: newAlias,
+      outcome: 'succeeded',
+      detail: { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length },
+    });
+    return { ok: true, warnings: made.warnings, certificates: made.certificates };
   }
 
   /**

@@ -236,6 +236,7 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ orgUrl: 'https://ago-new.example.test', clientId: 'client-new' }),
     single: { cls: 'operator-only', check: 'operator' },
   }),
+  'POST /api/admin/security/saml': op(),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
