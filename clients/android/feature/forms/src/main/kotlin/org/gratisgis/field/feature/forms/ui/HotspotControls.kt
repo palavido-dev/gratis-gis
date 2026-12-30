@@ -163,7 +163,7 @@ private fun HotspotPictureBox(
   val setNow by rememberUpdatedState(set)
   val reach = with(LocalDensity.current) { HOTSPOT_REACH.toPx() }
   // While a finger drags a point it follows the finger; the answer changes once, when it lets go.
-  var dragging by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
+  var dragging by remember { mutableStateOf<Pair<Point, Offset>?>(null) }
   val addCenter = stringResource(R.string.form_hotspot_add_center)
   // The author's alternate text, else the question, as the web does.
   val description = q.alt?.takeIf { it.isNotBlank() } ?: label
@@ -190,17 +190,25 @@ private fun HotspotPictureBox(
             val grabbed = nearestHotspotPoint(pointsNow, size, down.position, reach)
             if (grabbed != null) {
               down.consume()
-              val start = Offset((pointsNow[grabbed].x * size.width).toFloat(), (pointsNow[grabbed].y * size.height).toFloat())
+              // The point itself is remembered, not its place in the list: an Undo or Clear during the drag must not
+              // make the drop move another point.
+              val held = pointsNow[grabbed]
+              val start = Offset((held.x * size.width).toFloat(), (held.y * size.height).toFloat())
               var at = start
-              val finished = drag(down.id) { change ->
-                at += change.positionChange()
-                change.consume()
-                dragging = grabbed to at
-              }
-              dragging = null
-              // A touch that hardly moved is a tap on the point, which does nothing.
-              if (finished && (at - start).getDistance() > viewConfiguration.touchSlop && size.width > 0 && size.height > 0) {
-                setNow(HotspotPoints.move(pointsNow, grabbed, (at.x / size.width).toDouble(), (at.y / size.height).toDouble()))
+              try {
+                val finished = drag(down.id) { change ->
+                  at += change.positionChange()
+                  change.consume()
+                  dragging = held to at
+                }
+                // A touch that hardly moved is a tap on the point, which does nothing.
+                val index = pointsNow.indexOf(held)
+                if (finished && index >= 0 && (at - start).getDistance() > viewConfiguration.touchSlop && size.width > 0 && size.height > 0) {
+                  setNow(HotspotPoints.move(pointsNow, index, (at.x / size.width).toDouble(), (at.y / size.height).toDouble()))
+                }
+              } finally {
+                // Also when the handler is stopped in the middle of a drag, so the marker is never left drawn off its place.
+                dragging = null
               }
             } else {
               val up = waitForUpOrCancellation()
@@ -218,7 +226,7 @@ private fun HotspotPictureBox(
         modifier = Modifier.matchParentSize(),
       )
       if (size.width > 0 && size.height > 0) {
-        points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set, dragging?.takeIf { it.first == i }?.second) }
+        points.forEachIndexed { i, p -> Marker(path, i, points, p, size, enabled, set, dragging?.takeIf { it.first == p }?.second) }
       }
     }
   }
