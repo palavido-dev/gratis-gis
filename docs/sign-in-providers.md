@@ -211,7 +211,8 @@ registration**.
   **value** (not the Secret ID) straight away. It is shown once. Write down
   its expiry date: when it passes, nobody can sign in through the method.
   Entra's longest choice is 24 months, and your organization may allow
-  less.
+  less. Enter that date in Admin > Sign-in when you add the method (see
+  "Client secret end dates" below), so GratisGIS can warn you.
 - Under **API permissions**, a new registration has only Microsoft Graph
   `User.Read`. Add the delegated permissions `openid`, `email`, `profile`
   and `offline_access`, then select **Grant admin consent** so people are
@@ -238,6 +239,25 @@ portal can show "Account already exists" for the wrong person.
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept
 accounts from any tenant.
+
+#### Client secret end dates
+
+A client secret stops working on its end date, and then nobody can sign in
+through that method (with "Require it" on, only the emergency admin can).
+GratisGIS cannot read the date from Microsoft, so you enter it: the **Client
+secret ends** box when you add a Microsoft method, in the box that appears
+when you replace the secret, or on the method's page (**Enter the end date**).
+The provider check keeps its own copy of the secret, with its own date box.
+
+From 30 days before the date, the method shows an amber badge in the list.
+Every admin is emailed 30 days before, 7 days before, and once when it has
+ended. The subject says what stops and when. Each email goes once per end
+date. Enter the new date when you replace the secret and the notices start
+again for it. Replacing a secret without entering a new date removes the old
+date, because it no longer applies. A method with no date recorded is never
+blocked or warned about. The date is a note you keep in GratisGIS: if you
+enter the wrong one, the warnings follow it. The day is counted in UTC, and a
+secret counts as working through its end date.
 
 ### Okta
 
