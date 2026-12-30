@@ -103,6 +103,8 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertEqual(hands.mic.savedNotice, 1, "a discarded form was counted")
         hands.formClosed(submitted: true)
         XCTAssertEqual(hands.mic.savedNotice, 2)
+        hands.formClosed(submitted: true, isEdit: true)
+        XCTAssertEqual(hands.mic.savedNotice, 2, "an edit of an existing record was counted as a new point")
         hands.end()
         hands.formClosed(submitted: true)
         XCTAssertNil(hands.mic.savedNotice, "counted with no session on")

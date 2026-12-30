@@ -40,9 +40,9 @@ final class VoiceHintsTests: XCTestCase {
 
     func testTheSpotlightClearsAndTheSavedCountRestartsWithANewSession() async {
         let mic = VoiceMic()
-        mic.markFilled("a", holdSeconds: 0.05)
+        mic.markFilled("a", holdSeconds: 1)
         XCTAssertEqual(mic.spotlight, "a")
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        for _ in 0..<200 where mic.spotlight != nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertNil(mic.spotlight)
         mic.markSaved()
         XCTAssertEqual(mic.savedNotice, 1)
@@ -59,14 +59,18 @@ final class VoiceHintsTests: XCTestCase {
     func testTheFormSeesTheLightTimeOutAndListeningStop() async {
         let input = VoiceInput()
         input.mic.showForPreview(status: .listening, partial: nil, notCommand: nil, saved: nil, line: nil)
-        input.mic.markFilled("a", holdSeconds: 0.05)
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        input.mic.markFilled("a", holdSeconds: 1)
+        // Wait for what is expected, polling, so a slow machine only makes the test longer, never wrong.
+        func settle(_ condition: () -> Bool) async {
+            for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        await settle { input.listening && input.lit == "a" }
         XCTAssertTrue(input.listening)
         XCTAssertEqual(input.lit, "a")
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        await settle { input.lit == nil }
         XCTAssertNil(input.lit, "the light stayed on after its time")
         input.mic.stop()
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        await settle { !input.listening }
         XCTAssertFalse(input.listening, "the outlines stayed after listening stopped")
     }
 }
