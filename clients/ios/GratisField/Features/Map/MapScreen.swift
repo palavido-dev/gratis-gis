@@ -136,9 +136,10 @@ final class MapViewModel: ObservableObject {
             lostConnection = false
         }
         viewLive = on
-        // A live map the portal would not give, with no copy of it saved: stay on the copy on the phone, and say so,
-        // not a saved copy under a Live pill (Android goes back to the copy the same way).
-        if !(await reloadContent()) && on {
+        // A collection this phone holds whose live map could not be read (the portal would not give it, or did not
+        // answer): stay on the copy on the phone, and say so, not a saved copy under a Live pill. Android goes back to
+        // the copy the same way, for a downloaded collection. Nothing to read at all (no collection here) is not that.
+        if !(await reloadContent()), on, await repository.holdsCollection(collectionId) {
             viewLive = false
             liveUnreachable = true
         }
