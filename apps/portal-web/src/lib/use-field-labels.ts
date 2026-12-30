@@ -17,6 +17,16 @@ export function fieldLabelMap(fields: ReadonlyArray<{ name?: unknown; label?: un
   return out;
 }
 
+/**
+ * What to call a field in a chip or list: its friendly name, or "name (field)" when another field of the layer
+ * has the same friendly name, so two chips can never read alike. Without a friendly name, the field name.
+ */
+export function fieldDisplayName(name: string, labels: Readonly<Record<string, string>>, fields: readonly string[]): string {
+  const label = labels[name];
+  if (!label) return name;
+  return fields.some((f) => f !== name && labels[f] === label) ? `${label} (${name})` : label;
+}
+
 const cache = new Map<string, Promise<Record<string, string>>>();
 
 function load(itemId: string, layerKey: string | undefined): Promise<Record<string, string>> {

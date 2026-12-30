@@ -16,13 +16,6 @@ import {
   type PopupPanelConfig,
 } from './feature-panel';
 
-/**
- * Whether owners can pick the feature panel layout in the popup settings. Off until the web app, the Android
- * app and the iPhone app can all show the panel, so an owner never sets up a layout some viewers would not see.
- * A layer that already has the panel (set through the API) still shows its settings.
- */
-export const FEATURE_PANEL_SETUP_VISIBLE = false;
-
 const HEADER_PHOTOS: readonly PanelHeaderPhoto[] = ['first', 'newest', 'none'];
 const SOURCE_MODES = ['typed', 'fields', 'none'] as const;
 const MAX_TEXT = 300;
@@ -149,14 +142,15 @@ export function factFormatOf(k: PanelKeyFact): PanelFactFormat {
 }
 
 /** The key fact with a preset applied; the field and caption stay, the detailed settings are replaced. */
-export function applyFactFormat(k: PanelKeyFact, format: Exclude<PanelFactFormat, 'custom'>, currencySymbol = '$'): PanelKeyFact {
+export function applyFactFormat(k: PanelKeyFact, format: Exclude<PanelFactFormat, 'custom'>, currencySymbol = ''): PanelKeyFact {
   const base: PanelKeyFact = { field: k.field };
   if (k.label !== undefined) base.label = k.label;
   switch (format) {
     case 'number':
       return { ...base, grouping: true };
     case 'currency':
-      return { ...base, prefix: currencySymbol, grouping: true, decimals: 0 };
+      // The symbol is the owner's to type: none is assumed. Without one the settings read back as a custom number.
+      return currencySymbol === '' ? { ...base, grouping: true, decimals: 0 } : { ...base, prefix: currencySymbol, grouping: true, decimals: 0 };
     case 'percent':
       return { ...base, suffix: '%' };
     case 'short':

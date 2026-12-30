@@ -20,6 +20,7 @@ import {
   type FieldChipStyle,
   type FieldTemplatePart,
 } from '@/lib/field-template-chips';
+import { fieldDisplayName } from '@/lib/use-field-labels';
 import { useT } from '@/lib/i18n/locale-context';
 
 interface Props {
@@ -143,7 +144,7 @@ export function FieldChipInput({ value, onChange, fields, labels, style = 'doubl
       const format = el.dataset.format ?? '';
       const missing = fieldsRef.current.length > 0 && !fieldsRef.current.includes(name);
       const formatLabel = FIELD_FORMATS.find((f) => f.value === format);
-      const shown = labelsRef.current[name] ?? name;
+      const shown = fieldDisplayName(name, labelsRef.current, fieldsRef.current);
       const spoken = format ? t('fieldChips.chipAriaFormat', { name: shown, format: formatLabel ? t(formatLabel.labelKey) : format }) : t('fieldChips.chipAria', { name: shown });
       el.setAttribute('aria-label', missing ? `${spoken}, ${t('fieldChips.missing')}` : spoken);
       el.title = missing ? t('fieldChips.missingHint', { name }) : labelsRef.current[name] ? `${labelsRef.current[name]} (${name})` : t('fieldChips.chipHint', { name });
@@ -151,13 +152,13 @@ export function FieldChipInput({ value, onChange, fields, labels, style = 'doubl
         missing ? 'border-warn bg-warn/10 line-through decoration-warn' : 'border-accent/40 bg-accent/10'
       }`;
       const label = el.firstElementChild;
-      if (label) label.textContent = chipText({ kind: 'field', name: labelsRef.current[name] ?? name, format, raw: el.dataset.raw ?? '' });
+      if (label) label.textContent = chipText({ kind: 'field', name: fieldDisplayName(name, labelsRef.current, fieldsRef.current), format, raw: el.dataset.raw ?? '' });
     },
     [t],
   );
 
   // The labels arrive after the schema loads: repaint the chips already in the box.
-  const labelsKey = JSON.stringify(labels ?? {});
+  const labelsKey = JSON.stringify(labels ?? {}) + '|' + fields.join(',');
   useEffect(() => {
     rootRef.current?.querySelectorAll<HTMLElement>('[data-raw]').forEach(paintChip);
   }, [labelsKey, paintChip]);

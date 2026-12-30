@@ -83,9 +83,11 @@ describe('suggested formats, captions and tabs', () => {
   });
   it('maps settings to a preset and back', () => {
     for (const fmt of ['asStored', 'number', 'currency', 'percent', 'short'] as const) {
-      expect(factFormatOf(applyFactFormat({ field: 'x', label: 'L', decimals: 3 }, fmt))).toBe(fmt);
+      expect(factFormatOf(applyFactFormat({ field: 'x', label: 'L', decimals: 3 }, fmt, '$'))).toBe(fmt);
     }
     expect(applyFactFormat({ field: 'x', label: 'L' }, 'number')).toEqual({ field: 'x', label: 'L', grouping: true });
+    // Currency by hand assumes no symbol.
+    expect(applyFactFormat({ field: 'x' }, 'currency')).toEqual({ field: 'x', grouping: true, decimals: 0 });
     expect(factFormatOf({ field: 'x', decimals: 1, grouping: true })).toBe('custom');
     expect(factFormatOf({ field: 'x', grouping: false })).toBe('asStored');
   });

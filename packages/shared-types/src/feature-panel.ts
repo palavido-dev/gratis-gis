@@ -60,7 +60,15 @@ export function isSystemField(name: string): boolean {
   return name.startsWith('_');
 }
 
-export const NEW_LAYERS_START_ON_PANEL = true;
+/**
+ * Whether owners can pick the feature panel layout in the popup settings. Off until the web app, the Android
+ * app and the iPhone app can all show the panel, so an owner never sets up a layout some viewers would not see.
+ * A layer that already has the panel (set through the API) still shows its settings.
+ */
+export const FEATURE_PANEL_SETUP_VISIBLE = false;
+
+/** New layers start on the panel. Tied to the setup switch so neither can go live before every app can show it. */
+export const NEW_LAYERS_START_ON_PANEL: boolean = FEATURE_PANEL_SETUP_VISIBLE;
 
 /** One key fact: a number or a short status, shown large. */
 export interface PanelKeyFact {
