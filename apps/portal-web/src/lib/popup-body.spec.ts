@@ -9,8 +9,9 @@ const roundTrips = [
   '<strong>Notes</strong><br>{{notes}}',
   'See <a href="https://example.com/a?b=1&c=2">the record</a> for {{owner}}',
   '<strong>{{a}} and {{b}}</strong>',
-  'a &lt; b and 5 &gt; 3 &amp; more',
-  'Depth &lt;unknown&gt; and Smith &amp;amp; Sons',
+  'a &lt; b and 5 > 3 & more',
+  'Depth &lt;unknown> and Smith &amp;amp; Sons',
+  'Smith & Sons',
   '{{unclosed and {single} braces',
   '<br><br>',
   '<strong>bold <a href="https://e.com">link</a> more</strong>',
@@ -18,7 +19,7 @@ const roundTrips = [
 ];
 const advanced = [
   'a < b and 5 > 3 & more',
-  'Smith & Sons',
+  'Smith &amp; Sons',
   'quote &quot;x&quot;',
   'line one\nline two',
   '<b>old bold</b>',
@@ -86,7 +87,7 @@ describe('typed characters', () => {
   it('stores & < > as entities and reads them back as typed', () => {
     for (const typed of ['<b>', '<unknown>', '&', '&amp;', 'a < b', '5 > 3', 'x &lt; y']) {
       const stored = encodeBodyText(typed);
-      expect(stored).not.toMatch(/[<>]|&(?!amp;|lt;|gt;)/);
+      expect(stored).not.toContain('<');
       expect(decodeBodyText(stored)).toBe(typed);
       const nodes = parsePopupBody(stored);
       expect(nodes).toEqual([{ k: 'text', text: typed }]);
@@ -98,6 +99,24 @@ describe('typed characters', () => {
     const stored = encodeBodyText('Depth <unknown> & <b>');
     const html: string = sanitizePopupHtml(stored);
     expect(html.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')).toBe('Depth <unknown> & <b>');
+  });
+});
+
+describe('plain text already on disk', () => {
+  it('opens a bare & or > in the simple editor and writes it back untouched', () => {
+    for (const body of ['Smith & Sons', 'Slope > 5% & rising', 'R&D {{name}} & Co', 'AT&T']) {
+      const nodes = parsePopupBody(body);
+      expect(nodes).not.toBeNull();
+      expect(serializePopupBody(nodes!)).toBe(body);
+    }
+  });
+  it('sends a real entity or a raw < to Advanced', () => {
+    for (const body of ['Smith &amp; Sons', 'a &gt; b', 'a < b']) expect(parsePopupBody(body)).toBeNull();
+  });
+  it('shows a bare > and & as typed after the sanitizer', () => {
+    const { sanitizePopupHtml } = require('@gratis-gis/shared-types');
+    const html: string = sanitizePopupHtml('Slope > 5% & rising');
+    expect(html.replace(/&amp;/g, '&').replace(/&gt;/g, '>')).toBe('Slope > 5% & rising');
   });
 });
 

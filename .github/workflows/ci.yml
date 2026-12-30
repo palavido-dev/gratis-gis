@@ -568,8 +568,8 @@ jobs:
       - name: Build portal-web's workspace dependencies
         run: pnpm --filter "@gratis-gis/portal-web^..." run build
 
-      - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+      - name: Install Playwright chromium and webkit
+        run: pnpm -C e2e exec playwright install --with-deps chromium webkit
 
       - name: Start portal-web with the UX fixture
         env:
@@ -591,6 +591,15 @@ jobs:
 
       - name: Run the journeys
         run: pnpm -C e2e exec playwright test tests/ux-journeys.spec.ts
+
+      # Typing in the popup text editor and the field chip input, in Chromium and in WebKit (desktop and iPhone size).
+      - name: Run the editor typing checks
+        env:
+          E2E_EDITORS_WEBKIT: "1"
+        run: |
+          pnpm -C e2e exec playwright test tests/editors-typing.spec.ts --reporter=list | tee "$RUNNER_TEMP/editors.txt"
+          # Playwright exits 0 when every test is skipped, so insist on all three browsers passing.
+          grep -q "18 passed" "$RUNNER_TEMP/editors.txt"
 
       # The landing page renders here without the API. Its version badge comes from the API, so that one test is left
       # out; the What's new card and the keyboard skip link (a focused link must be visible) run.

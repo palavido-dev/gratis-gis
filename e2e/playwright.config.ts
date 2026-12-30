@@ -72,6 +72,22 @@ export default defineConfig({
           },
         ]
       : []),
+    // The popup text editor and the field chip input take typed text through the browser's own editing code, which
+    // differs in Safari. Their typing checks also run in WebKit, desktop and iPhone size, when switched on (ci.yml).
+    ...(process.env.E2E_EDITORS_WEBKIT === '1'
+      ? [
+          {
+            name: 'webkit-editors',
+            testMatch: 'editors-typing.spec.ts',
+            use: { ...devices['Desktop Safari'] },
+          },
+          {
+            name: 'webkit-iphone-editors',
+            testMatch: 'editors-typing.spec.ts',
+            use: { ...devices['iPhone 13'] },
+          },
+        ]
+      : []),
     ...(HOSTS
       ? [
           {

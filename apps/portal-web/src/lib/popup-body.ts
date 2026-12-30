@@ -31,11 +31,16 @@ export type BodyNode = BodyKid | { k: 'br' };
 /** A `<` that starts something tag-like. Such a `<` the simple editor cannot represent is a reason for Advanced. */
 const TAGLIKE = /^<[A-Za-z/!?]/;
 
-/** The few entities the sanitizer decodes in text. Typed `&`, `<` and `>` are stored as `&amp;`, `&lt;`, `&gt;`. */
+/**
+ * The few entities the sanitizer decodes in text. A bare `&` is ordinary text and stays as it is on disk. Only a typed
+ * `&` that would read as one of these entities, and a typed `<`, are stored escaped (`&amp;`, `&lt;`); a typed `>` is
+ * stored as is. A body that already holds a real entity (`&amp;`, `&gt;`) does not round trip, so it opens in Advanced.
+ */
 const ENTITY = /&(?:amp|lt|gt|quot|#39);/g;
+const ENTITY_START = /&(?=(?:amp|lt|gt|quot|#39);)/g;
 const DECODED: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 export const decodeBodyText = (s: string): string => s.replace(ENTITY, (m) => DECODED[m]!);
-export const encodeBodyText = (s: string): string => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+export const encodeBodyText = (s: string): string => s.replace(ENTITY_START, '&amp;').replace(/</g, '&lt;');
 
 function inlinesOf(text: string): BodyInline[] {
   return parseFieldTemplate(text, 'double').map((p) =>
