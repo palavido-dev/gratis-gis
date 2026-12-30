@@ -173,6 +173,9 @@ class EmbedOriginsDto {
   origins!: string[];
 }
 
+/** How long the removal warning waits for the count of linked people before calling it unknown. */
+const SAML_IMPACT_TIMEOUT_MS = 10_000;
+
 /**
  * Sign-in methods an admin can add without opening the Keycloak
  * console. One OpenID Connect provider at a time, plus the realm
@@ -931,8 +934,18 @@ export class AdminSecurityController {
       // The account list is realm-wide, so a count would mix organizations.
       return { linked: null, noEmail: null, stuck: null, mailConfigured: await this.keycloak.mailConfigured(), partial: true };
     }
-    const [r, mail] = await Promise.all([this.keycloak.linkedMembers(target), this.keycloak.mailConfigured()]);
-    return { linked: r.linked, noEmail: r.noEmail, stuck: mail ? r.noEmail : r.linked, mailConfigured: mail, partial: r.partial };
+    const mail = await this.keycloak.mailConfigured();
+    // The count must never hold removal back: after about 10 seconds it is "unknown" and removal needs only the confirm.
+    const r = await Promise.race([
+      this.keycloak.linkedMembers(target).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), SAML_IMPACT_TIMEOUT_MS)),
+    ]);
+    if (r === null) return { linked: null, noEmail: null, stuck: null, mailConfigured: mail, partial: true };
+    // A person with a password can link their account again by typing it, unless "require this provider" has locked passwords.
+    const passwordsLocked = (await this.providerOnly.policyFor(user.orgId)) !== null;
+    const stuck = mail ? (passwordsLocked ? r.noEmail : r.noEmailNoPassword) : passwordsLocked ? r.linked : r.noPassword;
+    // When not everyone could be read, a zero is not a promise: treat it as unknown.
+    return { linked: r.linked, noEmail: r.noEmail, stuck: r.partial && stuck === 0 ? null : stuck, mailConfigured: mail, partial: r.partial };
   }
 
   /** Keep the provider's current entity ID as the one to hold the method to. Refused while a required setting is off. */
@@ -1182,11 +1195,12 @@ export class AdminSecurityController {
         'Everyone is required to sign in through this method. Turn that requirement off before removing it.',
       );
     }
-    const wasSaml = (await this.pins?.get(user.orgId, target)) != null;
+    // Pinned, or a SAML method in Keycloak that was never pinned: either way its name is kept after removal.
+    const wasSaml = (await this.pins?.get(user.orgId, target)) != null || (await this.keycloak.readSamlMethod(target).catch(() => null)) !== null;
     await this.keycloak.deleteIdentityProvider(target);
     await this.signIns?.forget(user.orgId, target);
     await this.expiries?.forget(user.orgId, target);
-    await this.pins?.forget(user.orgId, target);
+    await this.pins?.forget(user.orgId, target, wasSaml);
     // A new method reusing the alias must not inherit the old mapping.
     await this.dropMapping(user.orgId, target);
     void this.audit?.record({
