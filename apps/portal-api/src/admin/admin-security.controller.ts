@@ -277,6 +277,8 @@ export class AdminSecurityController {
         secretExpiry: expiries[`${p.alias}:signin`] ?? null,
       })),
       mfaRequired,
+      // Whether adding SAML methods is switched on. The page hides the button until it is.
+      samlAvailable: process.env.GRATIS_SAML === 'on',
       providerOnly: await this.providerOnlyState(user.orgId),
       offlineSessions,
       // The method this admin's own session came through, or null for a password sign-in.
@@ -879,7 +881,12 @@ export class AdminSecurityController {
     const methods = [];
     for (const alias of aliases) {
       const method = live.includes(alias) ? await this.keycloak.readSamlMethod(alias) : null;
-      methods.push({ alias, ...samlPinReport(pins[alias] ?? null, method) });
+      methods.push({
+        alias,
+        ...samlPinReport(pins[alias] ?? null, method),
+        entityId: method?.config.idpEntityId ?? null,
+        preset: pins[alias]?.preset ?? null,
+      });
     }
     return { methods };
   }

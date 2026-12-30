@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useT } from '@/lib/i18n/locale-context';
+import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFocusOnMount } from './sign-in-ui';
+import { samlCheckKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice } from './saml-ui';
+
+/**
+ * One SAML method: what the portal checked against what it kept when the method was added, the three values
+ * for the provider's identity team, and removal. Settings come from the provider's metadata, so changing them
+ * means removing the method and adding it again.
+ */
+export function SamlDetail({
+  alias,
+  displayName,
+  issuer,
+  required,
+  signedInVia,
+  onBack,
+  onRemoved,
+}: {
+  alias: string;
+  displayName: string;
+  issuer: string;
+  required: boolean;
+  signedInVia: string | null;
+  onBack: () => void;
+  onRemoved: () => void;
+}) {
+  const t = useT();
+  const heading = useFocusOnMount<HTMLHeadingElement>();
+  const [check, setCheck] = useState<SamlCheck | null | undefined>(undefined);
+  const [preset, setPreset] = useState<SamlPresetChoice>('other');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [typed, setTyped] = useState('');
+  const typedRef = useRef<HTMLInputElement>(null);
+  const sp = samlServiceProvider(issuer, alias);
+
+  async function load() {
+    const res = await fetch('/api/portal/admin/security/saml/check').catch(() => null);
+    if (!res || !res.ok) {
+      setCheck(null);
+      return;
+    }
+    const j = (await res.json().catch(() => null)) as { methods?: SamlCheck[] } | null;
+    setCheck(j?.methods?.find((m) => m.alias === alias) ?? null);
+  }
+  useEffect(() => {
+    void load();
+  }, [alias]);
+  useEffect(() => {
+    if (removing) typedRef.current?.focus();
+  }, [removing]);
+
+  async function pin() {
+    if (!check?.entityId) return;
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/pin`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ entityId: check.entityId, preset: check.preset ?? preset }),
+    }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      const j = (await res?.json().catch(() => null)) as { message?: unknown } | null;
+      setError(typeof j?.message === 'string' ? j.message : t('adminSignIn.samlErrPin'));
+      return;
+    }
+    await load();
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/portal/admin/security/oidc/${encodeURIComponent(alias)}`, { method: 'DELETE' }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      const j = (await res?.json().catch(() => null)) as { message?: unknown } | null;
+      setError(typeof j?.message === 'string' ? j.message : t('adminSignIn.errRemove'));
+      return;
+    }
+    onRemoved();
+  }
+
+  return (
+    <div>
+      <button type="button" className="text-sm text-accent underline" onClick={onBack}>
+        {t('adminSignIn.backToMethods')}
+      </button>
+      <h3 ref={heading} tabIndex={-1} className="mt-2 flex items-center gap-2 text-base font-semibold text-ink-0">
+        {displayName} <Badge>{t('adminSignIn.samlBadge')}</Badge>
+      </h3>
+      <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.samlDetailIntro')}</p>
+
+      {check === undefined ? <p className="mt-3 text-sm text-ink-1">{t('adminSignIn.samlChecking')}</p> : null}
+      {check === null ? <Notice tone="warn">{t('adminSignIn.samlCheckFailed')}</Notice> : null}
+      {check ? (
+        <Notice tone={samlCheckTone(check.state)}>
+          {t(samlCheckKey(check.state), { problems: check.problems.join('; ') })}
+          {check.state === 'not_pinned' && check.entityId ? (
+            <div className="mt-2">
+              <Row label={t('adminSignIn.samlProviderId')} value={check.entityId} mono />
+              <label className="mt-2 block text-xs text-ink-1">
+                {t('adminSignIn.samlPresetLabel')}
+                <select className={FIELD} value={preset} onChange={(e) => setPreset(e.target.value as SamlPresetChoice)}>
+                  <option value="other">{t('adminSignIn.samlPresetOther')}</option>
+                  <option value="entra">{t('adminSignIn.samlPresetEntra')}</option>
+                </select>
+              </label>
+              <button type="button" className={`${PRIMARY} mt-2`} disabled={busy} onClick={() => void pin()}>
+                {t('adminSignIn.samlPinButton')}
+              </button>
+            </div>
+          ) : null}
+        </Notice>
+      ) : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+
+      <div className="mt-4 rounded-md border border-border bg-surface-1 p-3">
+        <p className="text-sm font-medium text-ink-0">{t('adminSignIn.samlGiveTitle')}</p>
+        <div className="mt-2 space-y-2">
+          <CopyField label={t('adminSignIn.samlAcsLabel')} value={sp.acs} />
+          <CopyField label={t('adminSignIn.samlEntityLabel')} value={sp.entityId} />
+          <CopyField label={t('adminSignIn.samlMetaLabel')} value={sp.metadata} />
+        </div>
+      </div>
+
+      <h4 className="mt-8 text-sm font-semibold text-ink-0">{t('adminSignIn.removeTitle')}</h4>
+      <p className="mt-1 text-sm text-ink-1">{t('adminSignIn.removeBody', { name: displayName })}</p>
+      {signedInVia === alias ? <p className="mt-1 text-sm font-medium text-ink-0">{t('adminSignIn.removeYours')}</p> : null}
+      {required ? (
+        <p className="mt-2 text-sm text-ink-1">{t('adminSignIn.removeBlocked')}</p>
+      ) : removing ? (
+        <div className="mt-2 rounded-md border border-red-300 p-3">
+          <p className="text-sm text-ink-0">{t('adminSignIn.removeType', { name: displayName })}</p>
+          <input ref={typedRef} className={FIELD} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={t('adminSignIn.removeType', { name: displayName })} />
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={DANGER} disabled={busy || typed.trim() !== displayName} onClick={() => void remove()}>
+              {t('adminSignIn.removeConfirm')}
+            </button>
+            <button type="button" className={SECONDARY} onClick={() => { setRemoving(false); setTyped(''); }}>
+              {t('adminSignIn.cancel')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className={`${DANGER} mt-2`} onClick={() => setRemoving(true)}>
+          {t('adminSignIn.removeButton', { name: displayName })}
+        </button>
+      )}
+    </div>
+  );
+}

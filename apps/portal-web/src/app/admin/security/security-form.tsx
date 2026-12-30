@@ -7,6 +7,8 @@ import { GroupMappingEditor, type GroupMapping } from './group-mapping-editor';
 import { MoreSettings } from './more-settings';
 import { ProviderAdd, type NewProvider, type ProviderKind } from './provider-add';
 import { ProviderDetail } from './provider-detail';
+import { SamlAdd } from './saml-add';
+import { SamlDetail } from './saml-detail';
 import { ProviderOnlyPanel, type ProviderOnlyState } from './provider-only-panel';
 import { expiryBadge, type SecretExpiry } from './secret-expiry-ui';
 import { Badge, CopyField, Notice, PRIMARY, SECONDARY, StepCard } from './sign-in-ui';
@@ -24,6 +26,8 @@ export interface SecurityState {
     displayName: string;
     enabled: boolean;
     domain: string | null;
+    /** 'saml' for a SAML method; absent or 'oidc' for OpenID Connect. */
+    providerId?: string;
     groupMapping?: GroupMapping | null;
     /** When its client ID, addresses or secret last changed, or null. */
     identityChangedAt?: string | null;
@@ -39,13 +43,15 @@ export interface SecurityState {
     secretExpiry?: SecretExpiry | null;
   }>;
   mfaRequired: boolean;
+  /** Adding SAML methods is switched on. */
+  samlAvailable?: boolean;
   providerOnly?: ProviderOnlyState;
   offlineSessions?: { idleDays: number; maxDays: number };
   /** The method this admin's own session came through, or null for a password sign-in. */
   signedInVia?: string | null;
 }
 
-type View = { kind: 'list' } | { kind: 'add'; type: ProviderKind } | { kind: 'detail'; alias: string };
+type View = { kind: 'list' } | { kind: 'add'; type: ProviderKind | 'saml' } | { kind: 'detail'; alias: string };
 
 /**
  * Admin > Sign-in as four steps, in the order an admin works: add a
@@ -115,21 +121,36 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
     { id: 'step-require', title: t('adminSignIn.step4'), note: t('adminSignIn.step4Note'), done: required !== null, now: false },
   ];
 
-  function onAdded(p: NewProvider) {
+  function onAdded(p: NewProvider, saml?: string[]) {
     setState((prev) => ({
       ...prev,
-      providers: [...prev.providers, { alias: p.alias, displayName: p.displayName, enabled: true, domain: p.domain }],
+      providers: [
+        ...prev.providers,
+        { alias: p.alias, displayName: p.displayName, enabled: true, domain: p.domain, ...(saml ? { providerId: 'saml' } : {}) },
+      ],
     }));
-    setBanner({ title: t('adminSignIn.addedTitle', { name: p.displayName }), body: t('adminSignIn.addedBody') });
+    setBanner({
+      title: t('adminSignIn.addedTitle', { name: p.displayName }),
+      body: [t('adminSignIn.addedBody'), ...(saml ?? [])].join(' '),
+    });
     setView({ kind: 'list' });
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
 
   let step1: ReactNode;
-  if (view.kind === 'add') {
+  if (view.kind === 'add' && view.type === 'saml') {
+    step1 = (
+      <SamlAdd
+        issuer={issuer}
+        takenAliases={state.providers.map((p) => p.alias)}
+        onAdded={(p, warnings) => onAdded(p, warnings)}
+        onCancel={() => setView({ kind: 'list' })}
+      />
+    );
+  } else if (view.kind === 'add') {
     step1 = (
       <ProviderAdd
-        kind={view.type}
+        kind={view.type as ProviderKind}
         issuer={issuer}
         takenAliases={state.providers.map((p) => p.alias)}
         onAdded={onAdded}
@@ -138,7 +159,26 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
     );
   } else if (view.kind === 'detail') {
     const alias = view.alias;
-    step1 = (
+    const picked = state.providers.find((p) => p.alias === alias);
+    step1 =
+      picked?.providerId === 'saml' ? (
+        <SamlDetail
+          alias={alias}
+          displayName={picked.displayName}
+          issuer={issuer}
+          required={required === alias}
+          signedInVia={signedInVia}
+          onBack={() => {
+            setFocusAfter(`open-${alias}`);
+            setView({ kind: 'list' });
+          }}
+          onRemoved={() => {
+            setState((prev) => ({ ...prev, providers: prev.providers.filter((p) => p.alias !== alias) }));
+            setBanner({ title: t('adminSignIn.removedTitle'), body: t('adminSignIn.removedBody') });
+            setView({ kind: 'list' });
+          }}
+        />
+      ) : (
       <ProviderDetail
         alias={alias}
         issuer={issuer}
@@ -170,7 +210,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
           setView({ kind: 'list' });
         }}
       />
-    );
+      );
   } else {
     step1 = (
       <>
@@ -181,6 +221,7 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
             <li key={p.alias} className="flex flex-wrap items-center gap-3 rounded-md border border-border px-3 py-2">
               <div className="min-w-[12rem] flex-1">
                 <b className="text-sm text-ink-0">{p.displayName}</b>
+                {p.providerId === 'saml' ? <span className="ml-2"><Badge>{t('adminSignIn.samlBadge')}</Badge></span> : null}
                 {p.domain ? <span className="ml-2 text-xs text-ink-1">{p.domain}</span> : null}
                 <div className="text-xs text-ink-1">
                   {p.anyTenant
@@ -225,6 +266,11 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
             <button type="button" className={SECONDARY} onClick={() => setView({ kind: 'add', type: 'oidc' })}>
               {t('adminSignIn.addOther')}
             </button>
+            {state.samlAvailable ? (
+              <button type="button" className={SECONDARY} onClick={() => setView({ kind: 'add', type: 'saml' })}>
+                {t('adminSignIn.samlAdd')}
+              </button>
+            ) : null}
           </p>
         ) : (
           <div className="mt-3">
@@ -239,6 +285,11 @@ export function SecurityForm({ initial, issuer }: { initial: SecurityState; issu
                 <button type="button" className={SECONDARY} onClick={() => setView({ kind: 'add', type: 'oidc' })}>
                   {t('adminSignIn.addOther')}
                 </button>
+                {state.samlAvailable ? (
+                  <button type="button" className={SECONDARY} onClick={() => setView({ kind: 'add', type: 'saml' })}>
+                    {t('adminSignIn.samlAdd')}
+                  </button>
+                ) : null}
               </p>
             ) : null}
           </div>
