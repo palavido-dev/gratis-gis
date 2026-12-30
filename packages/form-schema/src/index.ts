@@ -3357,6 +3357,8 @@ export { featureName } from './feature-name';
 export {
   importXlsForm,
   type ImportResult as XlsFormImportResult,
+  type ImportOptions as XlsFormImportOptions,
+  type XlsFormLogicItem,
   type XlsFormWorkbook,
   type XlsFormSurveyRow,
   type XlsFormChoicesRow,

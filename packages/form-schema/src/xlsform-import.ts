@@ -26,15 +26,14 @@
  *
  * Labels, hints, defaults, required, read_only: passed through.
  *
- * What we DON'T translate (yet)
- * -----------------------------
- * Expressions in `relevant`, `constraint`, `calculation`,
- * `choice_filter`: stashed as raw strings in `question.meta.xlsform`
- * for the author to re-author in the GratisGIS expression editor.
- * Doing a real AST translation needs a full XPath-subset parser +
- * mapping every XForm function to a GratisGIS BUILTIN; the prior-
- * art parser at `survey123-designer/src/utils/expressionParser.ts`
- * is a good starting point for a v2 slice.
+ * Logic
+ * -----
+ * `relevant`, `constraint`, `calculation`, expression-style `required` and
+ * `read_only`, and (when `narrowLists` is on) `choice_filter` become real
+ * form logic through `xpath-translate.ts`, which translates only shapes
+ * proven equal to a reference XPath evaluator. Everything else is kept as
+ * raw text on `meta.xlsform` AND listed in `ImportResult.logic` with the
+ * reason and what the form does instead, so nothing is dropped silently.
  *
  * Multi-language label::* columns: we take the bare `label` column,
  * falling back to the first `label::*` if `label` is missing.  A
@@ -48,6 +47,7 @@
  * lands and the author can fix the rest by hand.
  */
 
+import { translateBoolean, translateCalculation, translateChoiceFilter, type TranslateEnv } from './xpath-translate';
 import {
   CURRENT_FORM_SCHEMA_VERSION,
   defaultQuestion,
@@ -102,11 +102,42 @@ export interface XlsFormWorkbook {
   survey: XlsFormSurveyRow[];
   choices: XlsFormChoicesRow[];
   settings: XlsFormSettingsRow[];
+  /** The `external_choices` sheet (select_one_external): same shape as `choices`. */
+  external_choices?: XlsFormChoicesRow[];
+}
+
+/** One piece of survey logic and what became of it. */
+export interface XlsFormLogicItem {
+  /** Spreadsheet row of the question (header is row 1). */
+  row: number;
+  questionId: string;
+  label: string;
+  column: 'relevant' | 'constraint' | 'calculation' | 'required' | 'read_only' | 'choice_filter' | 'repeat_count';
+  /** The text as written in the spreadsheet. */
+  original: string;
+  /** carried: now working form logic. not-carried: kept as text only. */
+  status: 'carried' | 'not-carried';
+  /** Why it was not carried. */
+  reason?: string;
+  /** What the form does instead. */
+  effect?: string;
 }
 
 export interface ImportResult {
   schema: FormSchema;
   warnings: string[];
+  /** Every logic column that had content, carried or not. */
+  logic: XlsFormLogicItem[];
+}
+
+export interface ImportOptions {
+  itemId: string;
+  /**
+   * Carry `choice_filter` over as a narrowed list. Off until web, Android and
+   * iPhone can all fill one; a form with a narrowed list is refused by every
+   * client until then.
+   */
+  narrowLists?: boolean;
 }
 
 /**
@@ -118,7 +149,7 @@ export interface ImportResult {
  */
 export function importXlsForm(
   workbook: XlsFormWorkbook,
-  opts: { itemId: string },
+  opts: ImportOptions,
 ): ImportResult {
   const warnings: string[] = [];
 
@@ -130,16 +161,40 @@ export function importXlsForm(
       : 'Imported survey';
 
   // ------ Choices: bucket by list_name ------
-  const choicesByList = new Map<string, Choice[]>();
-  for (const row of workbook.choices) {
-    const list = typeof row.list_name === 'string' ? row.list_name.trim() : '';
-    const value = typeof row.name === 'string' ? row.name.trim() : '';
-    const label = pickLabel(row);
-    if (!list || !value) continue;
-    const bucket = choicesByList.get(list) ?? [];
-    bucket.push({ value, label: label || value });
-    choicesByList.set(list, bucket);
-  }
+  // Columns beyond list_name, name and the labels (a `state` column on a
+  // county list) are what a narrowed list compares, so they are read too.
+  type Extra = Record<string, string>;
+  const bucketChoices = (rows: XlsFormChoicesRow[]) => {
+    const lists = new Map<string, Choice[]>();
+    const extras = new Map<string, Extra[]>();
+    const columns = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const list = typeof row.list_name === 'string' ? row.list_name.trim() : '';
+      const value = typeof row.name === 'string' ? row.name.trim() : '';
+      const label = pickLabel(row);
+      if (!list || !value) continue;
+      const bucket = lists.get(list) ?? [];
+      bucket.push({ value, label: label || value });
+      lists.set(list, bucket);
+      const extra: Extra = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (RESERVED_CHOICE_COLUMNS.has(k) || k.startsWith('label::') || k.startsWith('media::')) continue;
+        if (typeof v === 'string' || typeof v === 'number') {
+          extra[k.trim()] = String(v).trim();
+          const set = columns.get(list) ?? new Set<string>();
+          set.add(k.trim());
+          columns.set(list, set);
+        }
+      }
+      const ex = extras.get(list) ?? [];
+      ex.push(extra);
+      extras.set(list, ex);
+    }
+    return { lists, extras, columns };
+  };
+  const internal = bucketChoices(workbook.choices);
+  const external = bucketChoices(workbook.external_choices ?? []);
+  const choicesByList = internal.lists;
 
   // ------ Walk survey rows with a container stack ------
   // The stack holds the question lists we're currently appending
@@ -151,6 +206,28 @@ export function importXlsForm(
   const stack: Frame[] = [];
 
   const idsTaken = new Set<string>();
+
+  // What the logic pass needs: which XLSForm name is which question id, each
+  // question's type, and which level (the form, or one repeat) it answers at.
+  const nameToId = new Map<string, string>();
+  const typeOfId = new Map<string, QuestionType>();
+  const levelOf = new Map<string, string>();
+  interface Pending {
+    q: Question & Record<string, unknown>;
+    row: Record<string, unknown>;
+    rowNo: number;
+    level: string;
+    isContainer: boolean;
+    listName: string | null;
+    external: boolean;
+  }
+  const pending: Pending[] = [];
+  const currentLevel = (): string => {
+    for (let k = stack.length - 1; k >= 0; k -= 1) {
+      if ((stack[k]!.container as { repeat?: boolean }).repeat) return stack[k]!.container.id;
+    }
+    return 'root';
+  };
 
   function pushTo(q: Question) {
     if (stack.length === 0) {
@@ -174,21 +251,19 @@ export function importXlsForm(
   }
 
   // Group and repeat rows carry section logic too (relevant is where
-  // Survey123 usually puts it). They used to `continue` before the
-  // stash below, so it vanished with no warning.
+  // Survey123 usually puts it). It is translated in the logic pass below.
   const stashContainer = (q: Question, row: Record<string, unknown>, i: number) => {
-    const meta: Record<string, string> = {};
-    for (const key of ['relevant', 'appearance', 'repeat_count'] as const) {
-      const v = row[key];
-      if (typeof v === 'string' && v.trim().length > 0) meta[key] = v.trim();
-    }
-    if (Object.keys(meta).length === 0) return;
-    q.meta = { ...(q.meta ?? {}), xlsform: meta };
-    if (meta.relevant || meta.repeat_count) {
-      warnings.push(
-        `Row ${i + 2} ("${q.label}"): group expressions (relevant / repeat_count) preserved as raw strings on meta.xlsform; re-author in the GratisGIS expression editor.`,
-      );
-    }
+    const appearance = typeof row.appearance === 'string' ? row.appearance.trim() : '';
+    if (appearance) q.meta = { ...(q.meta ?? {}), xlsform: { appearance } };
+    pending.push({
+      q: q as Pending['q'],
+      row,
+      rowNo: i + 2,
+      level: currentLevel(),
+      isContainer: true,
+      listName: null,
+      external: false,
+    });
   };
 
   for (let i = 0; i < workbook.survey.length; i += 1) {
@@ -287,8 +362,9 @@ export function importXlsForm(
     // Choices (select_one / select_multiple / rank).  Attach the
     // matching choices list to the question's `choices` field,
     // which all three select-shaped GratisGIS types share.
+    const isExternal = typeKey === 'select_one_external';
     if (listName) {
-      const list = choicesByList.get(listName);
+      const list = (isExternal ? external.lists : choicesByList).get(listName);
       if (!list || list.length === 0) {
         warnings.push(
           `Row ${i + 2}: choice list "${listName}" not found in the choices sheet.`,
@@ -313,55 +389,152 @@ export function importXlsForm(
       );
     }
 
-    // Stash raw XLSForm expressions on q.meta so the form item
-    // retains the original semantics until the author re-authors
-    // them in the GratisGIS expression editor.  These are NOT
-    // evaluated at runtime: nothing parses XPath today, so an
-    // imported relevant / constraint / calculation has no effect
-    // until re-authored (the warning below tells the author so).
-    // The meta block preserves the intent for that re-authoring
-    // and for a possible future XPath adapter slice.
-    const xlsformMeta: Record<string, string> = {};
-    if (typeof row.relevant === 'string' && row.relevant.trim().length > 0) {
-      xlsformMeta.relevant = row.relevant.trim();
-    }
-    if (typeof row.constraint === 'string' && row.constraint.trim().length > 0) {
-      xlsformMeta.constraint = row.constraint.trim();
-    }
-    if (
-      typeof row.constraint_message === 'string' &&
-      row.constraint_message.trim().length > 0
-    ) {
-      xlsformMeta.constraint_message = row.constraint_message.trim();
-    }
-    if (
-      typeof row.calculation === 'string' &&
-      row.calculation.trim().length > 0
-    ) {
-      xlsformMeta.calculation = row.calculation.trim();
-    }
-    if (
-      typeof row.choice_filter === 'string' &&
-      row.choice_filter.trim().length > 0
-    ) {
-      xlsformMeta.choice_filter = row.choice_filter.trim();
-    }
-    if (appearance.length > 0) xlsformMeta.appearance = appearance;
-    if (Object.keys(xlsformMeta).length > 0) {
-      q.meta = { ...(q.meta ?? {}), xlsform: xlsformMeta };
-      if (xlsformMeta.choice_filter) {
-        warnings.push(
-          `Row ${i + 2} ("${q.label}"): choice_filter "${xlsformMeta.choice_filter}" is kept as text and does not narrow the list yet.`,
-        );
-      }
-      if (xlsformMeta.relevant || xlsformMeta.constraint || xlsformMeta.calculation) {
-        warnings.push(
-          `Row ${i + 2} ("${q.label}"): expressions (relevant / constraint / calculation) preserved as raw strings on meta.xlsform; re-author in the GratisGIS expression editor.`,
-        );
-      }
-    }
+    // Logic columns are translated after every question exists, because a
+    // rule may name a question that comes later. Until then keep the
+    // appearance, which has no logic in it.
+    if (appearance.length > 0) q.meta = { ...(q.meta ?? {}), xlsform: { appearance } };
+    nameToId.set(typeof row.name === 'string' ? row.name.trim() : id, id);
+    typeOfId.set(id, gType);
+    levelOf.set(id, currentLevel());
+    pending.push({
+      q: q as Pending['q'],
+      row: row as Record<string, unknown>,
+      rowNo: i + 2,
+      level: currentLevel(),
+      isContainer: false,
+      listName: listName ?? null,
+      external: isExternal,
+    });
 
     pushTo(q);
+  }
+
+  // ------ Logic pass ------
+  const logic: XlsFormLogicItem[] = [];
+  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+  const containerKids = (q: Question): Question[] =>
+    Array.isArray((q as { children?: unknown }).children) ? ((q as { children: Question[] }).children) : [];
+  const dropRequiredInside = (container: Question, why: string, note: (q: Question) => void): void => {
+    for (const k of containerKids(container)) {
+      if ((k as { required?: unknown }).required !== undefined && (k as { required?: unknown }).required !== false) {
+        (k as { required?: unknown }).required = false;
+        note(k);
+      }
+      dropRequiredInside(k, why, note);
+    }
+  };
+  for (const p of pending) {
+    const q = p.q;
+    const env: TranslateEnv = {
+      idOf: (name) => {
+        const id = nameToId.get(name);
+        return id && levelOf.get(id) === p.level ? id : undefined;
+      },
+      typeOf: (id) => typeOfId.get(id),
+      selfId: p.isContainer ? undefined : q.id,
+    };
+    const label = (q as { label?: string }).label ?? q.id;
+    const raw: Record<string, string> = {};
+    const note = (column: XlsFormLogicItem['column'], original: string, status: XlsFormLogicItem['status'], reason?: string, effect?: string): void => {
+      logic.push({
+        row: p.rowNo,
+        questionId: q.id,
+        label,
+        column,
+        original,
+        status,
+        ...(reason ? { reason } : {}),
+        ...(effect ? { effect } : {}),
+      });
+      if (status === 'not-carried') {
+        raw[column] = original;
+        warnings.push(`Row ${p.rowNo} ("${label}"): ${column} "${original}" was not carried over. ${reason ?? ''} ${effect ?? ''}`.replace(/\s+/g, ' ').trim());
+      }
+    };
+    const requiredOn = (): boolean => (q as { required?: unknown }).required !== undefined && (q as { required?: unknown }).required !== false;
+    const dropRequired = (why: string): void => {
+      if (!requiredOn()) return;
+      (q as { required?: unknown }).required = false;
+      logic.push({ row: p.rowNo, questionId: q.id, label, column: 'required', original: text(p.row.required) || 'yes', status: 'not-carried', reason: why, effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
+      warnings.push(`Row ${p.rowNo} ("${label}"): Required was turned off because ${why}`);
+    };
+
+    const relevant = text(p.row.relevant);
+    if (relevant) {
+      const t = translateBoolean(relevant, env);
+      if (t.ok) {
+        (q as { visibleIf?: unknown }).visibleIf = t.value;
+        note('relevant', relevant, 'carried');
+      } else {
+        note('relevant', relevant, 'not-carried', t.reason, p.isContainer ? 'The section stays visible.' : 'The question stays visible.');
+        if (p.isContainer) {
+          dropRequiredInside(q, 'its section\'s visibility rule was not carried over.', (k) => {
+            logic.push({ row: p.rowNo, questionId: k.id, label: (k as { label?: string }).label ?? k.id, column: 'required', original: 'yes', status: 'not-carried', reason: 'The visibility rule of its section was not carried over.', effect: 'Required was turned off for now, otherwise a collector could not submit the form.' });
+            warnings.push(`Row ${p.rowNo}: Required was turned off on "${(k as { label?: string }).label ?? k.id}" because its section's visibility rule was not carried over.`);
+          });
+        } else dropRequired('its visibility rule was not carried over.');
+      }
+    }
+    if (p.isContainer) {
+      const rc = text(p.row.repeat_count);
+      if (rc) note('repeat_count', rc, 'not-carried', 'A fixed or calculated number of repeats is not translated.', 'People add as many entries as they need.');
+    } else {
+      const constraint = text(p.row.constraint);
+      if (constraint) {
+        const t = translateBoolean(constraint, env);
+        if (t.ok) {
+          (q as { constraint?: unknown }).constraint = t.value;
+          const msg = text(p.row.constraint_message) || pickLabelOf(p.row, 'constraint_message');
+          if (msg) (q as { message?: string }).message = msg;
+          note('constraint', constraint, 'carried');
+        } else note('constraint', constraint, 'not-carried', t.reason, 'No check is applied to the answer.');
+      }
+      const calc = text(p.row.calculation);
+      if (calc) {
+        const t = translateCalculation(calc, env);
+        if (t.ok) {
+          (q as { calculate?: unknown }).calculate = t.value;
+          note('calculation', calc, 'carried');
+        } else {
+          note('calculation', calc, 'not-carried', t.reason, 'No value is calculated.');
+          dropRequired('its calculation was not carried over.');
+        }
+      }
+      for (const col of ['required', 'read_only'] as const) {
+        const v = text(col === 'read_only' ? (p.row.read_only ?? p.row.readonly) : p.row.required);
+        if (!v || /^(yes|true|1|no|false|0)$/i.test(v)) continue;
+        const t = translateBoolean(v, env);
+        if (t.ok) {
+          (q as Record<string, unknown>)[col === 'read_only' ? 'readOnly' : 'required'] = t.value;
+          note(col, v, 'carried');
+        } else {
+          note(col, v, 'not-carried', t.reason, col === 'required' ? 'The question is not required.' : 'The question stays editable.');
+        }
+      }
+      const filter = text(p.row.choice_filter);
+      if (filter && p.listName) {
+        const src = p.external ? external : internal;
+        const columns = src.columns.get(p.listName) ?? new Set<string>();
+        const t = translateChoiceFilter(filter, env, columns);
+        if (t.ok && opts.narrowLists === true) {
+          const extras = src.extras.get(p.listName) ?? [];
+          const choices = (q as unknown as { choices?: Choice[] }).choices ?? [];
+          choices.forEach((c, k) => {
+            const vals: Record<string, string> = {};
+            for (const col of columns) vals[col] = extras[k]?.[col] ?? '';
+            c.values = vals;
+          });
+          (q as { choiceFilter?: unknown }).choiceFilter = t.value;
+          note('choice_filter', filter, 'carried');
+        } else if (t.ok) {
+          note('choice_filter', filter, 'not-carried', 'Narrowing a list from an earlier answer is not available yet; it will carry over when it is.', 'The list shows every choice.');
+        } else note('choice_filter', filter, 'not-carried', t.reason, 'The list shows every choice.');
+      } else if (filter) note('choice_filter', filter, 'not-carried', 'The question has no choice list to narrow.', 'The list shows every choice.');
+    }
+    if (Object.keys(raw).length > 0) {
+      const prev = ((q.meta as { xlsform?: Record<string, string> } | undefined)?.xlsform) ?? {};
+      q.meta = { ...(q.meta ?? {}), xlsform: { ...prev, ...raw } };
+    }
   }
 
   if (stack.length > 0) {
@@ -377,7 +550,7 @@ export function importXlsForm(
     questions: root,
   };
 
-  return { schema, warnings };
+  return { schema, warnings, logic };
 }
 
 // -------------------- helpers --------------------
@@ -497,6 +670,19 @@ function refineType(
 }
 
 /** XLSForm meta-question types we drop on import. */
+/** Choice-sheet columns that are not data a narrowed list compares. */
+const RESERVED_CHOICE_COLUMNS = new Set(['list_name', 'name', 'label', 'image', 'audio', 'video', 'order']);
+
+/** A column's text in the first language it is written in (`constraint_message::English`). */
+function pickLabelOf(row: Record<string, unknown>, column: string): string {
+  for (const k of Object.keys(row)) {
+    if (!k.startsWith(`${column}::`)) continue;
+    const v = row[k];
+    if (typeof v === 'string' && v.trim().length > 0) return v.trim();
+  }
+  return '';
+}
+
 const META_TYPES = new Set([
   'start',
   'end',

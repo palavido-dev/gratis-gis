@@ -577,6 +577,7 @@ export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }:
         survey: sheetTo('survey'),
         choices: sheetTo('choices'),
         settings: sheetTo('settings'),
+        external_choices: sheetTo('external_choices'),
       };
       if (workbook.survey.length === 0) {
         setError(t('formDesigner.errors.xlsformEmpty'));

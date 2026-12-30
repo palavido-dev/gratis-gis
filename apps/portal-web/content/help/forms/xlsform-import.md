@@ -56,20 +56,46 @@ ready to edit.
  `label::*` variant is the fallback.
 - **Settings sheet**. `form_title` becomes the form title.
 
-## What preserves as raw strings
+## Survey logic that carries over
 
-Expressions in `relevant`, `constraint`, `constraint_message`,
-`calculation`, and `choice_filter` columns land on the question's
-`meta.xlsform` block verbatim. They're stored, but not yet
-evaluated at runtime.
+The importer turns these into working form logic:
 
-The importer surfaces a warning per affected question pointing
-you at the GratisGIS expression editor to re-author them.
+- **`relevant`** becomes the question's (or section's) visibility rule.
+- **`constraint`** and **`constraint_message`** become the question's
+ check and its message.
+- **`calculation`** becomes the question's calculated value.
+- **`required`** and **`read_only`** written as expressions (not just
+ yes or no).
+- **`select_one_external`** with an `external_choices` sheet becomes an
+ ordinary choice list.
 
-Re-authoring is straightforward because the GratisGIS expression
-language and XLSForm share the same shape (boolean operators,
-field references, common functions like `today()`, `selected()`,
-`concat()`).
+Only shapes that behave the same as in Survey123 are carried: tests
+on an answer (equal, not equal, a number above or below a limit,
+blank or not blank), `and`, `or`, `not()`, `selected()`,
+`count-selected()`, `string-length()`, `contains()`, `starts-with()`,
+`ends-with()`, simple arithmetic, `concat()`, `if()`, `round()`,
+`floor()`, `ceiling()` and comparing a date with `today()`.
+
+## What is listed instead
+
+Anything else is kept as text on the question (`meta.xlsform`) and
+listed in the import warnings with the reason and what the form does
+instead: a `relevant` that is not carried leaves the question
+visible, a `constraint` that is not carried applies no check, a
+`calculation` that is not carried leaves the value empty. If a
+required question would become impossible to answer because of that,
+**Required** is turned off and the warning says so.
+
+Not carried today:
+
+- **`regex()`**, **`pulldata()`** (it reads a CSV file the import does
+ not bring; add the data as a layer or pick list and look it up),
+ `indexed-repeat()`, `once()`, `mod`, date arithmetic.
+- Arithmetic inside another expression, such as `(${a} + ${b}) * 2`.
+- References to a question inside a repeat from outside it.
+- **`choice_filter`** (choices that narrow from an earlier answer).
+  The list shows every choice for now.
+- **`repeat_count`**: people add as many entries as they need.
 
 ## What gets dropped
 
@@ -77,9 +103,7 @@ field references, common functions like `today()`, `selected()`,
  etc.). GratisGIS records submission timestamps + the
  submitter's identity automatically, so these don't need to be
  declared.
-- **Cascading `select_one_external`** (treated as plain
- `select_one`).
-- **`pulldata()`** and audit metadata.
+- **Audit metadata.**
 - **`bind::*` / `body::*` extension columns.**
 - **Image-map appearance.**
 
