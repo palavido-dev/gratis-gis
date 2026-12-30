@@ -344,8 +344,21 @@ class FormCaptureViewModel(
     viewModelScope.launch { load(existingDraftId) }
   }
 
+  /**
+   * True from the moment a load starts until it ends, whether it worked or not. While it is true and the session is not
+   * yet set, the form has no answers in it (the saved draft is still being read), so nothing may be written to the draft.
+   */
+  @Volatile private var opening = false
+  /** Answers given while the draft was still being opened, applied in order once it is open. */
+  private val lateAnswers = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, JsonElement?, String?>>()
+  /** Something asked for a save while the draft was still being opened; it is made once the draft's answers are in. */
+  @Volatile private var persistWanted = false
+
   private suspend fun load(existingDraftId: String?) {
     _state.update { it.copy(busy = true, message = null) }
+    opening = true
+    // Completed true once the saved answers are in the form; false if the load ends any other way.
+    val opened = kotlinx.coroutines.CompletableDeferred<Boolean>()
     try {
       val account = scope ?: error("Signed out. Sign in to fill in this form.")
       val rawSchema: JsonObject
@@ -379,12 +392,15 @@ class FormCaptureViewModel(
         return
       }
       val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
-      session = s
+      // The session is set only once the saved answers are in the form (below): until then there is nothing to save, and a
+      // save would write the empty form over the draft that is being opened.
+      FormLoadHooks.beforeDraftRead?.invoke()
       // The rules' pick lists may take a moment on weak signal: the form does not wait for them.
       viewModelScope.launch {
         liveFill = org.gratisgis.field.feature.sync.LiveFill.create(app.db, app.portal, engine, collectionId, layer)
-        // A pick made while the lists were loading fills now.
-        if (liveFill != null) {
+        // A pick made while the lists were loading fills now, once the draft's answers are in the form: on the empty form
+        // it would be written over them.
+        if (liveFill != null && opened.await()) {
           try {
             answerLock.withLock {
               if (closed) return@withLock
@@ -454,6 +470,19 @@ class FormCaptureViewModel(
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
       attachShapeDrafts(_state.value.draftId)
+      // The answers are in: from here the form may save. What asked for a save while the draft was being read (a late
+      // location fix, a walk that began, a shape's points) is saved now, on top of the answers, not lost.
+      session = s
+      opened.complete(true)
+      // An answer given while the draft was being read goes in now, on top of what the draft held.
+      while (true) {
+        val late = lateAnswers.poll() ?: break
+        setAnswer(late.first, late.second, late.third)
+      }
+      if (persistWanted) {
+        persistWanted = false
+        runCatching { persist() }
+      }
       // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
       // the app being killed before then must not lose a line or polygon that took a long walk.
       if (draft == null && geometry != null) runCatching { persist() }
@@ -461,6 +490,8 @@ class FormCaptureViewModel(
       // blob ids live while the form is open: seed it from the restored
       // draft, then follow it (a photo taken or deleted in the camera
       // changes the answer here).
+      // Closed while it was opening (Back, or Discard): nothing more is opened for a form that is gone.
+      if (closed) return
       for (q in s.blobIds) {
         // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
@@ -500,8 +531,12 @@ class FormCaptureViewModel(
       }
       watchBlobs(s)
     } catch (t: Throwable) {
+      // A draft that could not be opened is left exactly as it is: nothing was written, and with no session nothing will
+      // be (the form is not shown, only this message).
       _state.update { it.copy(message = t.message ?: t.toString()) }
     } finally {
+      opening = false
+      opened.complete(false)
       _state.update { it.copy(busy = false) }
     }
   }
@@ -626,7 +661,13 @@ class FormCaptureViewModel(
   }
 
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
-    val s = session ?: return
+    val s = session
+    if (s == null) {
+      // The draft is still being opened: keep the answer and apply it once the saved ones are in, not before (it would be
+      // written over them) and not never.
+      if (opening && !closed) lateAnswers.add(Triple(id, value, raw))
+      return
+    }
     if (closed) return
     if (placeByForm && id == locationQuestionId) {
       latestLocationAnswer = value
@@ -912,7 +953,12 @@ class FormCaptureViewModel(
 
   /** Write the draft now. */
   private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()) {
-    if (submitted || closed || session == null) return
+    if (submitted || closed) return
+    if (session == null) {
+      // The form is still opening: there is nothing in it to save yet. Remember the ask, and make it once it is open.
+      if (opening) persistWanted = true
+      return
+    }
     val owner = scope ?: return
     persistLock.withLock {
       if (closed) return
@@ -1343,3 +1389,14 @@ object TearDownWrites {
 
 /** How long a leave writes the draft before it says it is still saving. */
 private const val STILL_SAVING_MS = 3_000L
+
+/**
+ * A test's way to hold a form's load still at the point where its saved draft has not been read yet (see
+ * [FormCaptureViewModel.load]). Nothing sets it in the app.
+ */
+internal object FormLoadHooks {
+  @Volatile var beforeDraftRead: (suspend () -> Unit)? = null
+
+  /** The same for an edit's load, once the record is read and before its form is built. */
+  @Volatile var beforeEditOpen: (suspend () -> Unit)? = null
+}

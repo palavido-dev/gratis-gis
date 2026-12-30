@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isServiceUsername } from '../auth/service-account.js';
 import { NOT_PLACEHOLDER_EMAIL } from '../auth/placeholder-email.js';
 import { assertMayHaveGuest } from '../common/guest-role.js';
 import {
@@ -240,6 +241,8 @@ export class AdminUsersController {
       where: {
         orgId: me.orgId,
         deletedAt: null,
+        // Service accounts have their own page.
+        kind: 'person',
         ...(term
           ? {
               OR: [
@@ -416,6 +419,9 @@ export class AdminUsersController {
     // create-admin-then-take-over escalation path. The flag is checked
     // here AND in update() so neither create-as-admin nor promote-after
     // is reachable.
+    if (isServiceUsername(dto.username)) {
+      throw new BadRequestException('That name is reserved for service accounts.');
+    }
     if (dto.orgRole === 'admin' && isAdminTierLocked()) {
       throw new ForbiddenException(
         'This portal is in public-testing mode; new admin accounts cannot be created.',
@@ -760,8 +766,8 @@ export class AdminUsersController {
     // Keycloak sub), then by username (seeded users have different
     // ids, see docs/data-model.md).
     const local =
-      (await this.prisma.user.findFirst({ where: { id } }).catch(() => null)) ??
-      (username ? await this.prisma.user.findFirst({ where: { username } }) : null);
+      (await this.prisma.user.findFirst({ where: { id, kind: 'person' } }).catch(() => null)) ??
+      (username ? await this.prisma.user.findFirst({ where: { username, kind: 'person' } }) : null);
 
     if (local) {
       // Items and groups point at their owner with ON DELETE RESTRICT,
@@ -914,8 +920,8 @@ export class AdminUsersController {
     if (!hosted && !kcUser?.username) throw new NotFoundException('User not found');
     const target = await this.prisma.user.findFirst({
       where: hosted
-        ? { id, orgId: me.orgId, deletedAt: null }
-        : { username: kcUser!.username, orgId: me.orgId },
+        ? { id, orgId: me.orgId, deletedAt: null, kind: 'person' }
+        : { username: kcUser!.username, orgId: me.orgId, kind: 'person' },
       select: {
         id: true,
         username: true,
@@ -1171,7 +1177,7 @@ export class AdminUsersController {
   /** A member row of the caller's org. Any other id answers like a missing one. */
   private async loadMember(me: AuthUser, id: string): Promise<MemberRow> {
     const row = isUuidShape(id)
-      ? await this.prisma.user.findFirst({ where: { id, orgId: me.orgId, deletedAt: null } })
+      ? await this.prisma.user.findFirst({ where: { id, orgId: me.orgId, deletedAt: null, kind: 'person' } })
       : null;
     if (!row) throw new NotFoundException('User not found');
     return row;

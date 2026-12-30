@@ -22,7 +22,7 @@ type Invite = {
   expiresAt: Date;
   invitedBy: string | null;
 };
-type Member = { id: string; orgId: string; username: string; email: string; subject: string | null; deletedAt: Date | null; orgRole?: string; disabledAt?: Date | null; pendingInviteAt?: Date | null; fullName?: string };
+type Member = { id: string; orgId: string; username: string; email: string; subject: string | null; deletedAt: Date | null; orgRole?: string; disabledAt?: Date | null; pendingInviteAt?: Date | null; fullName?: string; kind?: 'person' | 'service' };
 
 const ME = { id: 'admin-1', orgId: 'org-a', orgSlug: 'acme' } as unknown as AuthUser;
 const HOST = { slug: 'acme', orgId: 'org-a', host: 'acme.example.test' };
@@ -69,6 +69,7 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
             (a.where.OR === undefined ||
               a.where.OR.some((c: { subject: string | null }) => m.subject === c.subject)) &&
             (a.where.username === undefined || m.username === a.where.username) &&
+            ((a.where as { kind?: string }).kind === undefined || (m.kind ?? 'person') === (a.where as { kind?: string }).kind) &&
             (a.where.email === undefined || m.email.toLowerCase() === (a.where.email as unknown as { equals: string }).equals) &&
             (a.where.deletedAt === undefined
               ? true
@@ -174,6 +175,13 @@ describe('accepting an invitation', () => {
     await expect(svc.accept(HOST, login(), token)).resolves.toEqual({ orgSlug: 'acme' });
     expect(members).toHaveLength(1);
     expect(members[0]).toMatchObject({ id: 'm-imp', subject: 'sub-pat', orgRole: 'viewer', disabledAt: null, pendingInviteAt: null });
+  });
+
+  it('never hands a service account to an invitation, even when its username is the invited address', async () => {
+    const { svc, members, token } = await invited('admin');
+    members.push({ id: 'm-svc', orgId: 'org-a', username: 'pat@example.org', email: 'service-1@local.gratisgis', subject: null, deletedAt: null, orgRole: 'viewer', kind: 'service' });
+    await expect(svc.accept(HOST, login(), token)).rejects.toThrow(INVITE_NOT_VALID);
+    expect(members[0]).toMatchObject({ subject: null, orgRole: 'viewer' });
   });
 
   it('keeps an account an admin turned off on purpose switched off', async () => {

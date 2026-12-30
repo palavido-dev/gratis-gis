@@ -468,6 +468,8 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         where: {
           orgId,
           deletedAt: null,
+          // A service account has no realm account by design.
+          kind: 'person',
           // An imported person who has not been invited has no realm
           // account yet. That is not "removed from the realm".
           pendingInviteAt: null,
