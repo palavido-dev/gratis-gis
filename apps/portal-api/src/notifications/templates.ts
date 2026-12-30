@@ -761,7 +761,7 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     const alias = typeof payload.alias === 'string' ? payload.alias : '';
     const host = typeof payload.host === 'string' ? payload.host : '';
     if (payload.kind === 'cert_change') {
-      const short = (f: unknown) => (typeof f === 'string' ? f.slice(0, 29) : '');
+      const short = (f: unknown) => (typeof f === 'string' ? f.slice(0, 120) : '');
       const fresh = (payload.fresh ?? []).map((c) => `${short(c.fingerprint)} (ends ${typeof c.notAfter === 'string' ? c.notAfter.slice(0, 10) : '?'})`);
       const gone = (payload.gone ?? []).map(short);
       const open = `Open Admin, Sign-in, and the method's page.`;

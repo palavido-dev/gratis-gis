@@ -19,6 +19,8 @@ export interface PendingCerts {
 export interface CertDelta {
   fresh: Array<{ fingerprint: string; notAfter: string; b64: string }>;
   gone: string[];
+  /** How many of the held certificates the metadata still lists. */
+  kept: number;
 }
 
 function fingerprintsOf(list: string[]): Map<string, string> {
@@ -41,7 +43,7 @@ export function certDelta(stored: string[], found: string[]): CertDelta {
     if (info !== null) fresh.push({ fingerprint, notAfter: info.notAfter.toISOString(), b64 });
   }
   const gone = [...have.keys()].filter((f) => !seen.has(f));
-  return { fresh, gone };
+  return { fresh, gone, kept: have.size - gone.length };
 }
 
 /** One value for "this change", so the same change is mailed once and a different one is mailed again. */
@@ -58,15 +60,37 @@ export function trustDigest(fresh: Array<{ fingerprint: string }>): string {
     .digest('hex');
 }
 
-/** The certificates a method holds with the new ones added alongside. Never more than the cap; expired ones go first. */
-export function withTrusted(stored: string[], fresh: Array<{ b64: string }>, now: Date): string[] {
-  const all = [...stored, ...fresh.map((f) => f.b64)];
-  const live = all.filter((b) => {
+/**
+ * The certificates a method holds with the new ones added alongside, expired ones left out. Null when that would be
+ * more than the cap: the admin has to stop trusting an old one first, and is told so.
+ */
+export function withTrusted(stored: string[], fresh: Array<{ b64: string }>, now: Date): string[] | null {
+  const live = [...stored, ...fresh.map((f) => f.b64)].filter((b) => {
     const i = readCertificate(b);
     return i !== null && i.notAfter.getTime() >= now.getTime();
   });
-  const pool = live.length >= all.length ? all : [...live, ...all.filter((b) => !live.includes(b))];
-  return pool.slice(0, MAX_SIGNING_CERTIFICATES);
+  const unique = [...new Set(live)];
+  return unique.length > MAX_SIGNING_CERTIFICATES ? null : unique;
+}
+
+/**
+ * The certificates left when one is no longer trusted, or null when that is not allowed: it is not held, or no valid
+ * certificate would be left (the last one is never removed, so sign-in never stops by this).
+ */
+export function withoutCertificate(stored: string[], fingerprint: string, now: Date): string[] | null {
+  const keep: string[] = [];
+  let found = false;
+  for (const b64 of stored) {
+    const info = readCertificate(b64);
+    if (info !== null && info.fingerprint === fingerprint) found = true;
+    else keep.push(b64);
+  }
+  if (!found) return null;
+  const valid = keep.some((b) => {
+    const i = readCertificate(b);
+    return i !== null && i.notAfter.getTime() >= now.getTime();
+  });
+  return valid ? keep : null;
 }
 
 /**

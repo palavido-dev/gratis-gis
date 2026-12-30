@@ -5,7 +5,8 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { AdminSecurityController } from './admin-security.controller.js';
 import { trustDigest } from './saml-certificates.js';
-import { CERT_EC_P256, CERT_RSA_2048 } from './saml-test-certs.js';
+import { readCertificate } from './saml-metadata.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED } from './saml-test-certs.js';
 
 jest.mock('./saml-metadata.js', () => {
   const real = jest.requireActual('./saml-metadata.js');
@@ -44,6 +45,10 @@ describe('AdminSecurityController.trustSamlCertificates', () => {
     const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, audit as never, undefined, expiries as never, pins as never);
     return { ctrl, kc, pins, expiries, audit };
   }
+  const shownFor = async (b64: string[]) => {
+    const { certDelta } = await import('./saml-certificates.js');
+    return trustDigest(certDelta([CERT_RSA_2048], [CERT_RSA_2048, ...b64]).fresh);
+  };
   // The digest the admin was shown: that of the one new certificate.
   const shown = async () => {
     const { certDelta } = await import('./saml-certificates.js');
@@ -53,7 +58,7 @@ describe('AdminSecurityController.trustSamlCertificates', () => {
   it('adds the new certificate alongside the old one, clears the pending change and keeps the notice date', async () => {
     const { ctrl, kc, pins, expiries, audit } = build();
     await expect(ctrl.trustSamlCertificates(user, 'campus', { digest: await shown() })).resolves.toMatchObject({ ok: true });
-    expect(kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ alias: 'campus', preset: 'entra', imported: expect.objectContaining({ signingCertificate: `${CERT_RSA_2048},${CERT_EC_P256}` }) }));
+    expect(kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ alias: 'campus', preset: 'entra', certificatesOnly: { expected: CERT_RSA_2048, next: `${CERT_RSA_2048},${CERT_EC_P256}` } }));
     expect(pins.setWatch).toHaveBeenCalledWith('o', 'campus', expect.objectContaining({ pending: null }));
     expect(expiries.set).toHaveBeenCalledWith('o', 'campus', 'cert', expect.any(String));
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.objectContaining({ op: 'trust-certificates', phase: 'finished' }) }));
@@ -79,6 +84,26 @@ describe('AdminSecurityController.trustSamlCertificates', () => {
     await expect(a.ctrl.trustSamlCertificates(user, 'campus', { digest: await shown() })).rejects.toBeInstanceOf(ConflictException);
     delete process.env.GRATIS_SAML;
     await expect(build().ctrl.trustSamlCertificates(user, 'campus', { digest: 'x' })).rejects.toThrow('not available yet');
+  });
+
+  it('never trusts a weak or ended certificate, even when the provider lists it', async () => {
+    const weak = build({ listed: [CERT_RSA_2048, CERT_RSA_1024] });
+    await expect(weak.ctrl.trustSamlCertificates(user, 'campus', { digest: await shownFor([CERT_RSA_1024]) })).rejects.toBeInstanceOf(BadRequestException);
+    const ended = build({ listed: [CERT_RSA_2048, CERT_RSA_2048_ENDED] });
+    await expect(ended.ctrl.trustSamlCertificates(user, 'campus', { digest: await shownFor([CERT_RSA_2048_ENDED]) })).rejects.toBeInstanceOf(BadRequestException);
+    expect(weak.kc.replaceSamlMetadata).not.toHaveBeenCalled();
+    expect(ended.kc.replaceSamlMetadata).not.toHaveBeenCalled();
+  });
+
+  it('stops trusting a certificate the provider dropped, but never the last valid one', async () => {
+    const a = build();
+    const fp = readCertificate(CERT_RSA_2048)!.fingerprint;
+    (a.kc.readSamlMethod as jest.Mock).mockResolvedValue({ config: { idpEntityId: ENTITY, signingCertificate: `${CERT_RSA_2048},${CERT_EC_P256}` } });
+    await expect(a.ctrl.stopTrustingSamlCertificate(user, 'campus', { fingerprint: fp })).resolves.toMatchObject({ ok: true });
+    expect(a.kc.replaceSamlMetadata).toHaveBeenCalledWith(expect.objectContaining({ certificatesOnly: { expected: `${CERT_RSA_2048},${CERT_EC_P256}`, next: CERT_EC_P256 } }));
+    const b = build();
+    await expect(b.ctrl.stopTrustingSamlCertificate(user, 'campus', { fingerprint: fp })).rejects.toBeInstanceOf(ConflictException);
+    expect(b.kc.replaceSamlMetadata).not.toHaveBeenCalled();
   });
 
   it('records a failed save and leaves the pending change in place', async () => {

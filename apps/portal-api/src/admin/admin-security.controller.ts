@@ -45,8 +45,8 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, type SamlPreset } from './saml-metadata.js';
-import { certDelta, lastValidDay, trustDigest, withTrusted } from './saml-certificates.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, type SamlPreset } from './saml-metadata.js';
+import { certDelta, lastValidDay, trustDigest, withTrusted, withoutCertificate } from './saml-certificates.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -115,6 +115,11 @@ class ReplaceSamlMetadataDto {
 class TrustSamlCertificatesDto {
   /** The digest of the new certificates the admin was shown (from the method's certificate list). */
   @IsString() @MinLength(1) @MaxLength(128) digest!: string;
+}
+
+class StopTrustingDto {
+  /** The fingerprint of the certificate to stop trusting, as shown on the method's page. */
+  @IsString() @MinLength(1) @MaxLength(200) fingerprint!: string;
 }
 
 class SamlLimitsDto {
@@ -1162,11 +1167,22 @@ export class AdminSecurityController {
       throw new ConflictException('The provider\'s certificates changed since you looked. Check the new ones again.');
     }
     const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    // The same checks as when a method is added or its metadata replaced: a weak, ended or not yet valid certificate is never trusted.
+    for (const c of delta.fresh) {
+      const info = readCertificate(c.b64);
+      const problem = info === null ? 'A signing certificate in that metadata could not be read.' : certProblem(info);
+      if (problem !== null) throw new BadRequestException(problem);
+    }
     const merged = withTrusted(stored, delta.fresh, new Date());
+    if (merged === null) {
+      throw new ConflictException(
+        'This method already trusts as many certificates as it may. Stop trusting one that has been replaced (the provider no longer lists it), then trust the new one.',
+      );
+    }
     const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
     await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
     try {
-      await this.keycloak.replaceSamlMetadata({ alias: target, imported: { ...method.config, signingCertificate: merged.join(',') }, preset });
+      await this.keycloak.replaceSamlMetadata({ alias: target, preset, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: merged.join(',') } });
     } catch (e) {
       void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
       throw e;
@@ -1177,6 +1193,48 @@ export class AdminSecurityController {
     if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
     void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
     return { ok: true as const, certificates: samlFactsOf(next).certificates };
+  }
+
+  /**
+   * Stop trusting one signing certificate, for example the old one after the provider has replaced it. Never removes the
+   * last valid one, so sign-in cannot stop by this. Changes only the certificates, and only if nobody changed the method
+   * since it was read.
+   */
+  @Put('saml/:alias/stop-trusting')
+  async stopTrustingSamlCertificate(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: StopTrustingDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const method = await this.keycloak.readSamlMethod(target);
+    if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    const stored = splitCertificates(method.config.signingCertificate);
+    const next = withoutCertificate(stored, dto.fingerprint, new Date());
+    if (next === null) {
+      throw new ConflictException('That certificate is not held, or it is the last valid one. Sign-in would stop, so it was not removed.');
+    }
+    const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+    const detail = { op: 'stop-trusting-certificate', fingerprint: dto.fingerprint, remaining: next.length };
+    await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+    try {
+      await this.keycloak.replaceSamlMetadata({ alias: target, preset, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: next.join(',') } });
+    } catch (e) {
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+      throw e;
+    }
+    // The page's list of certificates the provider dropped is recomputed at the next look; clear the one just handled now.
+    const watch = this.pins ? await this.pins.watch(user.orgId, target) : null;
+    if (watch?.pending) {
+      const gone = watch.pending.gone.filter((g) => g !== dto.fingerprint);
+      const empty = gone.length === 0 && watch.pending.fresh.length === 0 && !watch.pending.entityChanged;
+      await this.pins?.setWatch(user.orgId, target, empty ? { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null } : { pending: { ...watch.pending, gone } });
+    }
+    const after = { ...method.config, signingCertificate: next.join(',') };
+    const day = lastValidDay(after);
+    if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
+    void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+    return { ok: true as const, certificates: samlFactsOf(after).certificates };
   }
 
   /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */

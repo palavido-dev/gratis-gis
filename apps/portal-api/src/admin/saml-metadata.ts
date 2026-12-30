@@ -184,6 +184,7 @@ export async function fetchSamlMetadata(raw: string): Promise<string> {
 
 export interface SamlCertInfo {
   fingerprint: string;
+  notBefore: Date;
   notAfter: Date;
   keyBits: number | null;
   keyKind: 'rsa' | 'ec' | 'other';
@@ -210,13 +211,24 @@ export function readCertificate(b64: string): SamlCertInfo | null {
       const curve = details?.namedCurve ?? '';
       keyBits = curve === 'prime256v1' || curve === 'P-256' ? 256 : curve === 'secp384r1' || curve === 'P-384' ? 384 : curve === 'secp521r1' || curve === 'P-521' ? 521 : null;
     }
-    return { fingerprint: cert.fingerprint256, notAfter: new Date(cert.validTo), keyBits, keyKind: kind === 'rsa' || kind === 'ec' ? kind : 'other' };
+    return { fingerprint: cert.fingerprint256, notBefore: new Date(cert.validFrom), notAfter: new Date(cert.validTo), keyBits, keyKind: kind === 'rsa' || kind === 'ec' ? kind : 'other' };
   } catch {
     return null;
   }
 }
 
 const DAY_MS = 86_400_000;
+
+/** Why a signing certificate cannot be trusted (weak key, ended, not yet valid), in plain words, or null when it can. */
+export function certProblem(info: SamlCertInfo, now: Date = new Date()): string | null {
+  if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
+    return 'A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).';
+  }
+  if (info.notAfter.getTime() < now.getTime()) return 'A signing certificate in that metadata has expired. Ask the provider for current metadata.';
+  // A day of slack for clocks that differ a little.
+  if (info.notBefore.getTime() > now.getTime() + DAY_MS) return 'A signing certificate in that metadata is not valid yet. Ask the provider for current metadata.';
+  return null;
+}
 
 export interface SamlCheckResult {
   certificates: SamlCertInfo[];
@@ -241,12 +253,8 @@ export function checkImportedSaml(config: Record<string, string>, now: Date = ne
   for (const b64 of certs) {
     const info = readCertificate(b64);
     if (info === null) throw new BadRequestException('A signing certificate in that metadata could not be read.');
-    if (info.keyBits === null || (info.keyKind === 'rsa' && info.keyBits < 2048) || (info.keyKind === 'ec' && info.keyBits < 256) || info.keyKind === 'other') {
-      throw new BadRequestException('A signing certificate in that metadata has a key that is too weak (RSA needs 2048 bits).');
-    }
-    if (info.notAfter.getTime() < now.getTime()) {
-      throw new BadRequestException('A signing certificate in that metadata has expired. Ask the provider for current metadata.');
-    }
+    const problem = certProblem(info, now);
+    if (problem !== null) throw new BadRequestException(problem);
     if (info.notAfter.getTime() - now.getTime() < 7 * DAY_MS) {
       warnings.push(`The signing certificate starting ${info.fingerprint.slice(0, 11)} ends within 7 days (${info.notAfter.toISOString().slice(0, 10)}).`);
     }

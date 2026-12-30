@@ -1621,7 +1621,16 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * enforced settings are applied over the new metadata and read back, and the old settings are put back when
    * they do not read back as safe, so a half-safe method never stays.
    */
-  async replaceSamlMetadata(input: { alias: string; imported: Record<string, string>; preset: SamlPreset }): Promise<{ undo: () => Promise<boolean> }> {
+  async replaceSamlMetadata(input: {
+    alias: string;
+    imported?: Record<string, string>;
+    preset: SamlPreset;
+    /**
+     * Change only the signing certificates: the current settings are read here, and the change is refused when the
+     * certificates are not the ones the caller saw (another admin, or the daily pass, changed the method meanwhile).
+     */
+    certificatesOnly?: { expected: string; next: string };
+  }): Promise<{ undo: () => Promise<boolean> }> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
     const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`);
@@ -1630,13 +1639,20 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
     const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
     if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
+    let imported = input.imported ?? {};
+    if (input.certificatesOnly) {
+      if ((before.config?.signingCertificate ?? '') !== input.certificatesOnly.expected) {
+        throw new ConflictException('This method was changed while you were looking. Reload the page and check it again.');
+      }
+      imported = { ...(before.config ?? {}), signingCertificate: input.certificatesOnly.next };
+    }
     // The provider's own settings are replaced as a set: only what the portal and the admin set is carried over.
     const kept: Record<string, string> = {};
     for (const k of SAML_KEPT_KEYS) if (before.config?.[k] !== undefined) kept[k] = before.config[k]!;
     const next: Record<string, string> = {
       ...kept,
-      ...input.imported,
-      ...enforcedSamlSettings(input.preset, input.imported.idpEntityId!),
+      ...imported,
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!),
       syncMode: before.config?.syncMode ?? 'IMPORT',
     };
     delete next.metadataDescriptorUrl;
@@ -1659,7 +1675,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const back = await keycloakFetch(url, { headers }).catch(() => null);
     if (back === null || !back.ok) return restore();
     const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
-    const problems = samlSafetyProblems(row.config ?? {}, input.imported.idpEntityId, input.preset);
+    const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset);
     if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
     if (problems.length > 0) {
       this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);

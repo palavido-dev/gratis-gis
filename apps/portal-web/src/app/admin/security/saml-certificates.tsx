@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
-import { Badge, Notice, PRIMARY } from './sign-in-ui';
+import { Badge, Notice, PRIMARY, SECONDARY } from './sign-in-ui';
 import { samlCertState, samlCertsByEnd, samlCertsTone, samlFingerprintShort, type SamlCertWatch } from './saml-ui';
 
 type Cert = { fingerprint: string; notAfter: string };
@@ -33,6 +33,23 @@ export function SamlCertificatesCard({
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const pending = watch?.pending ?? null;
   const tone = samlCertsTone(certificates);
+
+  async function stopTrusting(fingerprint: string) {
+    setBusy(true);
+    setMsg(null);
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/stop-trusting`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fingerprint }),
+    }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      setMsg({ tone: 'bad', text: t('adminSignIn.samlCertStopFailed') });
+      return;
+    }
+    setMsg({ tone: 'ok', text: t('adminSignIn.samlCertStopped') });
+    onTrusted();
+  }
 
   async function trust() {
     if (pending === null) return;
@@ -69,6 +86,14 @@ export function SamlCertificatesCard({
               <Badge tone={s.state === 'ok' ? 'ok' : s.state === 'ended' ? 'bad' : 'warn'}>
                 {s.state === 'ended' ? t('adminSignIn.samlCertEnded') : s.state === 'ok' ? t('adminSignIn.samlCertValid') : t('adminSignIn.samlCertDays', { days: Math.max(s.days, 0) })}
               </Badge>
+              {pending?.gone.includes(c.fingerprint) ? (
+                <>
+                  <span className="text-xs text-ink-1">{t('adminSignIn.samlCertDropped')}</span>
+                  <button type="button" className={SECONDARY} disabled={busy || certificates.length < 2} onClick={() => void stopTrusting(c.fingerprint)}>
+                    {t('adminSignIn.samlCertStop')}
+                  </button>
+                </>
+              ) : null}
             </li>
           );
         })}
@@ -93,7 +118,7 @@ export function SamlCertificatesCard({
         </Notice>
       ) : null}
       {pending !== null && !pending.entityChanged && pending.fresh.length === 0 && pending.gone.length > 0 ? (
-        <Notice tone="warn">{t('adminSignIn.samlCertGoneBody', { n: pending.gone.length })}</Notice>
+        <p className="mt-3 text-xs text-ink-1">{t('adminSignIn.samlCertGoneBody', { n: pending.gone.length })}</p>
       ) : null}
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
 

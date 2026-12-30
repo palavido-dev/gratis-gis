@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 
 import { RunAsSystem } from '../common/tenant-context.js';
@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { certDelta, lastValidDay, pendingKey, withoutExpired, type PendingCerts } from './saml-certificates.js';
-import { fetchSamlMetadata, splitCertificates, type SamlPreset } from './saml-metadata.js';
+import { fetchSamlMetadata, splitCertificates } from './saml-metadata.js';
 import { SamlPinStore, type SamlWatch } from './saml-pin.js';
 import { SecretExpiryStore } from './secret-expiry.js';
 
@@ -77,14 +77,24 @@ export class SamlCertificatesService {
     // Expired certificates go, but only when another valid one stays.
     const keep = withoutExpired(splitCertificates(config.signingCertificate), now);
     if (keep !== null) {
-      const preset: SamlPreset = (await this.pins.get(w.orgId, w.alias))?.preset ?? 'other';
-      await this.keycloak.replaceSamlMetadata({ alias: w.alias, imported: { ...config, signingCertificate: keep.join(',') }, preset });
-      config = { ...config, signingCertificate: keep.join(',') };
-      void this.audit.record({
-        orgId: w.orgId, actorUserId: null, action: 'admin.security', targetType: 'saml', targetId: w.alias, outcome: 'succeeded',
-        detail: { op: 'drop-expired-certificates', remaining: keep.length },
-      });
-      did.push(`${w.alias}:dropped-expired`);
+      const pin = await this.pins.get(w.orgId, w.alias);
+      try {
+        // Only the certificates change, and only if nobody changed the method since it was read.
+        await this.keycloak.replaceSamlMetadata({
+          alias: w.alias,
+          preset: pin?.preset ?? 'other',
+          certificatesOnly: { expected: config.signingCertificate ?? '', next: keep.join(',') },
+        });
+        config = { ...config, signingCertificate: keep.join(',') };
+        void this.audit.record({
+          orgId: w.orgId, actorUserId: null, action: 'admin.security', targetType: 'saml', targetId: w.alias, outcome: 'succeeded',
+          detail: { op: 'drop-expired-certificates', remaining: keep.length },
+        });
+        did.push(`${w.alias}:dropped-expired`);
+      } catch (err) {
+        // Changed meanwhile, or Keycloak said no: the next pass looks again.
+        this.log.warn(`Could not drop an ended certificate of ${w.alias}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     const day = lastValidDay(config);
     if (day !== null) await this.expiry.set(w.orgId, w.alias, 'cert', day);
@@ -93,11 +103,20 @@ export class SamlCertificatesService {
   }
 
   private async fetchOne(w: SamlWatch, config: Record<string, string>, now: Date): Promise<string[]> {
-    let found;
+    let xml: string;
     try {
-      found = await this.keycloak.inspectSamlMetadata(await fetchSamlMetadata(w.metadataUrl!));
+      xml = await fetchSamlMetadata(w.metadataUrl!);
     } catch {
       return this.unreachable(w, now);
+    }
+    let found;
+    try {
+      found = await this.keycloak.inspectSamlMetadata(xml);
+    } catch (err) {
+      // Metadata the checks refuse (a weak or ended certificate, no sign-on address) counts as no usable answer. A problem
+      // on our side (the sign-in server being down) is not the provider's silence: leave the state alone, look again tomorrow.
+      if (err instanceof BadRequestException) return this.unreachable(w, now);
+      throw err;
     }
     const delta = certDelta(splitCertificates(config.signingCertificate), splitCertificates(found.imported.signingCertificate));
     const entityChanged = found.entityId !== w.entityId;
@@ -112,39 +131,44 @@ export class SamlCertificatesService {
       gone: delta.gone,
       entityChanged,
     };
-    const step: CertNoticeStep = entityChanged ? 'entity' : pending.fresh.length > 0 ? 'new' : 'gone';
-    const same = w.pending !== null && pendingKey(w.pending) === pendingKey(pending);
     const base = { fetchOkAt: now, unreachableSince: null, unreachableMailedAt: null } as const;
+    const same = w.pending !== null && pendingKey(w.pending) === pendingKey(pending);
+    // A certificate the provider dropped while another held one is still listed is a normal rotation. It shows on the
+    // page, with a way to stop trusting it, and sends nothing.
+    if (!entityChanged && delta.fresh.length === 0 && delta.kept > 0) {
+      if (!same) await this.pins.setWatch(w.orgId, w.alias, { ...base, pending, pendingSeenAt: now, pendingMailedAt: now, pendingRemindedAt: now });
+      else await this.pins.setWatch(w.orgId, w.alias, base);
+      return [];
+    }
+    const step: CertNoticeStep = entityChanged ? 'entity' : pending.fresh.length > 0 ? 'new' : 'gone';
     if (!same) {
-      // Claim it first by writing the change down, then mail; a failed mail is retried tomorrow.
-      await this.pins.setWatch(w.orgId, w.alias, { ...base, pending, pendingSeenAt: now, pendingMailedAt: now, pendingRemindedAt: null });
-      if ((await this.mail(w, step, pending, false)) === 0) await this.pins.setWatch(w.orgId, w.alias, { pendingMailedAt: null });
+      // The change is written down first, then mailed, and marked as mailed only when the mail was queued: a crash or a
+      // failed mail means one more mail tomorrow, never a missing one.
+      await this.pins.setWatch(w.orgId, w.alias, { ...base, pending, pendingSeenAt: now, pendingMailedAt: null, pendingRemindedAt: null });
+      if ((await this.mail(w, step, pending, false)) > 0) await this.pins.setWatch(w.orgId, w.alias, { pendingMailedAt: now });
       return [`${w.alias}:${step}`];
     }
     await this.pins.setWatch(w.orgId, w.alias, base);
     const seen = w.pendingSeenAt?.getTime() ?? now.getTime();
     if (w.pendingMailedAt === null) {
-      // The earlier mail did not go out.
       if ((await this.mail(w, step, pending, false)) > 0) await this.pins.setWatch(w.orgId, w.alias, { pendingMailedAt: now });
       return [];
     }
     if (w.pendingRemindedAt === null && now.getTime() - seen >= REMIND_AFTER_DAYS * DAY_MS) {
-      await this.pins.setWatch(w.orgId, w.alias, { pendingRemindedAt: now });
-      if ((await this.mail(w, step, pending, true)) === 0) await this.pins.setWatch(w.orgId, w.alias, { pendingRemindedAt: null });
-      return [`${w.alias}:${step}-reminder`];
+      if ((await this.mail(w, step, pending, true)) > 0) {
+        await this.pins.setWatch(w.orgId, w.alias, { pendingRemindedAt: now });
+        return [`${w.alias}:${step}-reminder`];
+      }
     }
     return [];
   }
 
   private async unreachable(w: SamlWatch, now: Date): Promise<string[]> {
     const since = w.unreachableSince ?? now;
-    await this.pins.setWatch(w.orgId, w.alias, { unreachableSince: since });
+    if (w.unreachableSince === null) await this.pins.setWatch(w.orgId, w.alias, { unreachableSince: since });
     if (w.unreachableMailedAt !== null || now.getTime() - since.getTime() < REMIND_AFTER_DAYS * DAY_MS) return [];
+    if ((await this.mail(w, 'unreachable', null, false)) === 0) return [];
     await this.pins.setWatch(w.orgId, w.alias, { unreachableMailedAt: now });
-    if ((await this.mail(w, 'unreachable', null, false)) === 0) {
-      await this.pins.setWatch(w.orgId, w.alias, { unreachableMailedAt: null });
-      return [];
-    }
     return [`${w.alias}:unreachable`];
   }
 
