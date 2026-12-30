@@ -259,7 +259,7 @@ function popupFor(layer: LooseLayer, fields: SentLayer['fields'], notes: ExportA
   if (!p || p.enabled === false) return null;
   // Fields unknown (sent before their names were kept): ArcGIS then shows every field.
   if (fields.length === 0) return null;
-  if (p.mode === 'template') {
+  if (p.mode === 'template' || p.mode === 'panel') {
     notes.push(layerNote(title, 'popupCustom'));
   }
   let shown = fields;

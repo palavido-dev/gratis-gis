@@ -552,6 +552,7 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             MapOpenLog.note("provision: failed: \(error)")
+            LiveOpenNote.shared.note(error)
             return false
         }
     }
