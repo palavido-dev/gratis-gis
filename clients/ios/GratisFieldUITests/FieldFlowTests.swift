@@ -651,16 +651,36 @@ final class FieldFlowTests: FieldUITestCase {
         if abs(moved) <= 40 {
             throw XCTSkip("SKIPPED: the form cannot be scrolled at this size (a swipe from outside the picture moved it \(moved) pt), so there is nothing for the picture to swallow")
         }
-        // Now swipe over the bare picture, the other way, back over (most of) the distance just scrolled.
-        let before = picture.frame.minY
-        let bare = CGPoint(x: picture.frame.minX + picture.frame.width * 0.15, y: picture.frame.minY + picture.frame.height * 0.15)
-        let back: CGFloat = moved > 0 ? -min(abs(moved), 150) : min(abs(moved), 150)
+        // The control swipe may have left the picture mostly off screen or under the footer, where a touch is not on the
+        // picture at all. Bring it into the middle band of the screen from outside the picture before the real swipe.
+        let bandTop = screen.minY + 150
+        let bandBottom = screen.maxY - 200
+        for _ in 0..<4 {
+            let top = max(picture.frame.minY, bandTop), bottom = min(picture.frame.maxY, bandBottom)
+            if bottom - top >= 120 { break }
+            let bandMid = (bandTop + bandBottom) / 2
+            let want = min(250, max(-250, bandMid - picture.frame.midY))
+            let dy = min(bandBottom - bandMid - 20, max(bandTop - bandMid + 20, want))
+            drag(from: CGPoint(x: picture.frame.midX, y: bandMid), by: dy)
+        }
+        let visibleTop = max(picture.frame.minY, bandTop), visibleBottom = min(picture.frame.maxY, bandBottom)
+        guard visibleBottom - visibleTop >= 120 else {
+            XCTFail("could not bring the picture into view for the swipe: picture \(picture.frame), screen \(screen)")
+            return
+        }
+        // Swipe over the bare picture (left side, away from the point), up and then down; the form must move one of the
+        // ways, and no point may be placed or moved.
+        let bare = CGPoint(x: picture.frame.minX + picture.frame.width * 0.15, y: (visibleTop + visibleBottom) / 2)
         hotspotNote("before swipe", picture, marker)
-        drag(from: bare, by: back)
-        let cameBack = picture.frame.minY - before
-        hotspotNote("after swipe", picture, marker)
-        XCTAssertLessThan(cameBack * moved, 0, "a swipe on bare picture did not scroll the form back (it moved \(cameBack) pt; the control swipe moved it \(moved) pt)")
-        XCTAssertGreaterThan(abs(cameBack), min(abs(moved), 150) * 0.5, "a swipe on bare picture scrolled the form by \(cameBack) pt only (the control swipe moved it \(moved) pt)")
+        var scrolled: CGFloat = 0
+        for dy in [CGFloat(-150), CGFloat(150)] {
+            let before = picture.frame.minY
+            drag(from: bare, by: dy)
+            scrolled = picture.frame.minY - before
+            hotspotNote("after swipe \(dy)", picture, marker)
+            if abs(scrolled) > 40 { break }
+        }
+        XCTAssertGreaterThan(abs(scrolled), 40, "a swipe starting on bare picture did not scroll the form (control swipe from outside moved it \(moved) pt)")
         XCTAssertEqual(hotspotLabels().count, 1, "a swipe on bare picture placed or moved a point: \(hotspotLabels())")
     }
 
