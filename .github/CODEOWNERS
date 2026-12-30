@@ -13,6 +13,7 @@
 /packages/form-schema/src/pattern.ts             @palavido-dev
 /packages/form-schema/src/runtime-state.ts       @palavido-dev
 /packages/form-schema/src/xlsform-import.ts      @palavido-dev
+/packages/form-schema/src/xpath-translate.ts     @palavido-dev
 /packages/shared-types/src/data-layer.ts         @palavido-dev
 /packages/shared-types/src/delta-sync.ts         @palavido-dev
 /packages/shared-types/src/feature-panel.ts   @palavido-dev
