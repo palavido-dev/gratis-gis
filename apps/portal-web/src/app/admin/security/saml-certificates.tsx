@@ -3,10 +3,10 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
-import { Badge, Notice, PRIMARY } from './sign-in-ui';
+import { Badge, Notice, PRIMARY, SECONDARY } from './sign-in-ui';
 import { samlCertState, samlCertsByEnd, samlCertsTone, samlFingerprintShort, type SamlCertWatch } from './saml-ui';
 
-type Cert = { fingerprint: string; notAfter: string };
+type Cert = { fingerprint: string; notAfter: string; notBefore?: string };
 
 function day(iso: string): string {
   return iso.slice(0, 10);
@@ -33,6 +33,23 @@ export function SamlCertificatesCard({
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const pending = watch?.pending ?? null;
   const tone = samlCertsTone(certificates);
+
+  async function stopTrusting(fingerprint: string) {
+    setBusy(true);
+    setMsg(null);
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/stop-trusting`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fingerprint }),
+    }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      setMsg({ tone: 'bad', text: t('adminSignIn.samlCertStopFailed') });
+      return;
+    }
+    setMsg({ tone: 'ok', text: t('adminSignIn.samlCertStopped') });
+    onTrusted();
+  }
 
   async function trust() {
     if (pending === null) return;
@@ -61,14 +78,22 @@ export function SamlCertificatesCard({
       {tone === 'bad' ? <Notice tone="bad">{t('adminSignIn.samlCertAllEnded')}</Notice> : null}
       <ul className="mt-3 space-y-2">
         {samlCertsByEnd(certificates).map((c) => {
-          const s = samlCertState(c.notAfter);
+          const s = samlCertState(c.notAfter, new Date(), c.notBefore);
           return (
             <li key={c.fingerprint} className="flex flex-wrap items-center gap-2 text-sm text-ink-0">
               <code className="break-all text-xs">{samlFingerprintShort(c.fingerprint)}</code>
               <span>{t('adminSignIn.samlCertEnds', { date: day(c.notAfter) })}</span>
-              <Badge tone={s.state === 'ok' ? 'ok' : s.state === 'ended' ? 'bad' : 'warn'}>
-                {s.state === 'ended' ? t('adminSignIn.samlCertEnded') : s.state === 'ok' ? t('adminSignIn.samlCertValid') : t('adminSignIn.samlCertDays', { days: Math.max(s.days, 0) })}
+              <Badge tone={s.state === 'ok' ? 'ok' : s.state === 'ended' ? 'bad' : s.state === 'later' ? 'plain' : 'warn'}>
+                {s.state === 'later' ? t('adminSignIn.samlCertStarts', { date: day(c.notBefore ?? '') }) : s.state === 'ended' ? t('adminSignIn.samlCertEnded') : s.state === 'ok' ? t('adminSignIn.samlCertValid') : t('adminSignIn.samlCertDays', { days: Math.max(s.days, 0) })}
               </Badge>
+              {pending?.gone.includes(c.fingerprint) ? (
+                <>
+                  <span className="text-xs text-ink-1">{t('adminSignIn.samlCertDropped')}</span>
+                  <button type="button" className={SECONDARY} disabled={busy || certificates.length < 2} onClick={() => void stopTrusting(c.fingerprint)}>
+                    {t('adminSignIn.samlCertStop')}
+                  </button>
+                </>
+              ) : null}
             </li>
           );
         })}
@@ -82,7 +107,7 @@ export function SamlCertificatesCard({
           <ul className="mt-2 space-y-1">
             {pending.fresh.map((c) => (
               <li key={c.fingerprint} className="text-xs">
-                <code className="break-all">{c.fingerprint}</code> ({t('adminSignIn.samlCertEnds', { date: day(c.notAfter) })})
+                <code className="break-all">{c.fingerprint}</code> ({c.notBefore && Date.parse(c.notBefore) > Date.now() ? `${t('adminSignIn.samlCertStarts', { date: day(c.notBefore) })}, ` : ''}{t('adminSignIn.samlCertEnds', { date: day(c.notAfter) })})
               </li>
             ))}
           </ul>
@@ -93,7 +118,7 @@ export function SamlCertificatesCard({
         </Notice>
       ) : null}
       {pending !== null && !pending.entityChanged && pending.fresh.length === 0 && pending.gone.length > 0 ? (
-        <Notice tone="warn">{t('adminSignIn.samlCertGoneBody', { n: pending.gone.length })}</Notice>
+        <p className="mt-3 text-xs text-ink-1">{t('adminSignIn.samlCertGoneBody', { n: pending.gone.length })}</p>
       ) : null}
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
 

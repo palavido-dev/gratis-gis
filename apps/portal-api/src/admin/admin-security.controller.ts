@@ -45,8 +45,8 @@ import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-o
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { SamlPinStore, type SamlPin } from './saml-pin.js';
-import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, type SamlPreset } from './saml-metadata.js';
-import { certDelta, lastValidDay, trustDigest, withTrusted } from './saml-certificates.js';
+import { SAML_PRESETS, decodeMetadata, fetchSamlMetadata, samlFactsOf, samlPinReport, samlSafetyProblems, splitCertificates, readCertificate, certProblem, assertIdentifyAttribute, type SamlPreset } from './saml-metadata.js';
+import { certDelta, lastValidDay, trustDigest, withTrusted, withoutCertificate } from './saml-certificates.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -97,6 +97,8 @@ class CreateSamlDto {
   /** The provider's metadata file, as text. */
   @IsOptional() @IsString() @MaxLength(1_000_000) metadataXml?: string;
   @IsIn(SAML_PRESETS as unknown as string[]) preset!: SamlPreset;
+  /** Identify people by this attribute instead of the ID the provider sends with the sign-in. Chosen once, here. */
+  @IsOptional() @IsString() @MaxLength(255) identifyAttribute?: string;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
   @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
 }
@@ -115,6 +117,11 @@ class ReplaceSamlMetadataDto {
 class TrustSamlCertificatesDto {
   /** The digest of the new certificates the admin was shown (from the method's certificate list). */
   @IsString() @MinLength(1) @MaxLength(128) digest!: string;
+}
+
+class StopTrustingDto {
+  /** The fingerprint of the certificate to stop trusting, as shown on the method's page. */
+  @IsString() @MinLength(1) @MaxLength(200) fingerprint!: string;
 }
 
 class SamlLimitsDto {
@@ -841,6 +848,7 @@ export class AdminSecurityController {
       throw new BadRequestException('Enter a domain such as example.org.');
     }
     const newAlias = assertAlias(dto.alias);
+    const identifyAttribute = dto.identifyAttribute && dto.identifyAttribute.trim() !== '' ? assertIdentifyAttribute(dto.identifyAttribute) : null;
     if ((dto.metadataUrl ? 1 : 0) + (dto.metadataXml ? 1 : 0) !== 1) {
       throw new BadRequestException('Give the provider\'s metadata address or its file, not both and not neither.');
     }
@@ -878,13 +886,14 @@ export class AdminSecurityController {
         orgSlug: user.orgSlug,
         domain,
         defaultRole: dto.defaultRole ?? 'viewer',
+        identifyAttribute,
       });
     } catch (e) {
       record('failed', { op: 'create', preset: dto.preset, reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
     }
     try {
-      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null);
+      await this.pins?.set(user.orgId, newAlias, made.entityId, dto.preset, dto.metadataUrl ? dto.metadataUrl.trim() : null, identifyAttribute);
       await this.noteCertDate(user.orgId, newAlias, made.certificates);
       await this.signIns?.markChanged(user.orgId, newAlias);
     } catch (e) {
@@ -899,7 +908,7 @@ export class AdminSecurityController {
       }
       throw e;
     }
-    record('succeeded', { op: 'create', preset: dto.preset, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
+    record('succeeded', { op: 'create', preset: dto.preset, identifyAttribute, defaultRole: dto.defaultRole ?? 'viewer', certificates: made.certificates.length });
     return { ok: true, warnings: made.warnings, certificates: made.certificates };
   }
 
@@ -948,6 +957,8 @@ export class AdminSecurityController {
         ...samlPinReport(pins[alias] ?? null, method),
         entityId: method?.config.idpEntityId ?? null,
         preset: pins[alias]?.preset ?? null,
+        // The attribute people are identified by instead of the ID sent with the sign-in; null for that ID.
+        identifyAttribute: pins[alias]?.identifyAttribute ?? null,
         // True when the method's stored settings require signed assertions (the Entra rule).
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
@@ -1069,7 +1080,7 @@ export class AdminSecurityController {
     await record('succeeded', { phase: 'started' });
     let replaced: { undo: () => Promise<boolean> };
     try {
-      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset });
+      replaced = await this.keycloak.replaceSamlMetadata({ alias: target, imported: found.imported, preset, identifyAttribute: pin?.identifyAttribute ?? null });
     } catch (e) {
       void record('failed', { phase: 'finished', reason: e instanceof Error ? e.message.slice(0, 200) : 'unknown' });
       throw e;
@@ -1155,28 +1166,96 @@ export class AdminSecurityController {
     if (found.entityId !== (pin?.entityId ?? method.config.idpEntityId ?? '')) {
       throw new ConflictException('The provider now names a different ID. That needs the replace form, which shows both IDs.');
     }
-    const stored = splitCertificates(method.config.signingCertificate);
-    const delta = certDelta(stored, splitCertificates(found.imported.signingCertificate));
-    if (delta.fresh.length === 0) throw new ConflictException('There is no new certificate to trust any more.');
-    if (trustDigest(delta.fresh) !== dto.digest) {
-      throw new ConflictException('The provider\'s certificates changed since you looked. Check the new ones again.');
-    }
     const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
-    const merged = withTrusted(stored, delta.fresh, new Date());
-    const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
-    await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
-    try {
-      await this.keycloak.replaceSamlMetadata({ alias: target, imported: { ...method.config, signingCertificate: merged.join(',') }, preset });
-    } catch (e) {
-      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
-      throw e;
-    }
+    const listed = splitCertificates(found.imported.signingCertificate);
+    // Read, check and write while holding the method's lock, so nothing else can change the certificates in between.
+    const next = await this.lockSaml(user.orgId, target, async () => {
+      const cur = await this.keycloak.readSamlMethod(target);
+      if (cur === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+      const stored = splitCertificates(cur.config.signingCertificate);
+      const delta = certDelta(stored, listed);
+      if (delta.fresh.length === 0) throw new ConflictException('There is no new certificate to trust any more.');
+      if (trustDigest(delta.fresh) !== dto.digest) {
+        throw new ConflictException('The provider\'s certificates changed since you looked. Check the new ones again.');
+      }
+      // The same checks as when a method is added or its metadata replaced: a weak or ended certificate is never trusted.
+      // One that starts later is fine: a provider may list its next certificate early, and that is when it has to be trusted.
+      for (const c of delta.fresh) {
+        const info = readCertificate(c.b64);
+        const problem = info === null ? 'A signing certificate in that metadata could not be read.' : certProblem(info);
+        if (problem !== null) throw new BadRequestException(problem);
+      }
+      const merged = withTrusted(stored, delta.fresh, new Date());
+      if (merged === null) {
+        throw new ConflictException(
+          'This method already trusts as many certificates as it may. Stop trusting one that has been replaced (the provider no longer lists it), then trust the new one.',
+        );
+      }
+      const detail = { op: 'trust-certificates', trusted: delta.fresh.map((c) => c.fingerprint), now: merged.length };
+      await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+      try {
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: cur.config.signingCertificate ?? '', next: merged.join(',') } });
+      } catch (e) {
+        void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+        throw e;
+      }
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+      return { ...cur.config, signingCertificate: merged.join(',') };
+    });
     await this.pins?.setWatch(user.orgId, target, { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null });
-    const next = { ...method.config, signingCertificate: merged.join(',') };
     const day = lastValidDay(next);
     if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
-    void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
     return { ok: true as const, certificates: samlFactsOf(next).certificates };
+  }
+
+  /** Run `fn` holding the method's lock when the portal keeps pins (always, outside tests). */
+  private lockSaml<T>(orgId: string, alias: string, fn: () => Promise<T>): Promise<T> {
+    return this.pins ? this.pins.withLock(orgId, alias, fn) : fn();
+  }
+
+  /**
+   * Stop trusting one signing certificate, for example the old one after the provider has replaced it. Never removes the
+   * last valid one, so sign-in cannot stop by this. Changes only the certificates, and only if nobody changed the method
+   * since it was read.
+   */
+  @Put('saml/:alias/stop-trusting')
+  async stopTrustingSamlCertificate(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Body() dto: StopTrustingDto) {
+    if (process.env.GRATIS_SAML !== 'on') throw new NotFoundException('SAML sign-in is not available yet.');
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    const pin = (await this.pins?.get(user.orgId, target)) ?? null;
+    // Read, check and write while holding the method's lock, so two removals cannot both pass the "one valid stays" check.
+    const after = await this.lockSaml(user.orgId, target, async () => {
+      const method = await this.keycloak.readSamlMethod(target);
+      if (method === null) throw new NotFoundException('That SAML sign-in method does not exist.');
+      const stored = splitCertificates(method.config.signingCertificate);
+      const next = withoutCertificate(stored, dto.fingerprint, new Date());
+      if (next === null) {
+        throw new ConflictException('That certificate is not held, or no other one is valid now. Sign-in would stop, so it was not removed.');
+      }
+      const preset: SamlPreset = pin?.preset ?? (String(method.config.wantAssertionsSigned ?? '').toLowerCase() === 'true' ? 'entra' : 'other');
+      const detail = { op: 'stop-trusting-certificate', fingerprint: dto.fingerprint, remaining: next.length };
+      await this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'started' } });
+      try {
+        await this.keycloak.replaceSamlMetadata({ alias: target, preset, identifyAttribute: pin?.identifyAttribute ?? null, certificatesOnly: { expected: method.config.signingCertificate ?? '', next: next.join(',') } });
+      } catch (e) {
+        void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'failed', detail: { ...detail, phase: 'finished' } });
+        throw e;
+      }
+      void this.audit?.record({ orgId: user.orgId, actorUserId: user.id, action: 'admin.security', targetType: 'saml', targetId: target, outcome: 'succeeded', detail: { ...detail, phase: 'finished' } });
+      return { ...method.config, signingCertificate: next.join(',') };
+    });
+    // The page's list of certificates the provider dropped is recomputed at the next look; clear the one just handled now.
+    const watch = this.pins ? await this.pins.watch(user.orgId, target) : null;
+    if (watch?.pending) {
+      const gone = watch.pending.gone.filter((g) => g !== dto.fingerprint);
+      const empty = gone.length === 0 && watch.pending.fresh.length === 0 && !watch.pending.entityChanged;
+      await this.pins?.setWatch(user.orgId, target, empty ? { pending: null, pendingSeenAt: null, pendingMailedAt: null, pendingRemindedAt: null } : { pending: { ...watch.pending, gone } });
+    }
+    const day = lastValidDay(after);
+    if (day !== null) await this.expiries?.set(user.orgId, target, 'cert', day).catch(() => undefined);
+    return { ok: true as const, certificates: samlFactsOf(after).certificates };
   }
 
   /** Everyone the portal knows on the method and everyone linked to it in Keycloak, a failed lookup counted as a failure. */
@@ -1286,7 +1365,7 @@ export class AdminSecurityController {
     // A repin keeps the preset the method was added with, so the Entra signed-assertion rule cannot be dropped.
     const before = await this.pins?.get(user.orgId, target);
     const preset = before?.preset ?? dto.preset;
-    const problems = samlSafetyProblems(method.config, undefined, preset);
+    const problems = samlSafetyProblems(method.config, undefined, preset, before?.identifyAttribute ?? null);
     if (problems.length > 0) {
       throw new BadRequestException(`It cannot be pinned while ${problems.join('; ')}.`);
     }

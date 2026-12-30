@@ -16,7 +16,7 @@ export interface SamlCheck {
   /** What people of this method are held to. */
   limits?: SamlLimits;
   /** The signing certificates the method holds. */
-  certificates?: Array<{ fingerprint: string; notAfter: string }>;
+  certificates?: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
   /** What the daily look at the provider's metadata address found. */
   certWatch?: SamlCertWatch;
 }
@@ -26,7 +26,7 @@ export interface SamlCertWatch {
   lastFetchOkAt: string | null;
   unreachableSince: string | null;
   pending: {
-    fresh: Array<{ fingerprint: string; notAfter: string }>;
+    fresh: Array<{ fingerprint: string; notAfter: string; notBefore?: string }>;
     gone: string[];
     entityChanged: boolean;
     seenAt: string | null;
@@ -34,10 +34,11 @@ export interface SamlCertWatch {
   } | null;
 }
 
-export type SamlCertState = 'ok' | 'soon' | 'week' | 'ended';
+export type SamlCertState = 'ok' | 'soon' | 'week' | 'ended' | 'later';
 
 /** Where a certificate stands today: valid, ends within 30 days, within 7 days, or ended. */
-export function samlCertState(notAfterIso: string, now: Date = new Date()): { state: SamlCertState; days: number } {
+export function samlCertState(notAfterIso: string, now: Date = new Date(), notBeforeIso?: string): { state: SamlCertState; days: number } {
+  if (notBeforeIso !== undefined && Date.parse(notBeforeIso) > now.getTime()) return { state: 'later', days: 0 };
   const ms = Date.parse(notAfterIso) - now.getTime();
   const days = Math.floor(ms / 86_400_000);
   if (ms < 0) return { state: 'ended', days };
@@ -45,7 +46,7 @@ export function samlCertState(notAfterIso: string, now: Date = new Date()): { st
 }
 
 /** The certificates sorted by the day they end, the last one first (the one that keeps sign-in working longest). */
-export function samlCertsByEnd(list: Array<{ fingerprint: string; notAfter: string }>): Array<{ fingerprint: string; notAfter: string }> {
+export function samlCertsByEnd<T extends { fingerprint: string; notAfter: string }>(list: T[]): T[] {
   return [...list].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter));
 }
 
@@ -55,9 +56,11 @@ export function samlFingerprintShort(fp: string): string {
 }
 
 /** The tone for the worst certificate state of a method: whether sign-in is about to stop. Looks at the last one to end. */
-export function samlCertsTone(list: Array<{ notAfter: string }>, now: Date = new Date()): 'ok' | 'warn' | 'bad' {
-  if (list.length === 0) return 'ok';
-  const last = [...list].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0]!;
+export function samlCertsTone(list: Array<{ notAfter: string; notBefore?: string }>, now: Date = new Date()): 'ok' | 'warn' | 'bad' {
+  // Only certificates valid now keep sign-in working; one that starts later does not count.
+  const current = list.filter((c) => c.notBefore === undefined || Date.parse(c.notBefore) <= now.getTime());
+  if (current.length === 0) return list.length === 0 ? 'ok' : 'bad';
+  const last = [...current].sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0]!;
   const { state } = samlCertState(last.notAfter, now);
   return state === 'ended' ? 'bad' : state === 'ok' ? 'ok' : 'warn';
 }

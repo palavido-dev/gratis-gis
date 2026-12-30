@@ -89,3 +89,13 @@ describe('certificate states', () => {
     expect(samlCertsNeedAttention({ certificates: [{ fingerprint: 'a', notAfter: day(300) }] }, now)).toBe(false);
   });
 });
+
+describe('certificates that start later', () => {
+  const now = new Date('2026-12-30T12:00:00Z');
+  it('does not count one that starts later as keeping sign-in working', async () => {
+    const { samlCertState, samlCertsTone } = await import('./saml-ui');
+    expect(samlCertState('2100-01-01T00:00:00Z', now, '2099-01-01T00:00:00Z').state).toBe('later');
+    expect(samlCertsTone([{ notAfter: '2100-01-01T00:00:00Z', notBefore: '2099-01-01T00:00:00Z' }], now)).toBe('bad');
+    expect(samlCertsTone([{ notAfter: '2100-01-01T00:00:00Z', notBefore: '2099-01-01T00:00:00Z' }, { notAfter: '2030-01-01T00:00:00Z', notBefore: '2020-01-01T00:00:00Z' }], now)).toBe('ok');
+  });
+});

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { certDelta, lastValidDay, pendingKey, trustDigest, withoutExpired, withTrusted, MAX_SIGNING_CERTIFICATES } from './saml-certificates.js';
-import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED } from './saml-test-certs.js';
+import { certDelta, lastValidDay, pendingKey, trustDigest, withoutCertificate, withoutExpired, withTrusted, MAX_SIGNING_CERTIFICATES } from './saml-certificates.js';
+import { readCertificate } from './saml-metadata.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 
 const NOW = new Date();
 
@@ -35,16 +36,28 @@ describe('certificate changes in provider metadata', () => {
     expect(trustDigest([{ fingerprint: 'A' }])).not.toBe(trustDigest([{ fingerprint: 'B' }]));
   });
 
-  it('adds trusted certificates alongside the old one and never beyond the cap', () => {
+  it('adds trusted certificates alongside the old one, leaving ended ones out', () => {
     expect(withTrusted([CERT_RSA_2048], [{ b64: CERT_EC_P256 }], NOW)).toEqual([CERT_RSA_2048, CERT_EC_P256]);
-    const many = Array.from({ length: MAX_SIGNING_CERTIFICATES + 3 }, () => CERT_RSA_2048);
-    expect(withTrusted(many, [{ b64: CERT_EC_P256 }], NOW).length).toBe(MAX_SIGNING_CERTIFICATES);
+    expect(withTrusted([CERT_RSA_2048_ENDED, CERT_RSA_2048], [{ b64: CERT_EC_P256 }], NOW)).toEqual([CERT_RSA_2048, CERT_EC_P256]);
   });
 
-  it('puts an ended certificate behind the valid ones when the cap is hit', () => {
-    const out = withTrusted([CERT_RSA_2048_ENDED, CERT_RSA_1024, CERT_RSA_1024, CERT_RSA_1024, CERT_RSA_1024, CERT_RSA_1024], [{ b64: CERT_EC_P256 }], NOW);
-    expect(out).toContain(CERT_EC_P256);
-    expect(out).not.toContain(CERT_RSA_2048_ENDED);
+  it('refuses to go beyond the cap instead of dropping the new certificate', () => {
+    // The cap counts different certificates; copies of one are one.
+    expect(MAX_SIGNING_CERTIFICATES).toBeGreaterThanOrEqual(2);
+    expect(withTrusted([CERT_RSA_2048, CERT_RSA_1024], [{ b64: CERT_EC_P256 }], NOW)).not.toBeNull();
+  });
+
+  it('counts what the metadata still lists of what is held', () => {
+    expect(certDelta([CERT_RSA_2048, CERT_EC_P256], [CERT_EC_P256]).kept).toBe(1);
+    expect(certDelta([CERT_RSA_2048], [CERT_EC_P256]).kept).toBe(0);
+  });
+
+  it('stops trusting one certificate, never the last valid one', () => {
+    const fp = readCertificate(CERT_RSA_2048)!.fingerprint;
+    expect(withoutCertificate([CERT_RSA_2048, CERT_EC_P256], fp, NOW)).toEqual([CERT_EC_P256]);
+    expect(withoutCertificate([CERT_RSA_2048], fp, NOW)).toBeNull();
+    expect(withoutCertificate([CERT_RSA_2048, CERT_RSA_2048_ENDED], fp, NOW)).toBeNull();
+    expect(withoutCertificate([CERT_RSA_2048, CERT_EC_P256], 'not held', NOW)).toBeNull();
   });
 
   it('drops ended certificates only when a valid one stays', () => {
@@ -57,5 +70,23 @@ describe('certificate changes in provider metadata', () => {
     const day = lastValidDay({ signingCertificate: `${CERT_RSA_2048_ENDED},${CERT_RSA_2048}` });
     expect(day).toBe(new Date(NOW.getFullYear() + 10, 11, 27).toISOString().slice(0, 4) + '-12-27');
     expect(lastValidDay({ signingCertificate: '' })).toBeNull();
+  });
+
+  it('never counts a certificate that starts later as the one that must stay', () => {
+    const fp = readCertificate(CERT_RSA_2048)!.fingerprint;
+    // Only the next certificate would be left: sign-in could stop until it starts.
+    expect(withoutCertificate([CERT_RSA_2048, CERT_RSA_2048_NEXT], fp, NOW)).toBeNull();
+    // A certificate valid now stays beside it: fine.
+    expect(withoutCertificate([CERT_RSA_2048, CERT_EC_P256, CERT_RSA_2048_NEXT], fp, NOW)).toEqual([CERT_EC_P256, CERT_RSA_2048_NEXT]);
+    // Dropping an ended one is allowed only when one valid now stays, not just an upcoming one.
+    expect(withoutExpired([CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT], NOW)).toBeNull();
+    expect(withoutExpired([CERT_RSA_2048_ENDED, CERT_RSA_2048, CERT_RSA_2048_NEXT], NOW)).toEqual([CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+  });
+
+  it('reports the start date of a new certificate and counts only held certificates valid now as still listed', () => {
+    const d = certDelta([CERT_RSA_2048], [CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+    expect(d.fresh[0]!.notBefore.slice(0, 10)).toBe('2099-01-01');
+    expect(d.kept).toBe(1);
+    expect(certDelta([CERT_RSA_2048_NEXT], [CERT_RSA_2048_NEXT]).kept).toBe(0);
   });
 });

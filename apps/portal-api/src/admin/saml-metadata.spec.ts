@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048 } from './saml-test-certs.js';
+import { CERT_EC_P256, CERT_RSA_1024, CERT_RSA_2048, CERT_RSA_2048_ENDED, CERT_RSA_2048_NEXT } from './saml-test-certs.js';
 import {
   firstElementName,
   SAML_PRESET_ATTRIBUTES,
   assertSafeMetadataText,
   checkImportedSaml,
+  assertIdentifyAttribute,
+  SAML_ID_ATTRIBUTES,
   decodeMetadata,
   enforcedSamlSettings,
   nameIdFormatsOf,
@@ -88,7 +90,22 @@ describe('checkImportedSaml', () => {
     expect(() => checkImportedSaml(good('AAAA'))).toThrow(/could not be read/);
     expect(() => checkImportedSaml(good(''))).toThrow(/no signing certificate/);
     const late = new Date(readCertificate(CERT_RSA_2048)!.notAfter.getTime() + 86_400_000);
-    expect(() => checkImportedSaml(good(), late)).toThrow(/expired/);
+    expect(() => checkImportedSaml(good(), late)).toThrow(/none of the signing certificates/i);
+  });
+  it('keeps the current certificate and the next one that a provider lists early, with its start date', () => {
+    const out = checkImportedSaml(good(`${CERT_RSA_2048},${CERT_RSA_2048_NEXT}`));
+    expect(out.certificates).toHaveLength(2);
+    expect(out.keptB64).toEqual([CERT_RSA_2048, CERT_RSA_2048_NEXT]);
+    expect(out.warnings.join(' ')).toMatch(/valid from 2099-01-01/);
+  });
+  it('leaves an ended certificate out, says so, and still accepts the current one', () => {
+    const out = checkImportedSaml(good(`${CERT_RSA_2048_ENDED},${CERT_RSA_2048}`));
+    expect(out.keptB64).toEqual([CERT_RSA_2048]);
+    expect(out.warnings.join(' ')).toMatch(/ended on .* and was left out/);
+  });
+  it('refuses metadata whose only certificate starts later, and one with a weak key beside a good one', () => {
+    expect(() => checkImportedSaml(good(CERT_RSA_2048_NEXT))).toThrow(/none of the signing certificates/i);
+    expect(() => checkImportedSaml(good(`${CERT_RSA_2048},${CERT_RSA_1024}`))).toThrow(/too weak/);
   });
   it('warns, and does not refuse, within 7 days of the end', () => {
     const end = readCertificate(CERT_RSA_2048)!.notAfter.getTime();
@@ -154,5 +171,32 @@ describe('firstElementName', () => {
     const t0 = Date.now();
     firstElementName(text);
     expect(Date.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe('identifying people by an attribute', () => {
+  const PAIRWISE = 'urn:oasis:names:tc:SAML:attribute:pairwise-id';
+  it('offers stable attributes by name, never an email, and marks the one a university may give to someone else', () => {
+    expect(SAML_ID_ATTRIBUTES.map((a) => a.key)).toEqual(['pairwise-id', 'subject-id', 'eduPersonUniqueId', 'eduPersonPrincipalName']);
+    expect(SAML_ID_ATTRIBUTES.filter((a) => a.reusable).map((a) => a.key)).toEqual(['eduPersonPrincipalName']);
+    for (const a of SAML_ID_ATTRIBUTES) expect(() => assertIdentifyAttribute(a.name)).not.toThrow();
+  });
+  it('refuses an email-like or malformed attribute name', () => {
+    for (const bad of ['mail', 'email', 'emailAddress', 'urn:oid:0.9.2342.19200300.100.1.3', 'a b', '', 'x'.repeat(256)]) {
+      expect(() => assertIdentifyAttribute(bad)).toThrow(BadRequestException);
+    }
+    expect(assertIdentifyAttribute('  customUserId ')).toBe('customUserId');
+  });
+  it('sets the attribute as the person identity, or the NameID when none is chosen', () => {
+    expect(enforcedSamlSettings('other', 'https://idp', PAIRWISE)).toMatchObject({ principalType: 'ATTRIBUTE', principalAttribute: PAIRWISE });
+    expect(enforcedSamlSettings('other', 'https://idp')).toMatchObject({ principalType: 'SUBJECT', principalAttribute: '' });
+  });
+  it('holds a stored method to the choice made when it was added', () => {
+    const attr = { ...enforcedSamlSettings('other', 'https://idp', PAIRWISE), signingCertificate: CERT_RSA_2048 };
+    expect(samlSafetyProblems(attr, 'https://idp', 'other', PAIRWISE)).toEqual([]);
+    expect(samlSafetyProblems(attr, 'https://idp', 'other', null).join(' ')).toMatch(/NameID/);
+    const nameId = { ...enforcedSamlSettings('other', 'https://idp'), signingCertificate: CERT_RSA_2048 };
+    expect(samlSafetyProblems(nameId, 'https://idp', 'other', PAIRWISE).join(' ')).toMatch(/attribute chosen/);
+    expect(samlSafetyProblems({ ...attr, principalAttribute: 'something-else' }, 'https://idp', 'other', PAIRWISE).join(' ')).toMatch(/attribute chosen/);
   });
 });
