@@ -1321,5 +1321,420 @@
     "c": "T"
    }
   }
+ },
+ {
+  "name": "template: label before two empty fields in a row",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "Owner: {{a}} {{b}} - Parcel {{id}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "id": "12",
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: dangling dot after two empty fields at the end",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 {{b}} \u00b7 {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "A",
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: dangling comma after two empty fields at the end",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}}, {{b}}, {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "A",
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: two fields side by side, the second empty",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}}{{b}} - X",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "A",
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: two leading empty fields",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}}{{b}} - X",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: street and empty city",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "Street, {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: dot lead with a filled field after",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 Parcel {{id}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "id": "12",
+    "t": "T"
+   }
+  }
+ },
+ {
+  "name": "template: middle empty field between filled ones",
+  "input": {
+   "layerTitle": "Parcels",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{t}}",
+    "panel": {
+     "subtitleTemplate": "{{a}} \u00b7 {{b}} \u00b7 {{c}}",
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "string",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "string",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "id",
+     "type": "string",
+     "label": "Id",
+     "nullable": true
+    },
+    {
+     "name": "t",
+     "type": "string",
+     "label": "T",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": "A",
+    "c": "C",
+    "t": "T"
+   }
+  }
  }
 ]

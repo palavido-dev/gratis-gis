@@ -503,6 +503,7 @@ function stripTrailingJoiners(s: string): string {
  * When a field comes out empty, the joining characters next to it go too, so "{{owner}} · Parcel {{id}}" with no
  * owner reads "Parcel 12", not "· Parcel 12". A typed label before the empty field ("Owner: {{owner}} - Parcel")
  * keeps its separator, so the label can't end up next to the wrong value. Other typed text is kept as typed.
+ * The phone apps copy this rule step by step, so change it only with the shared cases beside it.
  */
 function interpolate(template: string | undefined, textOf: (k: string) => string): string {
   const segs = parseTemplate(template).map((seg) => ({
@@ -516,19 +517,49 @@ function interpolate(template: string | undefined, textOf: (k: string) => string
     after[k] = seen;
     if (segs[k]!.text.trim() !== '') seen = true;
   }
+  const isEmpty = (x: { text: string }): boolean => x.text.trim() === '';
+  const joinerOnly = (x: { text: string }): boolean => stripLeadingJoiners(x.text) === '';
+  // Rule 1: an empty field with text after it takes the joiner that follows it, unless a typed label
+  // leads the part. Walk left past empty fields and joiner-only text: reaching the start, or a filled
+  // field after crossing a joiner, means the joiner is spare; reaching typed words means keep it.
   for (let k = 0; k < segs.length; k++) {
     const seg = segs[k]!;
-    if (!seg.isRef || seg.text.trim() !== '') continue;
-    const prev = segs[k - 1];
+    if (!seg.isRef || !isEmpty(seg) || !after[k]) continue;
     const next = segs[k + 1];
-    if (!after[k]) {
-      // Nothing follows: the joiner before it has nothing left to join.
-      if (prev && !prev.isRef) prev.text = stripTrailingJoiners(prev.text);
-    } else if (next && !next.isRef && (!prev || prev.isRef || stripTrailingJoiners(prev.text) === '')) {
-      // The empty field leads its part: drop the joiner after it. A typed label before it
-      // ("Owner: {{owner}} - Parcel") keeps its separator, so the label never sits by the wrong value.
-      next.text = stripLeadingJoiners(next.text);
+    if (!next || next.isRef) continue;
+    let crossed = false;
+    let spare = true;
+    for (let m = k - 1; m >= 0; m--) {
+      const x = segs[m]!;
+      if (x.isRef) {
+        if (isEmpty(x)) continue;
+        spare = crossed;
+        break;
+      }
+      if (joinerOnly(x)) {
+        if (x.text !== '') crossed = true;
+        continue;
+      }
+      spare = false;
+      break;
     }
+    if (spare) next.text = stripLeadingJoiners(next.text);
+  }
+  // Rule 2: when only empty fields and joiners come after the last filled field or typed words,
+  // the joiners left at the end have nothing to join.
+  let sawEmptyField = false;
+  let tail = segs.length;
+  while (tail > 0) {
+    const x = segs[tail - 1]!;
+    if (x.isRef ? isEmpty(x) : joinerOnly(x)) {
+      if (x.isRef) sawEmptyField = true;
+      tail--;
+    } else break;
+  }
+  if (sawEmptyField) {
+    const lastKept = segs[tail - 1];
+    if (lastKept && !lastKept.isRef) lastKept.text = stripTrailingJoiners(lastKept.text);
+    for (let m = tail; m < segs.length; m++) if (!segs[m]!.isRef) segs[m]!.text = '';
   }
   return segs.map((x) => x.text).join('');
 }
