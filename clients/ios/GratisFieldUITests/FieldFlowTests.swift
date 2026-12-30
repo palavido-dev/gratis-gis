@@ -726,12 +726,16 @@ final class FieldFlowTests: FieldUITestCase {
         let (picture, marker) = hotspotReady()
         let before = marker.label
         let top = picture.frame.minY
+        let centreBefore = CGPoint(x: marker.frame.midX, y: marker.frame.midY)
         hotspotNote("before drag from 18 pt away", picture, marker)
         let start = screenPoint(CGPoint(x: marker.frame.midX + 18, y: marker.frame.midY))
         start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: -50, dy: -20)), withVelocity: 150, thenHoldForDuration: 0.1)
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: marker)], timeout: 10)
         hotspotNote("after drag from 18 pt away", picture, marker)
         XCTAssertNotEqual(marker.label, before, "the point did not move: \(hotspotLabels())")
+        // The point keeps its place under the finger: it moves by what the finger moved (-50, -20), it does not jump to it.
+        XCTAssertEqual(marker.frame.midX, centreBefore.x - 50, accuracy: 8, "the point jumped under the finger: marker \(marker.frame), was \(centreBefore)")
+        XCTAssertEqual(marker.frame.midY, centreBefore.y - 20, accuracy: 8, "the point jumped under the finger: marker \(marker.frame), was \(centreBefore)")
         XCTAssertEqual(hotspotLabels().count, 1, "a second point appeared: \(hotspotLabels())")
         XCTAssertEqual(picture.frame.minY, top, accuracy: 1, "the form scrolled while the point was dragged")
     }

@@ -61,9 +61,19 @@ struct HotspotTouchLayer: UIViewRepresentable {
         var parent: HotspotTouchLayer
         weak var grabber: UILongPressGestureRecognizer?
         weak var tapper: UITapGestureRecognizer?
-        /// The point a grab holds, fixed when the touch begins so a redraw during the drag cannot switch points.
-        private var held: Int?
+        /// The point a grab holds, as the point itself (not its place in the list), fixed when the touch begins. An Undo or a
+        /// Clear during the drag then cannot make the drop move another point: the point is looked for again, and a drop of
+        /// a point that is gone does nothing.
+        private var held: CGPoint?
+        /// From the finger to the point's centre when the touch began, so a point grabbed off centre keeps its place under
+        /// the finger instead of jumping to it.
+        private var offset: CGSize = .zero
         private var start: CGPoint = .zero
+
+        /// Where the held point is in the list now, if it is still there.
+        private func index(of point: CGPoint) -> Int? {
+            parent.points.firstIndex { abs($0.x - point.x) < 1e-9 && abs($0.y - point.y) < 1e-9 }
+        }
 
         init(_ parent: HotspotTouchLayer) { self.parent = parent }
 
@@ -92,20 +102,33 @@ struct HotspotTouchLayer: UIViewRepresentable {
         @objc func grabbed(_ g: UILongPressGestureRecognizer) {
             guard let view = g.view else { return }
             let at = g.location(in: view)
+            let size = view.bounds.size
             switch g.state {
             case .began:
                 start = at
-                held = nearest(at, in: view)
-                parent.onLog("grab began on point \(held.map { String($0 + 1) } ?? "none") at \(Int(at.x)),\(Int(at.y))")
-            case .changed:
-                if let i = held, hypot(at.x - start.x, at.y - start.y) >= HotspotTouchLayer.slop { parent.onDrag(i, at) }
-            case .ended:
-                let size = view.bounds.size
-                if let i = held, size.width > 0, size.height > 0, hypot(at.x - start.x, at.y - start.y) >= HotspotTouchLayer.slop {
-                    parent.onLog("grab ended: point \(i + 1) dropped at \(Int(at.x)),\(Int(at.y))")
-                    parent.onDrop(i, CGPoint(x: min(max(at.x / size.width, 0), 1), y: min(max(at.y / size.height, 0), 1)))
+                if let i = nearest(at, in: view), size.width > 0, size.height > 0 {
+                    let p = parent.points[i]
+                    held = p
+                    offset = CGSize(width: p.x * size.width - at.x, height: p.y * size.height - at.y)
                 } else {
-                    parent.onLog("grab ended: a tap on a point, nothing changed")
+                    held = nil
+                }
+                parent.onLog("grab began on point \(nearest(at, in: view).map { String($0 + 1) } ?? "none") at \(Int(at.x)),\(Int(at.y))")
+            case .changed:
+                guard let point = held, hypot(at.x - start.x, at.y - start.y) >= HotspotTouchLayer.slop else { break }
+                if let i = index(of: point) {
+                    parent.onDrag(i, CGPoint(x: at.x + offset.width, y: at.y + offset.height))
+                } else {
+                    parent.onCancel()
+                }
+            case .ended:
+                if let point = held, let i = index(of: point), size.width > 0, size.height > 0,
+                   hypot(at.x - start.x, at.y - start.y) >= HotspotTouchLayer.slop {
+                    let x = at.x + offset.width, y = at.y + offset.height
+                    parent.onLog("grab ended: point \(i + 1) dropped at \(Int(x)),\(Int(y))")
+                    parent.onDrop(i, CGPoint(x: min(max(x / size.width, 0), 1), y: min(max(y / size.height, 0), 1)))
+                } else {
+                    parent.onLog("grab ended: a tap on a point, or the point was gone; nothing changed")
                     parent.onCancel()
                 }
                 held = nil
