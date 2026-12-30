@@ -58,11 +58,33 @@ describe('presence load', () => {
       url: '/api/realtime/ws?mapId=m1&ticket=t1',
     } as IncomingMessage);
     heartbeat.mockClear();
-    for (let i = 0; i < 200; i++) {
+    // The limit is a one second sliding window, so the burst is sent
+    // against a clock that does not move. On a slow runner the real
+    // loop can take over a second, which slides the window and
+    // legitimately admits more frames (issue 2433).
+    const t0 = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      for (let i = 0; i < 200; i++) {
+        handlers.message!(JSON.stringify({ type: 'cursor', cursor: { lng: 0, lat: 0 } }));
+      }
+      await new Promise((r) => setImmediate(r));
+      expect(heartbeat.mock.calls.length).toBe(PRESENCE_MAX_FRAMES_PER_SEC);
+
+      // Just under a second later the window is still full.
+      clock.mockReturnValue(t0 + 999);
       handlers.message!(JSON.stringify({ type: 'cursor', cursor: { lng: 0, lat: 0 } }));
+      await new Promise((r) => setImmediate(r));
+      expect(heartbeat.mock.calls.length).toBe(PRESENCE_MAX_FRAMES_PER_SEC);
+
+      // A full second later it has room again.
+      clock.mockReturnValue(t0 + 1000);
+      handlers.message!(JSON.stringify({ type: 'cursor', cursor: { lng: 0, lat: 0 } }));
+      await new Promise((r) => setImmediate(r));
+      expect(heartbeat.mock.calls.length).toBe(PRESENCE_MAX_FRAMES_PER_SEC + 1);
+    } finally {
+      clock.mockRestore();
     }
-    await new Promise((r) => setImmediate(r));
-    expect(heartbeat.mock.calls.length).toBeLessThanOrEqual(PRESENCE_MAX_FRAMES_PER_SEC);
   });
 });
 

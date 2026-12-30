@@ -30,8 +30,10 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 const cache = new Map<string, Promise<PanelLayerInfo>>();
 
-async function load(itemId: string, layerKey: string | undefined): Promise<PanelLayerInfo> {
+/** `ok` is false when the schema or a pick list could not be read, so that answer is not remembered. */
+async function load(itemId: string, layerKey: string | undefined): Promise<{ info: PanelLayerInfo; ok: boolean }> {
   const doc = await fetchJson<ItemDoc>(`/api/portal/items/${encodeURIComponent(itemId)}`);
+  let ok = doc !== null;
   const layers = doc?.data?.layers ?? [];
   const sub = (layerKey ? layers.find((l) => l.id === layerKey) : undefined) ?? (layerKey ? undefined : layers[0]);
   const fields: FeatureField[] = [];
@@ -40,6 +42,7 @@ async function load(itemId: string, layerKey: string | undefined): Promise<Panel
       const list = await fetchJson<{ data?: { entries?: Array<{ code?: unknown; label?: unknown }> } }>(
         `/api/portal/items/${encodeURIComponent(f.domain.pickListItemId)}`,
       );
+      if (list === null) ok = false;
       const values: Array<{ code: string; label: string }> = [];
       for (const e of list?.data?.entries ?? []) {
         if (typeof e.code === 'string' && typeof e.label === 'string') values.push({ code: e.code, label: e.label });
@@ -57,7 +60,7 @@ async function load(itemId: string, layerKey: string | undefined): Promise<Panel
           ...(src.importedAt ? { importedAt: src.importedAt } : {}),
         }
       : null;
-  return { fields, imported };
+  return { info: { fields, imported }, ok };
 }
 
 /** Field schema and import source for one data layer, cached for the page's life. */
@@ -65,7 +68,17 @@ export function loadPanelLayerInfo(itemId: string, layerKey: string | undefined)
   const key = `${itemId}:${layerKey ?? ''}`;
   let p = cache.get(key);
   if (!p) {
-    p = load(itemId, layerKey).catch(() => ({ fields: [], imported: null }));
+    // Only a successful read is kept for the page's life; a failed one is tried again the next time.
+    const pending: Promise<PanelLayerInfo> = load(itemId, layerKey)
+      .then((r) => {
+        if (!r.ok && cache.get(key) === pending) cache.delete(key);
+        return r.info;
+      })
+      .catch(() => {
+        if (cache.get(key) === pending) cache.delete(key);
+        return { fields: [], imported: null };
+      });
+    p = pending;
     cache.set(key, p);
   }
   return p;

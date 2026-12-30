@@ -135,7 +135,8 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Choose which groups the claim
+  setting, so enter the IDs in the mapping, or pick the groups by name (see
+  "Pick Entra groups by name" below). Choose which groups the claim
   carries: **Security groups** needs no group assignment and is the choice
   on a free Entra plan. **Groups assigned to the application** keeps the
   list short, but it only sends groups that are assigned to the app, and
@@ -154,6 +155,26 @@ Where to set up the groups entry:
   application" setting, which keeps the list short enough to be sent. The group
   mapping preview shows such a person as "groups unknown (too many),
   role kept".
+- **Microsoft Entra, picking groups by name (optional):** in the roles step,
+  **Look up groups from Microsoft** lists the directory's security groups by
+  name, with a search box and **Show more** for a large directory. Choosing one
+  puts its ID in the mapping and keeps its name, so the list shows the name
+  instead of the code. Pasting an ID still works, and nothing else changes if
+  you skip this. It needs two things:
+  1. The method's client secret saved under **Keep checking with the provider**
+     on its page. The portal reads it on the server only. The browser is
+     never sent the secret, nor the token Microsoft gives back.
+  2. In the Entra app registration, **API permissions**, **Add a permission**,
+     **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
+     If your organization already grants
+     **Group.Read.All** or **GroupMember.Read.All**, either also works, but
+     they allow more than this needs.
+  When the permission or the secret is missing, the button says so in plain
+  words and you can carry on by pasting IDs. Only security groups are listed.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim
@@ -171,6 +192,52 @@ has one). Another provider that marks the address as verified may link
 without a mail. Tell
 people to expect it. If the first sign-in is a fresh install with no mail
 server, the password is the only way.
+
+### When the same email comes back with a new identity
+
+A provider can send the same email address for someone Keycloak has not seen before: a person whose
+provider account was deleted and made again, a name change that gave them a new permanent id, or a
+new hire given a former employee's mailbox. GratisGIS never links that new identity to the existing
+account on the email alone. The person sees "Account already exists" and can only go on by proving
+they own the old account: through the email link sent to the old account's address, or with the old
+account's password (or its other linked provider). So:
+
+- **Same person, new id, mail set up.** They choose "Add to existing account" and open the link sent
+  to the old address. Their work stays on the account.
+- **Same person, new id, no mail server, or an old account with no password** (it was only ever used
+  through the provider). They are stuck on that page, and changing only the email on the old account
+  does not free them: the old account's username is also the email, and Keycloak checks both. Do this
+  instead:
+  0. Before anything else, ask the person to open the phone app and send all waiting work, and note
+     down what the old account has that will not carry over (see below).
+  1. In **Admin -> Items**, change the owner of everything the old account owns (items and groups,
+     including items in the trash) to someone else. Removing an account that still owns any is refused.
+  2. In **Admin -> Users**, remove the old account.
+  3. Ask the person to sign in again. They get a fresh account. Items you reassigned stay with the
+     person you gave them to, and an admin can reassign them to the new account. Records the old
+     account created remain, labelled as from a removed user.
+  A removed account takes more with it than its items: group memberships, role, direct shares, API
+  keys, connected apps and notification settings. Note the groups, role and shares first and add them
+  to the new account, and have the person make new API keys (the old ones stop working). In rare
+  cases the person's phone shows "account deleted" if it still holds unsent work from the old account.
+  Signing out and in does not clear it. The operator has to clear the leftover record on the server,
+  and the unsent work has to be entered again, which is why sending first matters.
+  Do not rename the old address to something like `-old` and leave the account in place. The username
+  cannot be changed in **Admin -> Users**. If you only want to keep an old account out of the way,
+  give it an address that cannot receive mail, such as `jdoe@example.org.invalid`, and leave it
+  disabled. That does not unblock the person's new sign-in, so it is not a fix for the case above.
+- **Someone who is not the same person** and was given a former employee's address. Whoever can open
+  that mailbox can finish the email link and take over the old account. When someone leaves, change or
+  remove the email on their account in **Admin -> Users** (or disable the account) before their
+  address is given to anyone else. This applies to every provider, OpenID Connect and SAML alike.
+- **A mailbox that was renamed.** When a person's address changes at your organization, update the
+  address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
+  given to someone else, lets that person finish the email link for the account.
+
+What admins see for SAML people: with the Microsoft Entra preset the username is the sign-in name
+(UPN). With the Other preset it is the email, or, if the provider sent no email, the provider's
+permanent id (starting `g-`). The email and name arrive only at a person's first sign-in and are not
+refreshed afterward, so change them in **Admin -> Users** if they change.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
@@ -211,7 +278,8 @@ registration**.
   **value** (not the Secret ID) straight away. It is shown once. Write down
   its expiry date: when it passes, nobody can sign in through the method.
   Entra's longest choice is 24 months, and your organization may allow
-  less.
+  less. Enter that date in Admin > Sign-in when you add the method (see
+  "Client secret end dates" below), so GratisGIS can warn you.
 - Under **API permissions**, a new registration has only Microsoft Graph
   `User.Read`. Add the delegated permissions `openid`, `email`, `profile`
   and `offline_access`, then select **Grant admin consent** so people are
@@ -238,6 +306,25 @@ portal can show "Account already exists" for the wrong person.
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept
 accounts from any tenant.
+
+#### Client secret end dates
+
+A client secret stops working on its end date, and then nobody can sign in
+through that method (with "Require it" on, only the emergency admin can).
+GratisGIS cannot read the date from Microsoft, so you enter it: the **Client
+secret ends** box when you add a Microsoft method, in the box that appears
+when you replace the secret, or on the method's page (**Enter the end date**).
+The provider check keeps its own copy of the secret, with its own date box.
+
+From 30 days before the date, the method shows an amber badge in the list.
+Every admin is emailed 30 days before, 7 days before, and once when it has
+ended. The subject says what stops and when. Each email goes once per end
+date. Enter the new date when you replace the secret and the notices start
+again for it. Replacing a secret without entering a new date removes the old
+date, because it no longer applies. A method with no date recorded is never
+blocked or warned about. The date is a note you keep in GratisGIS: if you
+enter the wrong one, the warnings follow it. The day is counted in UTC, and a
+secret counts as working through its end date.
 
 ### Okta
 

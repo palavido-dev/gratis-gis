@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { DirectoryGroupPicker, type DirectoryGroup } from './directory-group-picker';
 import { Notice } from './sign-in-ui';
 
 interface AdminImpact {
@@ -49,6 +50,7 @@ export function GroupMappingEditor({
   onSaved,
   seen = [],
   embedded = false,
+  microsoft = false,
 }: {
   alias: string;
   initial: GroupMapping | null;
@@ -57,6 +59,8 @@ export function GroupMappingEditor({
   seen?: Array<{ id: string; label: string | null }>;
   /** Shown open inside a step card, with no "edit" link of its own. */
   embedded?: boolean;
+  /** A Microsoft Entra method: offer to look groups up by name. */
+  microsoft?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(embedded);
@@ -79,10 +83,32 @@ export function GroupMappingEditor({
   const [linkedOnly, setLinkedOnly] = useState<string[]>([]);
   const [neverSignedIn, setNeverSignedIn] = useState<string[]>([]);
   const [onlyEmergency, setOnlyEmergency] = useState(false);
+  const [names, setNames] = useState<Record<string, string>>({});
 
   const mapsAdmin = rows.some((r) => r.role === 'admin');
   const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
   const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
+
+  /** Put a group picked by name into the first empty row (or a new one), and remember its name for the list. */
+  function pickGroup(g: DirectoryGroup) {
+    setRows((prev) => {
+      const at = prev.findIndex((r) => r.group.trim() === '');
+      if (at >= 0) return prev.map((r, j) => (j === at ? { ...r, group: g.id } : r));
+      return [...prev, { group: g.id, role: 'contributor' }];
+    });
+    setNames((prev) => ({ ...prev, [g.id]: g.name }));
+    // Keep the name for later (best effort): the roles list then shows it instead of the ID.
+    void fetch(`/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/groups-seen/${encodeURIComponent(g.id)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ label: g.name, add: true }),
+    }).catch(() => undefined);
+  }
+
+  function nameOf(id: string): string | null {
+    const key = id.trim();
+    return names[key] ?? seen.find((g) => g.id === key)?.label ?? null;
+  }
 
   function showImpact(body: {
     adminImpact?: AdminImpact[];
@@ -240,7 +266,7 @@ export function GroupMappingEditor({
           </details>
           <ul className="space-y-2">
             {rows.map((row, i) => (
-              <li key={i} className="flex gap-2">
+              <li key={i} className="flex flex-wrap items-center gap-2">
                 <input
                   className={`${field} min-w-0 flex-1`}
                   aria-label={t('adminSecurity.gmGroup')}
@@ -273,6 +299,7 @@ export function GroupMappingEditor({
                 >
                   {t('adminSecurity.remove')}
                 </button>
+                {nameOf(row.group) ? <span className="basis-full text-xs text-ink-1">{nameOf(row.group)}</span> : null}
               </li>
             ))}
           </ul>
@@ -283,6 +310,13 @@ export function GroupMappingEditor({
           >
             {t('adminSecurity.gmAdd')}
           </button>
+          {microsoft ? (
+            <DirectoryGroupPicker
+              alias={alias}
+              onPick={pickGroup}
+              picked={new Set(rows.map((r) => r.group.trim()))}
+            />
+          ) : null}
           <label className="block text-ink-0">
             {t('adminSecurity.gmDefault')}
             <select

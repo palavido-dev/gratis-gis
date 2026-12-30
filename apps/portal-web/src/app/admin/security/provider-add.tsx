@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { SecretEndField } from './secret-expiry-ui';
 import { CopyField, FIELD, Labeled, Notice, PRIMARY, SECONDARY, redirectAddress } from './sign-in-ui';
 
 export type ProviderKind = 'entra' | 'oidc';
@@ -60,6 +61,7 @@ export function ProviderAdd({
   const [secret, setSecret] = useState('');
   const [defaultRole, setDefaultRole] = useState<'viewer' | 'contributor'>('viewer');
   const [domain, setDomain] = useState('');
+  const [secretEnds, setSecretEnds] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discovered, setDiscovered] = useState(false);
@@ -122,6 +124,7 @@ export function ProviderAdd({
         tokenUrl: token,
         domain: domain.trim() || undefined,
         defaultRole,
+        ...(entra && secretEnds !== '' ? { secretExpiresOn: secretEnds } : {}),
       }),
     }).catch(() => null);
     setBusy(false);
@@ -185,6 +188,7 @@ export function ProviderAdd({
       <Labeled label={t('adminSignIn.secretLabel')} hint={entra ? t('adminSignIn.secretHintEntra') : t('adminSignIn.secretHint')}>
         <input className={FIELD} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" />
       </Labeled>
+      {entra ? <SecretEndField value={secretEnds} onChange={setSecretEnds} /> : null}
       <Labeled label={t('adminSignIn.nameLabel')} hint={t('adminSignIn.nameHint')}>
         <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
       </Labeled>
