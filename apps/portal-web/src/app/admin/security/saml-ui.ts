@@ -11,6 +11,8 @@ export interface SamlCheck {
   signedAssertions?: boolean;
   /** The ID Keycloak itself sends as the portal's, when it could be read. */
   spEntityId?: string | null;
+  /** The latest sign-in through it carried no sign-in time, so the daily limit cannot work. */
+  authTimeMissing?: boolean;
 }
 
 export type SamlPresetChoice = 'entra' | 'other';
@@ -38,13 +40,17 @@ export function samlCheckTone(state: SamlCheck['state']): 'ok' | 'warn' | 'bad' 
   return 'bad';
 }
 
-/** The three values an identity team needs to register this portal, from the sign-in server's address. */
+/**
+ * The three values an identity team needs to register this portal, from the sign-in server's address. Null when
+ * that address is unknown, so a half address is never shown.
+ */
 export function samlServiceProvider(
   issuer: string,
   alias: string,
   keycloakEntityId?: string | null,
-): { acs: string; entityId: string; metadata: string } {
-  const base = issuer.replace(/\/$/, '');
+): { acs: string; entityId: string; metadata: string } | null {
+  const base = issuer.replace(/\/+$/, '');
+  if (base === '') return null;
   return {
     acs: `${base}/broker/${alias}/endpoint`,
     entityId: keycloakEntityId || base,
@@ -66,7 +72,7 @@ export function samlNextKey(state: SamlCheck['state']): string | null {
 
 /** The aliases whose check needs the admin's attention: anything but ok. */
 export function samlNeedsAttention(checks: SamlCheck[]): Set<string> {
-  return new Set(checks.filter((c) => c.state !== 'ok').map((c) => c.alias));
+  return new Set(checks.filter((c) => c.state !== 'ok' || c.authTimeMissing === true).map((c) => c.alias));
 }
 
 /** Pins whose method is gone from the sign-in server, which have no row in the list. */

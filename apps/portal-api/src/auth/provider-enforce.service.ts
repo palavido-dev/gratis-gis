@@ -71,6 +71,8 @@ export interface EnforceInput {
   authTime?: number | undefined;
   /** A socket opened by someone signed in (not by a key): SAML holds it to the sign-in age, not a key's window. */
   person?: boolean | undefined;
+  /** For such a socket: it was opened by someone signed in with a password (no provider method). */
+  viaPassword?: boolean | undefined;
 }
 
 /**
@@ -128,9 +130,9 @@ export class ProviderEnforcementService {
   }
 
   /** A request made with something that belongs to a person but carries no provider token: a key, an Esri token, an assistant credential, a custom-address session. */
-  async enforceOwner(input: { userId: string; orgId: string; person?: boolean }): Promise<void> {
+  async enforceOwner(input: { userId: string; orgId: string; person?: boolean; viaPassword?: boolean }): Promise<void> {
     // `person`: a socket opened by someone signed in (not by a key). SAML holds it to the sign-in age.
-    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true }, true);
+    await this.run({ userId: input.userId, orgId: input.orgId, keycloakId: '', alias: null, bearer: null, person: input.person === true, viaPassword: input.viaPassword === true }, true);
   }
 
   private async run(input: EnforceInput, owner: boolean): Promise<void> {
@@ -156,6 +158,17 @@ export class ProviderEnforcementService {
     }
   }
 
+  private readonly warnedNoAuthTime = new Set<string>();
+
+  private warnNoAuthTime(alias: string): void {
+    if (this.warnedNoAuthTime.has(alias)) return;
+    this.warnedNoAuthTime.add(alias);
+    this.log.warn(
+      `A sign-in through SAML method ${alias} carries no auth_time, so its sign-in age cannot be counted and is not applied. ` +
+        'Run the sign-in reconcile step (see doctor --check) so the sign-in clients add auth_time.',
+    );
+  }
+
   /** The organization's SAML methods. A settings service without the lookup (older tests) has none. */
   private async samlAliases(orgId: string): Promise<Set<string>> {
     return (await this.settings.samlAliases?.(orgId)) ?? new Set<string>();
@@ -174,9 +187,18 @@ export class ProviderEnforcementService {
     const limit = Math.min(SAML_MAX_LIMIT_HOURS, Math.max(SAML_MIN_LIMIT_HOURS, hours));
     const ids = { userId: input.userId, orgId: input.orgId, keycloakId: input.keycloakId };
     const authTime = !owner && input.alias === alias ? input.authTime : undefined;
+    if (!owner && input.alias === alias && (authTime === undefined || !Number.isFinite(authTime))) {
+      // A token through this method with no sign-in time cannot be counted, and nothing could ever move the limit,
+      // so refusing would lock the person out for good. Serve it, and say once that the sign-in setup is incomplete.
+      this.warnNoAuthTime(alias);
+      this.settings.noteAuthTime?.(alias, false);
+      return true;
+    }
     let rec = await this.check.state(input.userId);
     if (authTime !== undefined && Number.isFinite(authTime)) {
-      const at = new Date(authTime * 1000);
+      this.settings.noteAuthTime?.(alias, true);
+      // Keycloak's clock far ahead of this one must not stretch the limit.
+      const at = new Date(Math.min(authTime * 1000, now.getTime() + 5 * 60_000));
       if (rec === null || rec.alias !== alias || rec.lastOkAt === null || at.getTime() > rec.lastOkAt.getTime()) {
         await this.check.recordSignIn(input.userId, input.orgId, alias, at);
         rec = await this.check.state(input.userId);
@@ -187,8 +209,14 @@ export class ProviderEnforcementService {
       rec = await this.check.state(input.userId);
     }
     // Keys and other owner credentials have their own, longer window: someone offline for a day keeps them.
-    const window = owner && input.person !== true ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
-    if (rec !== null && limitExceeded(rec.lastOkAt ?? rec.createdAt, now, window)) {
+    const keys = owner && input.person !== true;
+    const window = keys ? Math.max(limit, SAML_KEYS_DEFAULT_HOURS) : limit;
+    let since = rec === null ? null : (rec.lastOkAt ?? rec.createdAt);
+    // Keys count from the last sign-in of any kind, a password included, unless "require this provider" names this method.
+    if (keys && rec !== null && rec.otherSignInAt != null && since !== null && rec.otherSignInAt.getTime() > since.getTime()) {
+      if ((await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) since = rec.otherSignInAt;
+    }
+    if (rec !== null && since !== null && limitExceeded(since, now, window)) {
       throw await this.limitRefusal(ids, rec, owner);
     }
     return true;
@@ -203,7 +231,24 @@ export class ProviderEnforcementService {
     let alias = input.alias ?? rec?.alias ?? (await this.check.lastProviderAlias(input.userId));
     if (alias === null) return true;
     // A SAML method has no refresh token to ask about: its people are held to a sign-in age instead.
-    if ((await this.samlAliases(input.orgId)).has(alias)) return this.decideSaml(input, owner, now, alias);
+    if ((await this.samlAliases(input.orgId)).has(alias)) {
+      // A password session is not a SAML session. Someone who tried the method once must not be locked out of their
+      // own password: it is limited only when "require this provider" names this SAML method (passwords are then
+      // revoked anyway). Their keys keep the longer window either way.
+      // One rule for requests and live connections: a password session (a request with no method, or a socket opened by one).
+      const passwordSession = (!owner && input.alias === null) || (input.person === true && input.viaPassword === true);
+      if (passwordSession && (await this.providerOnly?.policyFor(input.orgId))?.alias !== alias) {
+        // Their keys count this sign-in too, so an admin who works by password keeps their QGIS and ArcGIS Pro keys.
+        if (!owner && input.authTime !== undefined && Number.isFinite(input.authTime)) {
+          const at = new Date(Math.min(input.authTime * 1000, now.getTime() + 5 * 60_000));
+          if (rec === null || rec.otherSignInAt == null || at.getTime() > rec.otherSignInAt.getTime()) {
+            await this.check.recordOtherSignIn(input.userId, input.orgId, alias, at).catch(() => undefined);
+          }
+        }
+        return true;
+      }
+      return this.decideSaml(input, owner, now, alias);
+    }
     const setting = await this.settings.forAlias(input.orgId, alias);
     if (!providerCheckActive(setting)) return true;
     // The emergency admin's password sessions (and keys) are never checked: they must work when the provider cannot.

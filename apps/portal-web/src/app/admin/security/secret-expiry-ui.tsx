@@ -114,7 +114,7 @@ export function SecretEndRow({
         </div>
       ) : (
         <button type="button" className="mt-1 text-accent underline" onClick={() => setOpen(true)}>
-          {t('adminSignIn.expEnter')}
+          {value ? t('adminSignIn.expChange') : t('adminSignIn.expEnter')}
         </button>
       )}
       {error ? <Notice tone="bad">{error}</Notice> : null}

@@ -95,6 +95,11 @@ export class MemStore implements ProviderCheckStore {
       lastAnswer: null,
     });
   }
+  async recordOtherSignIn(userId: string, orgId: string, alias: string, at: Date): Promise<void> {
+    const t = this.rows.get(userId);
+    if (t) this.rows.set(userId, { ...t, otherSignInAt: at });
+    else this.rows.set(userId, { userId, orgId, alias, ciphertext: null, iv: null, createdAt: this.clock(), lastOkAt: null, lastTryAt: null, lastState: 'none', lastAnswer: null, otherSignInAt: at });
+  }
   async touchTry(u: string, at: Date): Promise<void> {
     const t = this.rows.get(u);
     if (t) this.rows.set(u, { ...t, lastTryAt: at });

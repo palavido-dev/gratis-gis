@@ -60,6 +60,7 @@ import {
 import { mappingImpact, type MappingImpact } from './group-mapping-impact.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { ProviderCheckSettingsService } from '../auth/provider-check-settings.service.js';
 import { envProviderAlias, envProviderForcedOff, ProviderOnlyService } from '../auth/provider-only.service.js';
 import { parseAllowedIps } from '../auth/provider-only.js';
 import { ConflictException, NotFoundException } from '@nestjs/common';
@@ -200,6 +201,7 @@ export class AdminSecurityController {
     @Optional() private readonly expiries?: SecretExpiryStore,
     @Optional() private readonly pins?: SamlPinStore,
     @Optional() private readonly directory?: DirectoryGroupsService,
+    @Optional() private readonly checks?: ProviderCheckSettingsService,
   ) {}
 
   /**
@@ -476,6 +478,11 @@ export class AdminSecurityController {
     const envName = process.env.GRATIS_BREAK_GLASS_USER?.trim();
     if (bgName || envName) {
       breakGlassId = await this.checkEmergencyAdmin(user.orgId, (bgName || envName)!, !bgName);
+    }
+    if (this.checks?.authTimeMissing(alias) === true) {
+      throw new BadRequestException(
+        'The daily sign-in limit is not working for this method, because its sign-ins carry no sign-in time (the sign-in setup is incomplete). Run the install or upgrade step again, sign in through the method again, then turn this on.',
+      );
     }
     // Tokens carry the sign-in method only once every client reports it.
     await this.keycloak.ensureAliasClaim();
@@ -916,6 +923,8 @@ export class AdminSecurityController {
         signedAssertions: String(method?.config.wantAssertionsSigned ?? '').toLowerCase() === 'true',
         // The ID Keycloak itself sends as the portal's, for the card given to the identity team.
         spEntityId: method?.config.entityId ? method.config.entityId : null,
+        // True when the latest sign-in through it carried no sign-in time, so the daily limit cannot work.
+        authTimeMissing: this.checks?.authTimeMissing(alias) === true,
       });
     }
     return { methods };
@@ -1154,6 +1163,15 @@ export class AdminSecurityController {
       });
     }
     return { id: groupId, label: label === '' ? null : label };
+  }
+
+  /** The names of groups already mapped by ID (up to 20, comma separated), so the roles list can show them. */
+  @Get('oidc/:alias/directory-groups/names')
+  async directoryGroupNames(@CurrentUser() user: AuthUser, @Param('alias') alias: string, @Query('ids') ids?: string) {
+    const target = assertAlias(alias);
+    await this.assertOwned(user, target);
+    if (!this.directory) throw new BadRequestException('Looking up groups is not available.');
+    return this.directory.names(user.orgId, target, (ids ?? '').split(',').map((i) => i.trim()));
   }
 
   /** Record, change or clear the end date of a client secret without changing the secret. */

@@ -262,3 +262,20 @@ describe('AdminSecurityController.samlRemovalImpact', () => {
     }
   });
 });
+
+describe('AdminSecurityController sign-in time notice', () => {
+  const user = { id: 'a', orgId: 'o', orgSlug: 'acme' } as unknown as AuthUser;
+  it('shows on the check, and refuses "require this provider" for that method', async () => {
+    const checks = { authTimeMissing: (a: string) => a === 'campus' };
+    const kc = {
+      listIdentityProviders: jest.fn(async () => [{ alias: 'campus', providerId: 'saml', enabled: true }]),
+      readSamlMethod: jest.fn(async () => ({ config: { idpEntityId: 'https://idp' } })),
+      listProviderAddresses: jest.fn(async () => []),
+    };
+    const pins = { list: jest.fn(async () => ({ campus: { entityId: 'https://idp', preset: 'other' } })) };
+    const ctrl = new AdminSecurityController(kc as never, {} as never, {} as never, undefined, undefined, undefined, pins as never, undefined, checks as never);
+    const { methods } = await ctrl.checkSaml(user);
+    expect(methods[0]).toMatchObject({ alias: 'campus', authTimeMissing: true });
+    await expect(ctrl.putProviderOnly(user, { enabled: true, alias: 'campus' } as never)).rejects.toThrow('sign-in setup is incomplete');
+  });
+});

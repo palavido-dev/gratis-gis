@@ -152,6 +152,28 @@ final class FieldFlowTests: FieldUITestCase {
         }
     }
 
+    /// The hands-free voice screen as a spoken answer leaves it, with the speech source stubbed (a simulator has none):
+    /// the words heard shown as they are said, the question just set lit with its badge, the next question outlined,
+    /// and "Saved. Point N". Pictures of each state go to the screenshots for Matt; real speech is still his to check.
+    func testHandsFreeVoiceScreenShowsWhatWasHeardAndWhereItWentInto() {
+        app.launchEnvironment["GG_UITEST_VOICE"] = "show_voice_screen"
+        launchAndSignIn()
+        openMap()
+        app.buttons["More"].tap()
+        let row = element("more.voice_points")
+        XCTAssertTrue(waitForSheet(row, "the More menu did not offer hands-free voice points"), "the More menu did not offer hands-free voice points")
+        row.tap()
+        let pick = button(startingWith: "Sample points")
+        if waitFor(pick, 3) { pick.tap() }
+        XCTAssertTrue(waitForSheet(element("voice.points.bar"), "the session bar did not appear"), "the session bar did not appear")
+        startPointForm()
+        XCTAssertTrue(waitFor(element("form.voice.heard"), 10), "the form did not show the words heard")
+        XCTAssertTrue(waitFor(element("form.voice.justset"), 10), "the question just set was not marked")
+        XCTAssertTrue(waitFor(element("form.voice.saved"), 10), "the form did not say which point was saved")
+        shot("voice-screen-form")
+        app.terminate()
+    }
+
     /// The microphone gives out while a point's form is open: the form says listening stopped, and the map says it
     /// again, as an alert, once the form is closed (an alert cannot show from the map while the form covers it).
     func testHandsFreeStopWhileTheFormIsOpenIsSaid() {

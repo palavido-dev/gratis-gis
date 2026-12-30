@@ -567,6 +567,9 @@ struct MapScreen: View {
                                   voiceStopped: handsFree.on ? nil : handsFree.freshNotice(),
                                   onStopShown: { handsFree.noticeShown() }) {
                     let queued = form.submitted
+                    // A point saved by the Submit button counts too, as one saved by voice (that also closes here). An edit of
+                    // an existing record is not a new point, and Android does not count it.
+                    handsFree.formClosed(submitted: queued, isEdit: form.setup.editing != nil)
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
                     if queued && !connectivity.online { showQueuedNote() }

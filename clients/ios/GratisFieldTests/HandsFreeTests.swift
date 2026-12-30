@@ -93,6 +93,23 @@ final class HandsFreeTests: XCTestCase {
 
     // MARK: starting never ends in silence
 
+    /// Points saved by voice and by the Submit button are counted the same way, where the form closes; a form closed
+    /// without saving counts nothing, and a session that is off counts nothing.
+    func testPointsSavedByVoiceAndByButtonAreCountedTogether() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.formClosed(submitted: true)
+        XCTAssertEqual(hands.mic.savedNotice, 1)
+        hands.formClosed(submitted: false)
+        XCTAssertEqual(hands.mic.savedNotice, 1, "a discarded form was counted")
+        hands.formClosed(submitted: true)
+        XCTAssertEqual(hands.mic.savedNotice, 2)
+        hands.formClosed(submitted: true, isEdit: true)
+        XCTAssertEqual(hands.mic.savedNotice, 2, "an edit of an existing record was counted as a new point")
+        hands.end()
+        hands.formClosed(submitted: true)
+        XCTAssertNil(hands.mic.savedNotice, "counted with no session on")
+    }
+
     func testAskingWithNoPointLayerSaysSo() async {
         let (hands, capture, _, _) = await makeSession()
         hands.end()
