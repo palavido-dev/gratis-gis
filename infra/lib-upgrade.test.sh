@@ -243,6 +243,8 @@ eq "$(source <(sed -n '/^gg_rollback_cmd()/,/^}/p' "$root/infra/upgrade.sh"); gg
 # --- disk check ------------------------------------------------------
 gg_disk_check "$work" "$work" 1024 1024 >/dev/null || fail "small copy should fit"
 if gg_disk_check "$work" "$work" 999999999999 1024 >/dev/null; then fail "huge copy should not fit"; fi
+msg="$(gg_disk_check "$work" "$work" 1024 1024)"
+[[ "$msg" == *"for the safety copy and the new images together"* ]] || fail "one-disk message should name both needs: $msg"
 
 # the reserve, the build-cache prune and the log sink
 mkdir -p "$work/res"
