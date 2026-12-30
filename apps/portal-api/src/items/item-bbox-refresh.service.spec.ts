@@ -547,3 +547,53 @@ describe('ItemBboxRefreshService: organizations', () => {
     expect(w.bboxOf(MAP_B)).toEqual([0, 0, 200, 101]);
   });
 });
+
+describe('ItemBboxRefreshService: shutdown', () => {
+  it('waits for a flush that is already running before it resolves', async () => {
+    const w = makeWorld(standardRows(), STANDARD_REFS);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const original = w.findFirst.getMockImplementation()!;
+    w.findFirst.mockImplementationOnce(async (args) => {
+      await gate;
+      return original(args);
+    });
+    // The first write flushes at once and leaves nothing pending.
+    w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(20, 5)] });
+    expect(w.service.hasPending(LAYER)).toBe(false);
+
+    let done = false;
+    const closing = w.service.onApplicationShutdown().then(() => {
+      done = true;
+    });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(done).toBe(false);
+
+    release();
+    await closing;
+    expect(done).toBe(true);
+    expect(w.bboxOf(LAYER)).toEqual([0, 0, 20, 10]);
+  });
+
+  it('applies a waiting window and cancels its timer', async () => {
+    const w = makeWorld(standardRows(), STANDARD_REFS);
+    w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(1, 1)] });
+    await w.service.flushPending(LAYER);
+    w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(30, 5)] });
+    expect(w.service.hasPending(LAYER)).toBe(true);
+
+    await w.service.onApplicationShutdown();
+    expect(w.bboxOf(LAYER)).toEqual([0, 0, 30, 10]);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('drops, with a warning, a write that arrives after shutdown began', async () => {
+    const w = makeWorld(standardRows(), STANDARD_REFS);
+    await w.service.onApplicationShutdown();
+    w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [point(50, 5)] });
+    w.service.refreshItemBbox(LAYER);
+    expect(w.service.hasPending(LAYER)).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(w.update).not.toHaveBeenCalled();
+  });
+});
