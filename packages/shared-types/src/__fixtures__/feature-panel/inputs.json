@@ -612,5 +612,431 @@
     "e": ""
    }
   }
+ },
+ {
+  "name": "number rounding: halves, negatives, zero, short form, shortest digits",
+  "input": {
+   "layerTitle": "N",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [
+      {
+       "field": "a",
+       "decimals": 0
+      },
+      {
+       "field": "b",
+       "decimals": 0
+      },
+      {
+       "field": "c",
+       "decimals": 2
+      }
+     ],
+     "tabs": [
+      {
+       "id": "t",
+       "label": "All",
+       "fields": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "z",
+        "f"
+       ]
+      },
+      {
+       "id": "u",
+       "label": "Two",
+       "fields": [
+        "z"
+       ]
+      }
+     ]
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "number",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "number",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "number",
+     "label": "C",
+     "nullable": true
+    },
+    {
+     "name": "d",
+     "type": "number",
+     "label": "D",
+     "nullable": true
+    },
+    {
+     "name": "e",
+     "type": "number",
+     "label": "E",
+     "nullable": true
+    },
+    {
+     "name": "z",
+     "type": "number",
+     "label": "Z",
+     "nullable": true
+    },
+    {
+     "name": "f",
+     "type": "number",
+     "label": "F",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": 2.5,
+    "b": -2.5,
+    "c": 0.125,
+    "d": 0.30000000000000004,
+    "e": 0,
+    "z": -0.4,
+    "f": 1234567.891
+   }
+  }
+ },
+ {
+  "name": "short form: 1,250 reads 1.3K, 999,950 reads 1M, billions, negative, under a thousand",
+  "input": {
+   "layerTitle": "N",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [
+      {
+       "field": "a",
+       "compact": true
+      },
+      {
+       "field": "b",
+       "compact": true
+      },
+      {
+       "field": "c",
+       "compact": true
+      }
+     ],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "number",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "number",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "number",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": 1250,
+    "b": 999950,
+    "c": -1234500000
+   }
+  }
+ },
+ {
+  "name": "short form with prefix, decimals set and small number",
+  "input": {
+   "layerTitle": "N",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [
+      {
+       "field": "a",
+       "compact": true,
+       "prefix": "$",
+       "decimals": 2
+      },
+      {
+       "field": "b",
+       "compact": true,
+       "prefix": "$"
+      },
+      {
+       "field": "c",
+       "compact": true,
+       "grouping": true
+      }
+     ],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "number",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "number",
+     "label": "B",
+     "nullable": true
+    },
+    {
+     "name": "c",
+     "type": "number",
+     "label": "C",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "a": 80234000,
+    "b": 742,
+    "c": 12000
+   }
+  }
+ },
+ {
+  "name": "German separators, grouping from the field",
+  "input": {
+   "layerTitle": "N",
+   "locale": "de",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [
+      {
+       "field": "a",
+       "grouping": true,
+       "decimals": 2
+      }
+     ],
+     "tabs": [
+      {
+       "id": "t",
+       "label": "T",
+       "fields": [
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "fields": [
+    {
+     "name": "a",
+     "type": "number",
+     "label": "A",
+     "nullable": true
+    },
+    {
+     "name": "b",
+     "type": "number",
+     "label": "B",
+     "nullable": true,
+     "display": {
+      "decimals": 1,
+      "grouping": true
+     }
+    }
+   ],
+   "props": {
+    "a": 1234567.891,
+    "b": 9876.55
+   }
+  }
+ },
+ {
+  "name": "dates near midnight in the Pacific zone, a time with no offset, free text and a month",
+  "input": {
+   "layerTitle": "D",
+   "locale": "en",
+   "timeZone": "America/Los_Angeles",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [],
+     "tabs": [],
+     "source": {
+      "mode": "fields",
+      "textField": "src",
+      "dateField": "when"
+     }
+    }
+   },
+   "fields": [
+    {
+     "name": "src",
+     "type": "string",
+     "label": "Source",
+     "nullable": true
+    },
+    {
+     "name": "when",
+     "type": "date",
+     "label": "When",
+     "nullable": true
+    },
+    {
+     "name": "d1",
+     "type": "date",
+     "label": "Late edit",
+     "nullable": true
+    },
+    {
+     "name": "d2",
+     "type": "date",
+     "label": "No offset",
+     "nullable": true
+    },
+    {
+     "name": "d3",
+     "type": "date",
+     "label": "Typed",
+     "nullable": true
+    },
+    {
+     "name": "d4",
+     "type": "date",
+     "label": "Month",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "src": "Survey",
+    "when": "2026-10-13T03:30:00Z",
+    "d1": "2026-10-13T06:59:00Z",
+    "d2": "2026-10-12T23:30",
+    "d3": "Fall 2026",
+    "d4": "2026-10",
+    "_edited_at": "2026-12-31T07:30:00Z"
+   }
+  }
+ },
+ {
+  "name": "system fields and undeclared properties are never shown, even when named",
+  "input": {
+   "layerTitle": "S",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "{{name}} {{_edited_by}}",
+    "panel": {
+     "subtitleTemplate": "{{_created_by}}{{ghost}}",
+     "keyFacts": [
+      {
+       "field": "_edited_by"
+      },
+      {
+       "field": "ghost"
+      },
+      {
+       "field": "name"
+      }
+     ],
+     "tabs": [
+      {
+       "id": "t",
+       "label": "T",
+       "fields": [
+        "_edited_by",
+        "ghost",
+        "name"
+       ]
+      }
+     ],
+     "source": {
+      "mode": "fields",
+      "textField": "_created_by",
+      "dateField": "_edited_at"
+     }
+    }
+   },
+   "fields": [
+    {
+     "name": "name",
+     "type": "string",
+     "label": "Name",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "name": "Lot 7",
+    "ghost": "secret",
+    "_edited_by": "u-1",
+    "_created_by": "u-2",
+    "_edited_at": "2026-12-01T10:00:00Z"
+   }
+  }
+ },
+ {
+  "name": "yes and no come back as a bool for the app to translate",
+  "input": {
+   "layerTitle": "B",
+   "locale": "en",
+   "timeZone": "UTC",
+   "popup": {
+    "titleTemplate": "",
+    "panel": {
+     "keyFacts": [],
+     "tabs": []
+    }
+   },
+   "fields": [
+    {
+     "name": "name",
+     "type": "string",
+     "label": "Name",
+     "nullable": true
+    },
+    {
+     "name": "ok",
+     "type": "boolean",
+     "label": "Grate clear",
+     "nullable": true
+    },
+    {
+     "name": "bad",
+     "type": "boolean",
+     "label": "Blocked",
+     "nullable": true
+    }
+   ],
+   "props": {
+    "name": "X",
+    "ok": true,
+    "bad": "false"
+   }
+  }
  }
 ]
