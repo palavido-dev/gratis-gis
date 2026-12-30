@@ -411,7 +411,7 @@ function RolesFor({
         </details>
       ) : null}
       {on ? (
-        <GroupMappingEditor alias={provider.alias} initial={provider.groupMapping ?? null} onSaved={onSaved} seen={seen} embedded />
+        <GroupMappingEditor alias={provider.alias} initial={provider.groupMapping ?? null} onSaved={onSaved} seen={seen} embedded microsoft={provider.microsoft === true} />
       ) : null}
     </div>
   );
