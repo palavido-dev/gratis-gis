@@ -175,4 +175,21 @@ describe('DirectoryGroupsService', () => {
     const denied = build({ graph: { get: jest.fn(async () => ({ status: 403, json: null })) } });
     expect(await denied.svc.names('o1', 'a', ['aaaaaaaa-1111-2222-3333-444444444444'])).toEqual({ ok: false, reason: 'no_permission' });
   });
+  it('asks for the names together and stops waiting after its time budget', async () => {
+    jest.useFakeTimers();
+    try {
+      const A = 'aaaaaaaa-1111-2222-3333-444444444444';
+      const B = 'bbbbbbbb-1111-2222-3333-444444444444';
+      const get = jest.fn<Promise<GetAnswer>, [string, string]>((url) =>
+        url.includes(A) ? new Promise<GetAnswer>(() => undefined) : Promise.resolve({ status: 200, json: { displayName: 'Team B' } }),
+      );
+      const { svc } = build({ graph: { get } });
+      const pending = svc.names('o1', 'microsoft', [A, B]);
+      await jest.advanceTimersByTimeAsync(10_001);
+      expect(await pending).toEqual({ ok: true, names: { [B]: 'Team B' } });
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
