@@ -5528,6 +5528,7 @@ export const de: Partial<CatalogShape> = {
     samlReplaceSignedOut: "{n} Personen wurden abgemeldet.",
     samlReplaceSignOutFailed: "{n} konnten nicht abgemeldet werden. Ihre Sitzungen enden, wenn sie ohnehin geendet hätten.",
     samlReplaceSignOutError: "Die neuen Metadaten sind übernommen, aber das Abmelden der Personen ist fehlgeschlagen oder wurde zur Hälfte abgebrochen. Einige Personen können noch angemeldet sein. Versuchen Sie es erneut. Schlägt es weiter fehl, melden Sie alle beim Anbieter ab und prüfen Sie die Anmeldungen dieser Methode.",
+    samlReplaceSignOutUnavailable: "Die neuen Metadaten sind übernommen, aber das Abmelden ist hier nicht verfügbar, daher wurde niemand abgemeldet. Melden Sie die Personen beim Anbieter ab.",
     samlNoIssuer: "Das Portal konnte seine eigene öffentliche Adresse nicht ermitteln, deshalb werden diese Werte nicht angezeigt. Laden Sie die Seite neu oder bitten Sie die Betreiber des Servers, die öffentliche Adresse des Portals zu prüfen.",
     samlLimitsTitle: "Wie lange Personen angemeldet bleiben",
     samlLimitsIntro: "Personen, die sich über diese Methode anmelden, müssen sich nach den unten genannten Stunden erneut bei ihrem Anbieter anmelden. Ihre eigenen Schlüssel, Esri-Token und Assistenten-Freigaben funktionieren nach der letzten Anmeldung für die unten genannten Tage weiter, nie kürzer als die Anmeldestunden.",

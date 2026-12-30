@@ -1151,7 +1151,7 @@ export class AdminSecurityController {
       detail: { ...detail, phase: 'sign-out', signedOut: signedOut?.total ?? 0, signOutFailed: signedOut?.failed ?? 0 },
     });
     // Not available on this install: the replace stands, but nobody was signed out, and the page must say so.
-    if (signedOut === null) return { ...reply, signOutError: true as const };
+    if (signedOut === null) return { ...reply, signOutError: true as const, signOutUnavailable: true as const };
     return { ...reply, signedOut: signedOut.total, signOutFailed: signedOut.failed, ...(signedOut.failed > 0 ? { signOutError: true as const } : {}) };
   }
 

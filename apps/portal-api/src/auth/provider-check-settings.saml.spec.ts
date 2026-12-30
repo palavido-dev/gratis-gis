@@ -6,6 +6,21 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
+describe('ProviderCheckSettingsService.samlSignedOutAt', () => {
+  it('reads the sign-out time of a method, null for none, and forgets it on invalidateSaml', async () => {
+    const at = new Date('2026-12-30T10:00:00Z');
+    let rows: Array<{ alias: string; signedOutAt: Date | null }> = [{ alias: 'a', signedOutAt: at }, { alias: 'b', signedOutAt: null }];
+    const prisma = { providerSamlPin: { findMany: jest.fn(async () => rows) } } as unknown as PrismaService;
+    const s = new ProviderCheckSettingsService(prisma);
+    expect(await s.samlSignedOutAt('o', 'a')).toEqual(at);
+    expect(await s.samlSignedOutAt('o', 'b')).toBeNull();
+    rows = [{ alias: 'a', signedOutAt: new Date('2026-12-30T11:00:00Z') }];
+    expect(await s.samlSignedOutAt('o', 'a')).toEqual(at);
+    s.invalidateSaml();
+    expect(await s.samlSignedOutAt('o', 'a')).toEqual(new Date('2026-12-30T11:00:00Z'));
+  });
+});
+
 describe('ProviderCheckSettingsService.samlAliases', () => {
   function build(pins: string[]) {
     const prisma = { providerSamlPin: { findMany: jest.fn(async () => pins.map((alias) => ({ alias }))) } } as unknown as PrismaService;

@@ -5505,6 +5505,7 @@ export const ptBR: Partial<CatalogShape> = {
     samlReplaceSignedOut: "{n} pessoas foram desconectadas.",
     samlReplaceSignOutFailed: "{n} não puderam ser desconectadas. As sessões delas terminam quando terminariam de qualquer forma.",
     samlReplaceSignOutError: "Os novos metadados estão aplicados, mas a saída das pessoas falhou ou parou no meio, então algumas podem continuar conectadas. Tente de novo. Se continuar falhando, desconecte todos pelo provedor e confira os logins deste método.",
+    samlReplaceSignOutUnavailable: "Os novos metadados estão aplicados, mas sair das sessões não está disponível aqui, então ninguém foi desconectado. Desconecte as pessoas pelo provedor.",
     samlNoIssuer: "O portal não conseguiu descobrir o próprio endereço público, então estes valores não são mostrados. Recarregue a página ou peça a quem administra o servidor para verificar o endereço público do portal.",
     samlLimitsTitle: "Quanto tempo as pessoas ficam conectadas",
     samlLimitsIntro: "Quem entra por este método precisa entrar de novo no provedor depois das horas abaixo. As chaves próprias, tokens da Esri e aprovações do assistente continuam funcionando pelos dias abaixo após o último login, e nunca por menos que as horas de login.",
