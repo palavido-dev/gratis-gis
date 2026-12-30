@@ -414,7 +414,7 @@ export const SAML_ID_ATTRIBUTES = [
 /** An attribute name an admin typed (or picked) to identify people by, or a BadRequestException saying what to change. */
 export function assertIdentifyAttribute(value: string): string {
   const name = value.trim();
-  if (name === '' || name.length > 255 || /[\s\u0000-\u001f]/.test(name)) {
+  if (name === '' || name.length > 255 || /\s/.test(name) || [...name].some((c) => c.charCodeAt(0) < 32)) {
     throw new BadRequestException('Enter the attribute name exactly as the provider sends it, with no spaces.');
   }
   // An address is not a person: it can be changed, shared or given to someone else later.
