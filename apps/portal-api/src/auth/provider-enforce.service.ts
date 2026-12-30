@@ -189,10 +189,12 @@ export class ProviderEnforcementService {
       // A token through this method with no sign-in time cannot be counted, and nothing could ever move the limit,
       // so refusing would lock the person out for good. Serve it, and say once that the sign-in setup is incomplete.
       this.warnNoAuthTime(alias);
+      this.settings.noteAuthTime?.(alias, false);
       return true;
     }
     let rec = await this.check.state(input.userId);
     if (authTime !== undefined && Number.isFinite(authTime)) {
+      this.settings.noteAuthTime?.(alias, true);
       // Keycloak's clock far ahead of this one must not stretch the limit.
       const at = new Date(Math.min(authTime * 1000, now.getTime() + 5 * 60_000));
       if (rec === null || rec.alias !== alias || rec.lastOkAt === null || at.getTime() > rec.lastOkAt.getTime()) {

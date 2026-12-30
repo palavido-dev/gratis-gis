@@ -37,6 +37,18 @@ export class ProviderCheckSettingsService {
   private samlLister: (() => Promise<string[]>) | null = null;
   private listed: { at: number; aliases: string[] } | null = null;
 
+  private readonly authTimeSeen = new Map<string, boolean>();
+
+  /** Whether the latest sign-in through a SAML method carried a sign-in time (auth_time). Without one its limit cannot work. */
+  noteAuthTime(alias: string, present: boolean): void {
+    this.authTimeSeen.set(alias, present);
+  }
+
+  /** True when the latest token through the method had no sign-in time, so the daily limit is not being applied. */
+  authTimeMissing(alias: string): boolean {
+    return this.authTimeSeen.get(alias) === false;
+  }
+
   /** Where to ask which sign-in methods are SAML in Keycloak (set by the admin module, which owns that connection). */
   setSamlLister(fn: (() => Promise<string[]>) | null): void {
     this.samlLister = fn;

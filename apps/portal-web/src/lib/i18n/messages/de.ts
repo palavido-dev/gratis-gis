@@ -5410,6 +5410,7 @@ export const de: Partial<CatalogShape> = {
     samlImpactNoEmail: "{count, plural, one {# Person hat} other {# Personen haben}} keine E-Mail-Adresse im Konto und bekämen den Link nicht. Sie wären ausgesperrt, wenn die Methode erneut hinzugefügt wird.",
     samlImpactUnknown: "Wie viele Personen ausgesperrt wären, ließ sich nicht zählen. Für die erneute Verknüpfung ihres Kontos braucht es den E-Mail-Versand.",
     samlImpactNone: "Niemand, der sich darüber angemeldet hat, wäre ausgesperrt: Der E-Mail-Versand funktioniert und alle haben eine E-Mail-Adresse.",
+    samlNoAuthTime: "Die tägliche Anmeldegrenze funktioniert für diese Methode nicht. Ihre Anmeldungen enthalten keine Anmeldezeit, die Anmelde-Einrichtung ist also unvollständig. Führen Sie den Installations- oder Aktualisierungsschritt erneut aus (er startet infra/keycloak/reconcile-sign-in.py) und melden Sie sich dann erneut über diese Methode an. Bis dahin können Personen über die Grenze hinaus angemeldet bleiben.",
     samlImpactChecking: "Betroffene werden gezählt …",
     samlUnderstand: "Ich weiß, dass Personen ausgesperrt sein können",
     addEntraTitle: "Microsoft (Entra ID) hinzufügen",

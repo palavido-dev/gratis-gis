@@ -24,10 +24,12 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
   const check = new ProviderCheckService(store, gw);
   check.now = () => new Date(clock);
   const prisma = { user: { findFirst: async () => ({ subject: null }) } } as unknown as PrismaService;
+  const seen = new Map<string, boolean>();
   const settings = {
     forAlias: async () => setting,
     anyEnabled: async () => setting.enabled,
     samlAliases: async () => new Set(saml),
+    noteAuthTime: (a: string, p: boolean) => void seen.set(a, p),
   } as unknown as ProviderCheckSettingsService;
   const breakGlass = new Set<string>();
   const policy: { alias: string | null } = { alias: null };
@@ -48,7 +50,7 @@ function setup(setting: ProviderCheckSetting = OFF, saml: string[] = ['campus'])
       authTime: over.authTime,
     });
   const callOwner = (person = false) => enf.enforceOwner({ userId: USER, orgId: ORG, person });
-  return { store, gw, check, call, callOwner, breakGlass, policy, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
+  return { store, gw, check, call, callOwner, breakGlass, policy, seen, advance: (ms: number) => (clock += ms), nowSec: () => Math.floor(clock / 1000) };
 }
 
 const code = async (p: Promise<unknown>): Promise<string> => {
@@ -156,8 +158,11 @@ describe('SAML sign-in age', () => {
     expect(await code(s.call({}))).toBe('served');
     s.advance(100 * H);
     expect(await code(s.call({}))).toBe('served');
-    // Nothing was stored for it, so a real sign-in later still counts from itself.
+    expect(s.seen.get('campus')).toBe(false);
+    s.advance(10_000);
+    // Nothing was stored for it, so a real sign-in later still counts from itself, and clears the notice.
     expect(await code(s.call({ authTime: s.nowSec() }))).toBe('served');
+    expect(s.seen.get('campus')).toBe(true);
   });
 
   it('does not let a clock far ahead stretch the limit', async () => {
