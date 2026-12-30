@@ -89,6 +89,8 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
   const [showAll, setShowAll] = useState(false);
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const [nameTick, setNameTick] = useState(0);
+  // Photos that failed to load; the panel drops them instead of showing a broken image.
+  const [badPhotos, setBadPhotos] = useState<Set<string>>(new Set());
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -101,6 +103,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
     setTab('');
     setShowAll(false);
     setOpenRows(new Set());
+    setBadPhotos(new Set());
     if (!source) {
       setLoading(false);
       return;
@@ -140,13 +143,31 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
      
   }, [layer.id, featureId]);
 
+  // Closing hands the keyboard back to the map, so Tab and the arrow keys carry on from there.
+  const closePanel = () => {
+    const canvas = rootRef.current?.parentElement?.querySelector<HTMLElement>('canvas.maplibregl-canvas');
+    onClose();
+    canvas?.focus({ preventScroll: true });
+  };
+  const closeRef = useRef(closePanel);
+  closeRef.current = closePanel;
+
+  // Opening (or switching feature) moves the keyboard into the panel.
+  useEffect(() => {
+    rootRef.current?.focus({ preventScroll: true });
+  }, [layer.id, featureId]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      // Escape in a search box or form field belongs to that field.
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      closeRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   const model: PanelModel = useMemo(
     () =>
@@ -218,13 +239,19 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
       role="region"
       aria-label={model.title}
       data-testid="feature-panel"
-      className="absolute inset-x-0 bottom-0 z-20 flex h-[72%] flex-col overflow-hidden rounded-t-2xl border border-border bg-surface-1 text-ink-1 shadow-raised md:inset-x-auto md:bottom-3 md:left-3 md:top-3 md:h-auto md:w-[350px] md:rounded-xl"
+      tabIndex={-1}
+      className="absolute outline-none inset-x-0 bottom-0 z-20 flex h-[72%] flex-col overflow-hidden rounded-t-2xl border border-border bg-surface-1 text-ink-1 shadow-raised md:inset-x-auto md:bottom-3 md:left-3 md:top-3 md:h-auto md:w-[350px] md:rounded-xl"
     >
       <div className="flex-1 overflow-y-auto">
-        {headerPhoto ? (
+        {headerPhoto && !badPhotos.has(headerPhoto.id) ? (
           <div className="relative h-[132px] w-full bg-surface-2">
             { }
-            <img src={attUrl(headerPhoto.id)} alt="" className="h-full w-full object-cover" />
+            <img
+              src={attUrl(headerPhoto.id)}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setBadPhotos((prev) => new Set(prev).add(headerPhoto.id))}
+            />
             {images.length > 1 ? (
               <span className="absolute bottom-2 right-2 rounded-full bg-black/75 px-2 py-0.5 text-xs font-semibold text-white">
                 {t('featurePanel.photoCount', { n: images.length })}
@@ -237,7 +264,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
           {model.subtitle ? <p className="mt-0.5 text-[12.5px] text-muted">{model.subtitle}</p> : null}
           <button
             type="button"
-            onClick={onClose}
+            onClick={closePanel}
             aria-label={t('featurePanel.close')}
             className="absolute right-2 top-2 h-9 w-9 rounded-lg text-lg text-muted hover:bg-surface-2"
           >
@@ -279,12 +306,30 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
         </div>
 
         {showTabBar ? (
-          <div role="tablist" className="mt-1.5 flex gap-0.5 overflow-x-auto border-b border-border px-3.5 pt-1">
+          <div
+            role="tablist"
+            onKeyDown={(e) => {
+              const at = tabs.findIndex((x) => x.id === activeTab);
+              const to =
+                e.key === 'ArrowRight' ? (at + 1) % tabs.length
+                : e.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length
+                : e.key === 'Home' ? 0
+                : e.key === 'End' ? tabs.length - 1
+                : -1;
+              if (to < 0) return;
+              e.preventDefault();
+              setTab(tabs[to]!.id);
+              e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
+            }}
+            className="mt-1.5 flex gap-0.5 overflow-x-auto border-b border-border px-3.5 pt-1">
             {tabs.map((x) => (
               <button
                 key={x.id}
                 type="button"
                 role="tab"
+                id={`fp-tab-${x.id}`}
+                aria-controls="fp-tabpanel"
+                tabIndex={x.id === activeTab ? 0 : -1}
                 aria-selected={x.id === activeTab}
                 onClick={() => setTab(x.id)}
                 className={`min-h-9 whitespace-nowrap border-b-2 px-2.5 pb-2.5 pt-2 text-[13px] font-semibold ${
@@ -300,7 +345,7 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
           </div>
         ) : null}
 
-        <div role="tabpanel" className="px-3.5 pb-3 pt-1.5">
+        <div role="tabpanel" id="fp-tabpanel" aria-labelledby={showTabBar ? `fp-tab-${activeTab}` : undefined} className="px-3.5 pb-3 pt-1.5">
           {loading && model.tabs.length === 0 ? (
             <p className="py-3 text-sm text-muted">{t('featurePanel.loading')}</p>
           ) : null}
@@ -350,10 +395,16 @@ export function FeaturePanel({ target, canEdit, onEdit, onZoom, onClose }: Props
           {activeTab === '~att' ? (
             <div className="grid grid-cols-3 gap-1.5 pt-2">
               {atts.map((a) =>
-                a.mime.startsWith('image/') && a.mime !== 'image/svg+xml' ? (
+                a.mime.startsWith('image/') && a.mime !== 'image/svg+xml' && !badPhotos.has(a.id) ? (
                   <a key={a.id} href={attUrl(a.id)} target="_blank" rel="noopener noreferrer" className="block aspect-square overflow-hidden rounded-lg bg-surface-2">
                     { }
-                    <img src={attUrl(a.id)} alt={a.fileName} loading="lazy" className="h-full w-full object-cover" />
+                    <img
+                      src={attUrl(a.id)}
+                      alt={a.fileName}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                      onError={() => setBadPhotos((prev) => new Set(prev).add(a.id))}
+                    />
                   </a>
                 ) : (
                   <a
