@@ -45,11 +45,23 @@ type Meta = {
   xlsformHandled?: Record<string, string>;
 };
 
+function isPlaceholderCalculation(v: unknown): boolean {
+  const e = v as { op?: string; operands?: unknown[] } | null | undefined;
+  if (!e || e.op !== 'concat' || !Array.isArray(e.operands) || e.operands.length !== 1) return false;
+  const o = e.operands[0] as { value?: unknown };
+  return o?.value === '';
+}
+
 function isRuleSet(q: Question, column: LogicColumn): boolean {
   const field = RESOLVED_BY[column];
   if (!field) return false;
   const v = (q as unknown as Record<string, unknown>)[field];
-  // `required` and `readOnly` also hold plain true or false; only a written rule resolves the note.
+  // The importer gives a calculated question an empty placeholder because the
+  // type needs one; it is not a rule the author wrote.
+  if (column === 'calculation' && isPlaceholderCalculation(v)) return false;
+  // Turning required back on is how the author answers "required was turned off".
+  if (column === 'required') return v === true || (v !== undefined && v !== null && typeof v === 'object');
+  // `readOnly` also holds plain true or false; only a written rule resolves the note.
   return v !== undefined && v !== null && typeof v === 'object';
 }
 

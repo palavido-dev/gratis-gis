@@ -5007,6 +5007,10 @@ export const en = {
     done: 'Done',
   },
   sharing: {
+    logicNotice: {
+      title: "Some imported logic does nothing yet",
+      message: "Imported survey logic is not working yet in these forms. Review the list before people use them:",
+    },
     logicWarning: {
       title: "Some imported logic does nothing yet",
       message: "{count, plural, one {# piece of survey logic from the import is} other {# pieces of survey logic from the import are}} not working yet: {forms}. People will see the form without those rules. Share anyway?",
@@ -7057,6 +7061,7 @@ export const en = {
       col_read_only: "Read-only rule",
       col_choice_filter: "Narrowing the list",
       col_repeat_count: "Number of repeats",
+      col_trigger: "Recalculation trigger",
     },
     shell: {
       title: "Form designer",

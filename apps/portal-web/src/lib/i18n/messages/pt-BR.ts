@@ -4637,6 +4637,10 @@ export const ptBR: Partial<CatalogShape> = {
     done: 'Concluído',
   },
   sharing: {
+    logicNotice: {
+      title: "Parte da lógica importada ainda não funciona",
+      message: "A lógica importada destes formulários ainda não funciona. Revise a lista antes que as pessoas os usem:",
+    },
     logicWarning: {
       title: "Parte da lógica importada ainda não faz nada",
       message: "{count, plural, one {# regra da pesquisa importada ainda não funciona} other {# regras da pesquisa importada ainda não funcionam}}: {forms}. As pessoas verão o formulário sem essas regras. Compartilhar mesmo assim?",
@@ -6764,6 +6768,7 @@ export const ptBR: Partial<CatalogShape> = {
       col_read_only: "Regra de somente leitura",
       col_choice_filter: "Reduzir a lista",
       col_repeat_count: "Número de repetições",
+      col_trigger: "Gatilho de recálculo",
     },
     shell: {
       title: "Designer de formulário",

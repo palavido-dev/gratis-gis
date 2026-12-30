@@ -4661,6 +4661,10 @@ export const de: Partial<CatalogShape> = {
     done: 'Fertig',
   },
   sharing: {
+    logicNotice: {
+      title: "Importierte Logik wirkt noch nicht",
+      message: "In diesen Formularen funktioniert importierte Umfragelogik noch nicht. Prüfen Sie die Liste, bevor Personen sie nutzen:",
+    },
     logicWarning: {
       title: "Importierte Logik tut noch nichts",
       message: "{count, plural, one {# Teil der importierten Umfragelogik funktioniert} other {# Teile der importierten Umfragelogik funktionieren}} noch nicht: {forms}. Die Leute sehen das Formular ohne diese Regeln. Trotzdem teilen?",
@@ -6787,6 +6791,7 @@ export const de: Partial<CatalogShape> = {
       col_read_only: "Schreibschutzregel",
       col_choice_filter: "Liste eingrenzen",
       col_repeat_count: "Anzahl Wiederholungen",
+      col_trigger: "Auslöser für die Neuberechnung",
     },
     shell: {
       title: "Formular-Designer",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { isStaleItemSave, useGuardedItemPatch } from '@/lib/item-version';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -287,6 +288,7 @@ export function MapEditor({
 }: Props) {
   const patchItem = useGuardedItemPatch(itemId, updatedAt);
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   // Hydrate older persisted maps. Each bump in the schema lands a new
   // migrator here; the goal is that any v2.x map still opens cleanly.
   const seed = useMemo<MapData>(() => {
@@ -812,6 +814,8 @@ export function MapEditor({
       }),
     });
     if (!res.ok) return;
+    // The layer may be a collection or form with imported logic that does nothing yet.
+    void logicGuard.noticeAbout([bitemId]);
     // Mark the pair as granted so the gap badge disappears.
     setItemAccess((prev) => withGrant(prev, bitemId, principal));
   }

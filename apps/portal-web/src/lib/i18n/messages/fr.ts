@@ -4650,6 +4650,10 @@ export const fr: Partial<CatalogShape> = {
     done: 'Terminé',
   },
   sharing: {
+    logicNotice: {
+      title: "Une partie de la logique importée ne fait rien pour l'instant",
+      message: "La logique importée de ces formulaires ne fonctionne pas encore. Vérifiez la liste avant que des personnes les utilisent :",
+    },
     logicWarning: {
       title: "Une partie de la logique importée ne fait encore rien",
       message: "{count, plural, one {# règle du questionnaire importé ne fonctionne pas encore} other {# règles du questionnaire importé ne fonctionnent pas encore}} : {forms}. Les gens verront le formulaire sans ces règles. Partager quand même ?",
@@ -6776,6 +6780,7 @@ export const fr: Partial<CatalogShape> = {
       col_read_only: "Règle de lecture seule",
       col_choice_filter: "Réduire la liste",
       col_repeat_count: "Nombre de répétitions",
+      col_trigger: "Déclencheur de recalcul",
     },
     shell: {
       title: "Concepteur de formulaire",
