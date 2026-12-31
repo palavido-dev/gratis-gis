@@ -71,16 +71,22 @@ internal static class MoveCheckReader
             long rows = 0;
             progressor.Max = 100;
             progressor.Message = "Reading the rows";
-            if (scanned.Count > 0)
+            // Curves are looked for in the same pass, on the shapes of lines and polygons (points have none). One pass, no row limit.
+            var shapeType = def.GetShapeType();
+            var wantCurves = shapeType is not (GeometryType.Point or GeometryType.Multipoint or GeometryType.Unknown);
+            var curvesFound = false;
+            if (scanned.Count > 0 || wantCurves)
             {
                 var sub = subtypeField is { Length: > 0 } && !scanned.Contains(subtypeField, StringComparer.OrdinalIgnoreCase)
                     ? scanned.Append(subtypeField) : scanned;
+                if (wantCurves) sub = sub.Append(def.GetShapeField());
                 using var cursor = fc.Search(new QueryFilter { SubFields = string.Join(",", sub) }, false);
                 while (cursor.MoveNext())
                 {
                     ct.ThrowIfCancellationRequested();
                     using var row = cursor.Current;
                     rows++;
+                    if (wantCurves && !curvesFound && row is Feature feature && feature.GetShape() is Multipart { HasCurves: true }) curvesFound = true;
                     int? code = subtypeField is { Length: > 0 } && row[subtypeField] is { } sv and not DBNull ? Convert.ToInt32(sv, CultureInfo.InvariantCulture) : null;
                     foreach (var name in scanned)
                     {
@@ -140,7 +146,7 @@ internal static class MoveCheckReader
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
                 SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
                 TransformationOptions = ReadDatumOptions(sr, fc),
-                HasCurves = ReadCurves(fc, def, ct),
+                HasCurves = shapeType == GeometryType.Unknown ? null : (wantCurves ? curvesFound : false),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,
@@ -225,33 +231,6 @@ internal static class MoveCheckReader
             return list;
         }
         catch (Exception) { return Array.Empty<DatumStepFacts>(); }
-    }
-
-    private const long MaxCurveRows = 500_000;
-
-    /// <summary>
-    /// Whether any shape holds a true curve. Points have none. A scan that reaches the row limit without finding one, or fails, is "not
-    /// checked" (null), never "no curves".
-    /// </summary>
-    private static bool? ReadCurves(FeatureClass fc, FeatureClassDefinition def, CancellationToken ct)
-    {
-        var shape = def.GetShapeType();
-        if (shape is GeometryType.Point or GeometryType.Multipoint) return false;
-        if (shape == GeometryType.Unknown) return null;
-        try
-        {
-            using var cursor = fc.Search(new QueryFilter { SubFields = def.GetShapeField() }, false);
-            long n = 0;
-            while (cursor.MoveNext())
-            {
-                ct.ThrowIfCancellationRequested();
-                using var row = cursor.Current;
-                if (row is Feature feature && feature.GetShape() is Multipart { HasCurves: true }) return true;
-                if (++n >= MaxCurveRows) return null;
-            }
-            return false;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 
     /// <summary>Pro's own names for the geographic steps, such as "NAD_1983_To_WGS_1984_5 (1515)". Null when they cannot be read.</summary>
