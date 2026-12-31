@@ -1236,6 +1236,7 @@ private fun MapTab(
               parent = pending.parentId?.let { RelatedParent(it, pending.parentTitle.orEmpty()) },
               scannedCode = pending.scanned,
               classPreset = pending.preset,
+              resumeDraft = pending.resuming,
             )
           }
         },
@@ -1416,6 +1417,7 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
           existingDraftId = key.draftId,
           geometry = null,
           parent = key.parentId?.let { RelatedParent(it, key.parentTitle.orEmpty()) },
+          resumeDraft = key.draftId != null,
         )
       }
     },

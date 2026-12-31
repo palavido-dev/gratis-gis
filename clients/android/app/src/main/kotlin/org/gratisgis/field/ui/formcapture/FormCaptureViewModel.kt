@@ -131,6 +131,12 @@ class FormCaptureViewModel(
   private val scannedCode: String? = null,
   /** A class tapped in the Collect list: the styling field's value the new record starts with. A resumed draft brings its own. */
   classPreset: ClassPreset? = null,
+  /**
+   * The form was opened from a saved draft, so [existingDraftId] names a row that must be there. A new record also comes
+   * with an id that has no row yet, which is why the id alone cannot say. When the row is missing or is another
+   * account's the form does not open as an empty new record: it says so and writes nothing.
+   */
+  private val resumeDraft: Boolean = false,
 ) : AndroidViewModel(application), ShapeHost {
 
   /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
@@ -353,6 +359,10 @@ class FormCaptureViewModel(
   private val lateAnswers = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, JsonElement?, String?>>()
   /** Something asked for a save while the draft was still being opened; it is made once the draft's answers are in. */
   @Volatile private var persistWanted = false
+  /** The form was opened on a draft's saved answers (see [load]). */
+  @Volatile private var openedFromRow = false
+  /** This form has written its draft at least once. */
+  @Volatile private var wroteOnce = false
 
   private suspend fun load(existingDraftId: String?) {
     _state.update { it.copy(busy = true, message = null) }
@@ -419,10 +429,23 @@ class FormCaptureViewModel(
       }
       // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
+      // A form that was just closed on this draft may still be writing it: wait for that write, then read what it left.
+      TearDownWrites.settleDraft(_state.value.draftId)
+      existingDraftId?.let { TearDownWrites.settleDraft(it) }
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
       val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
+      FormLoadHooks.afterDraftRead?.invoke()
       val draft = found?.takeIf(account::ownsDraft)
+      // Opened from a draft that cannot be used: never an empty new record in its place. Nothing is written (there is no
+      // session), and the row, if there is one, stays exactly as it is.
+      if (resumeDraft && found == null) {
+        error("This draft is no longer on the phone, so there is nothing to continue. Nothing was changed.")
+      }
+      if (resumeDraft && draft == null) {
+        error("This draft belongs to another account. Sign in as that account to continue it. Nothing was changed.")
+      }
+      openedFromRow = draft != null
       if (found != null && draft == null) {
         _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
       }
@@ -969,7 +992,14 @@ class FormCaptureViewModel(
         val have = AnswerCodec.toBlobIds(ResponsePath.get(response, path))
         response = ResponsePath.set(response, path, AnswerCodec.fromBlobIds(have + ids.filter { it !in have }))
       }
-      val id = _state.value.draftId
+      var id = _state.value.draftId
+      // The first write of a form that opened with no draft is an insert, never a replacement: if a row appeared under
+      // its id since it looked, that row is someone's work. Both are kept, and this form goes on under an id of its own.
+      // (This only happens in that race, before anything is attached to the id, such as a held photo.)
+      if (!openedFromRow && !wroteOnce && app.db.drafts().get(id) != null) {
+        id = UUID.randomUUID().toString()
+        _state.update { it.copy(draftId = id) }
+      }
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
       // neither is not. Held photos count too: the draft is how they are found again.
@@ -992,6 +1022,7 @@ class FormCaptureViewModel(
           gpsFixJson = gpsFix?.toEngineJson()?.toString(),
         ),
       )
+      wroteOnce = true
     }
   }
 
@@ -1303,8 +1334,20 @@ class FormCaptureViewModel(
     if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
     clearHolder(closeRecord = false)
     TearDownWrites.begin()
+    // The answers are written at once, not after the wait for a shot in flight below; a form opened on the same draft
+    // right after waits for this write (see TearDownWrites.settleDraft) and so reads what was typed.
+    val closingDraftId = _state.value.draftId
+    if (write) TearDownWrites.beginDraft(closingDraftId)
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
+      if (write) {
+        try {
+          FormLoadHooks.beforeTearDownWrite?.invoke()
+          runCatching { persist() }
+        } finally {
+          TearDownWrites.endDraft(closingDraftId)
+        }
+      }
       if (record == null || opening == null) return@launch
       when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
         // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
@@ -1373,6 +1416,20 @@ private const val PHOTO_WAIT_MS = 10_000L
  */
 object TearDownWrites {
   private val open = java.util.concurrent.atomic.AtomicInteger()
+  private val byDraft = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+  internal fun beginDraft(id: String) { byDraft.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() }
+  internal fun endDraft(id: String) { byDraft[id]?.decrementAndGet() }
+
+  /** Wait (at most [timeoutMs]) until a form closed on the draft [id] has written it. */
+  suspend fun settleDraft(id: String, timeoutMs: Long = 5_000L) {
+    val until = System.nanoTime() + timeoutMs * 1_000_000L
+    while ((byDraft[id]?.get() ?: 0) > 0) {
+      if (System.nanoTime() > until) return
+      kotlinx.coroutines.delay(10)
+    }
+  }
+
   internal fun begin() { open.incrementAndGet() }
   internal fun end() { open.decrementAndGet() }
 
@@ -1396,6 +1453,12 @@ private const val STILL_SAVING_MS = 3_000L
  */
 internal object FormLoadHooks {
   @Volatile var beforeDraftRead: (suspend () -> Unit)? = null
+
+  /** A closed form's write of its answers, held for a test (see [FormCaptureViewModel.onCleared]). */
+  @Volatile var beforeTearDownWrite: (suspend () -> Unit)? = null
+
+  /** The same, just after the draft row was read and before anything is done with what was found. */
+  @Volatile var afterDraftRead: (suspend () -> Unit)? = null
 
   /** The same for an edit's load, once the record is read and before its form is built. */
   @Volatile var beforeEditOpen: (suspend () -> Unit)? = null

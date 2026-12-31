@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.ui.details.EditDrafts
 import org.gratisgis.field.ui.details.FeatureLoader
@@ -78,6 +79,8 @@ class FeatureEditTest {
   fun tearDown() {
     org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = null
     org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeEditOpen = null
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.afterDraftRead = null
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeTearDownWrite = null
     InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
     // Closing the screen can queue a last write: close it first, then wait for every queued write, then empty the
     // app-wide photo list, which the next test's models would watch.
@@ -924,7 +927,7 @@ class FeatureEditTest {
      "questions":[{"id":"name","type":"text","label":"Name"},{"id":"note","type":"text","label":"Note"}]}
   """.trimIndent()
 
-  private fun captureModel(draftId: String?): org.gratisgis.field.ui.formcapture.FormCaptureViewModel {
+  private fun captureModel(draftId: String?, resume: Boolean = false): org.gratisgis.field.ui.formcapture.FormCaptureViewModel {
     val layer = runBlocking(Dispatchers.IO) { app.db.layers().get(ids.COLLECTION, ids.DATA_LAYER, "points") }!!
     val point = kotlinx.serialization.json.buildJsonObject {
       put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
@@ -935,7 +938,7 @@ class FeatureEditTest {
       val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
-          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, draftId, point) as T
+          org.gratisgis.field.ui.formcapture.FormCaptureViewModel(app, ids.COLLECTION, layer.boundFormItemId, layer, draftId, point, resumeDraft = resume) as T
       }
       vm = androidx.lifecycle.ViewModelProvider(modelStore, factory)[org.gratisgis.field.ui.formcapture.FormCaptureViewModel::class.java]
     }
@@ -1001,6 +1004,93 @@ class FeatureEditTest {
     runBlocking { EditDrafts.settle() }
     Thread.sleep(1_000)
     assertTrue("the draft is still the saved one", storedDraft(id)?.contains("Stream A") == true)
+  }
+
+  private fun aPoint() = kotlinx.serialization.json.buildJsonObject {
+    put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+    put("coordinates", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(-81.636), kotlinx.serialization.json.JsonPrimitive(38.359))))
+  }
+
+  private fun aDraftRow(id: String, answers: String, owner: String?): DraftEntity = DraftEntity(
+    id = id,
+    collectionId = ids.COLLECTION,
+    formId = ids.FORM,
+    layerKey = "points",
+    dataLayerId = ids.DATA_LAYER,
+    responseJson = answers,
+    updatedAt = java.time.Instant.now().toString(),
+    ownerUserId = owner,
+    portal = scope.portal,
+    geometryJson = aPoint().toString(),
+  )
+
+  private fun draftCount() = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(ids.COLLECTION) }.size
+
+  @Test
+  fun aDraftThatIsGoneIsNotOpenedAsAnEmptyNewRecord() {
+    openMap(twoQuestionForm)
+    val vm = captureModel("a-draft-that-is-not-there", resume = true)
+    flow.waitFor(what = "the form to say it cannot open") { !vm.state.value.busy && vm.state.value.message != null }
+    assertNull("no form is drawn", vm.state.value.model)
+    assertTrue("it says the draft is gone: ${vm.state.value.message}", vm.state.value.message!!.contains("no longer on the phone"))
+    Thread.sleep(700)
+    assertNull("nothing is written under its id", storedDraft("a-draft-that-is-not-there"))
+    assertEquals("and no other draft appears", 0, draftCount())
+  }
+
+  @Test
+  fun anotherAccountsDraftIsNotOpenedAsAnEmptyNewRecordAndIsLeftAsItWas() {
+    openMap(twoQuestionForm)
+    val theirs = aDraftRow("foreign-draft", """{"name":"Theirs"}""", owner = "someone-else")
+    runBlocking(Dispatchers.IO) { app.db.drafts().upsert(theirs) }
+    val vm = captureModel("foreign-draft", resume = true)
+    flow.waitFor(what = "the form to say it cannot open") { !vm.state.value.busy && vm.state.value.message != null }
+    assertNull("no form is drawn", vm.state.value.model)
+    assertTrue("it says whose it is: ${vm.state.value.message}", vm.state.value.message!!.contains("another account"))
+    Thread.sleep(700)
+    assertEquals("their draft is as it was", theirs.responseJson, storedDraft("foreign-draft"))
+    assertEquals("and no other draft appears", 1, draftCount())
+  }
+
+  @Test
+  fun aRowThatAppearsUnderANewFormsIdAfterItLookedIsKeptAndTheFormGoesOnUnderItsOwnId() {
+    openMap(twoQuestionForm)
+    val rival = aDraftRow("race-id", """{"name":"Stream A"}""", owner = FixtureTokens.SUBJECT)
+    // The form looks for a draft under its id and finds none; a row is written there before the form's first write.
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.afterDraftRead = { app.db.drafts().upsert(rival) }
+    val vm = captureModel("race-id")
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    assertEquals("the row that appeared is untouched", rival.responseJson, storedDraft("race-id"))
+    assertTrue("the form goes on under an id of its own", vm.state.value.draftId != "race-id")
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Mine"), "Mine")
+    flow.waitFor(what = "the form's own draft to be stored") { storedDraft(vm.state.value.draftId)?.contains("Mine") == true }
+    assertEquals("the other row is still untouched after an answer", rival.responseJson, storedDraft("race-id"))
+    assertEquals("both are kept", 2, draftCount())
+  }
+
+  @Test
+  fun aFormOpenedRightAfterAnotherClosedOnTheSameDraftWaitsForItsWriteAndReadsIt() {
+    openMap(twoQuestionForm)
+    val id = aSavedDraft()
+    val first = captureModel(id, resume = true)
+    flow.waitFor(what = "the first form to load") { !first.state.value.busy && first.state.value.model != null }
+    first.setAnswer("note", kotlinx.serialization.json.JsonPrimitive("typed last"), "typed last")
+    flow.waitFor(what = "the note to be taken") { first.state.value.snapshot.response["note"]?.jsonPrimitive?.content == "typed last" }
+    // Close it with its closing write held, and open the draft again at once.
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeTearDownWrite = { reached.set(true); gate.await() }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { modelStore.clear() }
+    flow.waitFor(what = "the closing write to be reached") { reached.get() }
+    val second = captureModel(id, resume = true)
+    Thread.sleep(1_500)
+    assertTrue("the second form is still waiting for the first one's write", second.state.value.busy && second.state.value.model == null)
+    gate.complete(Unit)
+    flow.waitFor(what = "the second form to load") { !second.state.value.busy && second.state.value.model != null }
+    assertEquals("Stream A", second.state.value.snapshot.response["name"]?.jsonPrimitive?.content)
+    assertEquals("typed last", second.state.value.snapshot.response["note"]?.jsonPrimitive?.content)
+    assertTrue("and Room holds both", storedDraft(id).let { it?.contains("Stream A") == true && it.contains("typed last") })
+    assertEquals("one draft", 1, draftCount())
   }
 
   @Test
