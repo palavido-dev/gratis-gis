@@ -975,11 +975,18 @@ export class DataLayerFeaturesService {
         mode,
         pickLists,
         ...(opts.roundComputed ? { roundComputed: opts.roundComputed } : {}),
+        // A phone may hold a form copy from before a field became a pick list (see FieldDomain.fromValues).
+        ...(user.signedInClient === FIELD_APP_CLIENT ? { lenientFromValues: true } : {}),
       });
       if (!result.ok) {
         throw new BadRequestException(
           rowLabel(i) + describeViolations(result.violations),
         );
+      }
+      // Accepted although off the list: flag the record so its owner can find and fix it (see
+      // PickListOutsideService). The flag is a server key; the next write recomputes it.
+      if (Object.keys(result.outsideList).length > 0) {
+        result.value[OUTSIDE_LIST_KEY] = { outsideList: result.outsideList };
       }
       const unknownFields = result.unknownFields.filter((k) => k !== keyColumn);
       if (unknownFields.length > 0) {
@@ -3917,6 +3924,10 @@ export class DataLayerFeaturesService {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
+/** The Keycloak client the Android and iPhone apps sign in with. */
+const FIELD_APP_CLIENT = 'field-app';
+/** Where a record accepted off its pick list says so: `{ outsideList: { field: value } }`. */
+export const OUTSIDE_LIST_KEY = '__review';
 /** A rename moved some rows and then stopped; the new schema stays so a second save can finish. */
 export class PartialRenameException extends ConflictException {
   constructor(

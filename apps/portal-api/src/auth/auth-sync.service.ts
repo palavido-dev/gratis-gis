@@ -51,6 +51,12 @@ export interface AuthUser {
    * strategy only; absent on API keys and other credentials.
    */
   signedInVia?: string | null;
+  /**
+   * The Keycloak client this request's token was issued to (the `azp` claim): `field-app` for the Android and
+   * iPhone apps, `portal-web` for the portal and the browser field app. Set by the JWT strategy only; absent
+   * on API keys and other credentials.
+   */
+  signedInClient?: string | null;
   /** When this sign-in happened, in seconds (the token's `auth_time`). Set by the JWT strategy only. */
   signedInAt?: number | null;
   /** Group IDs the user belongs to, resolved at request time. */

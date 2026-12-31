@@ -88,11 +88,18 @@ free text.
 Only the layer's owner, an admin, or someone with the **Manage** share
 can do this, and only on a text field that has no list or range yet.
 
-After the conversion the field accepts only values from the list. Forms
-and the field apps show it as a choice. A phone that is holding an
-unsent record, or an offline copy made before the change, with a value
-that is not in the list is asked to correct that value when it syncs.
-Sync the phones first if you can.
+Just before it changes the field, the portal counts the values again. If
+something new was saved while you were looking (a phone syncing, someone
+typing), nothing is converted and you see the updated list to check first.
+
+After the conversion forms and the field apps show the field as a choice,
+and the portal accepts only values from the list. A phone that still has
+an older form copy may send another value. The record is accepted, never
+refused, and marked for review. If the value matches an entry apart from
+capital letters or extra spaces, the entry's spelling is stored and
+nothing is marked. To fix the marked ones, right-click the column header
+and choose **Review values outside the list**. For each value you pick the
+entry it should become, or add it to the list.
 
 ## Sharing
 

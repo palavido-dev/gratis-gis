@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateFeatureProperties, type FeatureField } from '@gratis-gis/shared-types';
 import {
+  builtListCodes,
   fieldProblem,
+  outsideValues,
+  planOutsideFixes,
+  withPickListEntries,
   mergeMapping,
   PICK_LIST_HARD_LIMIT,
   pickListValues,
@@ -125,5 +129,54 @@ describe('pick list from values', () => {
     }
     expect(validateFeatureProperties([field], { species: 'Elm' }, { mode: 'patch' }).ok).toBe(false);
     expect(validateFeatureProperties([field], { species: null }, { mode: 'patch' }).ok).toBe(true);
+  });
+
+  it('marks the list as built from values, and a phone record off it is accepted and reported', () => {
+    const data = withFieldPickList(
+      { layers: [{ id: 'a', fields: [{ name: 'x', type: 'string', label: 'X', nullable: true }] }] },
+      'a',
+      'x',
+      [{ code: 'Oak', label: 'Oak' }],
+    ) as { layers: Array<{ fields: FeatureField[] }> };
+    const field = data.layers[0]!.fields[0]!;
+    expect(field.domain).toMatchObject({ type: 'coded-value', fromValues: true });
+    const strict = validateFeatureProperties([field], { x: 'Elm' }, { mode: 'patch' });
+    expect(strict.ok).toBe(false);
+    const phone = validateFeatureProperties([field], { x: 'Elm' }, { mode: 'patch', lenientFromValues: true });
+    expect(phone.ok).toBe(true);
+    expect(phone.outsideList).toEqual({ x: 'Elm' });
+    expect(phone.value.x).toBe('Elm');
+    const near = validateFeatureProperties([field], { x: ' oak ' }, { mode: 'patch', lenientFromValues: true });
+    expect(near.value.x).toBe('Oak');
+    expect(near.outsideList).toEqual({});
+    // An ordinary list keeps today's rule, phone or not.
+    const plain: FeatureField = { ...field, domain: { type: 'coded-value', values: [{ code: 'Oak', label: 'Oak' }] } };
+    expect(validateFeatureProperties([plain], { x: 'Elm' }, { mode: 'patch', lenientFromValues: true }).ok).toBe(false);
+  });
+
+  it('finds values off the list, suggests the near match, and checks the fixes', () => {
+    const codes = ['Oak', 'Pine'];
+    const out = outsideValues(codes, [
+      { value: 'Oak', count: 5 },
+      { value: 'oak ', count: 2 },
+      { value: 'Elm', count: 3 },
+      { value: null, count: 9 },
+      { value: '  ', count: 1 },
+    ]);
+    expect(out).toEqual([
+      { value: 'Elm', count: 3, suggestion: null },
+      { value: 'oak ', count: 2, suggestion: 'Oak' },
+    ]);
+    const ok = planOutsideFixes(codes, out, [{ from: 'oak ', to: 'Oak' }, { from: 'Elm', add: true }]);
+    expect(ok).toEqual({ mapping: new Map([['oak ', 'Oak']]), added: ['Elm'] });
+    expect(planOutsideFixes(codes, out, [{ from: 'Elm', to: 'Maple' }])).toHaveProperty('problem');
+    expect(planOutsideFixes(codes, out, [{ from: 'Elm' }])).toHaveProperty('problem');
+    expect(planOutsideFixes(codes, out, [{ from: 'oak ', add: true }])).toHaveProperty('problem');
+    // A value fixed by someone else in the meantime is skipped, not an error.
+    expect(planOutsideFixes(codes, out, [{ from: 'gone', to: 'Oak' }])).toEqual({ mapping: new Map(), added: [] });
+    const data = { layers: [{ id: 'a', fields: [{ name: 'x', type: 'string', label: 'X', nullable: true, domain: { type: 'coded-value', fromValues: true, values: [{ code: 'Oak', label: 'Oak' }] } }] }] };
+    const next = withPickListEntries(data, 'a', 'x', ['Elm']) as typeof data;
+    expect(builtListCodes(next.layers[0] as never, 'x')).toEqual(['Oak', 'Elm']);
+    expect(builtListCodes({ fields: [{ name: 'x', type: 'string', label: 'X', nullable: true }] }, 'x')).toBeNull();
   });
 });

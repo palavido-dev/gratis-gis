@@ -62,6 +62,14 @@ export type FieldDomain =
   | {
       type: 'coded-value';
       values: Array<{ code: string | number; label: string }>;
+      /**
+       * Set when the list was built from the values a text field already held (attribute table >
+       * Convert to pick list). The field apps may still hold an older copy of the form with a plain
+       * text box, so a record from a phone whose value is not on the list is accepted and flagged for
+       * review instead of refused; one that matches an entry apart from case or extra spaces is stored
+       * with the entry's spelling. Writes from the portal still need a value from the list.
+       */
+      fromValues?: boolean;
     }
   | {
       type: 'coded-value-ref';

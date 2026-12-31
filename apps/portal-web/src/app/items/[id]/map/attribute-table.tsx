@@ -49,6 +49,7 @@ import { formatDateTime, useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
 import { ExpressionBuilder } from '@/components/expression-builder';
 import { PickListFromValuesDialog } from './pick-list-from-values-dialog';
+import { PickListOutsideDialog } from './pick-list-outside-dialog';
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/i18n/locales';
 import {
   Dialog,
@@ -337,6 +338,7 @@ export function AttributeTable({
   // this small menu at the pointer; "Convert to pick list" opens its dialog.
   const [headerMenu, setHeaderMenu] = useState<{ field: string; x: number; y: number } | null>(null);
   const [pickListFor, setPickListFor] = useState<string | null>(null);
+  const [outsideFor, setOutsideFor] = useState<string | null>(null);
 
   /**
    * "Records in map extent" toggle, default ON (#115 P13). When the
@@ -1200,6 +1202,18 @@ export function AttributeTable({
     return out;
   }, [activeLayer, activeFields, editableFieldsByLayer, fieldsByLayer]);
 
+  /** Text columns whose pick list was built from their values: the owner can review values outside it. */
+  const reviewableFields = useMemo(() => {
+    const out = new Set<string>();
+    if (!activeLayer) return out;
+    for (const d of fieldsByLayer?.[activeLayer.id] ?? []) {
+      if (d.type === 'string' && d.domain?.type === 'coded-value' && d.domain.fromValues === true && activeFields.includes(d.name)) {
+        out.add(d.name);
+      }
+    }
+    return out;
+  }, [activeLayer, activeFields, fieldsByLayer]);
+
   /**
    * Inline-edit predicate. A cell is editable iff:
    *   - the parent wired `onPatchFeature` (turns the feature on)
@@ -1771,7 +1785,7 @@ export function AttributeTable({
                       // is offering a 403.
                       if (!serverMode || !canEditActiveLayer) return;
                       const calc = calculableFields.includes(f);
-                      const pick = pickListableFields.has(f);
+                      const pick = pickListableFields.has(f) || reviewableFields.has(f);
                       if (!calc && !pick) return;
                       e.preventDefault();
                       if (calc && !pick) setCalcFieldFor(f);
@@ -1780,7 +1794,7 @@ export function AttributeTable({
                     title={
                       serverMode &&
                       canEditActiveLayer &&
-                      (calculableFields.includes(f) || pickListableFields.has(f))
+                      (calculableFields.includes(f) || pickListableFields.has(f) || reviewableFields.has(f))
                         ? t('mapAttributeTable.sortAndMenu')
                         : headerLabel(f) !== f
                           ? f
@@ -2110,6 +2124,19 @@ export function AttributeTable({
                 {t('mapAttributeTable.columnMenuCalculate')}
               </button>
             ) : null}
+            {reviewableFields.has(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setOutsideFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuOutside')}
+              </button>
+            ) : null}
             {pickListableFields.has(headerMenu.field) ? (
               <button
                 type="button"
@@ -2125,6 +2152,19 @@ export function AttributeTable({
             ) : null}
           </div>
         </>
+      ) : null}
+      {outsideFor !== null && serverItemId && serverLayerKey ? (
+        <PickListOutsideDialog
+          itemId={serverItemId}
+          layerKey={serverLayerKey}
+          field={outsideFor}
+          fieldLabel={headerLabel(outsideFor)}
+          onClose={() => setOutsideFor(null)}
+          onDone={() => {
+            setOutsideFor(null);
+            window.location.reload();
+          }}
+        />
       ) : null}
       {pickListFor !== null && serverItemId && serverLayerKey ? (
         <PickListFromValuesDialog

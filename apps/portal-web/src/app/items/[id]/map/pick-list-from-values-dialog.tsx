@@ -83,14 +83,31 @@ export function PickListFromValuesDialog({
   const canConvert = preview !== null && !problem && !busy;
 
   async function convert() {
+    if (!preview) return;
     setBusy(true);
     setError(null);
     try {
+      // The entries the person is looking at: the server stops if the field holds something else by now.
+      const expectedEntries = merge
+        ? preview.groups.map((g) => g.value)
+        : preview.groups.flatMap((g) => g.variants.map((v) => v.value));
       const res = await fetch(`${base}/convert-to-pick-list`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ field, merge }),
+        body: JSON.stringify({ field, merge, expectedEntries }),
       });
+      if (res.status === 409) {
+        const body = (await res
+          .clone()
+          .json()
+          .catch(() => null)) as { code?: string; preview?: Preview } | null;
+        if (body?.code === 'values-changed' && body.preview) {
+          // Nothing was converted: show the values as they are now.
+          setPreview(body.preview);
+          setError(t('mapAttributeTable.pickListChanged'));
+          return;
+        }
+      }
       if (!res.ok) {
         setError(await parseApiError(res, t('mapAttributeTable.pickListFailed')));
         return;
@@ -187,6 +204,9 @@ export function PickListFromValuesDialog({
               </table>
               {preview.blankCount > 0 ? (
                 <p className="text-muted">{t('mapAttributeTable.pickListBlanks', { count: preview.blankCount })}</p>
+              ) : null}
+              {merge && preview.recordsToMerge > 0 ? (
+                <p className="text-muted">{t('mapAttributeTable.pickListPhonesDownload', { count: preview.recordsToMerge })}</p>
               ) : null}
               <p className="text-muted">{t('mapAttributeTable.pickListNotice')}</p>
             </>

@@ -165,7 +165,92 @@ export function withFieldPickList(
         : {
             ...l,
             fields: (l.fields ?? []).map((f) =>
-              f.name === field ? { ...f, domain: { type: 'coded-value' as const, values } } : f,
+              f.name === field ? { ...f, domain: { type: 'coded-value' as const, values, fromValues: true } } : f,
+            ),
+          },
+    ),
+  };
+}
+
+/** The list's entries as the field stores them, or null when the field has no list built from values. */
+export function builtListCodes(layer: { fields?: FeatureField[] }, name: string): string[] | null {
+  const f = (layer.fields ?? []).find((x) => x.name === name);
+  if (!f || f.type !== 'string' || f.domain?.type !== 'coded-value' || f.domain.fromValues !== true) return null;
+  return f.domain.values.map((v) => String(v.code));
+}
+
+export interface OutsideValue extends ValueCount {
+  /** The list entry that matches apart from case or extra spaces, when there is one. */
+  suggestion: string | null;
+}
+
+/** Values the records hold that are not on the list (blanks are not values). */
+export function outsideValues(codes: readonly string[], rows: ReadonlyArray<{ value: string | null; count: number }>): OutsideValue[] {
+  const have = new Set(codes);
+  const byLoose = new Map<string, string>();
+  for (const c of codes) if (!byLoose.has(mergeKey(c))) byLoose.set(mergeKey(c), c);
+  const out: OutsideValue[] = [];
+  for (const r of rows) {
+    if (r.value === null || r.value.trim() === '' || have.has(r.value)) continue;
+    out.push({ value: r.value, count: r.count, suggestion: byLoose.get(mergeKey(r.value)) ?? null });
+  }
+  return out.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+}
+
+export interface OutsideFix {
+  /** The stored value to replace. */
+  from: string;
+  /** An entry already on the list. */
+  to?: string;
+  /** Or: add the value itself to the list as a new entry. */
+  add?: boolean;
+}
+
+/**
+ * Check a set of fixes against the current list and the values really outside it. Returns what to rewrite
+ * (old text to the list entry) and the entries to add, or a problem sentence.
+ */
+export function planOutsideFixes(
+  codes: readonly string[],
+  outside: readonly OutsideValue[],
+  fixes: readonly OutsideFix[],
+): { mapping: Map<string, string>; added: string[] } | { problem: string } {
+  const have = new Set(codes);
+  const known = new Set(outside.map((o) => o.value));
+  const mapping = new Map<string, string>();
+  const added: string[] = [];
+  for (const fx of fixes) {
+    if (!known.has(fx.from)) continue; // already fixed by someone else: nothing to do
+    if (fx.add === true) {
+      if (fx.from !== cleanValue(fx.from)) return { problem: `"${fx.from}" has extra spaces; choose an entry from the list for it.` };
+      if (fx.from.length > PICK_LIST_MAX_VALUE_LENGTH) return { problem: `"${fx.from.slice(0, 40)}…" is too long to be an entry.` };
+      if (!have.has(fx.from) && !added.includes(fx.from)) added.push(fx.from);
+    } else if (typeof fx.to === 'string' && (have.has(fx.to) || false)) {
+      mapping.set(fx.from, fx.to);
+    } else {
+      return { problem: `Choose an entry from the list for "${fx.from}".` };
+    }
+  }
+  if (codes.length + added.length > PICK_LIST_HARD_LIMIT) {
+    return { problem: `The list would have more than ${PICK_LIST_HARD_LIMIT} entries.` };
+  }
+  return { mapping, added };
+}
+
+/** A copy of the item data with entries added to one field's list. */
+export function withPickListEntries(data: unknown, layerId: string, field: string, add: readonly string[]): unknown {
+  const d = data as { layers?: Array<{ id?: string; fields?: FeatureField[] }> };
+  return {
+    ...d,
+    layers: (d.layers ?? []).map((l) =>
+      l.id !== layerId
+        ? l
+        : {
+            ...l,
+            fields: (l.fields ?? []).map((f) =>
+              f.name === field && f.domain?.type === 'coded-value'
+                ? { ...f, domain: { ...f.domain, values: [...f.domain.values, ...add.map((a) => ({ code: a, label: a }))] } }
+                : f,
             ),
           },
     ),
