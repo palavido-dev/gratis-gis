@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**477 sites** in 97 files. The guard counts the same 477.
+**478 sites** in 98 files. The guard counts the same 478.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 394 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 395 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 60 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 236 |
+| item-scoped | 237 |
 | system | 142 |
 | external | 9 |
 | org-scoped | 30 |
@@ -550,6 +550,7 @@ the statement they set up.
 | 223 | `public/ogc/records-core.ts:114` | prisma | `queryPublicRecords` | item | list scope from `publicListScope` (`?org=`) | **item-scoped** | Public OGC records bbox filter. Only public, live items, and only the named organization's when the list is held to one (the same limit the outer query has). |
 | 224 | `public/public.controller.ts:1474` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
 | 225 | `scripts/script-runner.worker.ts:163` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
+| 226 | `items/drawings.service.ts:115` | prisma | `setStamp` | item (one markup set's saved-at stamp, read only) | map id and set id, both bound | **item-scoped** | Called only by the live markup room's periodic look, after its people passed the read check on joining. Returns a timestamp string, no map data. |
 | 226 | `scripts/script-runner.worker.ts:183` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 227 | `scripts/script-schedule.service.ts:159` | prisma | `reconcile` | item (scripts) | none (all script items) | **system** | Schedule reconciler, install-wide. |
 | 228 | `storage/feature-usage.ts:57` | prisma | `measureLayer` | observation | `data_layer:` scope of one layer, built from an item id and layer key the server read | **item-scoped** | Live feature count of one layer through the scope index. Called by the import job after a bulk write and by the nightly pass; returns a number only. |

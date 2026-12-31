@@ -33,6 +33,7 @@ import { readOrMintAnonDrawingSession } from './anon-drawing-session.js';
 import {
   DrawingsService,
   type DrawingsAuthor,
+  type FeatureChanges,
 } from './drawings.service.js';
 
 /**
@@ -75,6 +76,14 @@ class UpdateDrawingDto {
   @IsOptional() @IsBoolean() visible?: boolean;
   @IsOptional() @IsArray() features?: DrawingFeatureDto[];
   @IsOptional() @IsArray() appendFeatures?: DrawingFeatureDto[];
+  /**
+   * Changes to the features as stored: those added or edited, the ids
+   * removed, and for each the copy the caller started from (`base`), so
+   * that a change lands on a feature someone else changed meanwhile as
+   * only the fields this caller changed. Use this, not `features`, from
+   * a page or a client that holds a copy that may be out of date.
+   */
+  @IsOptional() @IsObject() featureChanges?: unknown;
 }
 
 class AllowAnonymousDto {
@@ -165,6 +174,9 @@ export class DrawingsController {
         : {}),
       ...(dto.appendFeatures !== undefined
         ? { appendFeatures: dto.appendFeatures as DrawingFeature[] }
+        : {}),
+      ...(dto.featureChanges !== undefined
+        ? { featureChanges: dto.featureChanges as FeatureChanges }
         : {}),
     });
   }
