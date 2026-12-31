@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 namespace GratisGIS.Client.Move;
 
-public enum SourceStore { Other, Shapefile, Geodatabase }
+public enum SourceStore { Other, Shapefile, Geodatabase, Service }
 
 public enum RegistrationKind { Unknown, Nonversioned, Versioned }
 

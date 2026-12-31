@@ -517,6 +517,9 @@ public class ClassMembershipTests
         Assert.Null(unknown.InTopology); Assert.Null(unknown.InNetwork); Assert.Null(unknown.IsArchive); Assert.Null(unknown.Versioning);
         // Versioned: its other versions are not read.
         Assert.Null(ClassMembership.Decide(SourceStore.Geodatabase, false, null, false, RegistrationKind.Versioned).Versioning);
+        // A feature service has no feature datasets and can publish networks and topologies: all unknown, whatever was passed.
+        var service = ClassMembership.Decide(SourceStore.Service, false, false, false, RegistrationKind.Nonversioned);
+        Assert.Null(service.InTopology); Assert.Null(service.InNetwork); Assert.Null(service.IsArchive); Assert.Null(service.Versioning);
         // Anything else, or a failed read: all unknown.
         var other = ClassMembership.Decide(SourceStore.Other, false, false, false, RegistrationKind.Nonversioned);
         Assert.Null(other.InTopology); Assert.Null(other.Versioning);

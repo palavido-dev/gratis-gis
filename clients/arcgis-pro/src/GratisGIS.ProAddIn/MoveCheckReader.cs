@@ -333,6 +333,8 @@ internal static class MoveCheckReader
             if (store is FileSystemDatastore) return ClassMembership.Decide(SourceStore.Shapefile, null, null, null, RegistrationKind.Unknown);
             if (store is not Geodatabase gdb) return ClassMembership.Decide(SourceStore.Other, null, null, null, RegistrationKind.Unknown);
 
+            // A feature service layer also opens as a Geodatabase, but a service has no feature datasets to look in, and utility networks and topologies are published through services: nothing is established for it.
+            if (gdb.GetConnector() is ServiceConnectionProperties) return ClassMembership.Decide(SourceStore.Service, null, null, null, RegistrationKind.Unknown);
             bool? inDataset = ReadInFeatureDataset(fc);
             bool? topology = inDataset == false ? null : ReadInTopology(fc);
             bool? archive = null;
