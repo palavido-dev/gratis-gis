@@ -7,7 +7,7 @@ import { Badge, CopyField, DANGER, FIELD, Notice, PRIMARY, Row, SECONDARY, useFo
 import { SamlReplace } from './saml-replace';
 import { SamlLimitsCard } from './saml-limits';
 import { SamlCertificatesCard } from './saml-certificates';
-import { samlIdentifyLabelKey, samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
+import { samlIdentifyLabelKey, samlSignOutActive, samlCheckKey, samlDefaultPreset, samlNextKey, samlCheckTone, samlServiceProvider, type SamlCheck, type SamlSignOutView, type SamlPresetChoice, type SamlRemovalImpact } from './saml-ui';
 
 /**
  * One SAML method: what the portal checked against what it kept when the method was added, the three values
@@ -42,7 +42,6 @@ export function SamlDetail({
   const [removing, setRemoving] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [replacedWarnings, setReplacedWarnings] = useState<string[] | null>(null);
-  const [signedOut, setSignedOut] = useState<{ total: number; failed: number } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   // The replace went through but signing people out failed, stopped partway or is not available.
   const [signOutError, setSignOutError] = useState(false);
@@ -52,14 +51,9 @@ export function SamlDetail({
   async function signOutAgain() {
     setSigningOut(true);
     const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out-all`, { method: 'PUT' }).catch(() => null);
-    const body = (await res?.json().catch(() => null)) as { signedOut?: number; signOutFailed?: number } | null;
     setSigningOut(false);
-    if (typeof body?.signedOut === 'number') {
-      setSignedOut({ total: body.signedOut + (body.signOutFailed ?? 0), failed: body.signOutFailed ?? 0 });
-      setSignOutError((body.signOutFailed ?? 0) > 0);
-    } else {
-      setSignOutError(true);
-    }
+    setSignOutError(!res?.ok);
+    if (res?.ok) void load();
   }
   const [typed, setTyped] = useState('');
   const [impact, setImpact] = useState<SamlRemovalImpact | null | undefined>(undefined);
@@ -67,6 +61,14 @@ export function SamlDetail({
   const typedRef = useRef<HTMLInputElement>(null);
   // Without the portal's public address the values would have no host, and must not be given to anyone.
   const sp = issuer.trim() === '' ? null : samlServiceProvider(issuer, alias, check?.spEntityId);
+
+  async function pollSignOut() {
+    const res = await fetch(`/api/portal/admin/security/saml/${encodeURIComponent(alias)}/sign-out`).catch(() => null);
+    if (!res || !res.ok) return;
+    const j = (await res.json().catch(() => null)) as { signOut?: SamlSignOutView | null } | null;
+    if (j === null) return;
+    setCheck((c) => (c && c.certWatch ? { ...c, certWatch: { ...c.certWatch, signOut: j.signOut ?? null } } : c));
+  }
 
   async function load() {
     const res = await fetch('/api/portal/admin/security/saml/check').catch(() => null);
@@ -82,6 +84,14 @@ export function SamlDetail({
   useEffect(() => {
     void load();
   }, [alias]);
+  // While the background sign-out has work left, look again every few seconds so the count moves.
+  const signOutActive = samlSignOutActive(check?.certWatch);
+  useEffect(() => {
+    if (!signOutActive) return;
+    // A light read of the sign-out row only, never the whole check (which asks Keycloak several things each time).
+    const timer = setInterval(() => void pollSignOut(), 5000);
+    return () => clearInterval(timer);
+  }, [signOutActive, alias]);
   useEffect(() => {
     if (!removing) return;
     typedRef.current?.focus();
@@ -194,10 +204,42 @@ export function SamlDetail({
         <SamlLimitsCard alias={alias} limits={check.limits} onSaved={(limits) => setCheck({ ...check, limits })} />
       ) : null}
 
+      {check?.certWatch?.signOut ? (
+        <Notice
+          tone={check.certWatch.signOut.state === 'done' ? ((check.certWatch.signOut.failed ?? 0) > 0 || check.certWatch.signOut.error ? 'bad' : 'ok') : 'warn'}
+        >
+          {check.certWatch.signOut.state === 'waiting' ? <p>{t('adminSignIn.samlSignOutWaiting')}</p> : null}
+          {check.certWatch.signOut.state === 'running' ? (
+            <p>{t('adminSignIn.samlSignOutRunning', { done: check.certWatch.signOut.done ?? 0, total: check.certWatch.signOut.total ?? 0 })}</p>
+          ) : null}
+          {check.certWatch.signOut.state === 'stalled' ? (
+            <p>{t('adminSignIn.samlSignOutStalled', { done: check.certWatch.signOut.done ?? 0, total: check.certWatch.signOut.total ?? 0 })}</p>
+          ) : null}
+          {check.certWatch.signOut.state === 'done' ? (
+            <>
+              {check.certWatch.signOut.error === 'stopped' ? (
+                <p className="font-medium">{t('adminSignIn.samlSignOutStopped')}</p>
+              ) : (
+                <p>{t('adminSignIn.samlReplaceSignedOut', { n: Math.max(0, (check.certWatch.signOut.total ?? 0) - (check.certWatch.signOut.failed ?? 0)) })}</p>
+              )}
+              {check.certWatch.signOut.error === 'lookup' ? <p className="mt-1 font-medium">{t('adminSignIn.samlSignOutLookup')}</p> : null}
+              {(check.certWatch.signOut.failed ?? 0) > 0 ? (
+                <p className="mt-1 font-medium">{t('adminSignIn.samlReplaceSignOutFailed', { n: check.certWatch.signOut.failed ?? 0 })}</p>
+              ) : null}
+              {(check.certWatch.signOut.failed ?? 0) > 0 || check.certWatch.signOut.error ? (
+                <p className="mt-1">
+                  <button type="button" className="underline" disabled={signingOut} onClick={() => void signOutAgain()}>
+                    {signingOut ? t('adminSignIn.samlReplaceBusy') : t('adminSignIn.samlReplaceTryAgain')}
+                  </button>
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </Notice>
+      ) : null}
       {replacedWarnings !== null ? (
         <Notice tone={signOutError ? 'bad' : replacedWarnings.length > 0 ? 'warn' : 'ok'}>
           {t('adminSignIn.samlReplaceDone')}
-          {signedOut ? <p className="mt-1">{t('adminSignIn.samlReplaceSignedOut', { n: signedOut.total - signedOut.failed })}</p> : null}
           {signOutError && signOutUnavailable ? (
             <p className="mt-1 font-medium">{t('adminSignIn.samlReplaceSignOutUnavailable')}</p>
           ) : null}
@@ -221,12 +263,11 @@ export function SamlDetail({
           <SamlReplace
             alias={alias}
             onCancel={() => setReplacing(false)}
-            onDone={(w, out, err, unavailable) => {
+            onDone={(w, err, unavailable) => {
               setSignOutError(err);
               setSignOutUnavailable(unavailable);
               setReplacing(false);
               setReplacedWarnings(w);
-              setSignedOut(out);
               setCheck(undefined);
               void load();
             }}
