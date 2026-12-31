@@ -256,3 +256,8 @@ export function withPickListEntries(data: unknown, layerId: string, field: strin
     ),
   };
 }
+
+/** A copy of the properties with one key's text replaced; the key is only ever matched, never assigned by name. */
+export function withTextReplaced(props: Record<string, unknown>, key: string, text: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(props).map(([k, v]) => [k, k === key ? text : v]));
+}

@@ -172,7 +172,7 @@ export function PickListFromValuesDialog({
                   {problem}
                 </p>
               ) : entries > preview.warnAt ? (
-                <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-ink-0">
+                <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-ink-0">
                   {t('mapAttributeTable.pickListWarn', { count: entries })}
                 </p>
               ) : null}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Prisma } from '@prisma/client';
 import { cleanEntryProperties } from './entry-ids.js';
+import { withTextReplaced } from './pick-list-from-values.js';
 import {
   MapAnswerError,
   cachedMapRules,
@@ -3785,7 +3786,7 @@ export class DataLayerFeaturesService {
           globalId: String(f.id),
           principal,
           source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
-          properties: { ...props, [args.field]: args.mapping.get(props[args.field] as string) },
+          properties: withTextReplaced(props, args.field, args.mapping.get(props[args.field] as string) as string),
           geometry: (f.geometry ?? null) as GeoJsonGeometry | null,
           expectedHeadObservationId: (f.properties as Record<string, unknown>)._observation_id as string,
         };
