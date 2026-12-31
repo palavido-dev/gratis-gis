@@ -605,6 +605,12 @@ describe('uploadPendingBlobsForFeature', () => {
       { url: PRESIGN_OK.uploadUrl, method: 'PUT' },
       { url: `${FEATURES_PATH}/feature-1/attachments`, method: 'POST' },
     ]);
+    // The replay header goes to the portal only. A direct upload to an external store would need it allowed
+    // in that store's CORS rules, so it carries none.
+    const hdr = (i: number) => (fetchMock.mock.calls[i]![1]?.headers ?? {}) as Record<string, string>;
+    expect(hdr(3)['x-gratis-offline-replay']).toBe('1');
+    expect(hdr(4)['x-gratis-offline-replay']).toBeUndefined();
+    expect(hdr(5)['x-gratis-offline-replay']).toBe('1');
   });
 
   it('declares the file size at presign so the server can sign it', async () => {
@@ -1106,6 +1112,19 @@ describe('syncQueue: deployment owner notification', () => {
     await syncQueue(DC, { currentUserId: USER });
     const [, init] = fetchMock.mock.calls[0]!;
     expect((init?.headers as Record<string, string>)['x-data-collection-id']).toBe(DC);
+  });
+
+  it('marks every replayed write, so the server can accept a record queued before a field became a pick list', async () => {
+    for (const op of ['insert', 'update'] as const) {
+      fetchMock.mockReset();
+      await enqueueEdit(edit({ op, globalId: `feature-${op}`, properties: { a: 1 } }));
+      fetchMock.mockResolvedValue(json(200, { ok: true, inserted: 1, headObservationId: 'obs-1', syncVersion: 4, properties: {} }));
+      await syncQueue(DC, { currentUserId: USER });
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+      for (const [, init] of fetchMock.mock.calls) {
+        expect((init?.headers as Record<string, string>)['x-gratis-offline-replay']).toBe('1');
+      }
+    }
   });
 
   it('names the deployment on every update and delete, dry runs included, for its own-edit window', async () => {

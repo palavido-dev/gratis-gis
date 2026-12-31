@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Prisma } from '@prisma/client';
 import { cleanEntryProperties } from './entry-ids.js';
+import { withTextReplaced } from './pick-list-from-values.js';
 import {
   MapAnswerError,
   cachedMapRules,
@@ -975,11 +976,18 @@ export class DataLayerFeaturesService {
         mode,
         pickLists,
         ...(opts.roundComputed ? { roundComputed: opts.roundComputed } : {}),
+        // A phone may hold a form copy from before a field became a pick list (see FieldDomain.fromValues).
+        ...(user.signedInClient === FIELD_APP_CLIENT || user.offlineReplay === true ? { lenientFromValues: true } : {}),
       });
       if (!result.ok) {
         throw new BadRequestException(
           rowLabel(i) + describeViolations(result.violations),
         );
+      }
+      // Accepted although off the list: flag the record so its owner can find and fix it (see
+      // PickListOutsideService). The flag is a server key; the next write recomputes it.
+      if (result.outsideList && Object.keys(result.outsideList).length > 0) {
+        result.value[OUTSIDE_LIST_KEY] = { outsideList: result.outsideList };
       }
       const unknownFields = result.unknownFields.filter((k) => k !== keyColumn);
       if (unknownFields.length > 0) {
@@ -3744,6 +3752,87 @@ export class DataLayerFeaturesService {
   }
 
   /**
+   * Rewrite the text of one field row by row, as one new `update` observation per row whose value is in
+   * `mapping` (old text to new text). Used when a field becomes a pick list and near-duplicates are merged:
+   * history keeps the old spelling, sync carries the change to phones, and restore to a time works.
+   * Rows that changed between the read and the write are read again; one still in conflict after three
+   * tries fails the call (rows already written stay written, and a second run finishes the rest).
+   */
+  async rewriteFieldText(args: {
+    itemId: string;
+    layerId: string;
+    field: string;
+    mapping: ReadonlyMap<string, string>;
+    user: AuthUser;
+    isTable?: boolean;
+  }): Promise<{ rewritten: number }> {
+    if (!FIELD_NAME_RE.test(args.field)) {
+      throw new BadRequestException('Field names use letters, digits and underscores, and do not start with a digit.');
+    }
+    await this.refuseMapField(args.itemId, args.layerId, [args.field], 'Values cannot be rewritten in');
+    const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
+    let rewritten = 0;
+    const needsChange = (f: DataLayerFeatureOut) => {
+      const props = f.properties as Record<string, unknown>;
+      const v = props[args.field];
+      return typeof v === 'string' && args.mapping.has(v) && typeof props._observation_id === 'string';
+    };
+    const writeBatch = async (batch: DataLayerFeatureOut[]): Promise<string[]> => {
+      const rows = batch.map((f) => {
+        const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
+        return {
+          itemId: args.itemId,
+          layerId: args.layerId,
+          globalId: String(f.id),
+          principal,
+          source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
+          properties: withTextReplaced(props, args.field, args.mapping.get(props[args.field] as string) as string),
+          geometry: (f.geometry ?? null) as GeoJsonGeometry | null,
+          expectedHeadObservationId: (f.properties as Record<string, unknown>)._observation_id as string,
+        };
+      });
+      const committed = await this.dataLayer.commitLayerSync(args.itemId, args.layerId, async ({ tx, source }) => {
+        const written = await this.dataLayer.writeFeaturesUpdate(rows.map((row) => ({ ...row, source })), tx);
+        return { wrote: written.applied.length > 0, value: written };
+      });
+      rewritten += committed.value.applied.length;
+      if (committed.value.applied.length > 0) {
+        void this.cacheRefresh.notifySourceWrite(args.itemId, args.layerId, rows.map((r) => r.properties));
+      }
+      return committed.value.conflicts.map((c) => String((c as { globalId?: unknown }).globalId ?? ''));
+    };
+    let conflicted: string[] = [];
+    for await (const page of this.dataLayer.iterateFeatures({
+      itemId: args.itemId,
+      layerId: args.layerId,
+      ...(args.isTable === true ? { isTable: true } : {}),
+    })) {
+      const todo = page.filter(needsChange);
+      for (let i = 0; i < todo.length; i += RENAME_FIELD_BATCH) {
+        conflicted.push(...(await writeBatch(todo.slice(i, i + RENAME_FIELD_BATCH))));
+      }
+    }
+    for (let attempt = 0; attempt < 3 && conflicted.length > 0; attempt += 1) {
+      const again = conflicted.filter((id) => isUuidShape(id));
+      conflicted = [];
+      for (let i = 0; i < again.length; i += RENAME_FIELD_BATCH) {
+        const fresh = await this.dataLayer.listFeatures({
+          itemId: args.itemId,
+          layerId: args.layerId,
+          ...(args.isTable === true ? { isTable: true } : {}),
+          entityIds: again.slice(i, i + RENAME_FIELD_BATCH),
+        });
+        const todo = fresh.features.filter(needsChange);
+        if (todo.length > 0) conflicted.push(...(await writeBatch(todo)));
+      }
+    }
+    if (conflicted.length === 0) return { rewritten };
+    throw new ConflictException(
+      `Some features kept changing while values were merged (${rewritten} already merged). Run it again to finish.`,
+    );
+  }
+
+  /**
    * Delta pull for field / QGIS sync. Returns observation rows after
    * the cursor `(since, after)`, under the same geo / own-rows clips
    * the caller already resolved. `syncVersion` in the response is the
@@ -3836,6 +3925,10 @@ export class DataLayerFeaturesService {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
+/** The Keycloak client the Android and iPhone apps sign in with. */
+const FIELD_APP_CLIENT = 'field-app';
+/** Where a record accepted off its pick list says so: `{ outsideList: { field: value } }`. */
+export const OUTSIDE_LIST_KEY = '__review';
 /** A rename moved some rows and then stopped; the new schema stays so a second save can finish. */
 export class PartialRenameException extends ConflictException {
   constructor(

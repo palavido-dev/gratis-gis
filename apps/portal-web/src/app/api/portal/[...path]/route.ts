@@ -509,6 +509,9 @@ async function forwardInner(
   // notification (#229). Same allowlist pattern as x-editor-id.
   const dataCollectionId = req.headers.get('x-data-collection-id');
   if (dataCollectionId) headers['x-data-collection-id'] = dataCollectionId;
+  // The browser field app marks a replay of a record it queued offline (see OFFLINE_REPLAY_HEADER in
+  // offline-sync.ts); portal-api reads it to accept such a record for a pick list built from existing values.
+  if (req.headers.get('x-gratis-offline-replay') === '1') headers['x-gratis-offline-replay'] = '1';
   // Forward X-Forwarded-For so portal-api can see the real client
   // IP (Caddy puts it on the incoming request; without this hop
   // portal-api would see portal-web's container IP, which is
