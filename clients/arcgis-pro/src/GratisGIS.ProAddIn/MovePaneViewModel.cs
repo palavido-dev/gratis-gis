@@ -92,7 +92,7 @@ internal sealed class MovePaneViewModel : DockPane
         try
         {
             var facts = await MoveCheckReader.ReadAsync(layer, progressor);
-            // Choices already made for this layer carry over to the new look: they settle findings by code and field, so a finding that is gone just no longer shows.
+            // A new look starts with no choices: the data may have changed, so every earlier yes is asked again.
             var choices = keep ?? new LayerChoices();
             choices.KnownFields = facts.Fields.Select(f => f.Name).ToList();
             return new LayerRow(layer, MoveCheck.Evaluate(facts), choices, RecheckAsync);
@@ -117,7 +117,7 @@ internal sealed class MovePaneViewModel : DockPane
             dialog.Show();
             try
             {
-                var fresh = Watch(await CheckOneAsync(row.Layer, source.Progressor, row.Choices));
+                var fresh = Watch(await CheckOneAsync(row.Layer, source.Progressor, null));
                 var at = Rows.IndexOf(row);
                 if (at >= 0) Rows[at] = fresh;
             }
@@ -257,15 +257,10 @@ internal sealed class IssueRow : INotifyPropertyChanged
             try { FrameworkApplication.Panes.OpenTablePane(owner.Layer, TableViewMode.eAllRecords); }
             catch (Exception) { ProMessageBox.Show("Could not open the table for that layer.", "GratisGIS"); }
         });
-        foreach (var o in FixOptions.For(f))
-        {
-            var option = o;
-            var label = option.Id == "rename" ? FixOptions.RenameLabel(f, owner.Choices) : option.Label;
-            Options.Add(new OptionButton(label, new RelayCommand(() => Pick(option))));
-        }
+        BuildOptions();
         ConfirmCommand = new RelayCommand(Confirm);
-        CancelCommand = new RelayCommand(() => { _pending = null; Reread(); });
-        UndoCommand = new RelayCommand(() => { FixOptions.Undo(_finding, _owner.Choices); _owner.ChoicesChanged(); });
+        CancelCommand = new RelayCommand(() => { _pending = null; Problem = ""; Reread(); });
+        UndoCommand = new RelayCommand(() => { Problem = ""; FixOptions.Undo(_finding, _owner.Choices); _owner.ChoicesChanged(); });
         NoteText = f.Code == "definition-query" ? "Moving only the rows the map shows is not available yet." : "";
     }
 
@@ -293,8 +288,24 @@ internal sealed class IssueRow : INotifyPropertyChanged
     public string Problem { get => _problem; private set { _problem = value; Raise(nameof(Problem)); Raise(nameof(HasProblem)); } }
     public bool HasProblem => _problem.Length > 0;
 
-    private void Pick(FixOption o)
+    /// <summary>The buttons are built again after every choice, so a rename button always shows the name it will record.</summary>
+    private void BuildOptions()
     {
+        Options.Clear();
+        foreach (var o in FixOptions.For(_finding))
+        {
+            var option = o;
+            string? to = option.Id == "rename" ? FixOptions.RenameName(_finding, _owner.Choices) : null;
+            var label = option.Id == "rename" ? FixOptions.RenameLabel(_finding, _owner.Choices) : option.Label;
+            Options.Add(new OptionButton(label, new RelayCommand(() => Pick(option, to))));
+        }
+    }
+
+    private string? _pendingName;
+
+    private void Pick(FixOption o, string? renameTo)
+    {
+        _pendingName = renameTo;
         if (o.NeedsYes) { _pending = o; Reread(); return; }
         Apply(o);
     }
@@ -303,13 +314,16 @@ internal sealed class IssueRow : INotifyPropertyChanged
 
     private void Apply(FixOption o)
     {
-        Problem = FixOptions.Apply(_finding, o, _owner.Choices) ?? "";
+        Problem = FixOptions.Apply(_finding, o, _owner.Choices, _pendingName) ?? "";
         _owner.ChoicesChanged();
     }
 
     /// <summary>Read the state again after a choice anywhere in the layer.</summary>
     internal void Reread()
     {
+        BuildOptions();
+        Raise(nameof(Options));
+        Raise(nameof(ShowOptions));
         foreach (var n in new[] { nameof(IsSettled), nameof(ShowOptions), nameof(HasPending), nameof(PendingText), nameof(SettledText), nameof(HasFix) }) Raise(n);
     }
 }

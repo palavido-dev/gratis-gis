@@ -25,18 +25,18 @@ public static class FixOptions
         return f.Code switch
         {
             "definition-query" => new[] { new FixOption("rows-all", "Move all rows", "Every row of the feature class is copied, including the rows the map hides. " + CopyOnly, false) },
-            "z-or-m-points" => new[] { new FixOption("zm", "Keep as fields", "Heights (Z) and measures (M) are kept as number fields in the copy. " + CopyOnly, true) },
-            "z-or-m" => new[] { new FixOption("zm", "Move without Z and M", "The heights and measures are not kept in the copy. " + CopyOnly, true) },
+            "z-or-m-points" => new[] { new FixOption("zm-keep", "Keep as fields", "Heights (Z) and measures (M) are kept as number fields in the copy. " + CopyOnly, true) },
+            "z-or-m" => new[] { new FixOption("zm-drop", "Move without Z and M", "The heights and measures are not kept in the copy. " + CopyOnly, true) },
             "curves" => new[] { new FixOption("curves", "Use straight segments", "Curves are cut into short straight segments in the copy. " + CopyOnly, true) },
             "field-binary" => new[] { new FixOption("leave-out", "Leave the field out", "The field is left out of the copy. " + CopyOnly, true) },
             "not-a-number" => new[] { new FixOption("empty-nan", "Leave those cells empty", "The values that are not numbers are left empty in the copy. " + CopyOnly, true) },
             "text-too-long" => new[] { new FixOption("cut", "Cut at the limit", "The text is cut at the portal's limit in the copy. " + CopyOnly, true) },
-            "big-numbers" or "decimal-precision" => new[] { new FixOption("as-text", "Carry as text", "The field is carried as text in the copy so no digit is lost. " + CopyOnly, false) },
+            "big-numbers" or "decimal-precision" => new[] { new FixOption("as-text", "Carry as text", "The field is carried as text in the copy so no digit is lost, but it is no longer a number there. " + CopyOnly, false) },
             "attachment-oversize" => new[] { new FixOption("skip-attach", "Skip those files", "The files over the limit are not copied, and the move report lists them. " + CopyOnly, true) },
             "name-case" or "name-reserved" => new[] { new FixOption("rename", "Rename in the copy", "The field gets a new name in the copy, shown on the button. " + CopyOnly, false) },
             "pick-list-differs" => new[]
             {
-                new FixOption("use-portal-list", "Use the portal's list", "The portal's list is used. Codes only in your layer are added to it. " + CopyOnly, false),
+                new FixOption("use-portal-list", "Use the portal's list", "The portal's list is used, and codes only in your layer are added to it, which changes that list for everything that shares it. " + CopyOnly, false),
                 new FixOption("new-list", "Make a new list", "A new list is made with another name. " + CopyOnly, false),
             },
             _ => Array.Empty<FixOption>(),
@@ -44,23 +44,24 @@ public static class FixOptions
     }
 
     /// <summary>The text on a rename button, so the person sees the new name before clicking.</summary>
+    public static string? RenameName(Finding f, LayerChoices choices) =>
+        f.Subject is null || choices.KnownFields is null ? null : RenameProposal.For(f.Subject, choices.FinalNames(choices.KnownFields));
+
     public static string RenameLabel(Finding f, LayerChoices choices)
     {
-        var name = RenameTarget(f);
-        if (name is null || choices.KnownFields is null) return "Rename in the copy";
-        return $"Rename {name} to {RenameProposal.For(name, choices.FinalNames(choices.KnownFields))}";
+        var to = RenameName(f, choices);
+        return to is null ? "Rename in the copy" : $"Rename {f.Subject} to {to}";
     }
 
-    private static string? RenameTarget(Finding f) => f.Subject;
-
     /// <summary>Records the option for the finding. Returns a plain reason when it could not (no field named, for instance), or null when it is recorded.</summary>
-    public static string? Apply(Finding f, FixOption o, LayerChoices c)
+    public static string? Apply(Finding f, FixOption o, LayerChoices c, string? renameTo = null)
     {
         var s = f.Subject;
         switch (o.Id)
         {
             case "rows-all": c.Rows = RowScope.All; return null;
-            case "zm": c.ZmAccepted = true; return null;
+            case "zm-keep": c.ZmKeptAsFields = true; return null;
+            case "zm-drop": c.ZmDropped = true; return null;
             case "curves": c.CurvesAccepted = true; return null;
             case "skip-attach": c.SkipOversizeAttachments = true; return null;
         }
@@ -75,7 +76,9 @@ public static class FixOptions
             case "new-list": c.UsePortalList[s] = false; return null;
             case "rename":
                 if (c.KnownFields is null) return "The field names of the layer were not read, so a free name cannot be found.";
-                c.Renames[s] = RenameProposal.For(s, c.FinalNames(c.KnownFields));
+                var name = renameTo ?? RenameProposal.For(s, c.FinalNames(c.KnownFields));
+                if (!c.NameIsFree(s, name)) return $"The name {name} is no longer free. Pick the rename again.";
+                c.Renames[s] = name;
                 return null;
             default: return "Unknown choice.";
         }
@@ -88,7 +91,8 @@ public static class FixOptions
         switch (f.Code)
         {
             case "definition-query": c.Rows = RowScope.NotChosen; break;
-            case "z-or-m" or "z-or-m-points": c.ZmAccepted = false; break;
+            case "z-or-m-points": c.ZmKeptAsFields = false; break;
+            case "z-or-m": c.ZmDropped = false; break;
             case "curves": c.CurvesAccepted = false; break;
             case "attachment-oversize": c.SkipOversizeAttachments = false; break;
             case "field-binary" when s is not null: c.LeaveOutFields.Remove(s); break;

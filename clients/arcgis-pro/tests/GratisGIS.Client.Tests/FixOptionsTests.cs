@@ -99,3 +99,45 @@ public class FixOptionsTests
         Assert.True(c.Settles(f2));
     }
 }
+
+public class FixOptionsReviewTests
+{
+    private static Finding F(string code, string? subject = null, string? also = null) => new(code, Severity.Stop, "t", "d", null, subject, also);
+
+    [Fact]
+    public void A_yes_to_keeping_z_is_not_a_yes_to_dropping_it()
+    {
+        var c = new LayerChoices();
+        var keep = F("z-or-m-points");
+        var drop = F("z-or-m");
+        FixOptions.Apply(keep, FixOptions.For(keep)[0], c);
+        Assert.True(c.Settles(keep));
+        Assert.False(c.Settles(drop));
+        FixOptions.Apply(drop, FixOptions.For(drop)[0], c);
+        Assert.True(c.Settles(drop));
+        FixOptions.Undo(keep, c);
+        Assert.False(c.Settles(keep));
+        Assert.True(c.Settles(drop));
+    }
+
+    [Fact]
+    public void A_rename_records_the_name_shown_and_refuses_one_that_is_taken_now()
+    {
+        var c = new LayerChoices { KnownFields = new[] { "Type", "TYPE" } };
+        var f = F("name-case", "TYPE", "Type");
+        var shown = FixOptions.RenameName(f, c)!;
+        Assert.Equal("TYPE_2", shown);
+        c.Renames["Type"] = "TYPE_2"; // another rename takes the name after the button was drawn
+        Assert.NotNull(FixOptions.Apply(f, FixOptions.For(f)[0], c, shown));
+        Assert.False(c.Renames.ContainsKey("TYPE"));
+        Assert.Null(FixOptions.Apply(f, FixOptions.For(f)[0], c, FixOptions.RenameName(f, c)));
+        Assert.Equal("TYPE_3", c.Renames["TYPE"]);
+    }
+
+    [Fact]
+    public void Texts_say_what_carry_as_text_and_the_shared_list_do()
+    {
+        Assert.Contains("no longer a number", FixOptions.For(F("big-numbers", "A"))[0].WhatItDoes);
+        Assert.Contains("shares", FixOptions.For(F("pick-list-differs", "A"))[0].WhatItDoes);
+    }
+}

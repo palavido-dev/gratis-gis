@@ -22,7 +22,10 @@ public sealed class LayerChoices
     public IReadOnlyList<string>? KnownFields { get; set; }
     public RowScope Rows { get; set; } = RowScope.NotChosen;
     /// <summary>Z and M: for points they are kept as number fields in the copy, for lines and polygons they are not kept. Either way the person said yes.</summary>
-    public bool ZmAccepted { get; set; }
+    /// <summary>A yes to keeping Z and M as number fields (points). It never counts as a yes to dropping them.</summary>
+    public bool ZmKeptAsFields { get; set; }
+    /// <summary>A yes to moving lines and polygons without Z and M.</summary>
+    public bool ZmDropped { get; set; }
     /// <summary>Curves are cut into straight segments in the copy.</summary>
     public bool CurvesAccepted { get; set; }
     /// <summary>The datum step to WGS 84 for this move, as Pro names it. Never a guess.</summary>
@@ -47,7 +50,8 @@ public sealed class LayerChoices
         return f.Code switch
         {
             "definition-query" => Rows == RowScope.All || (Rows == RowScope.OnlyShown && OnlyShownBuilt),
-            "z-or-m" or "z-or-m-points" => ZmAccepted,
+            "z-or-m-points" => ZmKeptAsFields,
+            "z-or-m" => ZmDropped,
             "curves" => CurvesAccepted,
             "transformation-no-step" or "transformation" or "reproject-no-step" => !string.IsNullOrWhiteSpace(DatumStep),
             "name-case" => NameClashSettled(f),
@@ -84,12 +88,27 @@ public sealed class LayerChoices
         sourceFields.Where(n => !LeaveOutFields.Contains(n)).Select(n => Renames.TryGetValue(n, out var r) ? r : n).ToList();
 
     /// <summary>The lines for the report: what was chosen for this layer. Empty when nothing was.</summary>
+    /// <summary>True when the final name is not used by another field of the copy (ignoring capitals) and is not one the portal keeps. The field's own current rename is ignored.</summary>
+    public bool NameIsFree(string source, string name)
+    {
+        if (KnownFields is null) return false;
+        var had = Renames.TryGetValue(source, out var prev);
+        Renames.Remove(source);
+        try
+        {
+            var others = FinalNames(KnownFields).Where(n => !string.Equals(n, source, StringComparison.Ordinal)).ToList();
+            return !others.Contains(name, StringComparer.OrdinalIgnoreCase) && !MoveCheck.PortalFieldNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+        }
+        finally { if (had) Renames[source] = prev!; }
+    }
+
     public IReadOnlyList<string> ReportLines()
     {
         var l = new List<string>();
         if (Rows == RowScope.OnlyShown) l.Add("Rows: only the rows the map showed.");
         if (Rows == RowScope.All) l.Add("Rows: every row of the feature class.");
-        if (ZmAccepted) l.Add("Z and M: accepted as described in the check (kept as fields for points, not kept for lines and polygons).");
+        if (ZmKeptAsFields) l.Add("Z and M: kept as number fields in the copy (points).");
+        if (ZmDropped) l.Add("Z and M: not kept in the copy (lines and polygons).");
         if (CurvesAccepted) l.Add("Curves: cut into straight segments in the copy.");
         if (!string.IsNullOrWhiteSpace(DatumStep)) l.Add("Datum step to WGS 84: " + DatumStep + ".");
         if (!string.IsNullOrWhiteSpace(ExportFolder)) l.Add("Export folder: " + ExportFolder + ".");
