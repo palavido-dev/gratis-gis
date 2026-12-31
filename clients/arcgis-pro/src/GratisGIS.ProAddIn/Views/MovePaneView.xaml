@@ -27,14 +27,33 @@
         <DataTrigger Binding="{Binding Tone}" Value="stop"><Setter Property="Foreground" Value="{DynamicResource Gg.StopText}" /></DataTrigger>
       </Style.Triggers>
     </Style>
+    <DataTemplate x:Key="Move.Option">
+      <Button Content="{Binding Label}" Command="{Binding Command}" Margin="0,0,6,4" />
+    </DataTemplate>
     <DataTemplate x:Key="Move.Issue">
       <StackPanel Margin="0,8,0,0">
         <TextBlock Text="{Binding KindText}" Visibility="{Binding HasKind, Converter={StaticResource B2V}}" FontSize="11" Foreground="{DynamicResource Gg.Text2}" />
         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Gg.Text2}" TextWrapping="Wrap" Margin="0,2,0,0" />
         <TextBlock Text="{Binding Fix}" Visibility="{Binding HasFix, Converter={StaticResource B2V}}" TextWrapping="Wrap" Margin="0,2,0,0" />
+        <TextBlock Text="{Binding NoteText}" Visibility="{Binding HasNote, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.Text2}" TextWrapping="Wrap" Margin="0,2,0,0" />
         <Button Content="Open attribute table" Command="{Binding OpenTableCommand}" Visibility="{Binding HasTableButton, Converter={StaticResource B2V}}"
                 HorizontalAlignment="Left" Margin="0,6,0,0" />
+        <ItemsControl ItemsSource="{Binding Options}" ItemTemplate="{StaticResource Move.Option}" Visibility="{Binding ShowOptions, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+        <StackPanel Visibility="{Binding HasPending, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <TextBlock Text="{Binding PendingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+            <Button Content="Yes, do this" Command="{Binding ConfirmCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
+            <Button Content="Cancel" Command="{Binding CancelCommand}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Visibility="{Binding IsSettled, Converter={StaticResource B2V}}" Margin="0,6,0,0">
+          <TextBlock Text="{Binding SettledText}" TextWrapping="Wrap" Foreground="{DynamicResource Gg.OkText}" />
+          <Button Content="Undo" Command="{Binding UndoCommand}" HorizontalAlignment="Left" Margin="0,4,0,0" />
+        </StackPanel>
+        <TextBlock Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.StopText}" TextWrapping="Wrap" Margin="0,4,0,0" />
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="Move.Layer">

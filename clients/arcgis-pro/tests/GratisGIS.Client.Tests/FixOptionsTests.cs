@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+using GratisGIS.Client.Move;
+using Xunit;
+
+namespace GratisGIS.Client.Tests;
+
+public class FixOptionsTests
+{
+    private static Finding F(string code, Severity s = Severity.Stop, string? subject = null, string? also = null) => new(code, s, "t", "d", null, subject, also);
+
+    [Fact]
+    public void A_finding_with_no_button_gets_none()
+    {
+        Assert.Empty(FixOptions.For(F("no-coordinate-system")));
+        Assert.Empty(FixOptions.For(F("made-up")));
+        Assert.Empty(FixOptions.For(F("time-only", Severity.Warning)));
+        Assert.Empty(FixOptions.For(F("topology-not-read", Severity.NotChecked)));
+    }
+
+    [Fact]
+    public void Only_all_rows_is_offered_for_a_definition_query()
+    {
+        var o = FixOptions.For(F("definition-query"));
+        Assert.Single(o);
+        Assert.Equal("rows-all", o[0].Id);
+        Assert.False(o[0].NeedsYes);
+    }
+
+    [Theory]
+    [InlineData("z-or-m")]
+    [InlineData("z-or-m-points")]
+    [InlineData("curves")]
+    [InlineData("field-binary")]
+    [InlineData("not-a-number")]
+    [InlineData("text-too-long")]
+    [InlineData("attachment-oversize")]
+    public void A_choice_that_loses_data_needs_a_yes(string code) =>
+        Assert.All(FixOptions.For(F(code)), o => Assert.True(o.NeedsYes));
+
+    [Fact]
+    public void Every_button_says_the_source_is_not_changed()
+    {
+        foreach (var code in new[] { "definition-query", "z-or-m", "curves", "field-binary", "text-too-long", "big-numbers", "name-case", "pick-list-differs" })
+            Assert.All(FixOptions.For(F(code)), o => Assert.Contains("not changed", o.WhatItDoes));
+    }
+
+    [Fact]
+    public void Applying_a_choice_settles_the_finding_and_undo_opens_it_again()
+    {
+        var c = new LayerChoices();
+        var f = F("big-numbers", subject: "Pop");
+        Assert.Null(FixOptions.Apply(f, FixOptions.For(f)[0], c));
+        Assert.True(c.Settles(f));
+        FixOptions.Undo(f, c);
+        Assert.False(c.Settles(f));
+    }
+
+    [Fact]
+    public void A_choice_for_a_field_with_no_name_is_refused_with_a_reason()
+    {
+        var c = new LayerChoices();
+        var f = F("field-binary");
+        Assert.NotNull(FixOptions.Apply(f, FixOptions.For(f)[0], c));
+        Assert.False(c.Settles(f));
+    }
+
+    [Fact]
+    public void A_rename_takes_a_free_name_and_two_renames_never_collide()
+    {
+        var c = new LayerChoices { KnownFields = new[] { "Type", "TYPE", "Type_2" } };
+        var a = F("name-case", subject: "TYPE", also: "Type");
+        Assert.Null(FixOptions.Apply(a, FixOptions.For(a)[0], c));
+        Assert.Equal("TYPE_3", c.Renames["TYPE"]); // Type_2 is taken, whatever the capitals
+        var b = F("name-case", subject: "Type", also: "TYPE");
+        Assert.Null(FixOptions.Apply(b, FixOptions.For(b)[0], c));
+        Assert.NotEqual(c.Renames["TYPE"], c.Renames["Type"], StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Rename_without_the_field_names_is_refused()
+    {
+        var f = F("name-case", subject: "TYPE", also: "Type");
+        Assert.NotNull(FixOptions.Apply(f, FixOptions.For(f)[0], new LayerChoices()));
+    }
+
+    [Fact]
+    public void Three_fields_that_differ_only_by_capitals_need_two_renames()
+    {
+        var c = new LayerChoices { KnownFields = new[] { "Type", "TYPE", "type" } };
+        var f1 = F("name-case", subject: "TYPE", also: "Type");
+        var f2 = F("name-case", subject: "type", also: "Type");
+        c.Renames["Type"] = "Type_2";
+        Assert.False(c.Settles(f1)); // TYPE and type still clash
+        Assert.False(c.Settles(f2));
+        c.Renames["TYPE"] = "TYPE_2";
+        Assert.False(c.Settles(f1)); // TYPE_2 now clashes with Type_2
+        c.Renames["TYPE"] = "TYPE_3";
+        Assert.True(c.Settles(f1));
+        Assert.True(c.Settles(f2));
+    }
+}

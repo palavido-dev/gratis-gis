@@ -18,6 +18,8 @@ public sealed class LayerChoices
 {
     /// <summary>False until the export can take a where clause and the proof compares the filtered rows on both sides. Until then "only the rows shown" settles nothing and the pane must not offer it.</summary>
     public const bool OnlyShownBuilt = false;
+    /// <summary>Every source field name of the layer, when known. It lets a name clash stay open while renamed fields still clash (three fields that differ only by capitals).</summary>
+    public IReadOnlyList<string>? KnownFields { get; set; }
     public RowScope Rows { get; set; } = RowScope.NotChosen;
     /// <summary>Z and M: for points they are kept as number fields in the copy, for lines and polygons they are not kept. Either way the person said yes.</summary>
     public bool ZmAccepted { get; set; }
@@ -48,7 +50,7 @@ public sealed class LayerChoices
             "z-or-m" or "z-or-m-points" => ZmAccepted,
             "curves" => CurvesAccepted,
             "transformation-no-step" or "transformation" or "reproject-no-step" => !string.IsNullOrWhiteSpace(DatumStep),
-            "name-case" => (f.Subject is not null && Renames.ContainsKey(f.Subject)) || (f.Also is not null && Renames.ContainsKey(f.Also)),
+            "name-case" => NameClashSettled(f),
             "name-reserved" => f.Subject is not null && Renames.ContainsKey(f.Subject),
             "field-binary" => Has(LeaveOutFields),
             "not-a-number" => Has(EmptyNotANumber),
@@ -59,6 +61,22 @@ public sealed class LayerChoices
             "attachment-oversize" => SkipOversizeAttachments,
             _ => false,
         };
+    }
+
+    private bool NameClashSettled(Finding f)
+    {
+        var touched = (f.Subject is not null && Renames.ContainsKey(f.Subject)) || (f.Also is not null && Renames.ContainsKey(f.Also));
+        if (!touched) return false;
+        if (KnownFields is null) return true;
+        // Settled only when neither field's final name still matches another final name, whatever its capitals.
+        var final = FinalNames(KnownFields);
+        bool Free(string? src)
+        {
+            if (src is null) return true;
+            var mine = LeaveOutFields.Contains(src) ? null : (Renames.TryGetValue(src, out var r) ? r : src);
+            return mine is null || final.Count(n => string.Equals(n, mine, StringComparison.OrdinalIgnoreCase)) <= 1;
+        }
+        return Free(f.Subject) && Free(f.Also);
     }
 
     /// <summary>The names the copy's fields will have: renames applied, left-out fields dropped. Pass this as the taken names when proposing or checking a rename, so two fields never get the same new name.</summary>
