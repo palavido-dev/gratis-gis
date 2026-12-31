@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.7.5] - 2026-12-31
+
+## 2026-12-31 - A security update to the WebSocket library
+This update moves the ws library to 8.23.4, which fixes a memory exhaustion problem (GHSA-rx28-c24h-x234). Upgrading is recommended. There is nothing to change.
+
 ## [2.7.4] - 2026-12-30
 
 ## 2026-12-30 - The sign-in redirect address shows in full
