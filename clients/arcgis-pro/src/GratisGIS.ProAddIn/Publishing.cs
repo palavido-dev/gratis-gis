@@ -368,6 +368,7 @@ internal sealed class PublishMapButton : ProButton
                 });
                 var mapLayers = new List<MapBuilder.MapLayer>();
                 var reused = new List<string>(); // layers the map points at that were already on the portal
+                var uploaded = new List<string>(); // layers that were not, and were uploaded as new layers for this map
                 var styled = new List<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)>();
                 var done = 0;
                 var notes = new List<string>();
@@ -411,6 +412,7 @@ internal sealed class PublishMapButton : ProButton
                         {
                             var o = await pipeline.PublishFileAsync(file, layer.Name, null, access, null, null, ct, created.Add);
                             itemId = o.ItemId; layerKey = o.LayerIds[0];
+                            uploaded.Add(layer.Name);
                             // Recorded so the next map that holds this feature class finds it.
                             if (identity is not null) await sourcesApi.TrySetAsync(o.ItemId, identity, ct);
                         }
@@ -428,7 +430,7 @@ internal sealed class PublishMapButton : ProButton
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 progress.Report((100, "Published."));
-                PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes);
+                PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes, uploaded);
             }
             catch
             {
@@ -447,7 +449,7 @@ internal sealed class PublishMapButton : ProButton
 internal static class PublishReportWindow
 {
     public static void Show(string headline, string mapTitle, IReadOnlyCollection<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)> layers,
-        IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes)
+        IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes, IReadOnlyCollection<string>? uploaded = null)
     {
         var win = new ProWindow { Title = "Publish map report", Width = 560, Height = 440, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
@@ -455,13 +457,16 @@ internal static class PublishReportWindow
         win.Background = (Brush)win.FindResource("Gg.Bg");
 
         var summary = GratisGIS.Client.Style.StyleReport.Summarize(layers);
-        var full = GratisGIS.Client.Style.StyleReport.FullReport(mapTitle, layers, reused, notes);
+        var full = GratisGIS.Client.Style.StyleReport.FullReport(mapTitle, layers, reused, notes, uploaded);
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         top.Children.Add(new TextBlock { Text = headline, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         top.Children.Add(new TextBlock { Text = "Symbols, labels and pop-ups: " + summary.Headline, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         var reusedText = GratisGIS.Client.Style.StyleReport.ReusedNote(reused);
         if (reusedText.Length > 0)
             top.Children.Add(new TextBlock { Text = reusedText, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+        var uploadedText = GratisGIS.Client.Style.StyleReport.UploadedNote(uploaded ?? Array.Empty<string>());
+        if (uploadedText.Length > 0)
+            top.Children.Add(new TextBlock { Text = uploadedText, Foreground = (Brush)win.FindResource("Gg.Text2"), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
 
         var details = new TextBox
         {
