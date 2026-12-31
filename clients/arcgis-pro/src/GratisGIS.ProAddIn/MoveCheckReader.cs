@@ -128,6 +128,8 @@ internal static class MoveCheckReader
             if (relFailure is not null) failures.Add(relFailure);
             var (attachments, attachRead, attachFailure) = ReadAttachments(fc);
             if (attachFailure is not null) failures.Add(attachFailure);
+            var inTopology = ReadInTopology(fc);
+            var inNetwork = ReadInNetwork(fc);
 
             var sr = def.GetSpatialReference();
             return new LayerFacts
@@ -149,10 +151,12 @@ internal static class MoveCheckReader
                 HasCurves = shapeType == GeometryType.Unknown ? null : (wantCurves ? curvesFound : false),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
+                InTopology = inTopology,
+                InNetwork = inNetwork,
                 Attachments = attachments,
                 AttachmentsRead = attachRead,
                 Failures = failures,
-                // Left unset on purpose, so each shows as "not checked": curves, versioning, topology, network, archive,
+                // Left unset on purpose, so each shows as "not checked": versioning, archive (and the network when the geodatabase holds a utility network),
                 // time zones, text length, the portal's pick lists, copies already on the portal, disk and storage.
             };
         }, progressor);
@@ -302,6 +306,53 @@ internal static class MoveCheckReader
             finally { Release(store); }
         }
         catch (Exception ex) { return (null, new ReadFailure("Relationships", ex.Message)); }
+    }
+
+    /// <summary>
+    /// True when a topology in the geodatabase lists this feature class, false when none does, null when it cannot be read.
+    /// A topology breaks if the class is copied out on its own, so the answer is never guessed.
+    /// </summary>
+    private static bool? ReadInTopology(FeatureClass fc)
+    {
+        object? store = null;
+        try
+        {
+            store = fc.GetDatastore();
+            if (store is not Geodatabase gdb) return null;
+            var mine = fc.GetName();
+            var defs = gdb.GetDefinitions<TopologyDefinition>();
+            try { return defs.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine)); }
+            finally { foreach (var d in defs) Release(d); }
+        }
+        catch (Exception) { return null; }
+        finally { Release(store); }
+    }
+
+    /// <summary>
+    /// True when a geometric network lists this feature class, false when none does and the geodatabase holds no utility network,
+    /// null otherwise: whether a class belongs to a utility network is not read here, so a geodatabase with one is "not read".
+    /// </summary>
+    private static bool? ReadInNetwork(FeatureClass fc)
+    {
+        object? store = null;
+        try
+        {
+            store = fc.GetDatastore();
+            if (store is not Geodatabase gdb) return null;
+            var mine = fc.GetName();
+            var geometric = gdb.GetDefinitions<GeometricNetworkDefinition>();
+            try
+            {
+                if (geometric.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine))) return true;
+            }
+            finally { foreach (var d in geometric) Release(d); }
+            var utility = gdb.GetDefinitions<UtilityNetworkDefinition>();
+            var hasUtility = utility.Count > 0;
+            foreach (var d in utility) Release(d);
+            return hasUtility ? null : false;
+        }
+        catch (Exception) { return null; }
+        finally { Release(store); }
     }
 
     /// <summary>How many attachments the feature class holds, from its attachment table (<c>NAME__ATTACH</c>). Sizes are not read yet.</summary>
