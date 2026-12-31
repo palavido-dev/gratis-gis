@@ -141,3 +141,36 @@ public class FixOptionsReviewTests
         Assert.Contains("shares", FixOptions.For(F("pick-list-differs", "A"))[0].WhatItDoes);
     }
 }
+
+public class DatumOptionsTests
+{
+    private static Finding F(string code) => new(code, Severity.Stop, "t", "d", null);
+
+    [Fact]
+    public void One_button_per_step_and_none_chosen_until_clicked()
+    {
+        var c = new LayerChoices();
+        var f = F("transformation");
+        var o = FixOptions.ForDatum(f, new[] { "a", "b" });
+        Assert.Equal(2, o.Count);
+        Assert.All(o, x => Assert.True(x.NeedsYes));
+        Assert.False(c.Settles(f));
+        Assert.Null(FixOptions.Apply(f, o[1], c));
+        Assert.Equal("b", c.DatumStep);
+        Assert.True(c.Settles(f));
+        FixOptions.Undo(f, c);
+        Assert.Null(c.DatumStep);
+        Assert.False(c.Settles(f));
+    }
+
+    [Fact]
+    public void No_steps_or_another_code_gives_no_buttons()
+    {
+        Assert.Empty(FixOptions.ForDatum(F("transformation"), Array.Empty<string>()));
+        Assert.Empty(FixOptions.ForDatum(F("curves"), new[] { "a" }));
+    }
+
+    [Fact]
+    public void Facts_steps_reach_the_result() =>
+        Assert.Equal(new[] { "x" }, MoveCheck.Evaluate(new LayerFacts { Name = "L", TransformationOptions = new[] { "x" } }).DatumOptions);
+}

@@ -139,6 +139,7 @@ internal static class MoveCheckReader
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
                 SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
+                TransformationOptions = ReadDatumOptions(sr, layer),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,
@@ -193,6 +194,18 @@ internal static class MoveCheckReader
     /// Attributed (and so every many to many) classes are separate definitions in the SDK, so both lists are read and merged.
     /// Whether the attributed list really holds them is to be confirmed in Pro (see the click test).
     /// </summary>
+    /// <summary>The datum steps Pro finds from the layer's system to WGS 84, as the report text. Any failure gives none, and the check then offers no picker.</summary>
+    private static IReadOnlyList<string> ReadDatumOptions(SpatialReference? sr, FeatureLayer layer)
+    {
+        try
+        {
+            if (sr is null || sr.Wkid == 0 || sr.Wkid == 4326) return Array.Empty<string>();
+            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, null, 8, false);
+            return found.Select(ProShapeReader.Identify).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.Ordinal).ToList();
+        }
+        catch (Exception) { return Array.Empty<string>(); }
+    }
+
     private static (IReadOnlyList<RelationshipFacts>? Found, ReadFailure? Failure) ReadRelationships(FeatureClass fc)
     {
         try

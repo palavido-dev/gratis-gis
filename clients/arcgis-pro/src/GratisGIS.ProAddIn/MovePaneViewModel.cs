@@ -292,7 +292,8 @@ internal sealed class IssueRow : INotifyPropertyChanged
     private void BuildOptions()
     {
         Options.Clear();
-        foreach (var o in FixOptions.For(_finding))
+        var all = FixOptions.For(_finding).Concat(FixOptions.ForDatum(_finding, _owner.Result.DatumOptions));
+        foreach (var o in all)
         {
             var option = o;
             string? to = option.Id == "rename" ? FixOptions.RenameName(_finding, _owner.Choices) : null;

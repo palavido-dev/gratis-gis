@@ -92,6 +92,8 @@ public sealed record LayerFacts
     public int? SourceGeographicWkid { get; init; }
     /// <summary>The named transformation Pro will use to reach WGS 84, or null when the system already is WGS 84 or none is set.</summary>
     public string? Transformation { get; init; }
+    /// <summary>The datum steps Pro offers from the layer's coordinate system to WGS 84, best first, each as the text the report records. Empty: none were found or they were not read.</summary>
+    public IReadOnlyList<string> TransformationOptions { get; init; } = Array.Empty<string>();
     /// <summary>Null: there are no attachments, or they were not looked for (see <see cref="AttachmentsRead"/>).</summary>
     public AttachmentFacts? Attachments { get; init; }
     /// <summary>True once the attachment table was looked for, so a null <see cref="Attachments"/> means none.</summary>

@@ -33,6 +33,8 @@ public sealed class CheckResult
 {
     public required string Layer { get; init; }
     public IReadOnlyList<Finding> Findings { get; init; } = Array.Empty<Finding>();
+    /// <summary>The datum steps the pane can offer for this layer. A step the person picks is a choice, never a default.</summary>
+    public IReadOnlyList<string> DatumOptions { get; init; } = Array.Empty<string>();
     /// <summary>True only for a result that <see cref="MoveCheck.Evaluate"/> finished. A result built any other way never reads as ready.</summary>
     internal bool Complete { get; init; }
     /// <summary>Names this one result. Every look makes a new one, so a key from any other result never matches this one.</summary>
@@ -79,7 +81,7 @@ public static class MoveCheck
     {
         var list = new List<Finding>();
         Add(list, f);
-        return new CheckResult { Layer = f.Name, Findings = list, Complete = true };
+        return new CheckResult { Layer = f.Name, Findings = list, DatumOptions = f.TransformationOptions, Complete = true };
     }
 
     private static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
