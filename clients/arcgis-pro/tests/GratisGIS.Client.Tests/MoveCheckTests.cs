@@ -385,3 +385,56 @@ public class MoveCheckTests
         Assert.Equal("1 warning to accept before the copy.", r.Headline);
     }
 }
+
+public class ExistingCopyLookupTests
+{
+    private static SourceMatch Match(string id, bool mine = true) => new(id, "Parcels", "org", "me", null, mine, new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero), 1);
+
+    [Fact]
+    public void A_lookup_that_found_nothing_is_none_not_unknown()
+    {
+        var (copies, why) = ExistingCopy.FromLookup("sde|a", true, Array.Empty<SourceMatch>());
+        Assert.NotNull(copies); Assert.Empty(copies!); Assert.Null(why);
+    }
+
+    [Fact]
+    public void Copies_found_come_back_as_finished_copies()
+    {
+        var (copies, _) = ExistingCopy.FromLookup("sde|a", true, new[] { Match("i1") });
+        var c = Assert.Single(copies!);
+        Assert.Equal("i1", c.ItemId); Assert.Equal(MoveState.Copied, c.State);
+    }
+
+    [Fact]
+    public void Every_way_the_lookup_cannot_be_done_stays_not_checked_with_its_reason()
+    {
+        Assert.Null(ExistingCopy.FromLookup("sde|a", false, Array.Empty<SourceMatch>()).Copies);
+        Assert.Contains("not signed in", ExistingCopy.FromLookup("sde|a", false, null).Why);
+        Assert.Contains("cannot be named", ExistingCopy.FromLookup(null, true, null).Why);
+        Assert.Contains("did not answer", ExistingCopy.FromLookup("sde|a", true, null).Why);
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = null, CopiesNotLookedUpBecause = "You are not signed in to a portal." });
+        var f = Assert.Single(r.Findings, x => x.Code == "copies-not-looked-up");
+        Assert.Contains("You are not signed in to a portal.", f.Detail);
+    }
+
+    [Fact]
+    public async Task A_failed_portal_call_is_unknown_never_an_empty_list()
+    {
+        var bad = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"message":"boom"}""", System.Net.HttpStatusCode.InternalServerError);
+        Assert.Null(await new SourceApi(new PortalClient(new HttpClient(bad), "https://portal.test", T.Info, new ApiKeyCredential("k"))).TryFindAllAsync("sde|a"));
+        var wrong = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"results":[]}""");
+        Assert.Null(await new SourceApi(new PortalClient(new HttpClient(wrong), "https://portal.test", T.Info, new ApiKeyCredential("k"))).TryFindAllAsync("sde|a"));
+        var none = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"results":[{"matches":[]}]}""");
+        Assert.Empty((await new SourceApi(new PortalClient(new HttpClient(none), "https://portal.test", T.Info, new ApiKeyCredential("k"))).TryFindAllAsync("sde|a"))!);
+    }
+
+    [Fact]
+    public async Task Layers_of_any_size_count_as_copies()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """
+            {"results":[{"matches":[{"id":"b","title":"Two layers","access":"org","ownerUsername":"me","ownerName":null,"mine":true,"copiedAt":"2026-06-04T12:00:00Z","layerCount":2}]}]}
+            """);
+        var r = await new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"))).TryFindAllAsync("sde|a");
+        Assert.Equal("b", Assert.Single(r!).Id);
+    }
+}

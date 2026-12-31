@@ -109,7 +109,8 @@ public static class MoveCheck
 
         // A copy that is already there comes first: it is what stops a second map from starting a second move.
         if (f.ExistingCopies is null)
-            NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up", "Whether this layer was moved before is not known, so a second move could start.");
+            NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up",
+                "Whether this layer was moved before is not known, so a second move could start." + (string.IsNullOrWhiteSpace(f.CopiesNotLookedUpBecause) ? "" : " " + f.CopiesNotLookedUpBecause));
         foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
         {
             var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
