@@ -159,8 +159,8 @@ internal static class MoveCheckReader
                 DefinitionQuery = definitionQuery,
                 DefinitionQueryRead = true,
                 // A move copies the whole feature class, so the source is named by the class, whatever filter or hidden fields the layer has.
-                SourceIdentity = src is { } sv ? SourceKey.Identity(sv.Factory, sv.Connection, sv.Dataset) : null,
-                SourceIsLocal = src is { } sl && SourceKey.IsLocal(sl.Factory, sl.Connection),
+                SourceIdentity = src is { } srcId ? SourceKey.Identity(srcId.Factory, srcId.Connection, srcId.Dataset) : null,
+                SourceIsLocal = src is { } srcLoc && SourceKey.IsLocal(srcLoc.Factory, srcLoc.Connection),
                 FeatureCount = rows,
                 Fields = fieldFacts,
                 Domains = domainFacts,
