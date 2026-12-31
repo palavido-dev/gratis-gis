@@ -148,7 +148,7 @@ describe('pick list from values', () => {
     expect(phone.value.x).toBe('Elm');
     const near = validateFeatureProperties([field], { x: ' oak ' }, { mode: 'patch', lenientFromValues: true });
     expect(near.value.x).toBe('Oak');
-    expect(near.outsideList).toEqual({});
+    expect(near.outsideList).toBeUndefined();
     // An ordinary list keeps today's rule, phone or not.
     const plain: FeatureField = { ...field, domain: { type: 'coded-value', values: [{ code: 'Oak', label: 'Oak' }] } };
     expect(validateFeatureProperties([plain], { x: 'Elm' }, { mode: 'patch', lenientFromValues: true }).ok).toBe(false);
@@ -195,7 +195,7 @@ describe('pick list from values', () => {
     expect(strict.ok).toBe(false);
     expect(phone.ok).toBe(false);
     expect(phone.violations[0]?.code).toBe('max-length');
-    expect(phone.outsideList).toEqual({});
+    expect(phone.outsideList).toBeUndefined();
     // A short value off the list is still accepted and reported.
     expect(validateFeatureProperties([field], { x: 'Elm' }, { mode: 'patch', lenientFromValues: true }).outsideList).toEqual({ x: 'Elm' });
   });

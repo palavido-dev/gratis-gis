@@ -70,7 +70,7 @@ export interface ValidateFeatureResult {
    * Only with `lenientFromValues`: text values accepted although they are not on their field's list
    * (a list built from existing values), by field name. The caller flags the record for review.
    */
-  outsideList: Record<string, string>;
+  outsideList?: Record<string, string>;
   /**
    * The input with every coercion applied. Only meaningful when `ok`.
    * Callers MUST persist this rather than the raw input, or the
@@ -557,7 +557,7 @@ export function validateFeatureProperties(
   const mode = options.mode ?? 'patch';
 
   if (!fields || fields.length === 0) {
-    return { ok: true, violations: [], unknownFields: [], outsideList: {}, value: { ...input } };
+    return { ok: true, violations: [], unknownFields: [], value: { ...input } };
   }
 
   const violations: FieldViolation[] = [];
@@ -671,7 +671,7 @@ export function validateFeatureProperties(
     (k) => !declared.has(k) && !k.startsWith('_') && !RESERVED_FIELD_NAMES.has(k),
   );
 
-  return { ok: violations.length === 0, violations, unknownFields, outsideList, value };
+  return { ok: violations.length === 0, violations, unknownFields, ...(Object.keys(outsideList).length > 0 ? { outsideList } : {}), value };
 }
 
 /** Text compared without regard to case or extra spaces. */

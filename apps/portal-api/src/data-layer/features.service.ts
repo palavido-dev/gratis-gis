@@ -986,7 +986,7 @@ export class DataLayerFeaturesService {
       }
       // Accepted although off the list: flag the record so its owner can find and fix it (see
       // PickListOutsideService). The flag is a server key; the next write recomputes it.
-      if (Object.keys(result.outsideList).length > 0) {
+      if (result.outsideList && Object.keys(result.outsideList).length > 0) {
         result.value[OUTSIDE_LIST_KEY] = { outsideList: result.outsideList };
       }
       const unknownFields = result.unknownFields.filter((k) => k !== keyColumn);
