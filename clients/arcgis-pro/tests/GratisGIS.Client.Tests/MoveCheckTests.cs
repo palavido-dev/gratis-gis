@@ -418,6 +418,36 @@ public class ExistingCopyLookupTests
     }
 
     [Fact]
+    public void A_layer_found_by_source_is_worded_as_published_not_moved()
+    {
+        var copy = ExistingCopy.From(Match("i1"));
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = new[] { copy } });
+        Assert.DoesNotContain(r.Findings, x => x.Code == "already-moved");
+        var w = Assert.Single(r.Warnings, x => x.Code == "published-copy");
+        Assert.DoesNotContain("moved by", w.Detail);
+        Assert.Contains("plain publish", w.Detail);
+        Assert.Contains("attachments, related tables or pick lists", w.Detail);
+        Assert.Equal(FixKind.Choice, IssueAdvice.For(w).Kind);
+    }
+
+    [Fact]
+    public void A_copy_with_no_date_says_unknown_date()
+    {
+        var m = new SourceMatch("i2", "Parcels", "org", "kim", null, false, DateTimeOffset.MinValue, 1);
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = new[] { ExistingCopy.From(m) } });
+        var w = Assert.Single(r.Warnings, x => x.Code == "published-copy");
+        Assert.Contains("an unknown date", w.Detail);
+        Assert.DoesNotContain("0001", w.Detail);
+    }
+
+    [Fact]
+    public async Task A_match_that_is_not_an_object_is_unknown_not_a_crash()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"results":[{"matches":["x"]}]}""");
+        Assert.Null(await new SourceApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"))).TryFindAllAsync("sde|a"));
+    }
+
+    [Fact]
     public async Task A_failed_portal_call_is_unknown_never_an_empty_list()
     {
         var bad = new FakeHandler().On(HttpMethod.Post, "/source-fingerprints/lookup", """{"message":"boom"}""", System.Net.HttpStatusCode.InternalServerError);

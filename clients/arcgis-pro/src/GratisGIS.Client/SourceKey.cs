@@ -155,6 +155,7 @@ public sealed class SourceApi
         }
         catch (PortalException) { return null; }
         catch (FormatException) { return null; }
+        catch (InvalidOperationException) { return null; } // an element that is not the shape we expect
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; } // timed out
     }
 

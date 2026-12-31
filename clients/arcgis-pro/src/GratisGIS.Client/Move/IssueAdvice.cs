@@ -57,6 +57,7 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["text-too-long"] = new(FixKind.Yes, "Cut at the limit", "The text is cut at the limit in the copy, or you shorten it in your own table. " + CopyOnly, IssuePlace.AttributeTable),
         ["copy-in-progress"] = new(FixKind.Choice, "Choose", "Carry on with the copy that is there, or start again. " + CopyOnly),
         ["already-moved"] = new(FixKind.Choice, "Choose", "Use the copy that is there, or start a new one. " + CopyOnly),
+        ["published-copy"] = new(FixKind.Choice, "Choose", "Look at the layer that is there, then use it or start a new copy. " + CopyOnly),
         // Only the person can fix these.
         ["read-failed"] = new(FixKind.You, "Open layer properties", "Opens the layer's properties. The pane changes nothing.", IssuePlace.LayerProperties),
         ["no-coordinate-system"] = new(FixKind.You, "Open Define Projection", "Opens the tool. You run it, and it changes your source.", IssuePlace.DefineProjection),
