@@ -246,7 +246,7 @@ internal static class MoveCheckReader
             {
                 ct.ThrowIfCancellationRequested();
                 using var row = cursor.Current;
-                if (row is Feature feature && feature.GetShape() is { HasCurves: true }) return true;
+                if (row is Feature feature && feature.GetShape() is Multipart { HasCurves: true }) return true;
                 if (++n >= MaxCurveRows) return null;
             }
             return false;
