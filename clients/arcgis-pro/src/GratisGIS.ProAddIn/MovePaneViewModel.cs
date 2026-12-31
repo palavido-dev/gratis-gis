@@ -344,12 +344,12 @@ internal sealed class IssueRow : INotifyPropertyChanged
     }
 
     public bool HasZones { get; }
-    public IReadOnlyList<string> ZoneList => FixOptions.CommonZones;
+    public IReadOnlyList<string> ZoneList => FixOptions.AllZones;
     private string _selectedZone = "";
     /// <summary>Empty until the person picks one: no zone is ever pre-chosen.</summary>
     public string SelectedZone { get => _selectedZone; set { _selectedZone = value ?? ""; Raise(nameof(SelectedZone)); } }
     public ICommand UseZoneCommand { get; }
-    public bool ShowZones => HasZones && ShowOptions;
+    public bool ShowZones => HasZones && !IsSettled && _pending is null;
 
     private string? _pendingName;
 

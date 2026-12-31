@@ -275,8 +275,17 @@ public class DateZoneTests
     }
 
     [Fact]
+    public void The_list_holds_the_common_zones_first_and_the_rest_of_the_world_after()
+    {
+        Assert.Equal(FixOptions.CommonZones, FixOptions.AllZones.Take(FixOptions.CommonZones.Count));
+        Assert.Contains("America/Sao_Paulo", FixOptions.AllZones);
+        Assert.Contains("Asia/Tokyo", FixOptions.AllZones);
+        Assert.Equal(FixOptions.AllZones.Count, FixOptions.AllZones.Distinct().Count());
+    }
+
+    [Fact]
     public void Every_listed_zone_is_a_real_time_zone()
     {
-        foreach (var z in FixOptions.CommonZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
+        foreach (var z in FixOptions.AllZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
     }
 }

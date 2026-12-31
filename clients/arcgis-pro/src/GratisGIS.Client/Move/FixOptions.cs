@@ -51,9 +51,28 @@ public static class FixOptions
         "Europe/London", "Europe/Paris", "Europe/Berlin", "Australia/Sydney",
     };
 
+    private static IReadOnlyList<string>? _allZones;
+
+    /// <summary>Every zone the machine knows, by standard (IANA) name, the common ones first. Windows names are turned into standard names, so a layer entered in Brazil, Mexico or Asia can be settled. Only names on this list are ever accepted.</summary>
+    public static IReadOnlyList<string> AllZones => _allZones ??= BuildAllZones();
+
+    private static IReadOnlyList<string> BuildAllZones()
+    {
+        var all = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var z in TimeZoneInfo.GetSystemTimeZones())
+        {
+            var id = z.Id;
+            if (!id.Contains('/') && id != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && !string.IsNullOrEmpty(iana)) id = iana;
+            if (id.Contains('/') || id == "UTC") all.Add(id);
+        }
+        var list = new List<string>(CommonZones);
+        list.AddRange(all.Where(z => !CommonZones.Contains(z, StringComparer.Ordinal)));
+        return list;
+    }
+
     /// <summary>The option for one zone of a date-zone finding. A wrong zone moves every date by hours, so it always asks for a yes.</summary>
     public static FixOption? ForZone(Finding f, string zone) =>
-        f.Code == "date-zone" && f.Subject is not null && CommonZones.Contains(zone, StringComparer.Ordinal)
+        f.Code == "date-zone" && f.Subject is not null && AllZones.Contains(zone, StringComparer.Ordinal)
             ? new FixOption("zone:" + zone, "Use " + zone,
                 $"Every date in {f.Subject} is read as entered in {zone}. A wrong zone shifts every date by hours in the copy. " + CopyOnly, true)
             : null;
@@ -85,7 +104,7 @@ public static class FixOptions
         if (o.Id.StartsWith("zone:", StringComparison.Ordinal))
         {
             var zone = o.Id["zone:".Length..];
-            if (f.Subject is null || !CommonZones.Contains(zone, StringComparer.Ordinal)) return "That time zone is not in the list.";
+            if (f.Subject is null || !AllZones.Contains(zone, StringComparer.Ordinal)) return "That time zone is not in the list.";
             c.DateZones[f.Subject] = zone; return null;
         }
         if (o.Id.StartsWith("datum:", StringComparison.Ordinal)) { c.DatumStep = o.Id["datum:".Length..]; return null; }
