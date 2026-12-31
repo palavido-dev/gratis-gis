@@ -468,3 +468,17 @@ public class ExistingCopyLookupTests
         Assert.Equal("b", Assert.Single(r!).Id);
     }
 }
+
+public class ClassNameTests
+{
+    [Fact]
+    public void Qualified_and_plain_names_are_the_same_class()
+    {
+        Assert.True(ClassNames.Lists(new[] { "gis.DBO.Parcels", "Roads" }, "Parcels"));
+        Assert.True(ClassNames.Lists(new[] { "Parcels" }, "gis.dbo.parcels"));
+        Assert.False(ClassNames.Lists(new[] { "gis.dbo.Parcels_old" }, "Parcels"));
+        Assert.False(ClassNames.Lists(Array.Empty<string>(), "Parcels"));
+        Assert.False(ClassNames.Lists(new[] { "Parcels" }, ""));
+        Assert.False(ClassNames.Lists(new[] { "Parcels" }, null));
+    }
+}

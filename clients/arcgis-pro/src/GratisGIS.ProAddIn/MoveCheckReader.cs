@@ -129,6 +129,7 @@ internal static class MoveCheckReader
             if (relFailure is not null) failures.Add(relFailure);
             var (attachments, attachRead, attachFailure) = ReadAttachments(fc);
             if (attachFailure is not null) failures.Add(attachFailure);
+            var inTopology = ReadInTopology(fc);
 
             var sr = def.GetSpatialReference();
             return new LayerFacts
@@ -152,11 +153,12 @@ internal static class MoveCheckReader
                 HasCurves = shapeType == GeometryType.Unknown ? null : (wantCurves ? curvesFound : false),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
+                InTopology = inTopology,
                 Attachments = attachments,
                 AttachmentsRead = attachRead,
                 Failures = failures,
-                // Left unset on purpose, so each shows as "not checked": curves, versioning, topology, network, archive,
-                // time zones, text length, the portal's pick lists, disk and storage. Copies already on the portal are looked up by the pane (it holds the sign-in).
+                // Left unset on purpose, so each shows as "not checked": versioning, archive and network membership (the Pro SDK cannot read geometric networks, and a utility network is not read here),
+                // time zones, the portal's pick lists, disk and storage. Copies already on the portal are looked up by the pane (it holds the sign-in).
             };
         }, progressor);
 
@@ -305,6 +307,26 @@ internal static class MoveCheckReader
             finally { Release(store); }
         }
         catch (Exception ex) { return (null, new ReadFailure("Relationships", ex.Message)); }
+    }
+
+    /// <summary>
+    /// True when a topology in the geodatabase lists this feature class, false when none does, null when it cannot be read.
+    /// A topology breaks if the class is copied out on its own, so the answer is never guessed.
+    /// </summary>
+    private static bool? ReadInTopology(FeatureClass fc)
+    {
+        object? store = null;
+        try
+        {
+            store = fc.GetDatastore();
+            if (store is not Geodatabase gdb) return null;
+            var mine = fc.GetName();
+            var defs = gdb.GetDefinitions<ArcGIS.Core.Data.Topology.TopologyDefinition>();
+            try { return defs.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine)); }
+            finally { foreach (var d in defs) Release(d); }
+        }
+        catch (Exception) { return null; }
+        finally { Release(store); }
     }
 
     /// <summary>How many attachments the feature class holds, from its attachment table (<c>NAME__ATTACH</c>). Sizes are not read yet.</summary>
