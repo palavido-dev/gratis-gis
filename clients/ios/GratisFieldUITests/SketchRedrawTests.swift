@@ -39,7 +39,9 @@ final class SketchRedrawTests: FieldUITestCase {
             while Date() < end {
                 if liveLocation {
                     fixes += 1
-                    XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 39.7392 + Double(fixes) * 0.000002, longitude: -104.9903 + Double(fixes) * 0.000001))
+                    if #available(iOS 16.4, *) {
+                        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 39.7392 + Double(fixes) * 0.000002, longitude: -104.9903 + Double(fixes) * 0.000001))
+                    }
                 }
                 Thread.sleep(forTimeInterval: liveLocation ? 1 : min(0.25, seconds))
             }
