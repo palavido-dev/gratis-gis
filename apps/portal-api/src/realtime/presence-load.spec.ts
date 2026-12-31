@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { fakeTicketTable } from './ticket-table.fake.js';
 import type { IncomingMessage } from 'node:http';
 import type { WebSocket } from 'ws';
 
@@ -98,6 +99,7 @@ describe('presence across organizations', () => {
 
   function service(): RealtimeService {
     const prisma = {
+      realtimeTicket: fakeTicketTable(),
       item: { findFirst: jest.fn(async () => ({ id: 'm1', orgId: 'oA', ownerId: 'a1', access: 'public' })) },
       itemShare: { findMany: jest.fn(async () => []) },
       user: {

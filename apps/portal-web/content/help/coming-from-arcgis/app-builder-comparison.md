@@ -79,7 +79,7 @@ now:
 - **StoryMaps**. The narrative-with-embedded-maps format. Tracked
  as future scope.
 - **Workforce / Field Maps configuration**. The GratisGIS field
- PWA is the field-facing surface; the configuration concepts
+ apps (native iPhone and Android, with a browser fallback) are the field-facing surface; the configuration concepts
  (assignments, dispatcher) are simpler today.
 - **GeoForm** (the older AGO survey app). Use **Form** with a
  Survey response template instead.

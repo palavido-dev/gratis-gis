@@ -10,6 +10,13 @@
 export const PRESENCE_WS_MAX_PAYLOAD_BYTES = 64 * 1024;
 
 /**
+ * Most fragments one inbound message may be split into. A message the
+ * clients here send is one frame; the `ws` default is no limit, so a
+ * connection could send a message as thousands of tiny fragments.
+ */
+export const PRESENCE_WS_MAX_FRAGMENTS = 64;
+
+/**
  * Byte length of a ws `message` event payload (string, Buffer, or
  * Buffer[]). Returns 0 for unrecognized shapes so the caller can
  * reject them as invalid JSON next.

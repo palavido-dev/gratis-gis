@@ -3661,3 +3661,19 @@ model ProviderGroupSeen {
   @@id([orgId, alias, groupId])
   @@map("provider_group_seen")
 }
+
+/// Tickets for live connections (presence and shared drawing). Kept here,
+/// not in memory, so the instance that hands one out and the instance that
+/// receives the connection can differ (#2472). Only a hash of the ticket is
+/// stored. Consuming is a DELETE, which is the single-use guarantee when two
+/// instances are asked at once. Short lived, swept when the next is made.
+model RealtimeTicket {
+  tokenHash String   @id @map("token_hash")
+  kind      String
+  payload   Json
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("realtime_ticket")
+}
