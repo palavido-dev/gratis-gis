@@ -87,6 +87,12 @@ interface CollabRoom {
   lastWriter: AuthUser | null;
   /** True when the doc has changes no snapshot has saved yet. */
   dirty: boolean;
+  /**
+   * What this room last loaded from or saved to the store, by feature id
+   * (see canon). A save sends only the difference from it, so a room never
+   * overwrites what another instance's room stored meanwhile.
+   */
+  baseline: Map<string, string>;
   /** Upper bound on the encoded doc size; recomputed when near the cap. */
   approxBytes: number;
   reauthTimer: ReturnType<typeof setInterval> | null;
@@ -313,9 +319,11 @@ export class DrawingsCollabService {
     if (!set) throw new NotFoundException('Drawing set not found');
     const doc = new Y.Doc();
     const features = doc.getMap<string>('features');
+    const baseline = new Map<string, string>();
     doc.transact(() => {
       for (const f of set.features) {
         features.set(f.id, JSON.stringify(f));
+        baseline.set(f.id, canon(f));
       }
     });
     return {
@@ -327,6 +335,7 @@ export class DrawingsCollabService {
       lastActivityAt: Date.now(),
       lastWriter: null,
       dirty: false,
+      baseline,
       approxBytes: Y.encodeStateAsUpdate(doc).byteLength,
       reauthTimer: null,
     };
@@ -400,7 +409,19 @@ export class DrawingsCollabService {
 
   private async snapshotNow(room: CollabRoom): Promise<void> {
     if (!room.dirty) return;
-    const features = featuresFromDoc(room.doc);
+    // Send only what this room changed since it last loaded or saved, and
+    // let the store apply it under its lock. A whole-list save would write
+    // over what a room on another instance stored in the meantime.
+    const started = featureMapFromDoc(room.doc);
+    const upsert: DrawingFeature[] = [];
+    for (const [id, f] of started) {
+      if (room.baseline.get(id) !== canon(f)) upsert.push(f);
+    }
+    const removeIds = [...room.baseline.keys()].filter((id) => !started.has(id));
+    if (upsert.length === 0 && removeIds.length === 0) {
+      room.dirty = false;
+      return;
+    }
     // Save as a writer still in the room, else as the last writer to
     // change the doc, who may have left already. Never as an observer:
     // drawings.update would refuse it. Try each in turn, so one writer
@@ -419,12 +440,13 @@ export class DrawingsCollabService {
     let lastErr: unknown = null;
     for (const user of candidates) {
       try {
-        await this.drawings.update(
+        const stored = await this.drawings.update(
           { kind: 'user', user },
           room.mapId,
           room.drawingSetId,
-          { features },
+          { featureChanges: { upsert, removeIds } },
         );
+        this.foldIn(room, started, upsert, removeIds, stored?.features ?? null);
         return;
       } catch (err) {
         lastErr = err;
@@ -441,6 +463,57 @@ export class DrawingsCollabService {
     for (const p of room.peers.values()) {
       p.send({ type: 'error', message: 'Markup changes could not be saved.' });
     }
+  }
+
+  /**
+   * After a save, take in what the store holds that this room did not
+   * have: features another instance's room added, changed or removed. A
+   * feature is only touched when nobody in this room changed it since
+   * the save began (`started`); that one waits for the next save. What
+   * changes is sent to the people in the room as an ordinary update.
+   */
+  private foldIn(
+    room: CollabRoom,
+    started: Map<string, DrawingFeature>,
+    sent: DrawingFeature[],
+    removed: string[],
+    stored: DrawingFeature[] | null,
+  ): void {
+    for (const f of sent) room.baseline.set(f.id, canon(f));
+    for (const id of removed) room.baseline.delete(id);
+    const sentIds = new Set(sent.map((f) => f.id));
+    const removedIds = new Set(removed);
+    const map = room.doc.getMap<string>('features');
+    const now = featureMapFromDoc(room.doc);
+    const untouched = (id: string): boolean => {
+      const a = started.get(id);
+      const b = now.get(id);
+      return a === undefined || b === undefined ? a === b : canon(a) === canon(b);
+    };
+    if (!stored) return;
+    const storedById = new Map(stored.map((f) => [f.id, f]));
+    const before = Y.encodeStateVector(room.doc);
+    let changed = false;
+    room.doc.transact(() => {
+      for (const [id, f] of storedById) {
+        if (sentIds.has(id) || room.baseline.get(id) === canon(f)) continue;
+        if (!untouched(id)) continue;
+        map.set(id, JSON.stringify(f));
+        room.baseline.set(id, canon(f));
+        changed = true;
+      }
+      for (const id of [...room.baseline.keys()]) {
+        if (storedById.has(id) || sentIds.has(id) || removedIds.has(id)) continue;
+        if (!untouched(id)) continue;
+        map.delete(id);
+        room.baseline.delete(id);
+        changed = true;
+      }
+    }, 'fold-in');
+    if (!changed) return;
+    room.approxBytes = Y.encodeStateAsUpdate(room.doc).byteLength;
+    const update = Buffer.from(Y.encodeStateAsUpdate(room.doc, before)).toString('base64');
+    for (const peer of room.peers.values()) peer.send({ type: 'update', update });
   }
 
   private assertUpdateRate(peer: Peer): void {
@@ -476,17 +549,37 @@ export class DrawingsCollabService {
   }
 }
 
-function featuresFromDoc(doc: Y.Doc): DrawingFeature[] {
-  const map = doc.getMap<string>('features');
-  const out: DrawingFeature[] = [];
-  map.forEach((raw) => {
+function featureMapFromDoc(doc: Y.Doc): Map<string, DrawingFeature> {
+  const out = new Map<string, DrawingFeature>();
+  doc.getMap<string>('features').forEach((raw) => {
     try {
       const parsed = JSON.parse(raw) as DrawingFeature;
-      if (parsed && typeof parsed.id === 'string') out.push(parsed);
+      if (parsed && typeof parsed.id === 'string') out.set(parsed.id, parsed);
     } catch {
       /* skip corrupt */
     }
   });
   return out;
+}
+
+/**
+ * A feature in a fixed form, to tell whether two copies differ. The save
+ * time and the order of keys are left out: the store stamps its own time on
+ * what it saves and writes the keys in its own order.
+ */
+function canon(f: DrawingFeature): string {
+  const sort = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sort);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>)
+          .filter(([k]) => k !== 'updatedAt')
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, x]) => [k, sort(x)]),
+      );
+    }
+    return v;
+  };
+  return JSON.stringify(sort(f));
 }
 

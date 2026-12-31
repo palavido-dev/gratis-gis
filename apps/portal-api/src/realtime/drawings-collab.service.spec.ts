@@ -190,10 +190,10 @@ describe('DrawingsCollabService', () => {
       { kind: string; user: AuthUser },
       string,
       string,
-      { features: Array<{ id: string }> },
+      { featureChanges: { upsert: Array<{ id: string }>; removeIds: string[] } },
     ];
     expect(author.user.id).toBe('user-1');
-    expect(patch.features.map((f) => f.id)).toContain('f9');
+    expect(patch.featureChanges.upsert.map((f) => f.id)).toContain('f9');
   });
 
   it('does not write when the room closes with no changes', async () => {
@@ -205,6 +205,15 @@ describe('DrawingsCollabService', () => {
     await new Promise((r) => setImmediate(r));
     expect(drawings.update).not.toHaveBeenCalled();
   });
+
+  function featureUpdate(id: string): string {
+    const d = new Y.Doc();
+    d.getMap<string>('features').set(
+      id,
+      JSON.stringify({ id, kind: 'pin', geometry: { type: 'Point', coordinates: [1, 1] } }),
+    );
+    return Buffer.from(Y.encodeStateAsUpdate(d)).toString('base64');
+  }
 
   function bigUpdate(key: string, bytes: number): string {
     const d = new Y.Doc();
@@ -283,7 +292,7 @@ describe('DrawingsCollabService', () => {
     drawings.update
       .mockRejectedValueOnce(new ForbiddenException('revoked'))
       .mockResolvedValueOnce({});
-    svc.applyUpdate('map-1', 'set-1', w1.connectionId, bigUpdate('f', 10));
+    svc.applyUpdate('map-1', 'set-1', w1.connectionId, featureUpdate('f'));
     await (svc as unknown as { snapshotNow: (r: unknown) => Promise<void> }).snapshotNow(
       (svc as unknown as { rooms: Map<string, unknown> }).rooms.get('map-1:set-1'),
     );
@@ -291,7 +300,7 @@ describe('DrawingsCollabService', () => {
     expect((drawings.update.mock.calls[1] as [{ user: AuthUser }])[0].user.id).toBe('user-2');
 
     drawings.update.mockRejectedValue(new ForbiddenException('nope'));
-    svc.applyUpdate('map-1', 'set-1', w1.connectionId, bigUpdate('g', 10));
+    svc.applyUpdate('map-1', 'set-1', w1.connectionId, featureUpdate('g'));
     await (svc as unknown as { snapshotNow: (r: unknown) => Promise<void> }).snapshotNow(
       (svc as unknown as { rooms: Map<string, unknown> }).rooms.get('map-1:set-1'),
     );

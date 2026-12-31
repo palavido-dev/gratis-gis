@@ -175,6 +175,14 @@ export class DrawingsService {
        * first, and an editor's stale page erased a reviewer's pins.
        */
       appendFeatures?: DrawingFeature[];
+      /**
+       * Changes to apply to the features as stored under the lock: those
+       * added or edited (by id) and the ids removed. A shared drawing room
+       * saves with this, not with `features`, so a room on another API
+       * instance that saved meanwhile is not overwritten. When given, it
+       * is applied instead of `features` and `appendFeatures`.
+       */
+      featureChanges?: { upsert: DrawingFeature[]; removeIds: string[] };
     },
   ): Promise<DrawingSet> {
     const { data, item } = await this.loadMapForWrite(author, mapId);
@@ -194,7 +202,9 @@ export class DrawingsService {
       let features: DrawingFeature[] | null = Array.isArray(patch.features)
         ? baseFeatures
         : null;
-      if (Array.isArray(patch.appendFeatures) && patch.appendFeatures.length > 0) {
+      if (patch.featureChanges) {
+        features = applyFeatureChanges(existing.features, patch.featureChanges);
+      } else if (Array.isArray(patch.appendFeatures) && patch.appendFeatures.length > 0) {
         const added = sanitizeFeatures(patch.appendFeatures);
         const known = new Set(baseFeatures.map((f) => f.id));
         // A retried append must not add the same feature twice.
@@ -562,6 +572,31 @@ function assertDrawingsSize(
       'This map has too much markup. Delete or simplify some drawing sets first.',
     );
   }
+}
+
+/**
+ * The stored features after `changes`: the ids in removeIds are dropped and
+ * the upserted features replace the stored ones of the same id, or are
+ * added. What was stored and is not named stays as it is.
+ */
+export function applyFeatureChanges(
+  existing: DrawingFeature[],
+  changes: { upsert: DrawingFeature[]; removeIds: string[] },
+): DrawingFeature[] {
+  const gone = new Set(changes.removeIds);
+  const added = sanitizeFeatures(changes.upsert);
+  const replaced = new Map(added.map((f) => [f.id, f]));
+  const kept = existing
+    .filter((f) => !gone.has(f.id))
+    .map((f) => replaced.get(f.id) ?? f);
+  const known = new Set(kept.map((f) => f.id));
+  const out = [...kept, ...added.filter((f) => !known.has(f.id))];
+  if (out.length > MAX_FEATURES_PER_SET) {
+    throw new BadRequestException(
+      `A markup set holds at most ${MAX_FEATURES_PER_SET} features.`,
+    );
+  }
+  return out;
 }
 
 function sanitizeFeatures(features: DrawingFeature[]): DrawingFeature[] {
