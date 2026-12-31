@@ -42,6 +42,10 @@
         <ItemsControl ItemsSource="{Binding Options}" ItemTemplate="{StaticResource Move.Option}" Visibility="{Binding ShowOptions, Converter={StaticResource B2V}}" Margin="0,6,0,0">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         </ItemsControl>
+        <StackPanel Visibility="{Binding ShowZones, Converter={StaticResource B2V}}" Orientation="Horizontal" Margin="0,6,0,0">
+          <ComboBox ItemsSource="{Binding ZoneList}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}" MinWidth="170" Margin="0,0,6,0" AutomationProperties.Name="Time zone the dates were entered in" />
+          <Button Content="Use this zone" Command="{Binding UseZoneCommand}" />
+        </StackPanel>
         <StackPanel Visibility="{Binding HasPending, Converter={StaticResource B2V}}" Margin="0,6,0,0">
           <TextBlock Text="{Binding PendingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
           <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
