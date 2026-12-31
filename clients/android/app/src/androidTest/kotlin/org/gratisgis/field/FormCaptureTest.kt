@@ -274,6 +274,46 @@ class FormCaptureTest {
     compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
   }
 
+  /**
+   * Proof run, not for main: the route of aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated, thirty times from a fresh
+   * install, counting how many times the Name box was empty (or the draft was not found) instead of stopping at the first.
+   */
+  @Test
+  fun proofDraftRouteThirtyTimes() {
+    val failures = mutableListOf<String>()
+    repeat(30) { n ->
+      try {
+        openForm(schema())
+        type("name", "Stream A")
+        compose.waitUntil(60_000) {
+          runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+            .any { it.responseJson.contains("Stream A") }
+        }
+        scenario!!.close()
+        openForm(schema(), reinstall = false)
+        val drafts = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+        if (drafts.size != 1) { failures += "run $n: ${drafts.size} drafts"; return@repeat }
+        waitForTag("collection.draft")
+        compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
+        waitForTag("draft.continue")
+        compose.onNodeWithTag("draft.continue").performClick()
+        waitForTag("form.input.name")
+        val shown = try {
+          compose.onNodeWithTag("form.input.name").assertTextContains("Stream A"); "shown"
+        } catch (e: AssertionError) {
+          val inRoom = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.joinToString { it.responseJson }
+          "EMPTY, room now: $inRoom"
+        }
+        if (shown != "shown") failures += "run $n: $shown"
+      } catch (e: Throwable) {
+        failures += "run $n: ${e.javaClass.simpleName}: ${e.message?.take(120)}"
+      } finally {
+        runCatching { scenario?.close() }
+      }
+    }
+    assertTrue("the draft route failed ${failures.size} of 30 times: $failures", failures.isEmpty())
+  }
+
   @Test
   fun screenshotsInLightAndDark() {
     openForm(schema())
