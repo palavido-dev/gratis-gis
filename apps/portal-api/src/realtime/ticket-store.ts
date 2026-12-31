@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { CapabilityKey } from '../auth/capabilities.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -70,9 +71,13 @@ export async function takeStoredTicket(
   kind: TicketKind,
   ticket: string,
 ): Promise<Record<string, unknown> | null> {
+  // The connection arrives before anyone knows its org: the ticket is found by its hash,
+  // so this runs as system work. The table holds no org column and is not locked.
   let row;
   try {
-    row = await db.realtimeTicket.delete({ where: { tokenHash: hashOf(ticket) } });
+    row = await runAsSystem('realtime-ticket', () =>
+      db.realtimeTicket.delete({ where: { tokenHash: hashOf(ticket) } }),
+    );
   } catch {
     return null;
   }
