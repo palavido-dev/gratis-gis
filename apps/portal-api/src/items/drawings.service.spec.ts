@@ -9,6 +9,7 @@ import {
   DRAWING_LIMITS,
   DrawingsService,
   anonymousDrawingSet,
+  applyFeatureChanges,
   type DrawingsAuthor,
 } from './drawings.service.js';
 
@@ -604,5 +605,30 @@ describe('anonymousDrawingSet', () => {
   it('leaves a set by an anonymous visitor alone, authorId null included', () => {
     const anon = { ...(base as object), authorId: null, authorDisplay: 'Anonymous reviewer 1' } as never;
     expect(anonymousDrawingSet(anon, new Map())).toBe(anon);
+  });
+});
+
+describe('applyFeatureChanges', () => {
+  const f = (id: string, x = 0) =>
+    ({
+      id,
+      kind: 'pin',
+      geometry: { type: 'Point', coordinates: [x, x] },
+      createdAt: '2026-12-31T00:00:00.000Z',
+      updatedAt: '2026-12-31T00:00:00.000Z',
+    }) as never;
+
+  it('drops removed ids, replaces edited ones in place, adds new ones, and keeps the rest', () => {
+    const out = applyFeatureChanges([f('a'), f('b'), f('c')], {
+      upsert: [f('b', 5), f('d', 6)],
+      removeIds: ['a'],
+    });
+    expect(out.map((x) => x.id)).toEqual(['b', 'c', 'd']);
+    expect((out[0]!.geometry as { coordinates: number[] }).coordinates[0]).toBe(5);
+  });
+
+  it('refuses a result over the cap', () => {
+    const many = Array.from({ length: DRAWING_LIMITS.MAX_FEATURES_PER_SET }, (_, i) => f(`f${i}`));
+    expect(() => applyFeatureChanges(many, { upsert: [f('extra')], removeIds: [] })).toThrow(BadRequestException);
   });
 });
