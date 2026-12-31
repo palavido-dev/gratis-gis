@@ -66,7 +66,30 @@ public sealed record RelationshipFacts(string Name, string OtherTable, bool This
 
 public enum MoveState { Copying, Copied, Verified, Switched, SwitchedBack, Abandoned }
 
-public sealed record ExistingCopy(string ItemId, string Title, string MovedBy, DateTime MovedOn, MoveState State);
+public sealed record ExistingCopy(string ItemId, string Title, string MovedBy, DateTime MovedOn, MoveState State)
+{
+    /// <summary>
+    /// True for a layer the portal lists as published from this source, when nothing says it came from a full move. A plain publish is an upload of
+    /// the shapes and values: it leaves out attachments, related tables, pick lists and exact field types. The check words it as "published", not "moved".
+    /// </summary>
+    public bool PlainPublish { get; init; }
+
+    /// <summary>
+    /// A layer on the portal that was published from this source. The portal's lookup lists only finished layers, so the state is Copied:
+    /// the check then offers to use it rather than start a second one. It cannot tell a move from a plain publish, and says "moved" either way.
+    /// </summary>
+    public static ExistingCopy From(SourceMatch m) => new(m.Id, m.Title, m.Owner, m.CopiedAt == DateTimeOffset.MinValue ? default : m.CopiedAt.UtcDateTime, MoveState.Copied) { PlainPublish = true };
+
+    /// <summary>The copies as the lookup found them, or the plain reason it could not be done.</summary>
+    public static (IReadOnlyList<ExistingCopy>? Copies, string? Why) FromLookup(string? identity, bool signedIn, IReadOnlyList<SourceMatch>? matches)
+    {
+        if (!signedIn) return (null, "You are not signed in to a portal.");
+        if (string.IsNullOrWhiteSpace(identity))
+            return (null, "This layer's source cannot be named the same way for everyone (a local file geodatabase, a shapefile, a service, or a version other than default), so the portal cannot be asked about it.");
+        if (matches is null) return (null, "The portal did not answer the question in time or answered in a way the add-in could not read.");
+        return (matches.Select(From).ToList(), null);
+    }
+}
 
 /// <param name="FreeDiskBytes">Space on the drive the export will be written to.</param>
 /// <param name="EstimatedExportBytes">The zipped geodatabase size, estimated.</param>
@@ -112,6 +135,10 @@ public sealed record LayerFacts
     public IReadOnlyList<string> SubtypeFields { get; init; } = Array.Empty<string>();
     /// <summary>Null: copies of this layer already on the portal were not looked up.</summary>
     public IReadOnlyList<ExistingCopy>? ExistingCopies { get; init; }
+    /// <summary>What names this layer's source for the portal lookup (see <see cref="SourceKey"/>), or null when it cannot be named.</summary>
+    public string? SourceIdentity { get; init; }
+    /// <summary>Why copies were not looked up, in plain words, when <see cref="ExistingCopies"/> is null.</summary>
+    public string? CopiesNotLookedUpBecause { get; init; }
     /// <summary>Null: disk space, storage and upload limits were not read.</summary>
     public EnvironmentFacts? Environment { get; init; }
     /// <summary>True once each pick list was compared with the portal's.</summary>
