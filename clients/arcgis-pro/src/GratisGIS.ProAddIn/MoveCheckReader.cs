@@ -318,7 +318,7 @@ internal static class MoveCheckReader
             store = fc.GetDatastore();
             if (store is not Geodatabase gdb) return null;
             var mine = fc.GetName();
-            var defs = gdb.GetDefinitions<TopologyDefinition>();
+            var defs = gdb.GetDefinitions<ArcGIS.Core.Data.Topology.TopologyDefinition>();
             try { return defs.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine)); }
             finally { foreach (var d in defs) Release(d); }
         }
