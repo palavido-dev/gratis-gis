@@ -109,10 +109,20 @@ public static class MoveCheck
 
         // A copy that is already there comes first: it is what stops a second map from starting a second move.
         if (f.ExistingCopies is null)
-            NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up", "Whether this layer was moved before is not known, so a second move could start.");
+            NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up",
+                "Whether this layer was moved before is not known, so a second move could start." + (string.IsNullOrWhiteSpace(f.CopiesNotLookedUpBecause) ? "" : " " + f.CopiesNotLookedUpBecause));
         foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
         {
-            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {c.MovedOn.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
+            var on = c.MovedOn == default ? "an unknown date" : c.MovedOn.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+            if (c.PlainPublish)
+            {
+                // The portal lists layers made from this source; it cannot say whether one came from a move or from a plain publish.
+                Warn("published-copy", "A layer from this source is already on the portal",
+                    $"\"{c.Title}\", by {c.MovedBy}, on {on}. It may be a plain publish, which has no attachments, related tables or pick lists, and is not a full move.",
+                    "Look at it before using it instead of a new copy.");
+                continue;
+            }
+            var where = $"\"{c.Title}\", moved by {c.MovedBy} on {on}";
             switch (c.State)
             {
                 case MoveState.Copying:

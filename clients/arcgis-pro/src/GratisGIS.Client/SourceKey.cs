@@ -136,6 +136,29 @@ public sealed class SourceApi
     /// <summary>The portal answers about this many sources at once.</summary>
     public const int MaxPerCall = 100;
 
+    /// <summary>
+    /// Every layer published from this source that the person can see, or null when the portal could not be asked or did not answer
+    /// as expected. Unlike <see cref="FindManyAsync"/>, a failure is never an empty list: the Move check must say "not looked up",
+    /// not "no copies". Layers of any size count, not only single-layer items.
+    /// </summary>
+    public async Task<IReadOnlyList<SourceMatch>?> TryFindAllAsync(string identity, CancellationToken ct = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(LookupLimit);
+        try
+        {
+            var r = await _c.JsonAsync(HttpMethod.Post, "/source-fingerprints/lookup", new { identities = new[] { identity } }, null, limit.Token).ConfigureAwait(false);
+            if (!r.TryGetProperty("results", out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() != 1) return null;
+            var one = arr[0];
+            if (!one.TryGetProperty("matches", out var m) || m.ValueKind != JsonValueKind.Array) return null;
+            return m.EnumerateArray().Select(SourceMatch.FromJson).OrderByDescending(x => x.CopiedAt).ToList();
+        }
+        catch (PortalException) { return null; }
+        catch (FormatException) { return null; }
+        catch (InvalidOperationException) { return null; } // an element that is not the shape we expect
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; } // timed out
+    }
+
     public async Task<IReadOnlyList<SourceMatch>> FindAsync(string identity, CancellationToken ct = default) =>
         (await FindManyAsync(new[] { identity }, ct).ConfigureAwait(false))[0];
 

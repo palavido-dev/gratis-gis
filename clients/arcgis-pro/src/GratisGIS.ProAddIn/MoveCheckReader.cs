@@ -6,6 +6,7 @@ using ArcGIS.Core.Data;
 using ArcGIS.Core.Geometry;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
+using GratisGIS.Client;
 using GratisGIS.Client.Move;
 
 namespace GratisGIS.ProAddIn;
@@ -140,6 +141,8 @@ internal static class MoveCheckReader
                 Name = layer.Name,
                 DefinitionQuery = definitionQuery,
                 DefinitionQueryRead = true,
+                // A move copies the whole feature class, so the source is named by the class, whatever filter or hidden fields the layer has.
+                SourceIdentity = layer.GetDataConnection() is CIMStandardDataConnection sc ? SourceKey.Identity(sc.WorkspaceFactory.ToString(), sc.WorkspaceConnectionString, sc.Dataset) : null,
                 FeatureCount = rows,
                 Fields = fieldFacts,
                 Domains = domainFacts,
@@ -158,7 +161,7 @@ internal static class MoveCheckReader
                 AttachmentsRead = attachRead,
                 Failures = failures,
                 // Left unset on purpose, so each shows as "not checked": curves, versioning, topology, network, archive,
-                // time zones, text length, the portal's pick lists, copies already on the portal, disk and storage.
+                // time zones, text length, the portal's pick lists, disk and storage. Copies already on the portal are looked up by the pane (it holds the sign-in).
             };
         }, progressor);
 

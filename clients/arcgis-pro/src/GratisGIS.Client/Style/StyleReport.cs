@@ -83,14 +83,21 @@ public static class StyleReport
         $"Already on the portal and reused: {string.Join(", ", names)}. Nothing saved on {(names.Count == 1 ? "that layer" : "those layers")} was changed. " +
         "The look described here is saved in the new map only.";
 
+    /// <summary>Said after a publish when a layer was not on the portal and was uploaded as a new layer for this map.</summary>
+    public static string UploadedNote(IReadOnlyCollection<string> names) => names.Count == 0 ? "" :
+        $"Uploaded as new {(names.Count == 1 ? "layer" : "layers")}: {string.Join(", ", names)}. {(names.Count == 1 ? "It is" : "They are")} now on the portal and the new map uses {(names.Count == 1 ? "it" : "them")}. The source data was not changed.";
+
     /// <summary>The whole report as one text, for the Save button.</summary>
-    public static string FullReport(string mapTitle, IReadOnlyCollection<(string Layer, StyleTranslation Style)> layers, IReadOnlyCollection<string> reused, IEnumerable<string> notes)
+    public static string FullReport(string mapTitle, IReadOnlyCollection<(string Layer, StyleTranslation Style)> layers, IReadOnlyCollection<string> reused, IEnumerable<string> notes,
+        IReadOnlyCollection<string>? uploaded = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"GratisGIS publish report: {mapTitle}");
         sb.AppendLine(Summarize(layers).Headline);
         var reusedText = ReusedNote(reused);
         if (reusedText.Length > 0) { sb.AppendLine(); sb.AppendLine(reusedText); }
+        var uploadedText = UploadedNote(uploaded ?? Array.Empty<string>());
+        if (uploadedText.Length > 0) { sb.AppendLine(); sb.AppendLine(uploadedText); }
         var noteList = notes.ToList();
         if (noteList.Count > 0) { sb.AppendLine(); foreach (var n in noteList) sb.AppendLine(n); }
         sb.AppendLine();
