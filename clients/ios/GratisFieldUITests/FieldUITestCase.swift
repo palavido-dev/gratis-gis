@@ -242,9 +242,32 @@ class FieldUITestCase: XCTestCase {
     // MARK: evidence
 
     /// A line in `app.log`, between the app's own lines, so the log says which test each stretch belongs to.
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
+    /// When the app's log first says `needle` after `since`, in seconds after `since`; nil if it does not within `timeout`.
+    func secondsUntilAppLogs(_ needle: String, since: Date, timeout: TimeInterval) -> TimeInterval? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let text = try? String(contentsOfFile: "\(Self.shotsDir)/app.log", encoding: .utf8) {
+                for line in text.split(separator: "\n") where line.contains(needle) {
+                    guard let space = line.firstIndex(of: " "), let at = f.date(from: String(line[..<space])), at >= since else { continue }
+                    return at.timeIntervalSince(since)
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return nil
+    }
+
     func logMarker(_ text: String) {
         let url = URL(fileURLWithPath: "\(Self.shotsDir)/app.log")
-        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        let line = "\(Self.stamp(Date())) ==== \(text)\n"
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
         } else {
@@ -499,7 +522,7 @@ enum FixtureHooks {
     /// A line in the run's log (`app.log`, uploaded by CI) so a slow or failed hook call shows next to the test.
     private static func logLine(_ text: String) {
         let url = URL(fileURLWithPath: "\(FieldUITestCase.shotsDir)/app.log")
-        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        let line = "\(FieldUITestCase.stamp(Date())) ==== \(text)\n"
         try? FileManager.default.createDirectory(atPath: FieldUITestCase.shotsDir, withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
