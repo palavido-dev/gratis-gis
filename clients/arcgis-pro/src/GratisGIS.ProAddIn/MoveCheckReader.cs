@@ -322,7 +322,7 @@ internal static class MoveCheckReader
     /// Topology, network, archiving and versioning for one class, only as far as they can be established (see <see cref="ClassMembership"/>).
     /// A shapefile (a file system datastore) has none. For a geodatabase: archiving from <c>Table.IsArchiveEnabled</c>, versioning from
     /// <c>Dataset.GetRegistrationType</c> (only "not versioned" is taken as an answer), and whether the class sits in a feature dataset
-    /// (file geodatabases only: the others stay unknown), because topologies and networks live in feature datasets.
+    /// (via <c>FeatureClass.GetFeatureDataset</c>, null outside any), because topologies and networks live in feature datasets.
     /// </summary>
     private static Membership ReadMembership(FeatureClass fc)
     {
@@ -333,7 +333,7 @@ internal static class MoveCheckReader
             if (store is FileSystemDatastore) return ClassMembership.Decide(SourceStore.Shapefile, null, null, null, RegistrationKind.Unknown);
             if (store is not Geodatabase gdb) return ClassMembership.Decide(SourceStore.Other, null, null, null, RegistrationKind.Unknown);
 
-            bool? inDataset = gdb.GetConnector() is FileGeodatabaseConnectionPath ? ReadInFeatureDataset(gdb, fc.GetName()) : null;
+            bool? inDataset = ReadInFeatureDataset(fc);
             bool? topology = inDataset == false ? null : ReadInTopology(fc);
             bool? archive = null;
             try { archive = fc.IsArchiveEnabled(); } catch (Exception) { /* not read */ }
@@ -345,29 +345,14 @@ internal static class MoveCheckReader
         finally { Release(store); }
     }
 
-    /// <summary>True when one of the file geodatabase's feature datasets holds this class, false when none does, null when it cannot be told.</summary>
-    private static bool? ReadInFeatureDataset(Geodatabase gdb, string className)
+    /// <summary>True when the class sits in a feature dataset, false when it sits outside every one (GetFeatureDataset returns null), null when it cannot be told.</summary>
+    private static bool? ReadInFeatureDataset(FeatureClass fc)
     {
         try
         {
-            var datasets = gdb.GetDefinitions<FeatureDatasetDefinition>();
-            try
-            {
-                foreach (var d in datasets)
-                {
-                    var fds = gdb.OpenDataset<FeatureDataset>(d.GetName());
-                    try
-                    {
-                        var def = fds.GetDefinition<FeatureClassDefinition>(className);
-                        Release(def);
-                        return true;
-                    }
-                    catch (GeodatabaseException) { /* not in this one */ }
-                    finally { Release(fds); }
-                }
-                return false;
-            }
-            finally { foreach (var d in datasets) Release(d); }
+            var fds = fc.GetFeatureDataset();
+            Release(fds);
+            return fds != null;
         }
         catch (Exception) { return null; }
     }
