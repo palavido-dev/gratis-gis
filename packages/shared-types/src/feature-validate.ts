@@ -649,6 +649,12 @@ export function validateFeatureProperties(
         const entry = field.domain.values.find((v) => looseKey(String(v.code)) === wanted);
         if (entry) value[field.name] = String(entry.code);
         else outsideList[field.name] = coerced.value;
+        // Only the list check is relaxed: the length and other storage limits still apply.
+        const storage = checkConstraints(field, value[field.name], null);
+        if (storage) {
+          violations.push(storage);
+          delete outsideList[field.name];
+        }
         continue;
       }
     }

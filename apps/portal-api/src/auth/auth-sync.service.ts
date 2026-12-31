@@ -57,6 +57,12 @@ export interface AuthUser {
    * on API keys and other credentials.
    */
   signedInClient?: string | null;
+  /**
+   * The request replays a record the browser field app queued while offline (header `x-gratis-offline-replay: 1`).
+   * Set by the JWT strategy only. Treated like the phone apps for a list built from existing values, because the
+   * queued record may predate the list and the person cannot edit it from the outbox.
+   */
+  offlineReplay?: boolean;
   /** When this sign-in happened, in seconds (the token's `auth_time`). Set by the JWT strategy only. */
   signedInAt?: number | null;
   /** Group IDs the user belongs to, resolved at request time. */

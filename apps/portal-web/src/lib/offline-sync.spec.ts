@@ -1108,6 +1108,19 @@ describe('syncQueue: deployment owner notification', () => {
     expect((init?.headers as Record<string, string>)['x-data-collection-id']).toBe(DC);
   });
 
+  it('marks every replayed write, so the server can accept a record queued before a field became a pick list', async () => {
+    for (const op of ['insert', 'update'] as const) {
+      fetchMock.mockReset();
+      await enqueueEdit(edit({ op, globalId: `feature-${op}`, properties: { a: 1 } }));
+      fetchMock.mockResolvedValue(json(200, { ok: true, inserted: 1, headObservationId: 'obs-1', syncVersion: 4, properties: {} }));
+      await syncQueue(DC, { currentUserId: USER });
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+      for (const [, init] of fetchMock.mock.calls) {
+        expect((init?.headers as Record<string, string>)['x-gratis-offline-replay']).toBe('1');
+      }
+    }
+  });
+
   it('names the deployment on every update and delete, dry runs included, for its own-edit window', async () => {
     for (const op of ['update', 'delete'] as const) {
       fetchMock.mockReset();

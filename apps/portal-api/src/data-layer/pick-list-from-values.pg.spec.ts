@@ -52,6 +52,7 @@ d('convert to pick list (observation log)', () => {
   const alice = { id: ALICE, orgId: ORG, username: 'alice' } as AuthUser;
   const phone = { ...alice, signedInClient: 'field-app' } as AuthUser;
   const web = { ...alice, signedInClient: 'portal-web' } as AuthUser;
+  const replay = { ...web, offlineReplay: true } as AuthUser;
 
   const counts = async () => {
     const r = await service.aggregateFeatures(ITEM, LAYER, { groupBy: ['species'], aggs: [{ op: 'count', as: 'n' }], limit: 1000 });
@@ -196,6 +197,10 @@ d('convert to pick list (observation log)', () => {
     expect((await read(a)).__review).toBeUndefined();
     expect((await read(b)).species).toBe('Elmm');
     expect((await read(b)).__review).toEqual({ outsideList: { species: 'Elmm' } });
+
+    // The browser field app replaying a record it queued offline is treated like the phones.
+    const replayed = await service.insertFeatures(ITEM, LAYER, [{ geometry: pt, properties: { species: 'Birch' } }], replay);
+    expect((await read(replayed.globalIds[0]!)).__review).toEqual({ outsideList: { species: 'Birch' } });
 
     // The portal (and anyone not on the phone app) still needs a value from the list.
     await expect(service.insertFeatures(ITEM, LAYER, [{ geometry: pt, properties: { species: 'Elmm' } }], web)).rejects.toThrow(/only accepts values from its list/);

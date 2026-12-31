@@ -977,7 +977,7 @@ export class DataLayerFeaturesService {
         pickLists,
         ...(opts.roundComputed ? { roundComputed: opts.roundComputed } : {}),
         // A phone may hold a form copy from before a field became a pick list (see FieldDomain.fromValues).
-        ...(user.signedInClient === FIELD_APP_CLIENT ? { lenientFromValues: true } : {}),
+        ...(user.signedInClient === FIELD_APP_CLIENT || user.offlineReplay === true ? { lenientFromValues: true } : {}),
       });
       if (!result.ok) {
         throw new BadRequestException(

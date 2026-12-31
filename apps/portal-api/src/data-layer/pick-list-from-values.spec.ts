@@ -179,4 +179,24 @@ describe('pick list from values', () => {
     expect(builtListCodes(next.layers[0] as never, 'x')).toEqual(['Oak', 'Elm']);
     expect(builtListCodes({ fields: [{ name: 'x', type: 'string', label: 'X', nullable: true }] }, 'x')).toBeNull();
   });
+
+  it('the phone exception still enforces the length limit', () => {
+    const field: FeatureField = {
+      name: 'x',
+      type: 'string',
+      label: 'X',
+      nullable: true,
+      storage: { maxLength: 10 },
+      domain: { type: 'coded-value', fromValues: true, values: [{ code: 'Oak', label: 'Oak' }] },
+    };
+    const long = 'y'.repeat(5000);
+    const strict = validateFeatureProperties([field], { x: long }, { mode: 'patch' });
+    const phone = validateFeatureProperties([field], { x: long }, { mode: 'patch', lenientFromValues: true });
+    expect(strict.ok).toBe(false);
+    expect(phone.ok).toBe(false);
+    expect(phone.violations[0]?.code).toBe('max-length');
+    expect(phone.outsideList).toEqual({});
+    // A short value off the list is still accepted and reported.
+    expect(validateFeatureProperties([field], { x: 'Elm' }, { mode: 'patch', lenientFromValues: true }).outsideList).toEqual({ x: 'Elm' });
+  });
 });

@@ -203,12 +203,19 @@ class ReplayUnreachable extends ReplayFailure {
 
 /** fetch, with a network-level rejection relabelled so the drain can
  *  tell "no signal" from "the server said no". */
+/** The header every offline replay carries; portal-api's JWT strategy reads it. LOCKSTEP with public/sw.js. */
+export const OFFLINE_REPLAY_HEADER = 'x-gratis-offline-replay';
+
 async function replayFetch(
   input: string,
   init?: RequestInit,
 ): Promise<Response> {
   try {
-    return await fetch(input, init);
+    // Marks the request as a replay of a record queued offline. A record captured before a field became a
+    // pick list can hold a value the list does not have, and the person cannot edit it from the outbox, so
+    // the server accepts it (and flags it) for a list built from existing values. See OFFLINE_REPLAY_HEADER.
+    const headers = { ...(init?.headers as Record<string, string> | undefined), [OFFLINE_REPLAY_HEADER]: '1' };
+    return await fetch(input, { ...init, headers });
   } catch (err) {
     throw new ReplayUnreachable(
       err instanceof Error && err.message
