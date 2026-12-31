@@ -2479,6 +2479,7 @@ final class CaptureSketchWatch: ObservableObject {
     private var captureSubscription: AnyCancellable?
     private var moveSubscription: AnyCancellable?
 
+    @MainActor
     func follow(_ model: CaptureModel) {
         captureSubscription = Publishers.Merge4(model.$vertices.map { _ in () }, model.$phase.map { _ in () },
                                                 model.$template.map { _ in () }, model.$templates.map { _ in () })
