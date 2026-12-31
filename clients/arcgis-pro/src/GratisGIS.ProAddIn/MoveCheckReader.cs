@@ -45,9 +45,10 @@ internal static class MoveCheckReader
             // A join or a query layer gives a virtual class, not the feature class itself: say so instead of checking the wrong thing.
             // A class inside a feature dataset has its own connection type and is an ordinary class, so it is not turned away here.
             var connection = layer.GetDataConnection();
+            var src = Source(connection);
             if (connection is CIMSqlQueryDataConnection or CIMRelQueryTableDataConnection)
                 throw new InvalidOperationException($"\"{layer.Name}\" is a joined or query layer. Check the feature class itself, not a layer built on it.");
-            if (Source(connection) is null)
+            if (src is null)
                 throw new InvalidOperationException($"\"{layer.Name}\" has a kind of data source the add-in does not recognise, so it cannot tell what to check.");
             // The check reads the whole table on purpose: a move copies the feature class, not the filtered view. The query the map applies is read
             // from the layer itself (the saved layer definition does not hold it) and handed on, so a layer with a query is stopped, never missed.
@@ -62,7 +63,7 @@ internal static class MoveCheckReader
             IReadOnlyList<Subtype> subtypes;
             string? subtypeField;
             try { subtypes = def.GetSubtypes(); subtypeField = def.GetSubtypeField(); }
-            catch (NotSupportedException) { subtypes = Array.Empty<Subtype>(); subtypeField = null; }
+            catch (Exception ex) when (ex is NotSupportedException or ArcGIS.Core.Data.Exceptions.GeodatabaseException) { subtypes = Array.Empty<Subtype>(); subtypeField = null; }
             var failures = new List<ReadFailure>();
 
             // Each domain's code set is built once, not once per value. A subtype can have its own.
@@ -158,7 +159,8 @@ internal static class MoveCheckReader
                 DefinitionQuery = definitionQuery,
                 DefinitionQueryRead = true,
                 // A move copies the whole feature class, so the source is named by the class, whatever filter or hidden fields the layer has.
-                SourceIdentity = Source(layer.GetDataConnection()) is var (factory, connString, dataset) ? SourceKey.Identity(factory, connString, dataset) : null,
+                SourceIdentity = src is { } sv ? SourceKey.Identity(sv.Factory, sv.Connection, sv.Dataset) : null,
+                SourceIsLocal = src is { } sl && SourceKey.IsLocal(sl.Factory, sl.Connection),
                 FeatureCount = rows,
                 Fields = fieldFacts,
                 Domains = domainFacts,

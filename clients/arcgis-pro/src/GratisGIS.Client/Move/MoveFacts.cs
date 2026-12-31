@@ -140,7 +140,7 @@ public sealed record LayerFacts
     /// <summary>Why copies were not looked up, in plain words, when <see cref="ExistingCopies"/> is null.</summary>
     public string? CopiesNotLookedUpBecause { get; init; }
 
-    /// <summary>The source is local (a file geodatabase, a shapefile and the like), so the portal cannot be asked about it. Not a failure: the person looks in the catalog.</summary>
+    /// <summary>The source is a file on this computer (see <see cref="SourceKey.IsLocal"/>), so the portal cannot be asked about it. Not a failure: the person looks in the catalog. Set by the reader from the source itself, never guessed from a missing identity.</summary>
     public bool SourceIsLocal { get; init; }
     /// <summary>Null: disk space, storage and upload limits were not read.</summary>
     public EnvironmentFacts? Environment { get; init; }

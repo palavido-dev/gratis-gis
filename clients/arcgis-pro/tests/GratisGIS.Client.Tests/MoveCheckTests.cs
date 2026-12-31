@@ -557,3 +557,27 @@ public class LocalSourceCopiesTests
         Assert.Contains(r.Findings, x => x.Code == "copies-not-looked-up" && x.Severity == Severity.NotChecked);
     }
 }
+
+public class SourceIsLocalTests
+{
+    [Theory]
+    [InlineData("Shapefile", "DATABASE=C:\\data", true)]
+    [InlineData("SQLite", "DATABASE=C:\\data\\a.geodatabase", true)]
+    [InlineData("FileGDB", "DATABASE=C:\\data\\a.gdb", true)]
+    [InlineData("FileGDB", "DATABASE=\\\\server\\share\\a.gdb", false)]
+    [InlineData("FileGDB", "", false)]
+    [InlineData("SDE", "SERVER=s;INSTANCE=sde:sqlserver:s;DATABASE=d;VERSION=dbo.Edits", false)]
+    [InlineData("SDE", "DATABASE=d", false)]
+    [InlineData("FeatureService", "URL=https://example.com/FeatureServer", false)]
+    [InlineData(null, null, false)]
+    public void Only_a_file_on_this_computer_is_local(string? factory, string? conn, bool local) =>
+        Assert.Equal(local, SourceKey.IsLocal(factory, conn));
+
+    [Fact]
+    public void A_named_sde_version_has_no_identity_and_is_still_not_local()
+    {
+        const string conn = "SERVER=s;INSTANCE=sde:sqlserver:s;DATABASE=d;VERSION=dbo.Edits";
+        Assert.Null(SourceKey.Identity("SDE", conn, "parcels"));
+        Assert.False(SourceKey.IsLocal("SDE", conn));
+    }
+}

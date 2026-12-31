@@ -74,8 +74,8 @@ internal static class LayerExport
             // Hidden fields drop columns from the export, so the copy would not be the whole feature class.
             if (layer.GetFieldDescriptions().Any(f => !f.IsVisible)) return null;
             // A join or a query layer is a different data connection class, so this is null for them.
-            if (MoveCheckReader.Source(layer.GetDataConnection()) is not var (factory, connString, dataset)) return null;
-            return SourceKey.Identity(factory, connString, dataset);
+            if (MoveCheckReader.Source(layer.GetDataConnection()) is not { } src) return null;
+            return SourceKey.Identity(src.Factory, src.Connection, src.Dataset);
         });
 
     /// <summary>
