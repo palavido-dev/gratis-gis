@@ -267,7 +267,10 @@ internal static class MoveCheckReader
     {
         try
         {
-            if (fc.GetDatastore() is not Geodatabase gdb) return (Array.Empty<RelationshipFacts>(), null);
+            var store = fc.GetDatastore();
+            try
+            {
+            if (store is not Geodatabase gdb) return (Array.Empty<RelationshipFacts>(), null);
             var mine = fc.GetName();
             var found = new Dictionary<string, RelationshipFacts>(StringComparer.OrdinalIgnoreCase);
             void Add(string name, string origin, string dest, RelationshipCardinality card, bool attributed)
@@ -285,10 +288,18 @@ internal static class MoveCheckReader
                 found[name] = new RelationshipFacts(name, isOrigin ? dest : origin, isOrigin, c, attributed);
             }
             foreach (var rel in gdb.GetDefinitions<RelationshipClassDefinition>())
-                Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), false);
+            {
+                try { Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), false); }
+                finally { Release(rel); }
+            }
             foreach (var rel in gdb.GetDefinitions<AttributedRelationshipClassDefinition>())
-                Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), true);
+            {
+                try { Add(rel.GetName(), rel.GetOriginClass(), rel.GetDestinationClass(), rel.GetCardinality(), true); }
+                finally { Release(rel); }
+            }
             return (found.Values.ToList(), null);
+            }
+            finally { Release(store); }
         }
         catch (Exception ex) { return (null, new ReadFailure("Relationships", ex.Message)); }
     }
@@ -298,13 +309,27 @@ internal static class MoveCheckReader
     {
         try
         {
-            if (fc.GetDatastore() is not Geodatabase gdb) return (null, true, null);
-            var name = fc.GetName() + "__ATTACH";
-            if (!gdb.GetDefinitions<TableDefinition>().Any(d => string.Equals(d.GetName(), name, StringComparison.OrdinalIgnoreCase)))
-                return (null, true, null);
-            using var table = gdb.OpenDataset<Table>(name);
-            return (new AttachmentFacts(table.GetCount(), null, null), true, null);
+            var store = fc.GetDatastore();
+            try
+            {
+                if (store is not Geodatabase gdb) return (null, true, null);
+                var name = fc.GetName() + "__ATTACH";
+                var defs = gdb.GetDefinitions<TableDefinition>();
+                bool has;
+                try { has = defs.Any(d => string.Equals(d.GetName(), name, StringComparison.OrdinalIgnoreCase)); }
+                finally { foreach (var d in defs) Release(d); }
+                if (!has) return (null, true, null);
+                using var table = gdb.OpenDataset<Table>(name);
+                return (new AttachmentFacts(table.GetCount(), null, null), true, null);
+            }
+            finally { Release(store); }
         }
         catch (Exception ex) { return (null, false, new ReadFailure("Attachments", ex.Message)); }
+    }
+
+    /// <summary>Hands a Pro object back (a datastore, a definition) as soon as it has been read, so a long check does not leave connections open. Never throws.</summary>
+    private static void Release(object? o)
+    {
+        try { (o as IDisposable)?.Dispose(); } catch (Exception) { /* already gone */ }
     }
 }

@@ -120,7 +120,7 @@ internal sealed class MovePaneViewModel : DockPane
                 }
             }
             catch (OperationCanceledException) { Status = "Check stopped. The layers above were checked; the rest were not. Nothing was changed."; }
-            finally { dialog.Hide(); _source = null; }
+            finally { dialog.Hide(); (_source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); _source = null; }
         }
         catch (Exception ex) { Status = "Could not check the layers: " + ex.Message; }
         finally { Busy = false; Refresh(); }
@@ -161,7 +161,7 @@ internal sealed class MovePaneViewModel : DockPane
                 if (at >= 0) Rows[at] = fresh;
             }
             catch (OperationCanceledException) { Status = "Check stopped. Nothing was changed."; }
-            finally { dialog.Hide(); }
+            finally { dialog.Hide(); (source as IDisposable)?.Dispose(); (dialog as IDisposable)?.Dispose(); }
         }
         finally { Busy = false; Refresh(); }
     }
