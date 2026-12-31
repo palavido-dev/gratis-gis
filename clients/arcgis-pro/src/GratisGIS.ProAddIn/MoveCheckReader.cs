@@ -71,16 +71,22 @@ internal static class MoveCheckReader
             long rows = 0;
             progressor.Max = 100;
             progressor.Message = "Reading the rows";
-            if (scanned.Count > 0)
+            // Curves are looked for in the same pass, on the shapes of lines and polygons (points have none). One pass, no row limit.
+            var shapeType = def.GetShapeType();
+            var wantCurves = shapeType is not (GeometryType.Point or GeometryType.Multipoint or GeometryType.Unknown);
+            var curvesFound = false;
+            if (scanned.Count > 0 || wantCurves)
             {
                 var sub = subtypeField is { Length: > 0 } && !scanned.Contains(subtypeField, StringComparer.OrdinalIgnoreCase)
                     ? scanned.Append(subtypeField) : scanned;
+                if (wantCurves) sub = sub.Append(def.GetShapeField());
                 using var cursor = fc.Search(new QueryFilter { SubFields = string.Join(",", sub) }, false);
                 while (cursor.MoveNext())
                 {
                     ct.ThrowIfCancellationRequested();
                     using var row = cursor.Current;
                     rows++;
+                    if (wantCurves && !curvesFound && row is Feature feature && feature.GetShape() is Multipart { HasCurves: true }) curvesFound = true;
                     int? code = subtypeField is { Length: > 0 } && row[subtypeField] is { } sv and not DBNull ? Convert.ToInt32(sv, CultureInfo.InvariantCulture) : null;
                     foreach (var name in scanned)
                     {
@@ -139,7 +145,8 @@ internal static class MoveCheckReader
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
                 SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
-                TransformationOptions = ReadDatumOptions(sr, layer),
+                TransformationOptions = ReadDatumOptions(sr, fc),
+                HasCurves = shapeType == GeometryType.Unknown ? null : (wantCurves ? curvesFound : false),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,
@@ -189,21 +196,45 @@ internal static class MoveCheckReader
         _ => FieldKind.Other,
     };
 
-    /// <summary>The datum steps Pro finds from the layer's system to WGS 84 for where the layer's data is. Any failure gives none, and the check then offers no picker.</summary>
-    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureLayer layer)
+    /// <summary>
+    /// The datum steps Pro finds from the layer's system to WGS 84 for where the layer's data is. The extent is the feature class's own, in the
+    /// layer's system, because Pro reads it there: an extent in the map's system would rank steps for the wrong place. If the extent comes
+    /// in another system it is projected first, and if that fails it is left out (Pro then ranks for the whole system). Any failure gives
+    /// none, and the check then offers no picker.
+    /// </summary>
+    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureClass fc)
     {
         try
         {
             if (sr is null || sr.Wkid == 0 || sr.Wkid == 4326) return Array.Empty<DatumStepFacts>();
             Envelope? extent = null;
-            try { extent = layer.QueryExtent(); } catch (Exception) { /* without an extent Pro ranks for the whole world, and the list still shows */ }
-            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, 8, false);
+            try
+            {
+                var raw = fc.GetExtent();
+                switch (DatumExtent.For((int)sr.Wkid, raw?.SpatialReference is null ? null : (int)raw.SpatialReference.Wkid))
+                {
+                    case DatumExtentPlan.UseAsIs: extent = raw; break;
+                    case DatumExtentPlan.ProjectFirst: extent = GeometryEngine.Instance.Project(raw, sr) as Envelope; break;
+                }
+                if (extent is not null && (extent.IsEmpty || double.IsNaN(extent.XMin))) extent = null;
+                if (extent is not null)
+                {
+                    // A layer a few hundred feet wide (or a single point) gives Pro too little to rank on: ask about the area around it.
+                    var perUnit = sr.Unit is LinearUnit lu ? lu.MetersPerUnit : 111_320.0 * (sr.Unit is AngularUnit au ? au.RadiansPerUnit * 180.0 / Math.PI : 1.0);
+                    var min = perUnit > 0 ? DatumExtent.MinSpanMetres / perUnit : 0;
+                    var w = DatumExtent.Widen(extent.XMin, extent.YMin, extent.XMax, extent.YMax, min);
+                    extent = w is null ? null : EnvelopeBuilderEx.CreateEnvelope(w.Value.XMin, w.Value.YMin, w.Value.XMax, w.Value.YMax, sr);
+                }
+            }
+            catch (Exception) { extent = null; }
+            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, -1, false);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var list = new List<DatumStepFacts>();
             foreach (var t in found)
             {
                 var id = ProShapeReader.Identify(t);
                 if (!string.IsNullOrWhiteSpace(id) && seen.Add(id)) list.Add(new DatumStepFacts(id, StepName(t)));
+                if (list.Count >= 30) break;
             }
             return list;
         }

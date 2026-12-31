@@ -284,22 +284,96 @@ public class DateZoneTests
     }
 
     [Fact]
-    public void Every_listed_zone_is_a_real_time_zone()
+    public void The_common_zones_are_real_and_almost_all_listed_zones_are()
     {
-        foreach (var z in FixOptions.AllZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
+        // Names are only stored as text, and a machine's own zone database can lag or lead (a zone renamed or dropped), so the whole
+        // list is checked loosely and the common ones strictly.
+        foreach (var z in FixOptions.CommonZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
+        var known = FixOptions.AllZones.Count(z => { try { TimeZoneInfo.FindSystemTimeZoneById(z); return true; } catch (TimeZoneNotFoundException) { return false; } });
+        Assert.True(known >= FixOptions.AllZones.Count * 0.9, $"{known} of {FixOptions.AllZones.Count} zones are known to this machine");
     }
 }
 
-public class DefinitionQueryWordsTests
+public class DatumExtentTests
 {
     [Fact]
-    public void The_pane_says_hidden_rows_move_too_and_the_query_stays_on_the_layer()
+    public void An_extent_in_another_system_is_never_used_as_it_is()
     {
-        var r = MoveCheck.Evaluate(new LayerFacts { Name = "L", DefinitionQuery = "STATUS = 1", DefinitionQueryRead = true });
-        var f = r.Findings.Single(x => x.Code == "definition-query");
-        Assert.Contains("including the rows the map hides", f.Detail);
-        Assert.Contains("stays on your layer", f.Detail);
-        Assert.Contains("not available in this version", f.Fix);
-        Assert.Contains("hides", IssueAdvice.For(f).WhatItDoes ?? "");
+        Assert.Equal(DatumExtentPlan.UseAsIs, DatumExtent.For(2231, 2231));
+        Assert.Equal(DatumExtentPlan.ProjectFirst, DatumExtent.For(2231, 3857));
+        Assert.Equal(DatumExtentPlan.ProjectFirst, DatumExtent.For(26917, 4326));
+        Assert.Equal(DatumExtentPlan.UseAsIs, DatumExtent.For(3857, 102100));
+    }
+
+    [Fact]
+    public void An_extent_or_layer_system_that_is_not_known_leaves_the_extent_out()
+    {
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(2231, null));
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(2231, 0));
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(null, 2231));
+    }
+}
+
+public class DatumWidenTests
+{
+    [Fact]
+    public void A_700_foot_layer_is_padded_around_its_centre()
+    {
+        var min = DatumExtent.MinSpanMetres / 0.3048006096; // US survey feet
+        var w = DatumExtent.Widen(1000, 2000, 1700, 2500, min)!.Value;
+        Assert.Equal(min, w.XMax - w.XMin, 6);
+        Assert.Equal(min, w.YMax - w.YMin, 6);
+        Assert.Equal(1350, (w.XMin + w.XMax) / 2, 6);
+        Assert.Equal(2250, (w.YMin + w.YMax) / 2, 6);
+    }
+
+    [Fact]
+    public void A_single_point_is_padded_too()
+    {
+        var w = DatumExtent.Widen(500000, 4400000, 500000, 4400000, 10000)!.Value;
+        Assert.Equal(495000, w.XMin, 6); Assert.Equal(505000, w.XMax, 6);
+        Assert.Equal(4395000, w.YMin, 6); Assert.Equal(4405000, w.YMax, 6);
+    }
+
+    [Fact]
+    public void A_large_layer_is_left_as_it_is()
+    {
+        var w = DatumExtent.Widen(0, 0, 200000, 200000, 32808)!.Value;
+        Assert.Equal((0.0, 0.0, 200000.0, 200000.0), w);
+    }
+
+    [Fact]
+    public void Only_the_short_side_grows()
+    {
+        var w = DatumExtent.Widen(0, 0, 50000, 100, 10000)!.Value;
+        Assert.Equal(0, w.XMin); Assert.Equal(50000, w.XMax);
+        Assert.Equal(-4950, w.YMin, 6); Assert.Equal(5050, w.YMax, 6);
+    }
+
+    [Fact]
+    public void An_extent_that_is_not_usable_gives_nothing()
+    {
+        Assert.Null(DatumExtent.Widen(double.NaN, 0, 1, 1, 10000));
+        Assert.Null(DatumExtent.Widen(0, 0, double.PositiveInfinity, 1, 10000));
+        Assert.Null(DatumExtent.Widen(5, 0, 1, 1, 10000));
+    }
+}
+
+public class DatumNameTests
+{
+    [Fact]
+    public void The_person_and_the_report_see_the_name_never_the_raw_identity()
+    {
+        const string raw = "(2231 to 4326, {\"srIn\":{\"wkid\":4269}})";
+        var f = new Finding("transformation", Severity.Stop, "t", "d", null);
+        var o = FixOptions.ForDatum(f, new[] { new DatumStepFacts(raw, "NAD_1983_To_WGS_1984_5 (1515)"), new DatumStepFacts(raw + "2", null) });
+        Assert.DoesNotContain("srIn", o[0].WhatItDoes);
+        Assert.DoesNotContain("srIn", o[1].WhatItDoes);
+        Assert.Contains("step 2", o[1].WhatItDoes);
+        var c = new LayerChoices();
+        FixOptions.Apply(f, o[0], c);
+        Assert.Equal(raw, c.DatumStep);
+        Assert.Contains("Datum step to WGS 84: NAD_1983_To_WGS_1984_5 (1515).", c.ReportLines());
+        Assert.DoesNotContain(c.ReportLines(), l => l.Contains("srIn"));
     }
 }

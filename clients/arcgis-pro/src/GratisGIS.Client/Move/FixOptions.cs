@@ -11,7 +11,7 @@ namespace GratisGIS.Client.Move;
 /// <param name="Label">The button text.</param>
 /// <param name="WhatItDoes">One sentence for the confirm step, saying what is lost or changed and that the source is not touched.</param>
 /// <param name="NeedsYes">True when the choice loses data in the copy: the pane asks "Yes, do this" before it is recorded.</param>
-public sealed record FixOption(string Id, string Label, string WhatItDoes, bool NeedsYes);
+public sealed record FixOption(string Id, string Label, string WhatItDoes, bool NeedsYes, string? Shown = null);
 
 public static class FixOptions
 {
@@ -58,15 +58,16 @@ public static class FixOptions
 
     private static IReadOnlyList<string> BuildAllZones()
     {
-        var all = new SortedSet<string>(StringComparer.Ordinal);
+        var list = new List<string>(CommonZones);
+        var seen = new HashSet<string>(CommonZones, StringComparer.Ordinal);
+        foreach (var z in IanaZones.All) if (seen.Add(z)) list.Add(z);
+        // Anything else this machine can name in the standard form is added, so a newer zone is not missing.
         foreach (var z in TimeZoneInfo.GetSystemTimeZones())
         {
             var id = z.Id;
             if (!id.Contains('/') && id != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && !string.IsNullOrEmpty(iana)) id = iana;
-            if (id.Contains('/') || id == "UTC") all.Add(id);
+            if ((id.Contains('/') || id == "UTC") && seen.Add(id)) list.Add(id);
         }
-        var list = new List<string>(CommonZones);
-        list.AddRange(all.Where(z => !CommonZones.Contains(z, StringComparer.Ordinal)));
         return list;
     }
 
@@ -83,8 +84,13 @@ public static class FixOptions
     public static IReadOnlyList<FixOption> ForDatum(Finding f, IReadOnlyList<DatumStepFacts> steps)
     {
         if (!IsDatumCode(f.Code) || IssueAdvice.For(f).Kind is not (FixKind.Choice or FixKind.Yes)) return Array.Empty<FixOption>();
-        return steps.Select((t, i) => new FixOption("datum:" + t.Identity, "Use " + (string.IsNullOrWhiteSpace(t.Name) ? $"step {i + 1}" : t.Name),
-            "Shapes are converted to WGS 84 with this datum step, and the report records it: " + (string.IsNullOrWhiteSpace(t.Name) ? t.Identity : t.Name + " (" + t.Identity + ")") + ". " + CopyOnly, true)).ToList();
+        // The person sees the step's name, or its place in the list. The raw identity is kept for the move and never shown.
+        return steps.Select((t, i) =>
+        {
+            var shown = string.IsNullOrWhiteSpace(t.Name) ? $"step {i + 1}" : t.Name!;
+            return new FixOption("datum:" + t.Identity, "Use " + shown,
+                "Shapes are converted to WGS 84 with this datum step, and the report records it: " + shown + ". " + CopyOnly, true, shown);
+        }).ToList();
     }
 
     /// <summary>The text on a rename button, so the person sees the new name before clicking.</summary>
@@ -107,7 +113,7 @@ public static class FixOptions
             if (f.Subject is null || !AllZones.Contains(zone, StringComparer.Ordinal)) return "That time zone is not in the list.";
             c.DateZones[f.Subject] = zone; return null;
         }
-        if (o.Id.StartsWith("datum:", StringComparison.Ordinal)) { c.DatumStep = o.Id["datum:".Length..]; return null; }
+        if (o.Id.StartsWith("datum:", StringComparison.Ordinal)) { c.DatumStep = o.Id["datum:".Length..]; c.DatumStepName = o.Shown; return null; }
         switch (o.Id)
         {
             case "rows-all": c.Rows = RowScope.All; return null;
@@ -139,7 +145,7 @@ public static class FixOptions
     public static void Undo(Finding f, LayerChoices c)
     {
         var s = f.Subject;
-        if (IsDatumCode(f.Code)) { c.DatumStep = null; return; }
+        if (IsDatumCode(f.Code)) { c.DatumStep = null; c.DatumStepName = null; return; }
         if (f.Code == "date-zone" && s is not null) { c.DateZones.Remove(s); return; }
         switch (f.Code)
         {
