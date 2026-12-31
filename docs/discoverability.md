@@ -17,7 +17,7 @@ Self-hosted, open source GIS portal: web maps, PostGIS data layers, forms, an ap
 ## GitHub topics (max 20)
 
 Twenty topics. `react-native` is not one of them: the native client is
-Kotlin in `clients/android`, and it is not released. `monorepo` and
+Kotlin in `clients/android`. It is in beta, with APKs on the GitHub releases page and not on Google Play yet. `monorepo` and
 `open-source` are dropped. `open-source-gis` stays.
 
 ```
@@ -48,7 +48,7 @@ cmd.exe uses `^` and PowerShell uses a backtick instead of `\`):
 
 ```bash
 gh repo edit <owner>/gratis-gis \
-  --description "Self-hosted, open source GIS portal: web maps, PostGIS data layers, forms, an app builder with dashboards, an offline field PWA, OGC APIs, and a QGIS plugin. PostGIS + MapLibre + Keycloak on Docker Compose." \
+  --description "Self-hosted, open source GIS portal: web maps, PostGIS data layers, forms, an app builder with dashboards, offline iPhone and Android field apps, OGC APIs, and a QGIS plugin. PostGIS + MapLibre + Keycloak on Docker Compose." \
   --homepage "https://gratisgis.org" \
   --remove-topic react-native --remove-topic monorepo --remove-topic open-source \
   --add-topic gis --add-topic geospatial --add-topic mapping --add-topic webgis \

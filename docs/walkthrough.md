@@ -164,7 +164,7 @@ data_layer ──┐       ├──> map ──> web app (viewer, editor,
              │       │              dashboard layout, …)
 service ─────┘       │
                      │
-form ──> paired data_layer, and the field PWA
+form ──> paired data_layer, and the field apps
 data_collection ──> map + editable layers
                      ↑
                      └── boundary (default extent / filter)
@@ -182,7 +182,7 @@ In words:
   KPI Dashboard and Operations Board are starting layouts of
   that same app, not a separate item.
 - A **form** writes submissions into a paired **data layer**.
-  The field PWA runs forms and data collection offline and
+  The field apps run forms and data collection offline and
   syncs later.
 - **Data collection** is a field-mode deployment over a map.
 - **Pick lists** are referenced by data-layer fields as
@@ -219,7 +219,7 @@ So you don't go hunting for them:
 - A full ArcGIS Online replacement. Nothing moves over as is. The
   web app builder is smaller than Experience Builder, and an
   imported XLSForm survey keeps its questions but not its logic.
-  The web app builder, forms, and field PWA cover the nearby jobs.
+  The web app builder, forms, and field apps cover the nearby jobs.
   They are their own surfaces.
 - Dedicated document report templates (`report_template`)
 - A `dashboard` item type. Use a web app and the KPI Dashboard

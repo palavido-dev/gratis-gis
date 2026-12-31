@@ -27,7 +27,7 @@ month, starting in January 2027. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
 [changelog](./CHANGELOG.md). The field apps are native: GratisGIS Field for iPhone and iPad is on the
 [App Store](https://apps.apple.com/app/id6843453653), and the Android
-app is in beta (a Google Play closed test; the APK is on the
+app is in beta (not on Google Play yet; install the APK from the
 [releases page](https://github.com/palavido-dev/gratis-gis/releases)).
 A browser version of the field app works on any device as a fallback.
 

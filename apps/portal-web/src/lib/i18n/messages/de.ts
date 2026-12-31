@@ -5239,7 +5239,7 @@ export const de: Partial<CatalogShape> = {
     skipToMain: 'Zum Hauptinhalt springen',
     opensInNewTab: '(öffnet in einem neuen Tab)',
     projectEyebrow: 'Open-Source-GIS-Portal',
-    projectHeadline: 'Ein selbst gehostetes Portal, native Feld-Apps und QGIS',
+    projectHeadline: 'Ein selbst gehostetes Portal, native Apps für den Außendienst und QGIS',
     projectBody1:
       'GratisGIS ist für Teams, die ihre Daten auf eigener Hardware wollen und aus den Sitzplatzlizenzen von ArcGIS Online herauswollen. Es ist kein vollständiger ArcGIS-Online-Ersatz. Formulare, Felderfassung und das Portal sind für den echten Einsatz bereit, ohne Gebühren pro Platz. Der App-Builder ist kleiner als Experience Builder, und nichts wird unverändert übernommen: Webkarten, Layer und Field-Maps-Setups lassen sich importieren, XLSForm-Umfragen übernehmen ihre Fragen, aber nicht ihre Logik, und Apps werden neu gebaut. Aufgebaut auf offenen Komponenten (PostGIS, MapLibre, Keycloak). Keine Lizenzgebühren; Ihre einzigen Kosten sind die Hardware (oder die Cloud-Rechnung), auf der Sie es betreiben.',
     projectBody2:
@@ -5251,7 +5251,7 @@ export const de: Partial<CatalogShape> = {
     featureQgisTitle: 'Erstklassige QGIS-Unterstützung',
     featureQgisBody:
       'Ein offizielles Plugin im QGIS-Plugin-Repository: Portal durchsuchen, Layer und ganze Projekte aus der Zeichenfläche veröffentlichen, einen Layer ins Feld nehmen und Bearbeitungen zurücksynchronisieren. Kein Plugin? Raster erscheinen im eingebauten Katalogbrowser von QGIS und Layer öffnen sich über Standard-APIs, mit einem API-Schlüssel für private Inhalte.',
-    featureFieldPwaTitle: 'Native Feld-Apps für iPhone und Android',
+    featureFieldPwaTitle: 'Native Außendienst-Apps für iPhone und Android',
     featureFieldPwaBody:
       'Native Apps für iPhone und Android zur Datenerfassung, die offline arbeiten und synchronisieren, sobald Sie wieder online sind. Eine Browser-Version deckt Geräte ab, auf denen sie nicht laufen.',
     featureInteropTitle: 'Funktioniert mit den Werkzeugen, die Sie schon nutzen',
