@@ -114,7 +114,7 @@ export class DrawingsService {
   async setStamp(mapId: string, setId: string): Promise<string | null> {
     const rows = await this.prisma.$queryRaw<Array<{ stamp: string | null }>>`
       SELECT jsonb_path_query_first(
-               data,
+               data_json,
                '$.drawings[*] ? (@.id == $id).updatedAt',
                jsonb_build_object('id', ${setId}::text)
              ) #>> '{}' AS stamp
