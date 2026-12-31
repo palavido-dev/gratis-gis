@@ -652,6 +652,44 @@
   }
 }
 
+/* Printable voice card (data collection > Print voice card). The page sets `print-voice-card` on <body> while
+   the print dialog is open: the app's sidebar, header and the card page's own controls are hidden and the card
+   flows across pages, one card per sheet. Portrait is asked for by name, so the map runtime's landscape rule
+   above keeps applying to its own printing. Letter and A4 both fit; margins are small on purpose. */
+@page voice-card {
+  size: portrait;
+  margin: 10mm;
+}
+@media print {
+  body.print-voice-card header,
+  body.print-voice-card aside,
+  body.print-voice-card nav,
+  body.print-voice-card [data-print-hide] {
+    display: none !important;
+  }
+  body.print-voice-card,
+  body.print-voice-card main {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.print-voice-card div {
+    background: transparent !important;
+    min-height: 0 !important;
+  }
+  body.print-voice-card {
+    page: voice-card;
+  }
+  body.print-voice-card .voice-card {
+    margin: 0 !important;
+    break-after: page;
+    break-inside: auto;
+  }
+  body.print-voice-card .voice-card:last-child {
+    break-after: auto;
+  }
+}
+
 /* Phone layout for a custom app / dashboard. The authoring grid is
    192 columns and stays that way on a wide screen. Below the md
    breakpoint the same widgets reflow from the --m-* variables the
