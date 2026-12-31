@@ -6,11 +6,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added: a data collection page has a Print voice card button. It makes a one page card for a clipboard (Letter or A4) with the questions of each point layer in order, the choices, what to say, and the voice commands, built from the same form the Android and iPhone apps open and following their voice rules (say the field name first, yes or no with the field name, questions voice cannot fill listed as on the screen, the note line only where a question is named Note). Portal only; the phones are unchanged.
 - Fixed: the upgrade script now works out how much disk the new version needs (the unpacked images read from the registry, other images that change, the database image if it is rebuilt, and a margin) and stops before changing anything when it does not fit. It never wants less than 20 GB, and the deploy script runs the same check before it pulls. Its message names the free and the needed space for the safety copy and for the images, and says so when the sizes cannot be read. A pull that fails because the disk is full now says so and what to clear, in place of "usually a network hiccup", and is not retried. Nothing is deleted by the scripts themselves.
 - Added: paths and areas on the Android and iPhone field apps, in a new record and in an edit. Move the map so the cross is on a point and tap Add point, add where you stand, or walk the line and a point is added every few metres. A walk keeps going with the phone locked or another app open, follows the collection's required GPS accuracy (or your stricter setting) and says so on the screen when no point is being kept, and it is saved as you go, so a closed app offers Continue drawing. An area that crosses itself or encloses nothing is flagged as you draw. The Android and iPhone apps no longer list paths and areas as questions they cannot answer.
 - Added: a form can ask for a path or an area drawn on a map in the web form. Tap the map to add points, drag a point to move it, add a point at the middle of the map or at your location, undo, or clear. Length and area show in your units. A path or area that crosses itself, has no area, or runs across the 180 degree line is refused with a message. Forms with a required path or area are held back from apps older than this release ("update the app"). A phone with an older app that still holds an older copy of such a form can send it without the path or area; the portal refuses that record and keeps it for a person to fix, so nothing is lost.
 - Fixed: on Android and iPhone, rows of a downloaded layer that left a person's reach (their area, own-rows-only or share changed) no longer stay on the phone after a change-only sync. The phone reads the layer whole once, resumes it if the signal drops, removes rows only when it is complete, and replays changes made meanwhile. A layer the portal says is no longer readable or is gone has its rows removed; a proxy's error page or an outage keeps them. Records not yet sent are never removed.
 - Fixed: on Android and iPhone, refreshing a downloaded collection no longer drops a layer because its item lookup answered a plain 404, when the portal (2.7.0 and later) sends its own codes. Only the portal's own answer (layer gone or not readable) removes a layer, and it now removes the layer from the collection's list, not only its rows, once no unsent work names it. A portal older than 2.7.0 behaves as before.
+
+## [2.7.5] - 2026-12-31
+
+Patch release. Updates the ws WebSocket library to 8.23.4, which fixes a memory exhaustion problem (GHSA-rx28-c24h-x234). Upgrading is recommended. Nothing else in 2.7.4 changes.
+
+Upgrading: there are no database changes and no settings to change, so the upgrade is quick.
+
+- Security: ws is now 8.23.4 everywhere the portal uses it, and a root override keeps it from resolving to an older version. This closes GHSA-rx28-c24h-x234. (#2467, #2468)
 
 ## [2.7.4] - 2026-12-30
 
