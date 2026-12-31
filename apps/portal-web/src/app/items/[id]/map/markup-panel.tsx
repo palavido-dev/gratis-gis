@@ -573,16 +573,26 @@ export function MarkupPanel({
     async (setId: string, key: 'lengths' | 'area', on: boolean) => {
       const set = drawings.find((s) => s.id === setId);
       if (!set || !canEditSet(set)) return;
-      const features = set.features.map((f) => {
-        if (!dimensionKeyApplies(f, key)) return f;
-        return { ...f, dimensions: { ...(f.dimensions ?? {}), [key]: on } };
-      });
+      // Send only the shapes this changes, each with the copy it started
+      // from. Sending the whole list from this page's copy erased what
+      // other people had added or changed since the page loaded.
+      const upsert: DrawingFeature[] = [];
+      const base: Record<string, DrawingFeature> = {};
+      for (const f of set.features) {
+        if (!dimensionKeyApplies(f, key)) continue;
+        upsert.push({ ...f, dimensions: { ...(f.dimensions ?? {}), [key]: on } });
+        base[f.id] = f;
+      }
+      if (upsert.length === 0) return;
       setBusy(true);
       setError(null);
       try {
         const updated = await portalJson<DrawingSet>(
           `/api/portal/items/${mapId}/drawings/${setId}`,
-          { method: 'PATCH', body: JSON.stringify({ features }) },
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ featureChanges: { upsert, removeIds: [], base } }),
+          },
         );
         const next = drawings.map((s) => (s.id === setId ? updated : s));
         setDrawings(next);
