@@ -18,6 +18,7 @@ import { addressMatchesOrg, addressMatchesOrgAsync } from '../common/tenant-host
 import { addressAnswersFor, HostOrgResolver } from '../common/host-context.middleware.js';
 import { websocketOriginOk } from './ws-origin.js';
 import {
+  PRESENCE_WS_MAX_FRAGMENTS,
   PRESENCE_WS_MAX_PAYLOAD_BYTES,
   isPresenceFrameWithinBudget,
 } from './presence-frame.js';
@@ -67,6 +68,7 @@ export const PRESENCE_MAX_FRAMES_PER_SEC = 20;
 @WebSocketGateway({
   path: '/api/realtime/ws',
   maxPayload: PRESENCE_WS_MAX_PAYLOAD_BYTES,
+  maxFragments: PRESENCE_WS_MAX_FRAGMENTS,
 })
 export class RealtimeGateway
   implements OnGatewayConnection, OnGatewayDisconnect
@@ -106,7 +108,7 @@ export class RealtimeGateway
     let person = false;
     let viaPassword = false;
     try {
-      const consumed = this.realtime.consumeTicket(ticket, mapId);
+      const consumed = await this.realtime.consumeTicket(ticket, mapId);
       user = consumed.user;
       connectionId = consumed.connectionId;
       person = consumed.person;

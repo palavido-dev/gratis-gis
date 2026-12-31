@@ -82,6 +82,7 @@ export const NOT_LOCKED: Record<string, string> = {
   notification: 'child of user, deferred (decision 9)',
   notification_preference: 'child of user, deferred (decision 9)',
   print_render_token: 'short-lived token tied to one print job; child of item, deferred (decision 9)',
+  realtime_ticket: 'short-lived single-use ticket for a live connection, found by the hash of the ticket before the person\'s org is known; holds the person and map it was made for (#2472)',
   storage_upload_grant: 'short-lived upload grant keyed by object key, deferred (decision 9)',
   user_capability_override: 'child of user, deferred (decision 9)',
 };
