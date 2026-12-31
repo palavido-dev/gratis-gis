@@ -1,0 +1,594 @@
+iOS UI tests, 2026-12-31T19:48:11Z, commit d0cde13a76438480d5b79d186adff14c37cd8b5e
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+Test Case '-[GratisFieldUITests.CollectionPageShotsTests testEveryStateInLightAndDark]' passed (252.258 seconds).
+Test Case '-[GratisFieldUITests.EntryScreenUITests testAFreshInstallShowsOneBigButtonAndAnEmptyAddress]' passed (13.464 seconds).
+Test Case '-[GratisFieldUITests.EntryScreenUITests testAReturningPersonSeesContinueAfterSigningOut]' passed (38.676 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 52.140 (52.142) seconds
+Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (15.355 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testADraftOfACollectionThatIsNotOnThePhoneSaysItNeedsTheDownload]' passed (65.684 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (58.918 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (50.709 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (44.178 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALocationQuestionCanBePlacedOnAMap]' passed (53.893 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testASamplePointOffersToAddARelatedVisit]' passed (48.846 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testASliderAdjustedLikeVoiceOverIsKeptInTheDraft]' passed (68.644 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStopAndALocationAlertBehindOneSheetAreBothSaid]' passed (44.136 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStopWhileARelatedFormIsOpenIsSaidAfterTheDetailsSheetIsClosed]' passed (62.817 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAStoredFileIsRemovedOnlyAfterTheConfirmAndTheSave]' passed (75.242 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testDraggingAndFlickingAPointMovesItAndDoesNotScrollTheForm]' passed (116.867 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testDrawAlwaysOpensTheDrawingScreenOnTheFirstTap]' passed (74.650 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testEditingASketchKeepsTheEarlierDrawing]' passed (60.305 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopBehindTheLocationAlertIsStillSaid]' passed (37.753 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileASheetIsUpIsSaidAfterIt]' passed (38.655 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeStopWhileTheFormIsOpenIsSaid]' passed (94.078 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeVoiceSaysWhyItCannotStart]' passed (134.426 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testHandsFreeVoiceScreenShowsWhatWasHeardAndWhereItWentInto]' passed (48.382 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (23.910 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (15.074 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testSwipesStartingOnThePictureScrollTheFormExceptFromAPoint]' passed (105.008 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (54.547 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheFirstTapOnALayerRowChoosesIt]' passed (33.101 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheHandsFreeSessionSurvivesAPointForm]' passed (67.128 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (32.394 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheLocationAlertAskedForUnderASheetIsShownAfterIt]' passed (29.922 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (48.198 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheSignInServerQuestionCancelsAndContinues]' passed (20.780 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTouchesOnAndNearAPointOnThePicture]' passed (103.666 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testZoomInTheListOffersBackAndItDoesNotOutliveTheList]' passed (47.235 seconds).
+	 Executed 31 tests, with 0 failures (0 unexpected) in 1774.500 (1774.538) seconds
+Test Case '-[GratisFieldUITests.InstrumentsFlowTests testTheLocationScreenRecordsATrackAndOffersItAsGpx]' passed (49.118 seconds).
+Test Case '-[GratisFieldUITests.SketchRedrawTests testAVertexAddedOnAStillMapIsDrawnWithoutMovingTheMap]' passed (45.088 seconds).
+Test Case '-[GratisFieldUITests.SketchRedrawTests testVerticesAreDrawnWhileTheLocationKeepsMoving]' passed (106.532 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 151.621 (151.623) seconds
+	 Executed 38 tests, with 1 test skipped and 0 failures (0 unexpected) in 2280.293 (2280.354) seconds
+	 Executed 38 tests, with 1 test skipped and 0 failures (0 unexpected) in 2280.293 (2280.359) seconds
+
+Notes from the tests (a green run can still carry warnings):
+FieldFlowTests: Warm-up took 14 s (map opened).
+FieldFlowTests: hotspot open: picture (24.0, 159.0, 354.0, 354.0), spot at y 371.4, screen (0.0, 0.0, 402.0, 874.0)
+FieldFlowTests: hotspot before the drag: picture (24.0, 159.0, 354.0, 354.0) hittable true; marker (187.0, 357.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the drag: picture (24.0, 159.0, 354.0, 354.0) hittable true; marker (147.0, 337.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 39 percent across, 54 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: point 1 dropped at 137,192
+FieldFlowTests: hotspot before the flick: picture (24.0, 159.0, 354.0, 354.0) hittable true; marker (187.0, 357.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: point 1 dropped at 137,192 | tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the flick: picture (24.0, 159.0, 354.0, 354.0) hittable true; marker (217.0, 372.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 58 percent across, 64 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: point 1 dropped at 137,192 | tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: point 1 dropped at 207,227
+FieldFlowTests: hotspot open: picture (24.0, 187.0, 354.0, 354.0), spot at y 399.4, screen (0.0, 0.0, 402.0, 874.0)
+FieldFlowTests: hotspot swipe control: a swipe beside the picture moved the form by -383.66666666666674 pt (screen (0.0, 0.0, 402.0, 874.0), picture (24.0, -196.66666666666674, 354.0, 354.0))
+FieldFlowTests: hotspot before the swipe (swipe from bare picture) from (66.47999999999999, 401.99999999999983): picture (24.0, 189.66666666666663, 354.0, 354.0) hittable true; marker (187.0, 387.99999999999983, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the swipe (swipe from bare picture) -150.0: picture (24.0, -235.33333333333326, 354.0, 354.0) hittable false; marker (187.0, -37.0, 28.0, 28.0) hittable false; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot before the swipe (swipe 30 pt from the point) from (171.0, 401.99999999999983): picture (24.0, 189.66666666666663, 354.0, 354.0) hittable true; marker (187.0, 387.99999999999983, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the swipe (swipe 30 pt from the point) -150.0: picture (24.0, -210.0, 354.0, 354.0) hittable false; marker (187.0, -11.666666666666742, 28.0, 28.0) hittable false; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot open: picture (24.0, 193.0, 354.0, 354.0), spot at y 405.4, screen (0.0, 0.0, 402.0, 874.0)
+FieldFlowTests: hotspot before the tap on the point: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (187.0, 391.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the tap on the point: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (187.0, 391.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: a tap on a point, or the point was gone; nothing changed
+FieldFlowTests: hotspot after the tap 18 pt away: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (187.0, 391.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: a tap on a point, or the point was gone; nothing changed | grab began on point 1 at 195,212 | grab ended: a tap on a point, or the point was gone; nothing changed
+FieldFlowTests: hotspot after the tap 40 pt away: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (187.0, 391.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 2, 50 percent across, 60 percent down", "Point 2 of 2, 61 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: a tap on a point, or the point was gone; nothing changed | grab began on point 1 at 195,212 | grab ended: a tap on a point, or the point was gone; nothing changed | tap took the touch at 217,212: placing a point
+FieldFlowTests: hotspot before the drag from 18 pt away: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (187.0, 391.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 50 percent across, 60 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: a tap on a point, or the point was gone; nothing changed | grab began on point 1 at 195,212 | grab ended: a tap on a point, or the point was gone; nothing changed | tap took the touch at 217,212: placing a point | tap took the touch at 177,212: placing a point
+FieldFlowTests: hotspot after the drag from 18 pt away: picture (24.0, 193.0, 354.0, 354.0) hittable true; marker (137.0, 371.33333333333326, 28.0, 28.0) hittable true; points ["Point 1 of 1, 36 percent across, 54 percent down"]; touches: tap took the touch at 177,212: placing a point | grab began on point 1 at 177,212 | grab ended: a tap on a point, or the point was gone; nothing changed | grab began on point 1 at 195,212 | grab ended: a tap on a point, or the point was gone; nothing changed | tap took the touch at 217,212: placing a point | tap took the touch at 177,212: placing a point | grab began on point 1 at 195,212 | grab ended: point 1 dropped at 127,192
+SketchRedrawTests: vertices: 3 added, slowest drawn 403 ms after Add vertex (live location: false)
+SketchRedrawTests: vertices: 10 added, slowest drawn 1129 ms after Add vertex (live location: true)
+
+App log (the map opening, last 400 lines):
+2026-12-31T19:38:28.314Z map: live bounds read (35 ms)
+2026-12-31T19:38:28.316Z map: ready after 224 ms
+2026-12-31T19:38:28.497Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:38:28.507Z capture setup: related links read (1, 8 ms)
+2026-12-31T19:38:28.511Z capture setup: layers read (3, 13 ms)
+2026-12-31T19:38:28.518Z capture setup: layer styles read (3, 19 ms)
+2026-12-31T19:38:28.549Z capture: layers read, 3 can be added to (52 ms)
+2026-12-31T19:38:28.673Z capture: reading the accuracy rule (175 ms)
+2026-12-31T19:38:28.748Z capture: ready, Add button shown after 205 ms
+2026-12-31T19:38:28.869Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:28.870Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:28.879Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:28.881Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:35.518Z sketch: in the last 7091 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:38:35.537Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:40.870Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:40.873Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:40.874Z sketch: the capture model changed, the map is told
+2026-12-31T19:38:46.711Z ==== test starts: -[FieldFlowTests testTheHandsFreeSessionSurvivesAPointForm]
+2026-12-31T19:39:07.314Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:39:07.408Z map: collection is not on the phone (93 ms)
+2026-12-31T19:39:07.413Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:39:07.457Z provision: collection item read (43 ms)
+2026-12-31T19:39:07.554Z provision: schemas stored (141 ms)
+2026-12-31T19:39:07.582Z map: descriptor read (24 ms)
+2026-12-31T19:39:07.609Z map: live bounds read (19 ms)
+2026-12-31T19:39:07.612Z map: ready after 297 ms
+2026-12-31T19:39:07.897Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:39:07.914Z capture setup: related links read (1, 14 ms)
+2026-12-31T19:39:08.042Z capture setup: layers read (3, 142 ms)
+2026-12-31T19:39:08.062Z capture setup: layer styles read (3, 162 ms)
+2026-12-31T19:39:08.065Z capture: layers read, 3 can be added to (167 ms)
+2026-12-31T19:39:08.099Z capture: reading the accuracy rule (201 ms)
+2026-12-31T19:39:08.172Z capture: ready, Add button shown after 274 ms
+2026-12-31T19:39:08.278Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:08.281Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:08.282Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:08.335Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:14.976Z sketch: in the last 7205 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:39:24.170Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:30.129Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:30.132Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:30.134Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:34.487Z sketch: Add vertex with the pin at 0.000000000,0.000000000, committed at 0.000000000,0.000000000, snapped to nothing, 0 vertices so far
+2026-12-31T19:39:34.499Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:34.503Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:39:34.507Z sketch: source shape set
+2026-12-31T19:39:34.520Z sketch: a frame was drawn 17 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:34.532Z sketch: updateUIView saw a new sketch (42 chars), setting the source shape
+2026-12-31T19:39:34.534Z sketch: source shape set
+2026-12-31T19:39:34.555Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:34.556Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:34.557Z sketch: the capture model changed, the map is told
+2026-12-31T19:39:34.572Z sketch: a frame was drawn 40 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:34.586Z sketch: a frame was drawn 55 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:34.608Z sketch: a frame was drawn 76 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:34.622Z sketch: a frame was drawn 90 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:35.175Z sketch: a frame was drawn 644 ms after the shape was set (fully rendered: true)
+2026-12-31T19:39:39.474Z sketch: in the last 4971 ms the screen updated the map 6 times and set the sketch 2 times
+2026-12-31T19:39:40.168Z map: descriptor read (441 ms)
+2026-12-31T19:39:40.225Z map: live bounds read (49 ms)
+2026-12-31T19:39:42.640Z sketch: in the last 3166 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:39:49.737Z map: descriptor read (11 ms)
+2026-12-31T19:39:49.769Z map: live bounds read (27 ms)
+2026-12-31T19:39:50.606Z sketch: in the last 1498 ms the screen updated the map 9 times and set the sketch 0 times
+2026-12-31T19:39:53.674Z ==== test starts: -[FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]
+2026-12-31T19:40:09.629Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:40:09.709Z map: collection is not on the phone (79 ms)
+2026-12-31T19:40:09.713Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:40:09.748Z provision: collection item read (35 ms)
+2026-12-31T19:40:09.822Z provision: schemas stored (108 ms)
+2026-12-31T19:40:09.838Z map: descriptor read (12 ms)
+2026-12-31T19:40:09.874Z map: live bounds read (32 ms)
+2026-12-31T19:40:09.874Z map: ready after 245 ms
+2026-12-31T19:40:10.063Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:40:10.083Z capture setup: related links read (1, 19 ms)
+2026-12-31T19:40:10.154Z capture setup: layers read (3, 89 ms)
+2026-12-31T19:40:10.219Z capture setup: layer styles read (3, 155 ms)
+2026-12-31T19:40:10.226Z capture: layers read, 3 can be added to (163 ms)
+2026-12-31T19:40:10.239Z capture: reading the accuracy rule (176 ms)
+2026-12-31T19:40:10.285Z capture: ready, Add button shown after 222 ms
+2026-12-31T19:40:10.346Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:10.350Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:10.351Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:10.355Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:17.694Z sketch: in the last 7711 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:40:26.006Z ==== test starts: -[FieldFlowTests testTheLocationAlertAskedForUnderASheetIsShownAfterIt]
+2026-12-31T19:40:40.947Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:40:41.016Z map: collection is not on the phone (69 ms)
+2026-12-31T19:40:41.022Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:40:41.038Z provision: collection item read (16 ms)
+2026-12-31T19:40:41.138Z provision: schemas stored (117 ms)
+2026-12-31T19:40:41.154Z map: descriptor read (12 ms)
+2026-12-31T19:40:41.172Z map: live bounds read (12 ms)
+2026-12-31T19:40:41.174Z map: ready after 227 ms
+2026-12-31T19:40:41.349Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:40:41.368Z capture setup: related links read (1, 18 ms)
+2026-12-31T19:40:41.444Z capture setup: layers read (3, 89 ms)
+2026-12-31T19:40:41.456Z capture setup: layer styles read (3, 105 ms)
+2026-12-31T19:40:41.477Z capture: layers read, 3 can be added to (109 ms)
+2026-12-31T19:40:41.541Z capture: reading the accuracy rule (180 ms)
+2026-12-31T19:40:41.617Z capture: ready, Add button shown after 233 ms
+2026-12-31T19:40:41.688Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:41.689Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:41.691Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:41.693Z sketch: the capture model changed, the map is told
+2026-12-31T19:40:48.903Z sketch: in the last 7633 ms the screen updated the map 7 times and set the sketch 0 times
+2026-12-31T19:40:55.919Z ==== test starts: -[FieldFlowTests testThePhotoViewerSwipesBetweenPictures]
+2026-12-31T19:41:09.696Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:41:09.763Z map: collection is not on the phone (66 ms)
+2026-12-31T19:41:09.769Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:41:09.807Z provision: collection item read (38 ms)
+2026-12-31T19:41:09.889Z provision: schemas stored (120 ms)
+2026-12-31T19:41:09.899Z map: descriptor read (7 ms)
+2026-12-31T19:41:09.913Z map: live bounds read (8 ms)
+2026-12-31T19:41:09.914Z map: ready after 217 ms
+2026-12-31T19:41:10.095Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:41:10.103Z capture setup: related links read (1, 7 ms)
+2026-12-31T19:41:10.107Z capture setup: layers read (3, 11 ms)
+2026-12-31T19:41:10.110Z capture setup: layer styles read (3, 13 ms)
+2026-12-31T19:41:10.112Z capture: layers read, 3 can be added to (16 ms)
+2026-12-31T19:41:10.117Z capture: reading the accuracy rule (21 ms)
+2026-12-31T19:41:10.175Z capture: ready, Add button shown after 79 ms
+2026-12-31T19:41:10.272Z sketch: the capture model changed, the map is told
+2026-12-31T19:41:10.273Z sketch: the capture model changed, the map is told
+2026-12-31T19:41:10.274Z sketch: the capture model changed, the map is told
+2026-12-31T19:41:10.287Z sketch: the capture model changed, the map is told
+2026-12-31T19:41:16.770Z sketch: in the last 6755 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:41:28.893Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:41:28.896Z sketch: source shape set
+2026-12-31T19:41:29.087Z sketch: a frame was drawn 194 ms after the shape was set (fully rendered: true)
+2026-12-31T19:41:29.142Z sketch: a frame was drawn 248 ms after the shape was set (fully rendered: true)
+2026-12-31T19:41:29.155Z sketch: a frame was drawn 261 ms after the shape was set (fully rendered: true)
+2026-12-31T19:41:29.291Z sketch: a frame was drawn 397 ms after the shape was set (fully rendered: true)
+2026-12-31T19:41:29.304Z sketch: a frame was drawn 410 ms after the shape was set (fully rendered: true)
+2026-12-31T19:41:44.114Z ==== test starts: -[FieldFlowTests testTheSignInServerQuestionCancelsAndContinues]
+2026-12-31T19:42:04.922Z ==== test starts: -[FieldFlowTests testTouchesOnAndNearAPointOnThePicture]
+2026-12-31T19:42:18.422Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:42:18.461Z map: collection is not on the phone (38 ms)
+2026-12-31T19:42:18.463Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:42:18.503Z provision: collection item read (40 ms)
+2026-12-31T19:42:18.560Z provision: schemas stored (97 ms)
+2026-12-31T19:42:18.594Z map: descriptor read (31 ms)
+2026-12-31T19:42:18.610Z map: live bounds read (12 ms)
+2026-12-31T19:42:18.611Z map: ready after 188 ms
+2026-12-31T19:42:18.727Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:42:18.733Z capture setup: related links read (1, 4 ms)
+2026-12-31T19:42:18.739Z capture setup: layers read (3, 10 ms)
+2026-12-31T19:42:18.746Z capture setup: layer styles read (3, 17 ms)
+2026-12-31T19:42:18.749Z capture: layers read, 3 can be added to (21 ms)
+2026-12-31T19:42:18.806Z capture: reading the accuracy rule (78 ms)
+2026-12-31T19:42:18.840Z capture: ready, Add button shown after 104 ms
+2026-12-31T19:42:18.956Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:18.957Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:18.958Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:18.959Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:20.078Z sketch: in the last 1400 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:42:25.829Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:31.540Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:31.542Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:31.543Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:35.720Z sketch: Add vertex with the pin at 0.000000000,0.000000000, committed at 0.000000000,0.000000000, snapped to nothing, 0 vertices so far
+2026-12-31T19:42:35.728Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:35.732Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:42:35.733Z sketch: source shape set
+2026-12-31T19:42:35.742Z sketch: a frame was drawn 10 ms after the shape was set (fully rendered: true)
+2026-12-31T19:42:35.744Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:35.745Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:35.746Z sketch: the capture model changed, the map is told
+2026-12-31T19:42:35.752Z sketch: updateUIView saw a new sketch (42 chars), setting the source shape
+2026-12-31T19:42:35.753Z sketch: source shape set
+2026-12-31T19:42:35.770Z sketch: a frame was drawn 18 ms after the shape was set (fully rendered: true)
+2026-12-31T19:42:35.799Z sketch: a frame was drawn 37 ms after the shape was set (fully rendered: true)
+2026-12-31T19:42:35.804Z sketch: a frame was drawn 52 ms after the shape was set (fully rendered: true)
+2026-12-31T19:42:36.900Z sketch: a frame was drawn 1148 ms after the shape was set (fully rendered: true)
+2026-12-31T19:42:36.924Z sketch: a frame was drawn 1171 ms after the shape was set (fully rendered: true)
+2026-12-31T19:43:48.581Z ==== test starts: -[FieldFlowTests testZoomInTheListOffersBackAndItDoesNotOutliveTheList]
+2026-12-31T19:44:02.792Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:44:02.910Z map: collection is not on the phone (120 ms)
+2026-12-31T19:44:02.917Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:44:02.967Z provision: collection item read (50 ms)
+2026-12-31T19:44:03.154Z provision: schemas stored (237 ms)
+2026-12-31T19:44:03.437Z map: descriptor read (279 ms)
+2026-12-31T19:44:03.482Z map: live bounds read (39 ms)
+2026-12-31T19:44:03.484Z map: ready after 694 ms
+2026-12-31T19:44:03.816Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:44:03.852Z capture setup: related links read (1, 28 ms)
+2026-12-31T19:44:03.922Z capture setup: layers read (3, 97 ms)
+2026-12-31T19:44:03.930Z capture setup: layer styles read (3, 105 ms)
+2026-12-31T19:44:03.932Z capture: layers read, 3 can be added to (116 ms)
+2026-12-31T19:44:03.969Z capture: reading the accuracy rule (130 ms)
+2026-12-31T19:44:04.053Z capture: ready, Add button shown after 198 ms
+2026-12-31T19:44:04.707Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:04.709Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:04.710Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:04.711Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:15.573Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:44:15.575Z sketch: source shape set
+2026-12-31T19:44:15.604Z sketch: a frame was drawn 30 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:15.623Z sketch: a frame was drawn 50 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:15.641Z sketch: a frame was drawn 67 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:15.722Z sketch: a frame was drawn 148 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:15.739Z sketch: a frame was drawn 164 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:15.759Z sketch: a frame was drawn 185 ms after the shape was set (fully rendered: true)
+2026-12-31T19:44:28.508Z sketch: updateUIView saw a new sketch (42 chars), setting the source shape
+2026-12-31T19:44:28.511Z sketch: source shape set
+2026-12-31T19:44:28.531Z sketch: a frame was drawn 23 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:28.536Z sketch: a frame was drawn 28 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:28.687Z sketch: a frame was drawn 179 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:28.719Z sketch: a frame was drawn 211 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:28.836Z sketch: a frame was drawn 328 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:28.862Z sketch: a frame was drawn 354 ms after the shape was set (fully rendered: false)
+2026-12-31T19:44:35.816Z ==== test starts: -[InstrumentsFlowTests testTheLocationScreenRecordsATrackAndOffersItAsGpx]
+2026-12-31T19:44:53.009Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:44:53.110Z map: collection is not on the phone (102 ms)
+2026-12-31T19:44:53.113Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:44:53.138Z provision: collection item read (24 ms)
+2026-12-31T19:44:53.210Z provision: schemas stored (96 ms)
+2026-12-31T19:44:53.242Z map: descriptor read (29 ms)
+2026-12-31T19:44:53.260Z map: live bounds read (14 ms)
+2026-12-31T19:44:53.262Z map: ready after 253 ms
+2026-12-31T19:44:53.461Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:44:53.467Z capture setup: related links read (1, 5 ms)
+2026-12-31T19:44:53.481Z capture setup: layers read (3, 19 ms)
+2026-12-31T19:44:53.485Z capture setup: layer styles read (3, 23 ms)
+2026-12-31T19:44:53.492Z capture: layers read, 3 can be added to (31 ms)
+2026-12-31T19:44:53.503Z capture: reading the accuracy rule (42 ms)
+2026-12-31T19:44:53.530Z capture: ready, Add button shown after 69 ms
+2026-12-31T19:44:53.620Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:53.630Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:53.637Z sketch: the capture model changed, the map is told
+2026-12-31T19:44:53.638Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:01.025Z sketch: in the last 7664 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:45:25.031Z ==== test starts: -[SketchRedrawTests testAVertexAddedOnAStillMapIsDrawnWithoutMovingTheMap]
+2026-12-31T19:45:38.766Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:45:38.816Z map: collection is not on the phone (50 ms)
+2026-12-31T19:45:38.831Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:45:38.860Z provision: collection item read (29 ms)
+2026-12-31T19:45:38.928Z provision: schemas stored (97 ms)
+2026-12-31T19:45:38.942Z map: descriptor read (12 ms)
+2026-12-31T19:45:38.979Z map: live bounds read (34 ms)
+2026-12-31T19:45:38.980Z map: ready after 214 ms
+2026-12-31T19:45:39.176Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:45:39.197Z capture setup: related links read (1, 18 ms)
+2026-12-31T19:45:39.229Z capture setup: layers read (3, 51 ms)
+2026-12-31T19:45:39.231Z capture setup: layer styles read (3, 53 ms)
+2026-12-31T19:45:39.233Z capture: layers read, 3 can be added to (57 ms)
+2026-12-31T19:45:39.241Z capture: reading the accuracy rule (64 ms)
+2026-12-31T19:45:39.275Z capture: ready, Add button shown after 98 ms
+2026-12-31T19:45:39.364Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:39.366Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:39.368Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:39.369Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:46.090Z sketch: in the last 6995 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:45:46.108Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:51.853Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:51.856Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:51.858Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:57.968Z ==== vertex 1: before the tap
+2026-12-31T19:45:58.393Z sketch: Add vertex with the pin at 0.000000000,0.000000000, committed at 0.000000000,0.000000000, snapped to nothing, 0 vertices so far
+2026-12-31T19:45:58.415Z sketch: the capture model changed, the map is told
+2026-12-31T19:45:58.421Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:45:58.425Z sketch: source shape set
+2026-12-31T19:45:58.438Z sketch: a frame was drawn 17 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.456Z sketch: a frame was drawn 34 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.487Z sketch: a frame was drawn 65 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.503Z sketch: a frame was drawn 82 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.520Z sketch: a frame was drawn 99 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.537Z sketch: a frame was drawn 116 ms after the shape was set (fully rendered: true)
+2026-12-31T19:45:58.617Z ==== vertex 1: tapped
+2026-12-31T19:45:58.756Z ==== vertex 1: the map was given the vertex 262 ms after the tap began (the tap itself took 454 ms)
+2026-12-31T19:45:59.795Z ==== vertex 1: 1070 map pixels changed after 403 ms
+2026-12-31T19:46:03.062Z ==== vertex 2: before the tap
+2026-12-31T19:46:03.504Z sketch: Add vertex with the pin at 0.000000000,14.304635622, committed at 0.000000000,14.304635622, snapped to nothing, 1 vertices so far
+2026-12-31T19:46:03.514Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:03.520Z sketch: updateUIView saw a new sketch (360 chars), setting the source shape
+2026-12-31T19:46:03.522Z sketch: source shape set
+2026-12-31T19:46:03.723Z ==== vertex 2: tapped
+2026-12-31T19:46:03.755Z ==== vertex 2: the map was given the vertex 248 ms after the tap began (the tap itself took 449 ms)
+2026-12-31T19:46:04.690Z ==== vertex 2: 1397 map pixels changed after 283 ms
+2026-12-31T19:46:07.837Z ==== vertex 3: before the tap
+2026-12-31T19:46:08.204Z sketch: Add vertex with the pin at 0.000000000,28.609271243, committed at 0.000000000,28.609271243, snapped to nothing, 2 vertices so far
+2026-12-31T19:46:08.225Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:08.229Z sketch: updateUIView saw a new sketch (488 chars), setting the source shape
+2026-12-31T19:46:08.230Z sketch: source shape set
+2026-12-31T19:46:08.437Z ==== vertex 3: tapped
+2026-12-31T19:46:08.491Z ==== vertex 3: the map was given the vertex 213 ms after the tap began (the tap itself took 420 ms)
+2026-12-31T19:46:09.321Z ==== vertex 3: 1412 map pixels changed after 320 ms
+2026-12-31T19:46:10.027Z ==== test starts: -[SketchRedrawTests testVerticesAreDrawnWhileTheLocationKeepsMoving]
+2026-12-31T19:46:25.469Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:46:25.515Z map: collection is not on the phone (46 ms)
+2026-12-31T19:46:25.517Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-31T19:46:25.562Z provision: collection item read (45 ms)
+2026-12-31T19:46:25.669Z provision: schemas stored (151 ms)
+2026-12-31T19:46:25.682Z map: descriptor read (11 ms)
+2026-12-31T19:46:26.089Z map: live bounds read (402 ms)
+2026-12-31T19:46:26.090Z map: ready after 621 ms
+2026-12-31T19:46:26.221Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-31T19:46:26.231Z capture setup: related links read (1, 9 ms)
+2026-12-31T19:46:26.259Z capture setup: layers read (3, 37 ms)
+2026-12-31T19:46:26.338Z capture setup: layer styles read (3, 93 ms)
+2026-12-31T19:46:26.353Z capture: layers read, 3 can be added to (121 ms)
+2026-12-31T19:46:26.356Z capture: reading the accuracy rule (136 ms)
+2026-12-31T19:46:26.380Z capture: ready, Add button shown after 153 ms
+2026-12-31T19:46:26.446Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:26.447Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:26.448Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:26.448Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:33.202Z sketch: in the last 7040 ms the screen updated the map 6 times and set the sketch 0 times
+2026-12-31T19:46:33.219Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:38.411Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:38.414Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:38.415Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:44.360Z ==== vertex 1: before the tap
+2026-12-31T19:46:44.720Z sketch: Add vertex with the pin at 0.000000000,0.000000000, committed at 0.000000000,0.000000000, snapped to nothing, 0 vertices so far
+2026-12-31T19:46:44.730Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:44.734Z sketch: updateUIView saw a new sketch (135 chars), setting the source shape
+2026-12-31T19:46:44.736Z sketch: source shape set
+2026-12-31T19:46:44.750Z sketch: a frame was drawn 15 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.773Z sketch: a frame was drawn 38 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.804Z sketch: a frame was drawn 68 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.820Z sketch: a frame was drawn 85 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.838Z sketch: a frame was drawn 102 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.854Z sketch: a frame was drawn 118 ms after the shape was set (fully rendered: true)
+2026-12-31T19:46:44.934Z ==== vertex 1: tapped
+2026-12-31T19:46:44.973Z ==== vertex 1: the map was given the vertex 207 ms after the tap began (the tap itself took 405 ms)
+2026-12-31T19:46:46.599Z ==== vertex 1: 1070 map pixels changed after 1056 ms
+2026-12-31T19:46:52.097Z ==== vertex 2: before the tap
+2026-12-31T19:46:52.589Z sketch: Add vertex with the pin at 0.000000000,14.304635622, committed at 0.000000000,14.304635622, snapped to nothing, 1 vertices so far
+2026-12-31T19:46:52.608Z sketch: the capture model changed, the map is told
+2026-12-31T19:46:52.615Z sketch: updateUIView saw a new sketch (360 chars), setting the source shape
+2026-12-31T19:46:52.616Z sketch: source shape set
+2026-12-31T19:46:52.910Z ==== vertex 2: tapped
+2026-12-31T19:46:53.016Z ==== vertex 2: the map was given the vertex 246 ms after the tap began (the tap itself took 540 ms)
+2026-12-31T19:46:54.684Z ==== vertex 2: 1397 map pixels changed after 1129 ms
+2026-12-31T19:47:00.177Z ==== vertex 3: before the tap
+2026-12-31T19:47:00.558Z sketch: Add vertex with the pin at 0.000000000,28.609271243, committed at 0.000000000,28.609271243, snapped to nothing, 2 vertices so far
+2026-12-31T19:47:00.576Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:00.586Z sketch: updateUIView saw a new sketch (488 chars), setting the source shape
+2026-12-31T19:47:00.588Z sketch: source shape set
+2026-12-31T19:47:00.770Z ==== vertex 3: tapped
+2026-12-31T19:47:00.861Z ==== vertex 3: the map was given the vertex 260 ms after the tap began (the tap itself took 440 ms)
+2026-12-31T19:47:02.407Z ==== vertex 3: 1412 map pixels changed after 1127 ms
+2026-12-31T19:47:07.869Z ==== vertex 4: before the tap
+2026-12-31T19:47:08.287Z sketch: Add vertex with the pin at 0.000000000,42.913906865, committed at 0.000000000,42.913906865, snapped to nothing, 3 vertices so far
+2026-12-31T19:47:08.292Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:08.297Z sketch: updateUIView saw a new sketch (611 chars), setting the source shape
+2026-12-31T19:47:08.299Z sketch: source shape set
+2026-12-31T19:47:08.510Z ==== vertex 4: tapped
+2026-12-31T19:47:08.550Z ==== vertex 4: the map was given the vertex 221 ms after the tap began (the tap itself took 433 ms)
+2026-12-31T19:47:10.101Z ==== vertex 4: 1071 map pixels changed after 1058 ms
+2026-12-31T19:47:15.569Z ==== vertex 5: before the tap
+2026-12-31T19:47:15.853Z sketch: Add vertex with the pin at 0.000000000,57.218542487, committed at 0.000000000,57.218542487, snapped to nothing, 4 vertices so far
+2026-12-31T19:47:15.858Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:15.863Z sketch: updateUIView saw a new sketch (734 chars), setting the source shape
+2026-12-31T19:47:15.864Z sketch: source shape set
+2026-12-31T19:47:16.062Z ==== vertex 5: tapped
+2026-12-31T19:47:16.091Z ==== vertex 5: the map was given the vertex 158 ms after the tap began (the tap itself took 356 ms)
+2026-12-31T19:47:17.565Z ==== vertex 5: 1069 map pixels changed after 1040 ms
+2026-12-31T19:47:23.073Z ==== vertex 6: before the tap
+2026-12-31T19:47:23.403Z sketch: Add vertex with the pin at 0.000000000,71.523178108, committed at 0.000000000,71.523178108, snapped to nothing, 5 vertices so far
+2026-12-31T19:47:23.410Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:23.415Z sketch: updateUIView saw a new sketch (857 chars), setting the source shape
+2026-12-31T19:47:23.417Z sketch: source shape set
+2026-12-31T19:47:23.639Z ==== vertex 6: tapped
+2026-12-31T19:47:23.695Z ==== vertex 6: the map was given the vertex 193 ms after the tap began (the tap itself took 415 ms)
+2026-12-31T19:47:25.237Z ==== vertex 6: 1071 map pixels changed after 1069 ms
+2026-12-31T19:47:30.702Z ==== vertex 7: before the tap
+2026-12-31T19:47:31.020Z sketch: Add vertex with the pin at 0.000000000,85.827813730, committed at 0.000000000,85.827813730, snapped to nothing, 6 vertices so far
+2026-12-31T19:47:31.026Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:31.030Z sketch: updateUIView saw a new sketch (978 chars), setting the source shape
+2026-12-31T19:47:31.031Z sketch: source shape set
+2026-12-31T19:47:31.218Z ==== vertex 7: tapped
+2026-12-31T19:47:31.244Z ==== vertex 7: the map was given the vertex 169 ms after the tap began (the tap itself took 356 ms)
+2026-12-31T19:47:32.691Z ==== vertex 7: 1069 map pixels changed after 1037 ms
+2026-12-31T19:47:38.110Z ==== vertex 8: before the tap
+2026-12-31T19:47:38.420Z sketch: Add vertex with the pin at 0.000000000,100.132449352, committed at 0.000000000,100.132449352, snapped to nothing, 7 vertices so far
+2026-12-31T19:47:38.427Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:38.432Z sketch: updateUIView saw a new sketch (1103 chars), setting the source shape
+2026-12-31T19:47:38.433Z sketch: source shape set
+2026-12-31T19:47:38.626Z ==== vertex 8: tapped
+2026-12-31T19:47:38.661Z ==== vertex 8: the map was given the vertex 184 ms after the tap began (the tap itself took 376 ms)
+2026-12-31T19:47:40.171Z ==== vertex 8: 1071 map pixels changed after 1043 ms
+2026-12-31T19:47:45.620Z ==== vertex 9: before the tap
+2026-12-31T19:47:45.970Z sketch: Add vertex with the pin at 0.000000000,114.437084973, committed at 0.000000000,114.437084973, snapped to nothing, 8 vertices so far
+2026-12-31T19:47:45.975Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:45.979Z sketch: updateUIView saw a new sketch (1228 chars), setting the source shape
+2026-12-31T19:47:45.980Z sketch: source shape set
+2026-12-31T19:47:46.175Z ==== vertex 9: tapped
+2026-12-31T19:47:46.215Z ==== vertex 9: the map was given the vertex 205 ms after the tap began (the tap itself took 399 ms)
+2026-12-31T19:47:47.770Z ==== vertex 9: 1071 map pixels changed after 1048 ms
+2026-12-31T19:47:53.253Z ==== vertex 10: before the tap
+2026-12-31T19:47:53.755Z sketch: Add vertex with the pin at 0.000000000,128.741720595, committed at 0.000000000,128.741720595, snapped to nothing, 9 vertices so far
+2026-12-31T19:47:53.776Z sketch: the capture model changed, the map is told
+2026-12-31T19:47:53.783Z sketch: updateUIView saw a new sketch (1353 chars), setting the source shape
+2026-12-31T19:47:53.786Z sketch: source shape set
+2026-12-31T19:47:53.989Z ==== vertex 10: tapped
+2026-12-31T19:47:54.025Z ==== vertex 10: the map was given the vertex 287 ms after the tap began (the tap itself took 490 ms)
+2026-12-31T19:47:55.644Z ==== vertex 10: 1071 map pixels changed after 1049 ms
+2026-12-31T19:47:56.749Z ==== test starts: -[StoreScreenshotTests testStoreScreenshots]
+
+Portal requests seen:
+[]
+Fixture portal log (last 120 lines):
+19:44:27.482 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17907/25195.mvt 200 15ms from ::1
+19:44:27.484 connection from ::1
+19:44:27.488 connection from ::1
+19:44:27.489 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/16/17906/25196.mvt 200 4ms from ::1
+19:44:27.490 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/16/17906/25195.mvt 200 1ms from ::1
+19:44:35.808 connection from ::1
+19:44:35.817 POST /__fixture/reset?callid=F194E9FF-5EA1-43F2-AEE2-E44DFF438258 200 4ms from ::1
+19:44:50.674 connection from ::1
+19:44:50.930 GET /api/portal-info 200 8ms from ::1
+19:44:50.973 connection from ::1
+19:44:50.987 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 14ms from ::1
+19:44:51.069 connection from ::1
+19:44:51.077 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 7ms from ::1
+19:44:51.612 POST /api/field/queue-manifest 204 3ms from ::1
+19:44:51.644 connection from ::1
+19:44:51.650 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 5ms from ::1
+19:44:51.664 GET /api/items/collection-groups 404 1ms from ::1
+19:44:51.789 GET /api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg 404 0ms from ::1
+19:44:53.137 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 7ms from ::1
+19:44:53.138 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 7ms from ::1
+19:44:53.141 GET /api/items/collection-groups 404 3ms from ::1
+19:44:53.147 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
+19:44:53.152 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 2ms from ::1
+19:44:53.164 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 1ms from ::1
+19:44:53.200 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 4ms from ::1
+19:44:53.221 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+19:44:53.239 GET /api/items?type=basemap&full=1&limit=200 200 3ms from ::1
+19:44:53.247 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 1ms from ::1
+19:44:53.254 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 3ms from ::1
+19:44:53.255 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+19:44:53.258 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 2ms from ::1
+19:44:53.271 GET /api/items?type=basemap&full=1&limit=200 200 4ms from ::1
+19:44:53.766 connection from ::1
+19:44:53.787 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 17ms from ::1
+19:44:53.829 connection from ::1
+19:44:53.834 connection from ::1
+19:44:53.979 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 148ms from ::1
+19:44:53.980 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 145ms from ::1
+19:44:55.368 connection from ::1
+19:44:55.370 GET /__fixture/requests?callid=926660E5-771B-4CC4-93AF-7B577A9806CB 200 2ms from ::1
+19:45:25.016 connection from ::1
+19:45:25.038 POST /__fixture/reset?callid=CBC3EF52-E71D-4FC5-85C4-0D67EFDFD0C7 200 19ms from ::1
+19:45:36.697 connection from ::1
+19:45:36.779 GET /api/portal-info 200 72ms from ::1
+19:45:36.857 connection from ::1
+19:45:36.861 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 2ms from ::1
+19:45:37.069 connection from ::1
+19:45:37.076 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 6ms from ::1
+19:45:37.434 POST /api/field/queue-manifest 204 0ms from ::1
+19:45:37.465 connection from ::1
+19:45:37.467 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 1ms from ::1
+19:45:37.477 GET /api/items/collection-groups 404 1ms from ::1
+19:45:37.574 GET /api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg 404 12ms from ::1
+19:45:38.854 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 9ms from ::1
+19:45:38.859 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 3ms from ::1
+19:45:38.861 GET /api/items/collection-groups 404 1ms from ::1
+19:45:38.866 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+19:45:38.873 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 3ms from ::1
+19:45:38.884 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 1ms from ::1
+19:45:38.921 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 2ms from ::1
+19:45:38.934 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 3ms from ::1
+19:45:38.936 GET /api/items?type=basemap&full=1&limit=200 200 1ms from ::1
+19:45:38.953 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 6ms from ::1
+19:45:38.972 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 19ms from ::1
+19:45:38.975 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
+19:45:38.978 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 1ms from ::1
+19:45:38.985 GET /api/items?type=basemap&full=1&limit=200 200 1ms from ::1
+19:45:39.519 connection from ::1
+19:45:39.542 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 17ms from ::1
+19:45:39.798 connection from ::1
+19:45:39.807 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 8ms from ::1
+19:45:39.848 connection from ::1
+19:45:39.858 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 4ms from ::1
+19:45:41.249 connection from ::1
+19:45:41.250 GET /__fixture/requests?callid=282DE3C9-40CC-4CB1-A3DB-892613837C68 200 0ms from ::1
+19:46:10.022 connection from ::1
+19:46:10.030 POST /__fixture/reset?callid=C4D66CFC-8747-42CA-93F8-DA0C2D6C2711 200 6ms from ::1
+19:46:23.536 connection from ::1
+19:46:23.555 GET /api/portal-info 200 10ms from ::1
+19:46:23.694 connection from ::1
+19:46:23.699 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 4ms from ::1
+19:46:23.911 connection from ::1
+19:46:23.925 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 12ms from ::1
+19:46:24.281 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 13ms from ::1
+19:46:24.316 connection from ::1
+19:46:24.328 POST /api/field/queue-manifest 204 12ms from ::1
+19:46:24.333 GET /api/items/collection-groups 404 17ms from ::1
+19:46:24.409 GET /api/items/00000000-0000-4000-8000-0000000000c1/preview.jpg 404 3ms from ::1
+19:46:25.560 GET /api/items?type=data_collection&full=1&limit=100&offset=0 200 7ms from ::1
+19:46:25.589 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 35ms from ::1
+19:46:25.611 GET /api/items/collection-groups 404 22ms from ::1
+19:46:25.611 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 21ms from ::1
+19:46:25.629 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 18ms from ::1
+19:46:25.662 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 33ms from ::1
+19:46:25.675 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 13ms from ::1
+19:46:25.676 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+19:46:25.693 GET /api/items?type=basemap&full=1&limit=200 200 14ms from ::1
+19:46:25.693 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 0ms from ::1
+19:46:25.699 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 4ms from ::1
+19:46:25.708 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 9ms from ::1
+19:46:26.097 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 389ms from ::1
+19:46:26.103 GET /api/items?type=basemap&full=1&limit=200 200 5ms from ::1
+19:46:26.473 connection from ::1
+19:46:26.499 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 10ms from ::1
+19:46:26.576 connection from ::1
+19:46:26.581 connection from ::1
+19:46:26.594 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 17ms from ::1
+19:46:26.594 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 13ms from ::1
+19:46:28.603 connection from ::1
+19:46:28.606 GET /__fixture/requests?callid=8B734174-08F4-4C1B-8812-516F752B6AF4 200 2ms from ::1
+19:47:26.155 connection from ::1
+19:47:26.162 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 4ms from ::1
+19:47:26.191 connection from ::1
+19:47:26.194 connection from ::1
+19:47:26.200 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 8ms from ::1
+19:47:26.200 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 3ms from ::1
+19:47:56.736 connection from ::1
+19:47:56.746 POST /__fixture/reset?callid=A5723268-32B3-457F-8AE9-CDC51C1B1520 200 3ms from ::1
+19:48:11.793 connection from ::1
+19:48:11.885 GET /__fixture/requests 200 45ms from ::1
