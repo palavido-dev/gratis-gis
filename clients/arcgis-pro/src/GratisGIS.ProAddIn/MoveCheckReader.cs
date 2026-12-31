@@ -139,6 +139,7 @@ internal static class MoveCheckReader
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
                 SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
+                TransformationOptions = ReadDatumOptions(sr, layer),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,
@@ -187,6 +188,44 @@ internal static class MoveCheckReader
         FieldType.XML => FieldKind.Xml,
         _ => FieldKind.Other,
     };
+
+    /// <summary>The datum steps Pro finds from the layer's system to WGS 84 for where the layer's data is. Any failure gives none, and the check then offers no picker.</summary>
+    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureLayer layer)
+    {
+        try
+        {
+            if (sr is null || sr.Wkid == 0 || sr.Wkid == 4326) return Array.Empty<DatumStepFacts>();
+            Envelope? extent = null;
+            try { extent = layer.QueryExtent(); } catch (Exception) { /* without an extent Pro ranks for the whole world, and the list still shows */ }
+            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, 8, false);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var list = new List<DatumStepFacts>();
+            foreach (var t in found)
+            {
+                var id = ProShapeReader.Identify(t);
+                if (!string.IsNullOrWhiteSpace(id) && seen.Add(id)) list.Add(new DatumStepFacts(id, StepName(t)));
+            }
+            return list;
+        }
+        catch (Exception) { return Array.Empty<DatumStepFacts>(); }
+    }
+
+    /// <summary>Pro's own names for the geographic steps, such as "NAD_1983_To_WGS_1984_5 (1515)". Null when they cannot be read.</summary>
+    private static string? StepName(ProjectionTransformation t)
+    {
+        try
+        {
+            var steps = t.Transformation switch
+            {
+                CompositeGeographicTransformation c => c.Transformations.ToList(),
+                GeographicTransformation g => new List<GeographicTransformation> { g },
+                _ => new List<GeographicTransformation>(),
+            };
+            var names = steps.Where(g => !string.IsNullOrWhiteSpace(g.Name)).Select(g => $"{g.Name} ({g.Wkid})").ToList();
+            return names.Count == 0 ? null : string.Join(" + ", names);
+        }
+        catch (Exception) { return null; }
+    }
 
     /// <summary>
     /// Relationship classes in the same geodatabase that name this feature class, attachment relationships left out.
