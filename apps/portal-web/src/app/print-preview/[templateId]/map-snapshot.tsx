@@ -2,6 +2,43 @@
 'use client';
 
 /**
+ * Every map on a sheet reports into this registry, and the body
+ * carries the union. Each snapshot used to overwrite one shared
+ * attribute, so a clean map finishing last wiped the failures of
+ * another.
+ */
+const snapshotReports = new Map<
+  string,
+  { layers: string[]; outOfRange: string[]; unfinished: boolean }
+>();
+
+function publishSnapshotReports(): void {
+  const layers = new Set<string>();
+  const outOfRange = new Set<string>();
+  let unfinished = false;
+  for (const r of snapshotReports.values()) {
+    r.layers.forEach((l) => layers.add(l));
+    r.outOfRange.forEach((l) => outOfRange.add(l));
+    if (r.unfinished) unfinished = true;
+  }
+  if (layers.size > 0) {
+    document.body.dataset['incompleteLayers'] = JSON.stringify([...layers]);
+  } else {
+    delete document.body.dataset['incompleteLayers'];
+  }
+  if (outOfRange.size > 0) {
+    document.body.dataset['outOfRangeLayers'] = JSON.stringify([...outOfRange]);
+  } else {
+    delete document.body.dataset['outOfRangeLayers'];
+  }
+  if (unfinished) {
+    document.body.dataset['mapUnfinished'] = '1';
+  } else {
+    delete document.body.dataset['mapUnfinished'];
+  }
+}
+
+/**
  * #159 Phase 2.2 / 2.4 / 3 inline MapLibre snapshot for the print
  * Map element. Replaces the Phase 2.1 iframe so the captured PDF
  * gets a vector(-ish) map render instead of an embedded raster.
@@ -25,11 +62,11 @@
  * Basemap raster tiles still rasterize (PDF can't carry slippy tile
  * vector data), but vector data layers paint as path primitives.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapData, MapLayer } from '@gratis-gis/shared-types';
-import { effectiveLayerScale } from '@gratis-gis/shared-types';
+import { effectiveLayerScale, layerHiddenAtZoom } from '@gratis-gis/shared-types';
 // ensureRasterProtocols registers the pmtiles:// + cog:// MapLibre
 // protocols so pmtiles- or cog-backed basemaps render through the
 // same handler the canvas uses. Called explicitly before the map is
@@ -74,6 +111,25 @@ export function MapSnapshot({
   // app, so the sheet itself has to say when it is incomplete
   // instead of silently omitting data.
   const [failedLayers, setFailedLayers] = useState<string[]>([]);
+  // Visible layers left off because the print's scale is outside their zoom range.
+  // Reported next to the download button, not drawn on the sheet.
+  const [outOfRange, setOutOfRange] = useState<string[]>([]);
+
+  // Mirror this map's report on the body so the print service can
+  // pass it on next to the download button, not only inside the PDF.
+  const [unfinished, setUnfinished] = useState(false);
+  const snapshotId = useId();
+  useEffect(() => {
+    snapshotReports.set(snapshotId, { layers: failedLayers, outOfRange, unfinished });
+    publishSnapshotReports();
+  }, [snapshotId, failedLayers, outOfRange, unfinished]);
+  useEffect(
+    () => () => {
+      snapshotReports.delete(snapshotId);
+      publishSnapshotReports();
+    },
+    [snapshotId],
+  );
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -81,6 +137,8 @@ export function MapSnapshot({
     // (unmount, or a prop change re-running this effect).
     let disposed = false;
     setFailedLayers([]);
+    setOutOfRange([]);
+    setUnfinished(false);
 
     // Resolve the map style from the basemap blob. When unset we
     // keep the OSM raster fallback so a brand-new map's preview
@@ -141,7 +199,14 @@ export function MapSnapshot({
       reported = true;
       reportPrintMapReady();
     };
-    const ceiling = window.setTimeout(done, 12_000);
+    // Reaching the ceiling before the map went idle means layers may
+    // still have been loading: say the print may be incomplete, and
+    // let the notice paint before the sheet is reported ready.
+    const ceiling = window.setTimeout(() => {
+      if (reported || disposed) return;
+      setUnfinished(true);
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }, 12_000);
 
     map.on('load', async () => {
       // A throw in here used to vanish inside the event handler: the
@@ -167,6 +232,7 @@ export function MapSnapshot({
       // gap ships inside a PDF that looks complete.
       const allLayers = mapData.layers ?? [];
       const printZoom = map.getZoom();
+      const hidden: string[] = [];
       // Fetch every layer at once, but add them to the map only after
       // all have answered and in the map's own order (first = bottom),
       // so the stacking matches the canvas instead of whichever fetch
@@ -176,10 +242,12 @@ export function MapSnapshot({
       > = [];
       for (const layer of allLayers) {
         if (!layer.visible || layer.source.kind === 'group') continue;
-        // A layer the canvas hides at this zoom stays off the print.
-        const scale = effectiveLayerScale(layer, allLayers);
-        if (scale.minZoom != null && printZoom < scale.minZoom) continue;
-        if (scale.maxZoom != null && printZoom >= scale.maxZoom) continue;
+        // A layer the canvas hides at this zoom stays off the print, and the
+        // person is told which ones, next to the download button.
+        if (layerHiddenAtZoom(layer, allLayers, printZoom)) {
+          hidden.push(layer.title);
+          continue;
+        }
         const url = layerRequest(layer, bbox, mapData);
         if (!url) {
           // Tile, point-cloud and inline / URL GeoJSON layers are not
@@ -239,6 +307,7 @@ export function MapSnapshot({
       if (failures.length > 0) {
         setFailedLayers(Array.from(new Set(failures)));
       }
+      if (hidden.length > 0) setOutOfRange(Array.from(new Set(hidden)));
       // #159 Phase 3: paint markup overlays from map.data.drawings
       // (already on the print job bundle). Honors saved per-set
       // visibility; no extra drawings API fetch.
@@ -279,7 +348,7 @@ export function MapSnapshot({
           background: '#f8fafc',
         }}
       />
-      {failedLayers.length > 0 ? (
+      {failedLayers.length > 0 || unfinished ? (
         <div
           style={{
             position: 'absolute',
@@ -295,11 +364,17 @@ export function MapSnapshot({
             lineHeight: 1.4,
           }}
         >
-          {failedLayers.length === 1
-            ? '1 map layer failed to load'
-            : `${failedLayers.length} map layers failed to load`}
-          {': '}
-          {failedLayers.join(', ')}. This map is incomplete.
+          {failedLayers.length > 0 ? (
+            <>
+              {failedLayers.length === 1
+                ? '1 map layer failed to load'
+                : `${failedLayers.length} map layers failed to load`}
+              {': '}
+              {failedLayers.join(', ')}. This map is incomplete.
+            </>
+          ) : (
+            'This map did not finish loading, so it may be incomplete.'
+          )}
         </div>
       ) : null}
     </div>

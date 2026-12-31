@@ -33,6 +33,8 @@ data class FeatureDetailsState(
   val loading: Boolean = true,
   /** The feature is not on this device (any more). */
   val missing: Boolean = false,
+  /** The portal answered that the record is not there: deleted, or no longer visible to this person. Also sets [missing]. */
+  val goneOnPortal: Boolean = false,
   /** The portal could not be asked or did not answer: not "gone", so the sheet offers Try again. */
   val unreachable: Boolean = false,
   val layerLabel: String = "",
@@ -108,7 +110,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
 
   /** Ask again after the portal could not be reached. */
   fun retry() {
-    _state.update { it.copy(loading = true, unreachable = false, missing = false) }
+    _state.update { it.copy(loading = true, unreachable = false, missing = false, goneOnPortal = false) }
     viewModelScope.launch { load() }
   }
 
@@ -124,6 +126,10 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           _state.update { it.copy(loading = false, missing = true) }
           return
         }
+        FeatureResult.Deleted -> {
+          _state.update { it.copy(loading = false, missing = true, goneOnPortal = true) }
+          return
+        }
       }
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)
@@ -132,6 +138,11 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         no = app.getString(FormsR.string.form_no),
         notSet = app.getString(R.string.details_not_set),
         unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
+        drawing = app.getString(FormsR.string.form_sketch_desc),
+        tooLarge = app.getString(FormsR.string.form_value_too_large),
+        points = { n, max -> app.getString(if (max == 1) FormsR.string.form_hotspot_count_one else FormsR.string.form_hotspot_count_other, n, max) },
+        shape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+        shapeUnreadable = app.getString(FormsR.string.form_shape_unreadable),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {
@@ -148,7 +159,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
         ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       // What the portal said this account may do through the collection (null: it did not say, so the layer's setting rules).
-      val access = CollectionFieldAccess.load(app.db, ref.collectionId)?.entry(ref.dataLayerId, ref.layerKey)
+      val access = CollectionFieldAccess.load(app.db, ref.collectionId, app.accountScope())?.entry(ref.dataLayerId, ref.layerKey)
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),

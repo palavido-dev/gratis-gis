@@ -3,6 +3,9 @@ import {
   addRepeatInstance,
   applyValueUpdate,
   moveRankedItem,
+  isRemovedRankedValue,
+  rankedValues,
+  rankingChoicesKnown,
   removeRepeatInstance,
   updateGroupAnswer,
   updateRepeatInstance,
@@ -84,5 +87,39 @@ describe('moveRankedItem', () => {
 
   it('ignores a move out of range', () => {
     expect(moveRankedItem(['A', 'B'], 1, 2)).toEqual(['A', 'B']);
+  });
+});
+
+describe('rankedValues', () => {
+  it('keeps a value that is no longer a choice, in order and once', () => {
+    expect(rankedValues(['c', 'gone', 'a', 'c'])).toEqual(['c', 'gone', 'a']);
+  });
+  it('reads anything that is not a list of text as nothing ranked', () => {
+    expect(rankedValues(undefined)).toEqual([]);
+    expect(rankedValues('a')).toEqual([]);
+    expect(rankedValues([1, null, 'a'])).toEqual(['a']);
+  });
+});
+
+describe('a ranking whose choices may not be here yet', () => {
+  const loading = { pickListId: 'pl1', choices: [] };
+  const loaded = { pickListId: 'pl1', choices: [{ value: 'a' }, { value: 'b' }] };
+  const none = { choices: [] };
+
+  it('does not call any value removed while the pick list loads, or when it was never cached', () => {
+    expect(rankingChoicesKnown(loading)).toBe(false);
+    expect(isRemovedRankedValue(loading, 'a')).toBe(false);
+    expect(isRemovedRankedValue({ pickListId: 'pl1' }, 'a')).toBe(false);
+  });
+
+  it('calls only the value that is gone removed once the list is loaded', () => {
+    expect(rankingChoicesKnown(loaded)).toBe(true);
+    expect(isRemovedRankedValue(loaded, 'a')).toBe(false);
+    expect(isRemovedRankedValue(loaded, 'gone')).toBe(true);
+  });
+
+  it('calls every value removed for a question with no pick list and no choices left', () => {
+    expect(rankingChoicesKnown(none)).toBe(true);
+    expect(isRemovedRankedValue(none, 'a')).toBe(true);
   });
 });

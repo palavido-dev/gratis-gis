@@ -187,6 +187,7 @@ export class OrgInviteService {
                   where: {
                     orgId: host.orgId,
                     username: email,
+                    kind: 'person',
                     deletedAt: { not: null },
                     OR: [{ subject: null }, { subject: login.sub }],
                   },
@@ -215,7 +216,7 @@ export class OrgInviteService {
         } else if (!existing) {
           const clash = await tx.user.findFirst({
             where: { orgId: host.orgId, username: email },
-            select: { id: true, subject: true, deletedAt: true, pendingInviteAt: true },
+            select: { id: true, subject: true, deletedAt: true, pendingInviteAt: true, kind: true },
           });
           if (clash) {
             // A member row made before it had a login (an import) whose
@@ -224,9 +225,10 @@ export class OrgInviteService {
             // takes the invited role and leaves the import's waiting state;
             // it is switched back on only when that wait is why it was off,
             // never when an admin turned it off on purpose.
-            if (clash.subject !== null || clash.deletedAt !== null) return refuse();
+            // A service account has no sign-in: an invitation never reaches it.
+            if (clash.subject !== null || clash.deletedAt !== null || clash.kind === 'service') return refuse();
             const claimed = await tx.user.updateMany({
-              where: { id: clash.id, orgId: host.orgId, subject: null, deletedAt: null },
+              where: { id: clash.id, orgId: host.orgId, subject: null, deletedAt: null, kind: 'person' },
               data: {
                 subject: login.sub,
                 email,

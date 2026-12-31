@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { boundFormFor, type DataCollectionData } from '@gratis-gis/shared-types';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -53,9 +54,8 @@ export async function calculatedFieldsFor(
     if (!(await linkedDataCollection(prisma, items, user, dataCollectionId, itemId))) return [];
     const dc = await items.get(user, dataCollectionId);
     if (dc.type !== 'data_collection') return [];
-    const bindings = (dc.data as { formBindings?: Record<string, { formItemId?: unknown }> } | null)?.formBindings;
-    const formId = bindings?.[layerKey]?.formItemId;
-    if (typeof formId !== 'string') return [];
+    const formId = boundFormFor(dc.data as DataCollectionData | null, itemId, layerKey);
+    if (!formId) return [];
     const form = await prisma.item.findFirst({
       where: { id: formId, type: 'form', deletedAt: null },
       select: { data: true },

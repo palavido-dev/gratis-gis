@@ -492,6 +492,32 @@ describe('KeycloakAdminService.createOidcProvider default role', () => {
     await svc.createOidcProvider({ ...base, defaultRole: 'contributor' });
     expect(roleMapperValue()).toBe('contributor');
   });
+
+  function createdConfig(): Record<string, unknown> {
+    const made = calls.find((c) => c.body?.providerId === 'oidc');
+    return made?.body?.config as Record<string, unknown>;
+  }
+
+  it('marks a Microsoft sign-in method by its address, whatever it is called', async () => {
+    await svc.createOidcProvider({
+      ...base,
+      alias: 'staff',
+      displayName: 'Staff portal',
+      authorizationUrl: 'https://login.microsoftonline.com/11111111-2222-4333-8444-555555555555/oauth2/v2.0/authorize',
+      tokenUrl: 'https://login.microsoftonline.com/11111111-2222-4333-8444-555555555555/oauth2/v2.0/token',
+    });
+    expect(createdConfig()['kcTheme-kind']).toBe('microsoft');
+  });
+
+  it('marks a Google sign-in method by its address', async () => {
+    await svc.createOidcProvider({ ...base, authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth' });
+    expect(createdConfig()['kcTheme-kind']).toBe('google');
+  });
+
+  it('does not mark another provider, even one named Microsoft', async () => {
+    await svc.createOidcProvider({ ...base, alias: 'microsoft', displayName: 'Microsoft' });
+    expect(createdConfig()).not.toHaveProperty('kcTheme-kind');
+  });
 });
 
 describe('KeycloakAdminService.ensurePasswordPolicy', () => {

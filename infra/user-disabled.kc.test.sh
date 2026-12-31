@@ -16,7 +16,7 @@ docker run -d --name "$NAME" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
   -e KC_BOOTSTRAP_ADMIN_PASSWORD=bootstrap-test-secret \
   -p "127.0.0.1:${PORT}:8080" \
-  quay.io/keycloak/keycloak:26.8.2 start-dev >/dev/null
+  quay.io/keycloak/keycloak:26.8.4 start-dev >/dev/null
 
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -74,6 +74,77 @@ description="$(field error_description)"
 # Enabled again, the same token works, so a disable that is undone costs nothing.
 kcadm update "users/${user_id}" -r gratis-gis -s enabled=true >/dev/null
 [[ "$(refresh_call)" == "200" ]] || { rm -f /tmp/gg-kc-disabled.$$; fail "a re-enabled user's refresh did not work again"; }
-rm -f /tmp/gg-kc-disabled.$$
 
-echo "keycloak disabled user text: passed"
+# Ending a person's sessions (the provider check, "sessions ended" and "sign in again" answers) must also end the
+# offline sessions the phones and the plugin hold. Both calls the portal makes are proven here, each on its own:
+#  - the admin log-out ends every session the person holds, so the next refresh answers 400 invalid_grant
+#    ("Stale token" on Keycloak 26.8.2, "Offline user session not found" on 26.8.4; it is timed by the
+#    second, so the token must be older than the log-out). Either wording is a refusal that is not
+#    "User disabled", which is all the apps rely on;
+#  - deleting the person's consent for a client ends that client's offline sessions, and the next refresh answers
+#    invalid_grant "Offline user session not found".
+# Neither says "User disabled", so the apps sign the person out and clear nothing.
+for client in field-app qgis-plugin; do
+  kcadm create clients -r gratis-gis -s "clientId=${client}" -s publicClient=true \
+    -s directAccessGrantsEnabled=true -s standardFlowEnabled=false >/dev/null
+done
+offline_login() {
+  curl -sS -X POST "$TOKEN_URL" -d "client_id=$1" -d grant_type=password -d username=field-tech -d password=test-secret \
+    -d scope=offline_access | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["refresh_token"])'
+}
+refresh_status() {
+  curl -sS -o /tmp/gg-kc-end.$$ -w '%{http_code}' -X POST "$TOKEN_URL" -d "client_id=$1" -d grant_type=refresh_token -d "refresh_token=$2"
+}
+refresh_text() {
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read()); print(d.get("error"), "|", d.get("error_description"))' /tmp/gg-kc-end.$$
+}
+declare -A rt
+for client in field-app qgis-plugin; do rt[$client]="$(offline_login "$client")"; done
+for client in field-app qgis-plugin; do
+  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] || fail "a fresh offline token of $client did not refresh"
+done
+sleep 2
+kcadm create "users/${user_id}/logout" -r gratis-gis -b '{}' >/dev/null 2>&1 || fail "the admin log-out call failed"
+for client in field-app qgis-plugin; do
+  status="$(refresh_status "$client" "${rt[$client]}")"
+  [[ "$status" == "400" ]] || fail "after an admin log-out the $client refresh answered $status, not 400"
+  text="$(refresh_text)"
+  case "$text" in
+    "invalid_grant | Stale token"|"invalid_grant | Offline user session not found") ;;
+    *) fail "after an admin log-out the $client refresh said: $text" ;;
+  esac
+done
+# A sign-in after the log-out works again, and deleting the consent then ends that client's offline session.
+sleep 2
+for client in field-app qgis-plugin; do rt[$client]="$(offline_login "$client")"; done
+for client in field-app qgis-plugin; do
+  [[ "$(refresh_status "$client" "${rt[$client]}")" == "200" ]] || fail "a sign-in after the log-out did not work for $client"
+done
+for client in field-app qgis-plugin; do
+  kcadm delete "users/${user_id}/consents/${client}" -r gratis-gis >/dev/null || fail "could not delete the consent for $client"
+done
+for client in field-app qgis-plugin; do
+  status="$(refresh_status "$client" "${rt[$client]}")"
+  [[ "$status" == "400" ]] || fail "after ending sessions the $client refresh answered $status, not 400"
+  text="$(refresh_text)"
+  [[ "$text" == "invalid_grant | Offline user session not found" ]] || fail "after deleting the consent the $client refresh said: $text"
+done
+rm -f /tmp/gg-kc-end.$$ /tmp/gg-kc-disabled.$$
+
+# The check reads each person's stored provider token with the broker read-token role. The portal's own account cannot
+# give that role (no manage-clients), so the deploy step puts it in the realm's default role. Prove the step does,
+# says so when it is missing, and is safe to repeat.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RECONCILE="${ROOT}/infra/keycloak/reconcile-sign-in.py"
+KCADM_PREFIX="docker exec -i ${NAME} /opt/keycloak/bin/kcadm.sh"
+before="$(python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" --check 2>&1 || true)"
+grep -q "read-token" <<<"$before" || fail "the upgrade check did not report the missing read-token role: $before"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "the upgrade step failed"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" --check >/dev/null || fail "after the upgrade step the check still reports something missing"
+python3 "$RECONCILE" --kcadm "$KCADM_PREFIX" >/dev/null || fail "running the upgrade step twice failed"
+default_role="$(kcadm get realms/gratis-gis | python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["defaultRole"]["name"])')"
+composites="$(kcadm get "roles/${default_role}/composites" -r gratis-gis)"
+grep -q '"read-token"' <<<"$composites" \
+  || fail "the realm's default role does not hold read-token after the upgrade step"
+
+echo "keycloak disabled user text, ended offline sessions and the read-token role: passed"

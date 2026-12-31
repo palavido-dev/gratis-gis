@@ -236,10 +236,41 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ orgUrl: 'https://ago-new.example.test', clientId: 'client-new' }),
     single: { cls: 'operator-only', check: 'operator' },
   }),
+  'POST /api/admin/security/saml': op(),
+  'GET /api/admin/security/saml/check': op(),
+  'GET /api/admin/security/saml/next-alias': op(),
+  'GET /api/admin/security/saml/:alias/removal-impact': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/pin': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/metadata': op({ params: { alias: '=none' } }),
+  'GET /api/admin/service-accounts': list(),
+  'POST /api/admin/service-accounts': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'PATCH /api/admin/service-accounts/:id': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'PUT /api/admin/service-accounts/:id/disabled': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'GET /api/admin/service-accounts/:id/keys': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'POST /api/admin/service-accounts/:id/keys': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'DELETE /api/admin/service-accounts/:id/keys/:keyId': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'DELETE /api/admin/service-accounts/:id': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'POST /api/admin/service-accounts/:id/restore': skip('org-private', 'every query is scoped by the admin\'s org id and the account must be a service row of that org (unit specs cover it)'),
+  'PUT /api/admin/security/saml/:alias/limits': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/saml/:alias/sign-out': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/sign-out-all': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/trust-certificates': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/saml/:alias/stop-trusting': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
+  'POST /api/admin/security/oidc/:alias/group-mapping/preview': op({ params: { alias: '=none' } }),
+  'POST /api/admin/security/oidc/:alias/group-mapping/preview-off': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
+  'GET /api/admin/security/oidc/:alias/recheck': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/recheck': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/secret-expiry': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias/groups-seen': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias/directory-groups': op({ params: { alias: '=none' } }),
+  'GET /api/admin/security/oidc/:alias/directory-groups/names': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/groups-seen/:groupId': op({ params: { alias: '=none', groupId: '=none' } }),
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),
   'PUT /api/admin/security/mfa': op(),
@@ -536,6 +567,11 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
     ...NO_CONTROL('no submission seeded'),
   }),
+  'GET /api/forms/:id/submissions/:submissionId/kept-file': read({
+    params: { id: 'form:private', submissionId: '=00000000-0000-4000-8000-000000000001' },
+    query: { key: '=feature-attachment/o/00000000-0000-4000-8000-000000000002/none.jpg' },
+    ...NO_CONTROL('no submission seeded'),
+  }),
   'POST /api/forms/:id/submissions': write({
     params: { id: 'form:private' },
     body: () => ({
@@ -580,6 +616,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/import-jobs/:jobId': read({ params: { jobId: 'job:import' } }),
   'POST /api/import-jobs/:jobId/cancel': write({ params: { jobId: 'job:import' } }),
   'GET /api/items/:id/import-jobs/active': read(),
+  'GET /api/items/:id/layers/:layerId/import-jobs': read({ query: { runId: '=00000000-0000-4000-8000-000000000002' } }),
   'POST /api/items/:id/layers/:layerId/import-jobs': write({
     body: () => ({ stagingId: '00000000-0000-4000-8000-000000000001', sourceLayerName: 'sites' }),
   }),
@@ -634,6 +671,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/delete-cascade': read(),
   'GET /api/items/:id/dependencies': read(),
   'GET /api/items/:id/dependents': read(),
+  'GET /api/items/:id/collection-use': read(),
   'GET /api/items/:id/field-access': read({
     ...NO_CONTROL('the seeded item is not a data collection; 404 is its answer for any caller'),
   }),
@@ -955,6 +993,22 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/expressions/sources': read(),
   'GET /api/items/:id/layers/:layerId/features': read(),
   'GET /api/items/:id/layers/:layerId/features-page': read(),
+  // The attachment side of a move to GratisGIS: ledger, clean-up plan and clean-up (all need the replace-import right).
+  'GET /api/items/:id/layers/:layerId/move-attachments': read(),
+  'POST /api/items/:id/layers/:layerId/move-attachments/verify': write({ body: () => ({}) }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/plan': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
+  // Files a move's clean-up removed, kept for 7 days.
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash': read(),
+  'GET /api/items/:id/layers/:layerId/move-attachments/trash/:fileId/download': read({ params: { fileId: 'trashFile' } }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/restore': write({ body: () => ({ ids: ['00000000-0000-4000-8000-000000000001'] }) }),
+  'POST /api/items/:id/layers/:layerId/move-attachments/clean-up': write({ body: () => ({ runId: 'run', copyJobId: '00000000-0000-4000-8000-000000000001' }) }),
+  // Where a layer stands in a move to GratisGIS (the ArcGIS Pro add-in).
+  'GET /api/items/:id/layers/:layerId/move-state': read(),
+  'POST /api/items/:id/layers/:layerId/move-state/release': write({ body: () => ({ confirm: true }) }),
+  'POST /api/items/:id/layers/:layerId/move-state': write({ body: () => ({ state: 'copying', from: 'none' }) }),
+  // Row hashes of a layer for the ArcGIS Pro add-in's move check. limit 0 asks for the field list alone.
+  'GET /api/items/:id/layers/:layerId/row-hashes': read({ query: { limit: '=0' } }),
+  'GET /api/items/:id/layers/:layerId/row-shapes': read({ query: { ids: '=00000000-0000-4000-8000-000000000001' } }),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   // Restore to a time. The probe the portal page and its entry link use; org A gets 404 for org B's layer.
   'GET /api/items/:id/layers/:layerId/restore/available': read(),
@@ -1036,6 +1090,18 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/items/:id/layers/:layerId/features/rename-field': write({
     body: () => ({ from: 'status', to: 'status_renamed' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/pick-list-preview': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/convert-to-pick-list': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/pick-list-outside': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/fix-pick-list-outside': write({
+    body: () => ({ field: 'status', fixes: [] }),
   }),
   'POST /api/items/:id/layers/:layerId/features/:fid/attachments': write({
     body: (v) => ({
@@ -1488,6 +1554,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     'public-by-design',
     'Travel time (#857): shapes only, drawn by the routing engine from public map data. Reads no table; the client registers the shape as an area of interest, which has its own org lock. routing.spec.ts covers the checks',
   ),
+  'POST /api/routing/route': skip(
+    'public-by-design',
+    'Route question: the road line between stops, drawn by the routing engine from public map data. Reads no table. A signed-in person may ask; an anonymous caller only for a question of a public form, which the service checks; routing.spec.ts covers both',
+  ),
   'POST /api/whats-here/aggregate': skip(
     'public-by-design',
     "What's Here combined aggregate: the same per layer reads as the PDF (items.get + featureScopeFor when signed in, public items with the public tier clip when anonymous), one entry per layer; whats-here-report.service.spec covers both and that one unreadable layer does not stop the rest",
@@ -1608,6 +1678,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/map-books/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
   'POST /api/routing/isochrone': READ,
+  'POST /api/routing/route': READ,
   'POST /api/whats-here/aggregate': READ,
   'POST /api/tile-layer/check-space': READ,
   'DELETE /api/items/:id': OWN,

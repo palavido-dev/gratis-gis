@@ -3,7 +3,9 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.LayerEntity
 
 /**
  * What this account may do on one layer through a collection (`GET /api/items/{id}/field-access`): the portal works it
@@ -51,11 +53,32 @@ data class CollectionFieldAccess(
   fun entry(dataLayerId: String, layerKey: String): LayerFieldAccess? =
     layers.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
 
+  /**
+   * [layers] as this person sees them: Add is off wherever the portal said this account may not add. The layer's own
+   * setting (from the download) is never changed, so another person on the phone keeps Add, and Add is back as soon as a
+   * later answer allows it. A layer the answer does not name keeps its own setting.
+   */
+  fun lowerAdd(layers: List<LayerEntity>): List<LayerEntity> =
+    layers.map { layer ->
+      val entry = entry(layer.dataLayerId, layer.layerKey)
+      if (entry != null && !entry.canAdd && layer.addable) layer.copy(addable = false) else layer
+    }
+
   fun encode(): String = json.encodeToString(serializer(), this)
 
   companion object {
-    /** The `form` table key a collection's access is kept under (the same key iOS uses). */
+    /** [layers] with this person's Add right laid over (see [lowerAdd]); unchanged when no access is kept for them. */
+    suspend fun lowerAdd(db: FieldDatabase, collectionId: String, scope: AccountScope?, layers: List<LayerEntity>): List<LayerEntity> =
+      if (layers.isEmpty()) layers else load(db, collectionId, scope)?.lowerAdd(layers) ?: layers
+
+    /**
+     * The `form` table key an entry kept before access was stored per person is under (the same key iOS used). Such an
+     * entry was written by whoever downloaded the collection last, so it is read only for that person.
+     */
     fun key(collectionId: String): String = "field-access:$collectionId"
+
+    /** The key one person's access to a collection is kept under on one portal (the same key iOS uses). */
+    fun keyFor(collectionId: String, scope: AccountScope): String = "field-access:${scope.userId}:${scope.portal}:$collectionId"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -68,8 +91,16 @@ data class CollectionFieldAccess(
         }.getOrNull()
       }
 
-    /** The access stored for [collectionId] by the last download; null when none was ever stored. */
-    suspend fun load(db: FieldDatabase, collectionId: String): CollectionFieldAccess? =
-      decode(db.forms().get(key(collectionId))?.schemaJson)
+    /**
+     * The access [scope] was given for [collectionId] by its last download; null when none was stored for this person
+     * (or nobody is signed in), so what another person on the phone was allowed is never applied to this one.
+     */
+    suspend fun load(db: FieldDatabase, collectionId: String, scope: AccountScope?): CollectionFieldAccess? {
+      if (scope == null) return null
+      decode(db.forms().get(keyFor(collectionId, scope))?.schemaJson)?.let { return it }
+      // An entry from before access was kept per person is this person's only when they downloaded the collection.
+      val row = db.collections().get(collectionId) ?: return null
+      return if (scope.ownsCollection(row)) decode(db.forms().get(key(collectionId))?.schemaJson) else null
+    }
   }
 }

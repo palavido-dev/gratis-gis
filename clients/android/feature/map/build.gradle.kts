@@ -28,6 +28,7 @@ dependencies {
   implementation(project(":core:design"))
   implementation(project(":core:database"))
   implementation(project(":core:network"))
+  implementation(project(":core:engine"))
   implementation(libs.maplibre.android)
   implementation(libs.okhttp)
   implementation(libs.androidx.lifecycle.runtime.compose)

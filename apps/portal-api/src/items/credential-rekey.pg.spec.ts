@@ -220,6 +220,9 @@ d('credential key rotation on Postgres', () => {
       // A sign-in token only lives for its job; none is stored here.
       ['ago_export_job', 0, 0],
       ['system_setting', 2, 2],
+      // Nobody has signed in through a provider here, so both provider check tables are empty.
+      ['provider_token', 0, 0],
+      ['provider_check_secret', 0, 0],
       ['backup_config', 1, 1],
       ['backup_config', 1, 1],
     ]);

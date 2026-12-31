@@ -163,6 +163,24 @@ d('resumable import upload against S3', () => {
     await staging.dropStaging(staged.stagingId);
   });
 
+  it('refuses a finished file whose SHA-256 differs from the one declared at start', async () => {
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    const older = randomBytes(20 * MIB);
+    const newer = Buffer.from(older);
+    newer[newer.length - 1] = (newer[newer.length - 1]! + 1) % 256; // same size, one byte different
+    const started = await uploads.start(alice.id, alice.orgId, 'a.gpkg', newer.length, sha(older));
+    await putParts(uploads, alice.id, started.handle, newer, started.partSize, [1, 2]);
+    await expect(
+      uploads.completeToStaging(uploads.claimsFor(alice.id, started.handle)),
+    ).rejects.toMatchObject({ response: { code: 'upload_content_mismatch' } });
+
+    const ok = await uploads.start(alice.id, alice.orgId, 'b.gpkg', older.length, sha(older).toUpperCase());
+    await putParts(uploads, alice.id, ok.handle, older, ok.partSize, [1, 2]);
+    const staged = await uploads.completeToStaging(uploads.claimsFor(alice.id, ok.handle));
+    expect(staged.sizeBytes).toBe(older.length);
+    await staging.dropStaging(staged.stagingId);
+  });
+
   it('complete feeds the stage path and returns stagingId, driver and layers', async () => {
     const geojson = Buffer.from(
       JSON.stringify({

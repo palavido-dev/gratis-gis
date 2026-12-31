@@ -2,7 +2,6 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -31,7 +30,7 @@ import org.junit.runner.RunWith
 class OnlineOnlyMapTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val flow by lazy { FieldFlow(compose) }

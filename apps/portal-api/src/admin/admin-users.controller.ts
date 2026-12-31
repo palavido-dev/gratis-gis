@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isServiceUsername } from '../auth/service-account.js';
+import { NOT_PLACEHOLDER_EMAIL } from '../auth/placeholder-email.js';
 import { assertMayHaveGuest } from '../common/guest-role.js';
 import {
   BadRequestException,
@@ -28,6 +30,7 @@ import {
   IsString,
   ArrayMaxSize,
   MaxLength,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -41,6 +44,13 @@ import { keycloakAccountInOrg, keycloakOrgAttribute } from './keycloak-org.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
+import {
+  EMERGENCY_PROTECTED_MESSAGE,
+  isEmergencyAccount,
+  leavesNoWorkingAdmin,
+  readAdminRules,
+  withAdminFloor,
+} from '../auth/last-admin.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -91,7 +101,7 @@ type OrgRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 class InviteUserDto {
   @IsString() @MinLength(2) @MaxLength(60) username!: string;
-  @IsEmail() email!: string;
+  @IsEmail() @Matches(NOT_PLACEHOLDER_EMAIL, { message: 'email must be a real address' }) email!: string;
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
   @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
@@ -110,7 +120,7 @@ class InviteImportedDto {
 class UpdateUserDto {
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
-  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsEmail() @Matches(NOT_PLACEHOLDER_EMAIL, { message: 'email must be a real address' }) email?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /**
@@ -231,6 +241,8 @@ export class AdminUsersController {
       where: {
         orgId: me.orgId,
         deletedAt: null,
+        // Service accounts have their own page.
+        kind: 'person',
         ...(term
           ? {
               OR: [
@@ -275,6 +287,7 @@ export class AdminUsersController {
             lastSeenAt: true,
             autoDisableAt: true,
             isProtected: true,
+            orgRole: true,
           },
         })
       : [];
@@ -289,6 +302,10 @@ export class AdminUsersController {
         const row = u.username ? byUsername.get(u.username) : undefined;
         return {
           ...u,
+          // The role the person really has in the portal. Provider groups
+          // can set it without touching the Keycloak account, so the
+          // account's own attribute may say something else.
+          ...(row ? { attributes: { ...(u.attributes ?? {}), org_role: [row.orgRole] } } : {}),
           lastSeenAt: row?.lastSeenAt?.toISOString() ?? null,
           autoDisableAt: row?.autoDisableAt?.toISOString() ?? null,
           isProtected: row?.isProtected ?? false,
@@ -402,6 +419,9 @@ export class AdminUsersController {
     // create-admin-then-take-over escalation path. The flag is checked
     // here AND in update() so neither create-as-admin nor promote-after
     // is reachable.
+    if (isServiceUsername(dto.username)) {
+      throw new BadRequestException('That name is reserved for service accounts.');
+    }
     if (dto.orgRole === 'admin' && isAdminTierLocked()) {
       throw new ForbiddenException(
         'This portal is in public-testing mode; new admin accounts cannot be created.',
@@ -615,14 +635,8 @@ export class AdminUsersController {
       target !== null &&
       dto.orgRole !== undefined &&
       ROLE_RANK[dto.orgRole] < ROLE_RANK[target.orgRole];
-    if (target && demotes && dto.orgRole !== undefined) {
-      await this.prisma.user.update({
-        where: { id: target.id },
-        data: { orgRole: dto.orgRole },
-      });
-    }
-    if (target && patch.enabled === false) {
-      await disableLocalAccount(this.prisma, target.id);
+    if (target && ((demotes && dto.orgRole !== undefined) || patch.enabled === false)) {
+      await this.takeAccessAway(me, target, demotes ? dto.orgRole : undefined, patch.enabled === false);
     }
     if (target && (demotes || patch.enabled === false)) {
       this.authSync.invalidate(target.id);
@@ -752,8 +766,8 @@ export class AdminUsersController {
     // Keycloak sub), then by username (seeded users have different
     // ids, see docs/data-model.md).
     const local =
-      (await this.prisma.user.findFirst({ where: { id } }).catch(() => null)) ??
-      (username ? await this.prisma.user.findFirst({ where: { username } }) : null);
+      (await this.prisma.user.findFirst({ where: { id, kind: 'person' } }).catch(() => null)) ??
+      (username ? await this.prisma.user.findFirst({ where: { username, kind: 'person' } }) : null);
 
     if (local) {
       // Items and groups point at their owner with ON DELETE RESTRICT,
@@ -773,7 +787,7 @@ export class AdminUsersController {
       }
       // Lock the account out locally before anything else, so a
       // failure further down never leaves working API keys behind.
-      await disableLocalAccount(this.prisma, local.id);
+      await this.takeAccessAway(me, local, undefined, true);
       this.authSync.invalidate(local.id);
     }
 
@@ -851,6 +865,18 @@ export class AdminUsersController {
         'This account is protected; password reset is not available through the admin UI.',
       );
     }
+    // While the provider is required the emergency admin's password is the
+    // only way in if the provider is down, and a reset link to a mailbox
+    // someone else controls would hand it over. Only that person changes it.
+    if (target.localUser && !target.isSelf) {
+      const rules = await readAdminRules(this.prisma, me.orgId);
+      if (rules.required !== null && isEmergencyAccount(rules, target.localUser)) {
+        await this.note(me, 'user.password_reset', id, 'denied');
+        throw new ForbiddenException(
+          "While the provider is required, only the emergency admin can change that password. Ask them to change it from their own account page.",
+        );
+      }
+    }
     await this.kc.sendExecuteActionsEmail(id, [
       'UPDATE_PASSWORD',
       'VERIFY_EMAIL',
@@ -894,8 +920,8 @@ export class AdminUsersController {
     if (!hosted && !kcUser?.username) throw new NotFoundException('User not found');
     const target = await this.prisma.user.findFirst({
       where: hosted
-        ? { id, orgId: me.orgId, deletedAt: null }
-        : { username: kcUser!.username, orgId: me.orgId },
+        ? { id, orgId: me.orgId, deletedAt: null, kind: 'person' }
+        : { username: kcUser!.username, orgId: me.orgId, kind: 'person' },
       select: {
         id: true,
         username: true,
@@ -1151,7 +1177,7 @@ export class AdminUsersController {
   /** A member row of the caller's org. Any other id answers like a missing one. */
   private async loadMember(me: AuthUser, id: string): Promise<MemberRow> {
     const row = isUuidShape(id)
-      ? await this.prisma.user.findFirst({ where: { id, orgId: me.orgId, deletedAt: null } })
+      ? await this.prisma.user.findFirst({ where: { id, orgId: me.orgId, deletedAt: null, kind: 'person' } })
       : null;
     if (!row) throw new NotFoundException('User not found');
     return row;
@@ -1197,10 +1223,9 @@ export class AdminUsersController {
     const demotes = dto.orgRole !== undefined && ROLE_RANK[dto.orgRole] < ROLE_RANK[target.orgRole];
     // Taking access away is written first, giving it back last, as in
     // the single-organization path.
-    if (demotes && dto.orgRole !== undefined) {
-      await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
+    if ((demotes && dto.orgRole !== undefined) || enabled === false) {
+      await this.takeAccessAway(me, target, demotes ? dto.orgRole : undefined, enabled === false);
     }
-    if (enabled === false) await disableLocalAccount(this.prisma, target.id);
     this.authSync.invalidate(target.id);
     if (dto.orgRole !== undefined && !demotes) {
       await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
@@ -1238,7 +1263,7 @@ export class AdminUsersController {
           `and ${ownedGroups} group(s). Reassign them to someone else first.`,
       );
     }
-    await disableLocalAccount(this.prisma, local.id);
+    await this.takeAccessAway(me, local, undefined, true);
     this.authSync.invalidate(local.id);
     try {
       await this.prisma.user.delete({ where: { id: local.id } });
@@ -1361,6 +1386,31 @@ export class AdminUsersController {
    * `intent.kind === 'delete'` is treated as a demote+disable; it
    * removes the user entirely so they no longer count as an admin.
    */
+  /**
+   * The local part of taking access away from a person: a lower role,
+   * a turned-off account, or both. For an admin it runs under the
+   * organization-wide admin lock and is refused when no other admin who can
+   * get in would remain (the rule in `last-admin.ts`), so two administrators
+   * removing each other at the same moment cannot leave the organization
+   * with none. While the provider is required the emergency admin is refused
+   * here too. The count in `assertMutationAllowed` is only an early, friendly
+   * answer; this locked one decides, so do not remove it.
+   */
+  private async takeAccessAway(
+    me: AuthUser,
+    target: { id: string; orgRole: OrgRole; username?: string | null },
+    lowerTo: OrgRole | undefined,
+    disable: boolean,
+  ): Promise<void> {
+    const removesAdmin = target.orgRole === 'admin' && ((lowerTo !== undefined && lowerTo !== 'admin') || disable);
+    await withAdminFloor(this.prisma, { orgId: me.orgId, guard: removesAdmin, target, protectEmergency: removesAdmin }, async (tx) => {
+      if (lowerTo !== undefined) {
+        await tx.user.update({ where: { id: target.id }, data: { orgRole: lowerTo } });
+      }
+      if (disable) await disableLocalAccount({ $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) } as never, target.id);
+    });
+  }
+
   private async assertMutationAllowed(
     me: AuthUser,
     targetId: string,
@@ -1440,20 +1490,18 @@ export class AdminUsersController {
     const wouldRemoveAdminCount =
       localUser?.orgRole === 'admin' &&
       (willDemote || willDisable || willAutoDisable || willDelete);
-    if (wouldRemoveAdminCount) {
-      const adminCount = await this.prisma.user.count({
-        where: {
-          orgId: me.orgId,
-          orgRole: 'admin',
-          deletedAt: null,
-          // An admin who is turned off cannot run the org.
-          disabledAt: null,
-          OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
-        },
-      });
-      if (adminCount <= 1) {
+    if (wouldRemoveAdminCount && localUser) {
+      // An early, friendly answer using the same rule as the locked check in
+      // takeAccessAway, which is the one that decides.
+      const rules = await readAdminRules(this.prisma, me.orgId);
+      if (rules.required !== null && isEmergencyAccount(rules, localUser)) {
+        throw new BadRequestException(EMERGENCY_PROTECTED_MESSAGE);
+      }
+      if (await leavesNoWorkingAdmin(this.prisma, me.orgId, localUser, rules)) {
         throw new BadRequestException(
-          'Refusing to remove the last active admin in this organization. Promote another user to admin first.',
+          rules.required !== null
+            ? 'Refusing to remove the last admin who can sign in through the provider. Another admin has to sign in through it first.'
+            : 'Refusing to remove the last active admin in this organization. Promote another user to admin first.',
         );
       }
     }

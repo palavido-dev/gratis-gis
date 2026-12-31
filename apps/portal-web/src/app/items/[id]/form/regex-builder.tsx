@@ -338,7 +338,7 @@ function RegexBuilderModal({
             type="button"
             disabled={!previewResult.ok || !pattern}
             onClick={() => onApply(pattern, flags)}
-            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
           >
             {t('formDesigner.regex.applyPattern')}
           </button>

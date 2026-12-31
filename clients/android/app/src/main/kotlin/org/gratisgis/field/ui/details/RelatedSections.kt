@@ -15,6 +15,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.feature.map.QueuedEdits
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.RelatedLink
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedRow
@@ -50,6 +51,8 @@ class RelatedSectionsLoader(private val app: FieldApplication) {
     val row = app.db.collections().get(ref.collectionId)
     val downloaded = row != null && row.downloadedAt != null && account.ownsCollection(row)
     val live = if (downloaded) null else fetchLive(ref)
+    // What the portal last said this person may add (null: it did not say, so the layer's own setting rules).
+    val access = CollectionFieldAccess.load(app.db, ref.collectionId, account)
     links.map { link ->
       // A related table's form opens on its own screen; a related point is placed on the map at the GPS fix,
       // else on its parent, and can be moved there. A related line or polygon is not added from here yet.
@@ -74,7 +77,7 @@ class RelatedSectionsLoader(private val app: FieldApplication) {
           }
           .filter { RelatedLinks.belongsTo(it.properties, link, ref.globalId) }
         val all = RelatedRows.order(pending + rows, link.sortField)
-        RelatedSection(link, all, all.size, canAdd = childLayer?.addable == true)
+        RelatedSection(link, all, all.size, canAdd = childLayer?.addable == true && access?.entry(link.dataLayerId, link.childLayerKey)?.canAdd != false)
       } else {
         val entry = (live?.get("related") as? JsonArray)?.mapNotNull { it as? JsonObject }
           ?.firstOrNull { text(it["layerId"]) == link.childLayerKey }

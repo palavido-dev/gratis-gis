@@ -30,6 +30,7 @@ import { useConfirm } from '@/components/dialog-provider';
 import { useT } from '@/lib/i18n/locale-context';
 import { useFormat } from '@/lib/i18n/format';
 import { patchCollectionData } from './patch-collection-data';
+import { SavedMark, useSavedFlash } from './saved-mark';
 
 /**
  * Offline areas on a field deployment (#70).
@@ -284,6 +285,8 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
     ];
   }
 
+  const [savedName, flashSaved] = useSavedFlash();
+
   async function toggleCollectorAreas(next: boolean) {
     const before = collectorAreas;
     setCollectorAreas(next);
@@ -293,7 +296,9 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
     if (!res.ok) {
       setCollectorAreas(before);
       toast.error(t('offlineAreas.saveFailed', { status: res.status }));
+      return;
     }
+    flashSaved();
   }
 
   async function saveBasemaps() {
@@ -478,6 +483,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
           />
           <span className="min-w-0">
             <span className="text-ink-0">{t('offlineAreas.collectorAreas')}</span>
+            <SavedMark show={savedName !== null} />
             <span className="block text-2xs text-muted">
               {t('offlineAreas.collectorAreasHint')}
             </span>

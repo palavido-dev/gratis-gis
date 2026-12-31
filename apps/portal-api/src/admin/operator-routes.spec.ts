@@ -35,6 +35,7 @@ type Rule =
 
 const RULES: Record<string, Rule> = {
   'admin/admin-security.controller.ts': { kind: 'operator' },
+  'admin/admin-provider-check.controller.ts': { kind: 'operator' },
   'admin/maintenance-admin.controller.ts': { kind: 'operator' },
   'admin/map-tiles-admin.controller.ts': { kind: 'operator' },
   'admin/readiness.controller.ts': { kind: 'operator' },
@@ -129,6 +130,7 @@ const RULES: Record<string, Rule> = {
   'admin/admin-integrations.controller.ts': { kind: 'org', why: 'organization row of the caller' },
   'admin/admin-themes.controller.ts': { kind: 'org', why: 'scoped by user.orgId' },
   'admin/admin-users.controller.ts': { kind: 'org', why: 'target user checked against user.orgId' },
+  'admin/service-accounts.controller.ts': { kind: 'org', why: 'every query is scoped by the admin\'s org id' },
   'custom-domain/custom-domain.controller.ts': { kind: 'org', why: 'addresses of the caller organization only (orgId filter plus row-level security)' },
   'org-invite/org-invite-admin.controller.ts': { kind: 'org', why: 'invitations of the caller organization only' },
   'admin/diagnostics.controller.ts': {

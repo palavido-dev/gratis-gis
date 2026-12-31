@@ -49,6 +49,27 @@ describe('rewriteFieldReferences: maps', () => {
     expect(l.style.point.heightField).toBe('condition');
   });
 
+  it('moves the names a feature panel layout holds', () => {
+    const panel = {
+      headerPhoto: 'first',
+      subtitleTemplate: '{{status}} \u00b7 {{ id }}',
+      keyFacts: [{ field: 'status' }, { field: 'acres' }],
+      tabs: [{ id: 't', label: 'x', fields: ['name', 'status'] }, { id: 'u', label: 'y', fields: ['acres'] }],
+      source: { mode: 'fields', textField: 'status', dateField: 'sale_date' },
+    };
+    const layer = base({ popup: { enabled: true, mode: 'panel', fields: [], titleTemplate: '{{status}}', bodyTemplate: '', panel } });
+    const out = rewriteFieldReferences(mapWith(layer), t);
+    expect(out.changed).toBe(true);
+    const p = ((out.data as { layers: Array<Record<string, any>> }).layers[0] as any).popup.panel;
+    expect(((out.data as any).layers[0] as any).popup.titleTemplate).toBe('{{condition}}');
+    expect(p.subtitleTemplate).toBe('{{condition}} \u00b7 {{ id }}');
+    expect(p.keyFacts).toEqual([{ field: 'condition' }, { field: 'acres' }]);
+    expect(p.tabs[0].fields).toEqual(['name', 'condition']);
+    expect(p.tabs[1].fields).toEqual(['acres']);
+    expect(p.source).toEqual({ mode: 'fields', textField: 'condition', dateField: 'sale_date' });
+    expect(out.changes.join(' ')).toMatch(/panel/);
+  });
+
   it('does not touch the input', () => {
     const input = mapWith(base());
     const copy = JSON.stringify(input);

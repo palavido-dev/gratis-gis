@@ -479,7 +479,7 @@ export function AddFromMapDialog({
               type="button"
               onClick={confirm}
               disabled={picked.size === 0}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
             >
               Add {picked.size > 0 ? picked.size : ''} target
               {picked.size === 1 ? '' : 's'}

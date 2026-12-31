@@ -3,7 +3,6 @@ package org.gratisgis.field
 
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -35,7 +34,7 @@ import java.io.File
 class AccountScreenTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val flow by lazy { FieldFlow(compose) }
@@ -162,6 +161,19 @@ class AccountScreenTest {
     assertTrue(flow.hasTag("screen.account"))
 
     tapInPage("account.sign_out")
+    flow.tap("signout.confirm")
+    flow.waitForTag("screen.signin")
+  }
+
+  @Test
+  fun signOutStillWorksWhenTheSessionIsAlreadyGone() {
+    // The sign-in server refused the session: the phone has forgotten its tokens, while the screens stay up for work in progress.
+    app.auth.signOut(endAtServer = false)
+    assertFalse(app.auth.isSignedIn)
+    flow.tap("nav.back")
+    openAccount()
+    tapInPage("account.sign_out")
+    flow.waitForTag("signout.dialog")
     flow.tap("signout.confirm")
     flow.waitForTag("screen.signin")
   }

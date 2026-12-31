@@ -89,6 +89,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
       )
     }
     Text(stringResource(R.string.about_license_body), style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(R.string.about_photo_credit), style = MaterialTheme.typography.bodyMedium)
     Column(
       Modifier
         .fillMaxWidth()

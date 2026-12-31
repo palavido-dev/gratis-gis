@@ -986,6 +986,9 @@ export interface MapLayerStyle {
  *     (`{{field | upper}}`, `{{date | date}}`, `{{n | number}}`,
  *     `{{v | currency}}`). HTML in the template is rendered as-is so
  *     authors can write small markup; values are always HTML-escaped.
+ *   - `panel`: the richer feature panel (key facts, tabs, source line);
+ *     see `feature-panel.ts`. Only layers an owner switches (or new
+ *     layers) use it; every saved popup keeps its own mode.
  *
  * `titleTemplate` is an optional {{field}}-style string used for the
  * popup header. Empty falls back to the layer's own title.
@@ -1009,10 +1012,12 @@ export interface MapLayerPopup {
    *  the full attribute fetch.
    */
   showOnHover?: boolean;
-  mode: 'all' | 'picked' | 'template';
+  mode: 'all' | 'picked' | 'template' | 'panel';
   fields: string[];
   titleTemplate: string;
   bodyTemplate: string;
+  /** Settings of the `panel` layout: key facts, tabs, source and date. Read only when `mode` is `panel`. */
+  panel?: import('./feature-panel').PopupPanelConfig;
 }
 
 /**
@@ -1353,6 +1358,115 @@ export const DEFAULT_LAYER_ACCESS: MapLayerAccess = {
   entries: [],
 };
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * A map layer with the settings blocks the readers use without checking
+ * filled in.
+ *
+ * The item API stores a map's `data` as sent, so a layer written by a
+ * script, the QGIS plugin or an older release can arrive with only an id,
+ * a source and a few settings. The map editor tops these up when it opens
+ * one, but the custom app runtime and others read the layer directly and
+ * fell over on the first missing block (`interactions`, `labels`).
+ *
+ * Filled: `popup`, `interactions`, `labels`, `search`, `scale`, `access`,
+ * `filter`, and `visible` / `opacity`. A missing block takes the default;
+ * a present settings block keeps what it has and takes defaults for the
+ * keys it lacks. `popup` is only filled when absent: the editor infers its
+ * `mode` from a legacy popup's picked fields, which a merged-in default
+ * would hide.
+ *
+ * Deliberately NOT filled: `style`, `renderer` and `title`. A layer with no
+ * style means "use the plain palette" to the phones and to the QGIS plugin,
+ * and a missing title means "use the dataset's label"; filling either would
+ * change how those clients draw the map, and any page that read the map and
+ * saved it would make that permanent. The web readers that need a style or
+ * renderer default them in memory (`layerStyleOrDefault`), and show
+ * `title || id` where they display one. A `title` is only filled from the
+ * layer's `name` when that is all it has.
+ *
+ * Nothing present is dropped, and a value that is not an object is returned
+ * as it is. Safe to run twice.
+ */
+export function withMapLayerDefaults<T>(raw: T): T {
+  if (!isPlainObject(raw)) return raw;
+  const l: Record<string, unknown> = { ...raw };
+  if (
+    (typeof l.title !== 'string' || l.title.length === 0) &&
+    typeof l.name === 'string' &&
+    l.name.length > 0
+  ) {
+    l.title = l.name;
+  }
+  if (typeof l.visible !== 'boolean') l.visible = true;
+  if (typeof l.opacity !== 'number' || !Number.isFinite(l.opacity)) l.opacity = 1;
+  const fill = (key: string, fallback: unknown, merge: boolean): void => {
+    const have = l[key];
+    if (!isPlainObject(have)) l[key] = structuredClone(fallback);
+    else if (merge) l[key] = { ...structuredClone(fallback as object), ...have };
+  };
+  fill('popup', DEFAULT_LAYER_POPUP, false);
+  fill('interactions', DEFAULT_LAYER_INTERACTIONS, true);
+  fill('labels', DEFAULT_LAYER_LABELS, true);
+  fill('search', DEFAULT_LAYER_SEARCH, true);
+  fill('scale', DEFAULT_LAYER_SCALE, true);
+  fill('access', DEFAULT_LAYER_ACCESS, true);
+  if (l.filter === undefined) l.filter = null;
+  return l as T;
+}
+
+/**
+ * Zoom levels the early QGIS plugin added to the camera it saved in a `view`
+ * block: it converted a QGIS scale with 1:559,082,264 at zoom 0 (256 pixel
+ * tiles), where MapLibre zoom uses 1:295,829,355 (512 pixel tiles, 96 dpi).
+ * That is log2(559082264.0287178 / 295829355.45), about 0.918.
+ */
+const QGIS_PLUGIN_VIEW_ZOOM_OFFSET = Math.log2(559082264.0287178 / 295829355.45);
+
+/**
+ * `data` of a map with every layer run through `withMapLayerDefaults`.
+ *
+ * The camera is read from the top level (`center`, `zoom`). Maps published
+ * by an early QGIS plugin kept it in a `view` block instead, so the map
+ * opened at the world default. When the top level has no valid camera and
+ * `view` does, it is copied up (the zoom corrected for the plugin's old scale
+ * conversion, see `QGIS_PLUGIN_VIEW_ZOOM_OFFSET`); `view` itself is left in place.
+ */
+export function withMapDataDefaults<T>(data: T): T {
+  if (!isPlainObject(data)) return data;
+  let out: Record<string, unknown> = data;
+  const view = out.view;
+  const validCenter = (c: unknown): c is [number, number] =>
+    Array.isArray(c) && c.length === 2 && c.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (!validCenter(out.center) && isPlainObject(view) && validCenter(view.center)) {
+    out = { ...out, center: [view.center[0], view.center[1]] };
+    if (typeof view.zoom === 'number' && Number.isFinite(view.zoom)) {
+      out.zoom = Math.max(0, view.zoom - QGIS_PLUGIN_VIEW_ZOOM_OFFSET);
+    }
+  }
+  if (!Array.isArray(out.layers)) return out as T;
+  return { ...out, layers: out.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
+}
+
+/**
+ * The style a layer paints with. A layer saved with no `style` (see
+ * `withMapLayerDefaults`: the API leaves it out on purpose) or with only
+ * some geometries in it takes the default for the rest, in memory only.
+ */
+function styleOfLayer(layer: { style?: Partial<MapLayerStyle> | null }): MapLayerStyle {
+  const s = layer.style;
+  if (!s || typeof s !== 'object') return DEFAULT_LAYER_STYLE;
+  return {
+    ...DEFAULT_LAYER_STYLE,
+    ...s,
+    point: { ...DEFAULT_LAYER_STYLE.point, ...(s.point ?? {}) },
+    line: { ...DEFAULT_LAYER_STYLE.line, ...(s.line ?? {}) },
+    polygon: { ...DEFAULT_LAYER_STYLE.polygon, ...(s.polygon ?? {}) },
+  };
+}
+
 /**
  * MapLibre's widest permissible zoom range. We use these when a
  * layer's scale bound is `null`: MapLibre's default min/maxzoom
@@ -1439,6 +1553,25 @@ export function effectiveLayerScale(
 }
 
 /**
+ * Whether a layer's own zoom range, or the range of a group above it, hides it at `zoom`.
+ * The same test the canvas, a print and a map book apply, so a page that leaves a layer
+ * out for its range can say so.
+ */
+export function layerHiddenAtZoom(layer: MapLayer, layers: MapLayer[], zoom: number): boolean {
+  const scale = effectiveLayerScale(layer, layers);
+  if (scale.minZoom != null && zoom < scale.minZoom) return true;
+  if (scale.maxZoom != null && zoom >= scale.maxZoom) return true;
+  return false;
+}
+
+/** Titles of the visible layers a map book or print at `zoom` leaves out for their zoom range. */
+export function layersHiddenAtZoom(layers: MapLayer[], zoom: number): string[] {
+  return layers
+    .filter((l) => l.visible && l.source.kind !== 'group' && layerHiddenAtZoom(l, layers, zoom))
+    .map((l) => l.title);
+}
+
+/**
  * Compute the depth of a group in the layer list (#71). A top-level
  * group has depth 1; a group whose groupId points at a top-level
  * group has depth 2; and so on. Non-group layers return 0. Used by
@@ -1489,7 +1622,7 @@ export function effectiveStyleAtZoom(
     const max = c.maxZoom ?? Infinity;
     if (zoom >= min && zoom < max) return c.style;
   }
-  return layer.style;
+  return styleOfLayer(layer);
 }
 
 /**
@@ -1515,8 +1648,8 @@ export function scaledStyleExpression<T extends string | number>(
   pick: (style: MapLayerStyle) => T,
 ): T | unknown[] {
   const classes = layer.scaledSymbology ?? [];
-  if (classes.length === 0) return pick(layer.style);
-  const base = pick(layer.style);
+  if (classes.length === 0) return pick(styleOfLayer(layer));
+  const base = pick(styleOfLayer(layer));
   // Collect every boundary zoom at which the set of matching classes
   // can change: each class's start (minZoom, 0 when unbounded below)
   // and end (maxZoom, when bounded). Between two adjacent boundaries

@@ -12,7 +12,7 @@ import {
   Paperclip,
   X,
 } from 'lucide-react';
-import type { FormSchema, Question } from '@gratis-gis/form-schema';
+import { type FormSchema, type Question } from '@gratis-gis/form-schema';
 import type { MapLayer, PickListData } from '@gratis-gis/shared-types';
 import { formatDateTime } from '@/lib/i18n/format';
 import {
@@ -22,6 +22,7 @@ import {
 } from '@/lib/form-answer-format';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 
 /**
  * Lean attachment shape returned by /v3/attachments. Mirrors the
@@ -569,34 +570,11 @@ function renderValue(
   switch (q.type) {
     case 'boolean':
       return <span>{value ? 'Yes' : 'No'}</span>;
-    case 'geopoint':
-    case 'geotrace':
-    case 'geoshape': {
-      const v = value as
-        | { lat?: unknown; lng?: unknown; accuracy?: unknown }
-        | unknown[];
-      if (Array.isArray(v)) {
-        return (
-          <span className="font-mono text-xs">
-            {v.length} vertices
-          </span>
-        );
-      }
-      if (
-        v &&
-        typeof v === 'object' &&
-        typeof (v as { lat?: unknown }).lat === 'number' &&
-        typeof (v as { lng?: unknown }).lng === 'number'
-      ) {
-        const { lat, lng, accuracy } = v as {
-          lat: number;
-          lng: number;
-          accuracy?: number;
-        };
-        const acc =
-          typeof accuracy === 'number'
-            ? ` (+/-${Math.round(accuracy)}m)`
-            : '';
+    case 'geopoint': {
+      const v = value as { lat?: unknown; lng?: unknown; accuracy?: unknown };
+      if (v && typeof v === 'object' && typeof v.lat === 'number' && typeof v.lng === 'number') {
+        const { lat, lng, accuracy } = v as { lat: number; lng: number; accuracy?: number };
+        const acc = typeof accuracy === 'number' ? ` (+/-${Math.round(accuracy)}m)` : '';
         return (
           <span className="font-mono text-xs">
             {lat.toFixed(5)}, {lng.toFixed(5)}
@@ -605,6 +583,19 @@ function renderValue(
         );
       }
       return <span className="italic text-muted">{noAnswerLabel}</span>;
+    }
+    // The map questions read as a short phrase (length or area, stops, distance), never as raw coordinates.
+    case 'geotrace':
+    case 'geoshape':
+    case 'area-buffer':
+    case 'route':
+    case 'pick-feature': {
+      const phrase = mapAnswerText(value, q.type, locale);
+      return phrase === null ? (
+        <span className="italic text-muted">{noAnswerLabel}</span>
+      ) : (
+        <span className="font-mono text-xs">{phrase}</span>
+      );
     }
     case 'select-one':
       return <span>{labelForChoice(q, value, pickLists) ?? String(value)}</span>;

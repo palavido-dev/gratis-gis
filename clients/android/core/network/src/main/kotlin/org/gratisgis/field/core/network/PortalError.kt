@@ -19,7 +19,7 @@ sealed class PortalError(
   class Auth(status: Int, message: String, val code: String? = null) : PortalError(status, message)
 
   /** 404. */
-  class NotFound(message: String) : PortalError(404, message)
+  class NotFound(message: String, val code: String? = null) : PortalError(404, message)
 
   /** 400 or 422: the server refused the bytes deterministically. */
   class Validation(status: Int, message: String) : PortalError(status, message)
@@ -53,7 +53,7 @@ sealed class PortalError(
       body: kotlinx.serialization.json.JsonObject? = null,
     ): PortalError = when (status) {
       401, 403 -> Auth(status, message, (body?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
-      404 -> NotFound(message)
+      404 -> NotFound(message, (body?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
       400, 422 -> Validation(status, message)
       409 -> Conflict(
         message,

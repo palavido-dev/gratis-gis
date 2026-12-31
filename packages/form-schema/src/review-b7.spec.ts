@@ -175,7 +175,7 @@ describe('minor validation fixes', () => {
     expect(ids).toContain('note');
   });
 
-  it('XLSForm group relevant is kept and warned about', () => {
+  it('XLSForm group relevant that cannot be carried is kept and listed', () => {
     const out = importXlsForm(
       {
         survey: [
@@ -189,6 +189,7 @@ describe('minor validation fixes', () => {
       { itemId: 'i' },
     );
     expect(JSON.stringify(out.schema.questions)).toContain('relevant');
-    expect(out.warnings.join(' ')).toMatch(/group expressions/);
+    expect(out.warnings.join(' ')).toMatch(/relevant .* was not carried over/);
+    expect(out.logic.map((l) => [l.column, l.status])).toEqual([['relevant', 'not-carried']]);
   });
 });

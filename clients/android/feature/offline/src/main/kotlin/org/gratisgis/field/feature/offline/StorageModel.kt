@@ -48,6 +48,8 @@ data class StorageReport(
   val sharedMapsBytes: Long = 0,
   /** The shared map files, largest first, for the Storage screen's list. */
   val sharedMaps: List<SharedMap> = emptyList(),
+  /** Files nothing names, or null when they could not be counted. */
+  val leftover: LeftoverReport? = null,
 ) {
   /** Maps on the device, each shared file once. */
   val mapsBytes: Long get() = collections.sumOf { it.mapsBytes } - sharedOverlapBytes

@@ -1,0 +1,69 @@
+{
+  "_about": "Shared cases for what a pick a feature search looks at besides the name (PickAnswer.searchText). Both phones run every case and must give the expected text. Add a case here when the rule changes.",
+  "cases": [
+    {
+      "why": "the layer's own field order comes first, other fields follow by name",
+      "fields": [
+        "b",
+        "a"
+      ],
+      "properties": {
+        "c": "Third",
+        "a": "Alpha",
+        "b": "Bravo"
+      },
+      "expected": "bravo alpha third"
+    },
+    {
+      "why": "text is lower case",
+      "fields": [
+        "name"
+      ],
+      "properties": {
+        "name": "Main Valve"
+      },
+      "expected": "main valve"
+    },
+    {
+      "why": "system keys, yes/no, nothing and empty text are left out",
+      "fields": [],
+      "properties": {
+        "_global_id": "x",
+        "ok": true,
+        "none": null,
+        "empty": "",
+        "name": "Valve"
+      },
+      "expected": "valve"
+    },
+    {
+      "why": "a whole number has no decimals and a fraction keeps them",
+      "fields": [
+        "height",
+        "width"
+      ],
+      "properties": {
+        "height": 12.0,
+        "width": 2.5,
+        "depth": 7
+      },
+      "expected": "12 2.5 7"
+    },
+    {
+      "why": "nothing to search is an empty text",
+      "fields": [],
+      "properties": {},
+      "expected": ""
+    },
+    {
+      "why": "the text is cut at 300 characters",
+      "fields": [
+        "note"
+      ],
+      "properties": {
+        "note": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

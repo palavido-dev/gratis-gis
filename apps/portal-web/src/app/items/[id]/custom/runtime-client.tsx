@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { orderChartRows } from './chart-order';
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
@@ -15,9 +17,10 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { safeNavigationUrl } from '@gratis-gis/shared-types';
+import { safeNavigationUrl, type FeatureFieldType } from '@gratis-gis/shared-types';
 import { isSameSitePath, safeLinkHref } from '@/lib/safe-link-href';
 import { AppHeaderBar } from './app-header';
+import { ownSelectionClauses, targetSelectionClause } from './chart-selection-target';
 import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
@@ -355,6 +358,13 @@ interface CustomMapsCtx {
   popupSuppressed: Record<string, boolean>;
   setPopupSuppressed: (mapWidgetId: string, on: boolean) => void;
 }
+
+/**
+ * Colour of a chart's axis titles. Recharts draws them in mid grey
+ * (#808080), which is 3.9:1 on a light dashboard, so they take the
+ * app's own muted text colour, the one the value labels already use.
+ */
+const CHART_AXIS_TITLE_FILL = 'hsl(var(--app-muted))';
 
 const CustomMapsContext = createContext<CustomMapsCtx | null>(null);
 
@@ -2631,7 +2641,7 @@ function LayerListWidgetRender({ widget }: { widget: CustomWidget }) {
  * upstream renderer overrides our local style.
  */
 function LegendSwatch({ layer }: { layer: MapLayer }) {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   // A declared geometry beats the heuristic below. The style-branch
   // guess reaches for `polygon` first and every layer carries a full
   // polygon block whether or not it will ever draw one, so a point
@@ -3173,7 +3183,7 @@ function SessionSymbologyDialog({
   // Snapshot the original style on open so Reset can restore it.
   // structuredClone keeps the snapshot independent of any later
   // mutations; we never want Reset to roll back to a CURRENT value.
-  const originalRef = useRef<MapLayerStyle>(structuredClone(layer.style));
+  const originalRef = useRef<MapLayerStyle>(structuredClone(layerStyleOrDefault(layer)));
 
   // Geometry families: derive from inline FC when available so
   // StyleEditor only shows the relevant section(s); fall back to
@@ -3210,7 +3220,7 @@ function SessionSymbologyDialog({
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           <StyleEditor
-            value={layer.style}
+            value={layerStyleOrDefault(layer)}
             onChange={onPatchStyle}
             {...(geometryTypes ? { geometryTypes } : {})}
           />
@@ -5163,19 +5173,47 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // The layer's field display names and number format, so axis captions
   // read "Condition" rather than the stored name.
   const [chartFields, setChartFields] = useState<PopupCodeLabels['fields']>({});
+  const [chartCodedFields, setChartCodedFields] = useState<Set<string>>(new Set());
   const chartItemId = target?.dataLayerId;
   const chartLayerKey = target?.layerKey;
   useEffect(() => {
     if (!chartItemId) return;
     let live = true;
     void loadPopupCodeLabels(chartItemId, chartLayerKey).then((info) => {
-      if (live) setChartFields(info.fields);
+      if (live) {
+        setChartFields(info.fields);
+        setChartCodedFields(new Set(Object.keys(info.codes)));
+      }
     });
     return () => {
       live = false;
     };
   }, [chartItemId, chartLayerKey]);
   const fieldName = (f: string): string => chartFields[f]?.label?.trim() || f;
+  // The type of the field a click publishes to (selectionTarget), so a text field matches every spelling the
+  // bar merged and a number, date or yes/no field keeps the exact match. Unknown until the layer's fields
+  // arrive, and if they never do the exact match is used, as before.
+  const appSources = useContext(AppSourcesContext);
+  const selTarget = cfg.selectionTarget;
+  const targetLayer = selTarget ? appSources[selTarget.sourceId]?.layer : undefined;
+  const [targetFieldType, setTargetFieldType] = useState<FeatureFieldType | undefined>(undefined);
+  const targetLayerId = targetLayer?.dataLayerId;
+  const targetLayerKey = targetLayer?.layerKey;
+  const targetFieldName = selTarget?.field;
+  useEffect(() => {
+    setTargetFieldType(undefined);
+    if (!targetLayerId || !targetFieldName) return;
+    let live = true;
+    void loadPopupCodeLabels(targetLayerId, targetLayerKey)
+      .then((info) => {
+        if (live) setTargetFieldType(info.fields[targetFieldName]?.type);
+      })
+      // Without the type the pick falls back to the typed compare, which is still correct.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [targetLayerId, targetLayerKey, targetFieldName]);
   const scope = useSourceScope(source, { ignoreSelectionFrom: widget.id });
   const [state, setState] = useState<{
     loading: boolean;
@@ -5186,6 +5224,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     binEdges?: number[];
     error: string | null;
   }>({ loading: true, rows: [], truncated: false, error: null });
+
 
   const aggregate = cfg.aggregate ?? 'count';
   const valueField = cfg.valueField;
@@ -5223,6 +5262,20 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // look like slowness rather than a missing dependency.
   const scopeViaKey = scope.via ? JSON.stringify(scope.via) : '';
   // A binned chart is selectable too: its category is the bucket.
+  // The order is worked out when drawing, from the rows as the server sent
+  // them and what is known about the field, so field info arriving late
+  // reorders the bars without asking the server again.
+  const { rows: chartRows, timeOrdered } = useMemo(() => {
+    if (binField) return { rows: state.rows, timeOrdered: false };
+    const f = groupBy ? chartFields[groupBy] : undefined;
+    return orderChartRows(state.rows, chartType, noValueLabel, {
+      type: f?.type,
+      label: f?.label,
+      name: groupBy,
+      coded: groupBy ? chartCodedFields.has(groupBy) : false,
+    });
+  }, [state.rows, binField, groupBy, chartFields, chartCodedFields, chartType, noValueLabel]);
+
   const selectable = Boolean(groupBy || binField);
   const selectField = binField ?? groupBy;
   // A widget's own published selection is identified by widgetId
@@ -5327,13 +5380,8 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         // ascending: sorting it by height would destroy the shape that
         // is the entire point. Bars and pies otherwise read best
         // largest-first; a line chart is usually ordinal.
-        if (binField) {
-          /* server order is the axis order */
-        } else if (chartType !== 'line') {
-          rows.sort((a, b) => b.value - a.value);
-        } else {
-          rows.sort((a, b) => a.name.localeCompare(b.name));
-        }
+        // Groups that name points on a line (years, decades, months) read in
+        // that order with "no value" last; other categories go by size.
         setState({
           loading: false,
           rows,
@@ -5391,7 +5439,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const onPick = useCallback(
     (name: string) => {
       if (!selectField || !source) return;
-      const row = state.rows.find((r) => r.name === name);
+      const row = chartRows.find((r) => r.name === name);
       // Publishing against another source: the clicked category is
       // re-expressed in THAT source's schema. This is how a chart
       // counted from a child layer filters the parent map, which the
@@ -5406,13 +5454,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           value,
           label: `${xLabel || selectField}: ${name}`,
           clauses: [
-            value === null
-              ? { field: target2.field, op: 'is-null', value: '' }
-              : {
-                  field: target2.field,
-                  op: target2.op ?? '==',
-                  value,
-                },
+            targetSelectionClause(target2, value, targetFieldType),
           ],
         });
         return;
@@ -5436,17 +5478,21 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         field: selectField,
         value,
         label: `${xLabel || selectField}: ${name}`,
-        // Bars merge spellings that differ in case or accents, so the
-        // bar selects them all the same way (#1735).
+        // Text bars merge spellings that differ in case or accents, so
+        // the bar selects them all the same way (#1735). A number, date
+        // or yes/no field keeps the exact match.
         ...(row?.clauses
           ? { clauses: row.clauses }
           : !binField && value !== null
-            ? { clauses: [{ field: selectField, op: 'equals-loose' as const, value }] }
+            ? (() => {
+                const own = ownSelectionClauses(selectField, value, chartFields[selectField]?.type);
+                return own ? { clauses: own } : {};
+              })()
             : {}),
       });
     },
-    [selectField, binField, toggle, widget.id, source, xLabel, state.rows,
-     target2, noValueLabel],
+    [selectField, binField, toggle, widget.id, source, xLabel, chartRows,
+     target2, targetFieldType, chartFields, noValueLabel],
   );
 
   return (
@@ -5506,7 +5552,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
               {activeValue === null
                 ? noValueLabel
                 : (binField
-                    ? state.rows.find((r) => r.selectValue === activeValue)
+                    ? chartRows.find((r) => r.selectValue === activeValue)
                         ?.name
                     : undefined) || activeValue}
               {' ×'}
@@ -5514,11 +5560,11 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           ) : null}
         </p>
       ) : null}
-      {state.loading && state.rows.length === 0 ? (
+      {state.loading && chartRows.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">{t('customRuntime.common.loading')}</p>
       ) : state.error ? (
         <p className="p-2 text-xs text-[hsl(var(--app-danger))]">{state.error}</p>
-      ) : state.rows.length === 0 ? (
+      ) : chartRows.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">
           {t('customRuntime.chart.noDataHint')}
         </p>
@@ -5546,7 +5592,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0 p-2">
               <ChartPlot
-                rows={state.rows}
+                rows={chartRows}
                 kind={chartType}
                 xLabel={xLabel}
                 yLabel={yLabel}
@@ -5561,7 +5607,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
                   activeValue === null
                     ? noValueLabel
                     : binField
-                      ? state.rows.find((r) => r.selectValue === activeValue)
+                      ? chartRows.find((r) => r.selectValue === activeValue)
                           ?.name
                       : activeValue
                 }
@@ -5579,7 +5625,9 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
             <p className="px-2 pb-1 text-2xs text-[hsl(var(--app-muted))]">
               {binField
                 ? t('customRuntime.chart.truncatedBins')
-                : t('customRuntime.chart.truncatedGroups')}
+                : timeOrdered
+                  ? t('customRuntime.chart.truncatedTimeGroups')
+                  : t('customRuntime.chart.truncatedGroups')}
             </p>
           ) : null}
         </div>
@@ -6373,21 +6421,48 @@ function ChartPlot({
             the circle. With the default margin the top and bottom
             ones were clipped by the plot edge, which reads as a
             rendering fault rather than a spacing one. */}
-        <Recharts.PieChart margin={{ top: 14, right: 4, bottom: 14, left: 4 }}>
+        <Recharts.PieChart margin={{ top: 14, right: 4, bottom: 14, left: 32 }}>
           <Recharts.Pie
             data={sliced}
             dataKey="value"
             nameKey="name"
-            cx="32%"
-            outerRadius="70%"
+            cx="36%"
+            outerRadius="58%"
             isAnimationActive={false}
             // Percent labels on the slices big enough to hold one, so
             // the chart still says something when the legend is
             // scrolled or the tile is narrow. Below 8% the label would
             // collide with its neighbours and is left to the tooltip.
-            label={(entry: { value?: number }) => {
-              const share = ((entry.value ?? 0) / total) * 100;
-              return share >= 8 ? `${Math.round(share)}%` : '';
+            // Drawn in the app's text colour rather than the slice's
+            // own: green and amber text on a light tile is 3.1 to 3.2:1.
+            label={(p: {
+              value?: number;
+              cx?: number;
+              cy?: number;
+              midAngle?: number;
+              outerRadius?: number;
+            }) => {
+              const share = ((p.value ?? 0) / total) * 100;
+              if (share < 8) return <g />;
+              const rad = Math.PI / 180;
+              const cx = p.cx ?? 0;
+              const cy = p.cy ?? 0;
+              const angle = (p.midAngle ?? 0) * rad;
+              const r = (p.outerRadius ?? 0) + 16;
+              const x = cx + r * Math.cos(-angle);
+              const y = cy + r * Math.sin(-angle);
+              return (
+                <text
+                  x={x}
+                  y={y}
+                  textAnchor={x > cx ? 'start' : 'end'}
+                  dominantBaseline="central"
+                  fontSize={12}
+                  style={{ fill: 'hsl(var(--app-ink-0))' }}
+                >
+                  {`${Math.round(share)}%`}
+                </text>
+              );
             }}
             labelLine={false}
             cursor={cursor}
@@ -6433,6 +6508,12 @@ function ChartPlot({
               overflowY: 'auto',
               paddingLeft: 4,
             }}
+            // Recharts colours each entry's text like its swatch, which
+            // is 3.1:1 for green and amber on a light tile. The swatch
+            // keeps the colour; the words take the app's text colour.
+            formatter={(value: string) => (
+              <span style={{ color: 'hsl(var(--app-ink-0))' }}>{value}</span>
+            )}
           />
         </Recharts.PieChart>
       </Recharts.ResponsiveContainer>
@@ -6450,7 +6531,7 @@ function ChartPlot({
             dataKey="name"
             tick={{ fontSize: 11 }}
             {...(xLabel
-              ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+              ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.YAxis
@@ -6458,7 +6539,7 @@ function ChartPlot({
             tickFormatter={fmt}
             tick={{ fontSize: 11 }}
             {...(yLabel
-              ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+              ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.Tooltip />
@@ -6507,7 +6588,7 @@ function ChartPlot({
             tickFormatter={fmt}
             tick={{ fontSize: 11 }}
             {...(yLabel
-              ? { label: { value: yLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+              ? { label: { value: yLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.YAxis
@@ -6523,7 +6604,7 @@ function ChartPlot({
             interval={0}
             tick={{ fontSize: 11 }}
             {...(xLabel
-              ? { label: { value: xLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+              ? { label: { value: xLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
               : {})}
           />
           <Recharts.Tooltip />
@@ -6575,7 +6656,7 @@ function ChartPlot({
           dataKey="name"
           tick={{ fontSize: 11 }}
           {...(xLabel
-            ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11 } }
+            ? { label: { value: xLabel, position: 'insideBottom', offset: -14, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
             : {})}
         />
         <Recharts.YAxis
@@ -6583,7 +6664,7 @@ function ChartPlot({
           tickFormatter={fmt}
           tick={{ fontSize: 11 }}
           {...(yLabel
-            ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11 } }
+            ? { label: { value: yLabel, angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' }, fontSize: 11, fill: CHART_AXIS_TITLE_FILL } }
             : {})}
         />
         <Recharts.Tooltip />

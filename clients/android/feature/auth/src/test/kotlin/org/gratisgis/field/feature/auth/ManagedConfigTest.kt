@@ -83,4 +83,14 @@ class ManagedConfigTest {
     assertEquals("off", parse("track_logs" to "off").trackLogs)
     assertEquals(org.gratisgis.field.core.network.VoiceMode.OFF, parse("voice" to "ondevice").fieldLimits.voice)
   }
+
+  @Test
+  fun galleryCopiesAreAllowedUnlessTurnedOff() {
+    assertTrue(parse().allowGalleryCopy)
+    assertFalse(parse("allow_gallery_copy" to false).allowGalleryCopy)
+    assertFalse(parse("allow_gallery_copy" to " FALSE ").allowGalleryCopy)
+    assertTrue(parse("allow_gallery_copy" to true).allowGalleryCopy)
+    // A word that is not understood does not take the feature away.
+    assertTrue(parse("allow_gallery_copy" to "maybe").allowGalleryCopy)
+  }
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { NOT_PLACEHOLDER_EMAIL } from '../auth/placeholder-email.js';
 import {
   BadRequestException,
   Body,
@@ -17,6 +18,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -51,7 +53,7 @@ class UpdateMeDto {
   firstName?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(60)
   lastName?: string;
-  @IsOptional() @IsEmail() @MaxLength(200)
+  @IsOptional() @IsEmail() @MaxLength(200) @Matches(NOT_PLACEHOLDER_EMAIL, { message: 'email must be a real address' })
   email?: string;
 }
 
@@ -258,8 +260,9 @@ export class UsersController {
     const where: {
       orgId: string;
       deletedAt: null;
+      kind: 'person';
       OR?: Array<Record<string, unknown>>;
-    } = { orgId: user.orgId, deletedAt: null };
+    } = { orgId: user.orgId, deletedAt: null, kind: 'person' };
     if (trimmed.length > 0) {
       where.OR = [
         { username: { contains: trimmed, mode: 'insensitive' } },

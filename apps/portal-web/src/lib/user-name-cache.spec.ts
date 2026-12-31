@@ -19,9 +19,9 @@ afterEach(() => {
 });
 
 async function settle() {
-  jest.advanceTimersByTime(60);
+  await jest.advanceTimersByTimeAsync(60);
   // Let the fetch promise chain run.
-  for (let i = 0; i < 5; i++) await Promise.resolve();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
 describe('user name cache', () => {
@@ -31,7 +31,10 @@ describe('user name cache', () => {
       const rows = ids
         .filter((id) => id === 'known')
         .map((id) => ({ id, username: 'ada', fullName: 'Ada L' }));
-      return new Response(JSON.stringify(rows), { status: 200 });
+      // A plain object, not a Response: reading a Response body takes a
+      // runtime-dependent number of ticks, which made this test depend on
+      // the Node version.
+      return { ok: true, json: async () => rows } as unknown as Response;
     });
     getCachedUserName('known');
     getCachedUserName('stranger');
@@ -45,7 +48,7 @@ describe('user name cache', () => {
   it('splits more than 200 ids into several requests', async () => {
     const fetchMock = jest
       .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => new Response('[]', { status: 200 }));
+      .mockImplementation(async () => ({ ok: true, json: async () => [] }) as unknown as Response);
     prefetchUserNames(Array.from({ length: 450 }, (_, i) => `u${i}`));
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(3);

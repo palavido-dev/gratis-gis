@@ -62,6 +62,14 @@ export type FieldDomain =
   | {
       type: 'coded-value';
       values: Array<{ code: string | number; label: string }>;
+      /**
+       * Set when the list was built from the values a text field already held (attribute table >
+       * Convert to pick list). The field apps may still hold an older copy of the form with a plain
+       * text box, so a record from a phone whose value is not on the list is accepted and flagged for
+       * review instead of refused; one that matches an entry apart from case or extra spaces is stored
+       * with the entry's spelling. Writes from the portal still need a value from the list.
+       */
+      fromValues?: boolean;
     }
   | {
       type: 'coded-value-ref';
@@ -173,9 +181,8 @@ export interface DataLayerSource {
   /** UserId who ran the import. Absent on sample and legacy layers. */
   importedBy?: string;
   /**
-   * The layer's syncVersion right after the import committed. A later replace that must not overwrite
-   * edits compares it with the current syncVersion: when they differ, someone edited the layer since.
-   * Absent on layers not made by an import.
+   * Older form of `DataLayerSublayer.copyPoint`, written after the import committed. Read as a fallback for
+   * layers copied before copyPoint existed; new copies no longer write it.
    */
   copySyncVersion?: number;
   /** When that copy committed (ISO time). A guarded replace counts edits made after it. */
@@ -349,10 +356,124 @@ export interface DataLayerSublayer {
    * drop first. Mergin-shaped recoverability without a second store.
    */
   syncConflicts?: SyncConflictArtifact[];
+  /**
+   * Where a replace import left the layer, written in the same transaction as the import's own commit so
+   * it cannot be missing for a copy that exists. A guarded replace compares the layer with it to tell
+   * whether anyone edited the copy since. Absent on a layer no replace import has made.
+   */
+  copyPoint?: DataLayerCopyPoint;
+  /** Where the layer stands in a move to GratisGIS. Server owned; absent on a layer nobody has moved. */
+  moveState?: DataLayerMoveState;
+  /** Whether the whole copy may be repeated into this layer. Server owned; see DataLayerMoveRepeat. */
+  moveRepeat?: DataLayerMoveRepeat;
+  /**
+   * How many times a person has added or removed an attachment on this layer. Adding or removing an
+   * attachment leaves no feature edit behind, so the edit guard of a replace import compares this with the
+   * copy point. Files a copy job marks as part of its own copy do not count.
+   */
+  attachmentEdits?: number;
   /** Provenance of the most recent ingest into this layer. Per-layer
    *  because different layers in one v3 item might be sourced from
    *  different files. */
   source?: DataLayerSource;
+}
+
+/** Where a layer stands in a move to GratisGIS. */
+export type DataLayerMoveStateName =
+  | 'copying'
+  | 'copied'
+  | 'verified'
+  | 'switched'
+  | 'switchedBack'
+  | 'abandoned';
+
+/**
+ * What a move step saw on the layer when it was recorded. A later step is refused when the layer no longer
+ * matches, so a "verified" label cannot outlive the data it described.
+ */
+export interface DataLayerMoveEvidence {
+  /** The copy job named by the layer's copy point. */
+  copyJobId?: string;
+  syncVersion: number;
+  attachmentEdits: number;
+}
+
+/** What the client compared when it marked a copy verified. */
+export interface DataLayerMoveSummary {
+  rowsCompared: number;
+  rowsDiffering: number;
+  /** The row hash spec the comparison used, for example "2". */
+  hashSpec: string;
+}
+
+/** One step of a move, kept so the screen can say who did what and when. */
+export interface DataLayerMoveStep {
+  state: DataLayerMoveStateName;
+  /** The state the layer was in before this step ('none' for the first). */
+  from: DataLayerMoveStateName | 'none';
+  /** True when this copying step continued another person's copy that was still active. */
+  tookOver?: boolean;
+  /** The run this copying step began or continued. Kept so a run id is never used twice on a layer. */
+  runId?: string;
+  /** The layer as this step saw it. Recorded on copied, verified and switched. */
+  evidence?: DataLayerMoveEvidence;
+  /** What the client compared (verified only). */
+  summary?: DataLayerMoveSummary;
+  /**
+   * Where the source stood before the export read anything (for SDE a time, state id or edit date), recorded on
+   * copied. Everything the source changed after it may be missing from the copy. Free text, kept as sent.
+   */
+  sourcePoint?: string;
+  /** When the step was recorded (ISO time). */
+  at: string;
+  /** UserId of the person who moved the layer to this state. */
+  by: string;
+  /** Their username when it was recorded, so the history reads without a lookup. */
+  byName?: string;
+  /** A short note the client attached, for example how date-times in a daylight saving gap were read. */
+  note?: string;
+}
+
+/**
+ * The state of a move to GratisGIS (the ArcGIS Pro add-in). Server owned: a settings save never changes it.
+ * A layer in `copying` is incomplete and must not be offered as moved or switched to. `history` keeps the
+ * latest steps, newest last.
+ */
+export interface DataLayerMoveState {
+  state: DataLayerMoveStateName;
+  /**
+   * One id per copy run, made by the copying step. Every later step and every attachment call of the run
+   * has to send it, so one person on two computers cannot mix up two copies.
+   */
+  runId?: string;
+  history: DataLayerMoveStep[];
+}
+
+/** What a replace import recorded about the layer it just wrote. See `DataLayerSublayer.copyPoint`. */
+export interface DataLayerCopyPoint {
+  /** The layer's syncVersion right after the import committed. */
+  syncVersion: number;
+  /** When the import committed (ISO time). */
+  copiedAt: string;
+  /**
+   * The layer's `attachmentEdits` at that moment. See `DataLayerSublayer.attachmentEdits`.
+   */
+  attachmentEdits: number;
+  /**
+   * The import job that wrote this copy point. Only this job (once it has succeeded) may mark attachments
+   * as part of the copy, and only until a later copy point replaces it.
+   */
+  copyJobId?: string;
+}
+
+/**
+ * Whether a layer made by a move may be copied over again while the source is still changing. Server owned.
+ * Absent means no: a layer is only ever allowed when the move created it empty, and the flag never turns back on.
+ */
+export interface DataLayerMoveRepeat {
+  allowed: boolean;
+  /** Why it ended (or was never on). Plain words for the screen. */
+  reason?: string;
 }
 
 /** One losing-side edit kept after an optimistic-concurrency 409. */

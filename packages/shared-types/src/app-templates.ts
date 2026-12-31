@@ -636,7 +636,7 @@ function kpiDashboardSeed(): CustomAppData {
   const mapId = wid();
   const indicator = (
     aggregate: 'count' | 'sum',
-    label: string,
+    label: string | undefined,
     col: number,
   ): CustomWidget => ({
     id: wid(),
@@ -646,7 +646,7 @@ function kpiDashboardSeed(): CustomAppData {
       kind: 'indicator',
       targetIndex: 0,
       aggregate,
-      label,
+      ...(label ? { label } : {}),
       format: { grouping: true },
       ...(aggregate === 'sum' ? { valueField: '' } : {}),
     },
@@ -671,10 +671,14 @@ function kpiDashboardSeed(): CustomAppData {
         id: 'home',
         title: 'Overview',
         widgets: [
-          indicator('count', 'Total records', 1),
-          indicator('count', 'Records', 49),
-          indicator('count', 'Records', 97),
-          indicator('count', 'Records', 145),
+          // One real number, captioned with the layer's name by the
+          // default label. The other three are left for the author to
+          // aim at a measure (a sum with no field asks which one)
+          // instead of repeating the same count three more times.
+          indicator('count', undefined, 1),
+          indicator('sum', undefined, 49),
+          indicator('sum', undefined, 97),
+          indicator('sum', undefined, 145),
           // The charts and the map can be expanded; the indicators
           // cannot, because a single number gains nothing from a
           // full page.
@@ -842,7 +846,7 @@ export const APP_TEMPLATES: readonly AppTemplate[] = [
     id: 'kpi-dashboard',
     label: 'KPI Dashboard',
     description:
-      'A row of big-number indicators over a bar and pie chart, with a map underneath. Refreshes on its own once a minute.',
+      'A row of big-number indicators over a bar and pie chart, with a map underneath. Starts with one count, and you choose what the other three tiles show. Refreshes on its own once a minute.',
     use: 'Program summaries, permit counts, wall displays, "how are we doing" views that someone checks each morning.',
     tags: ['dashboard', 'indicators', 'charts'],
     seed: kpiDashboardSeed,
@@ -975,7 +979,7 @@ export const STARTERS: readonly StarterTemplate[] = [
     kind: 'kpi-dashboard',
     label: 'KPI Dashboard',
     description:
-      'Indicator row over a bar chart and a pie chart, with a map underneath. Auto-refreshes once a minute.',
+      'Indicator row over a bar chart and a pie chart, with a map underneath. Starts with one count, and you choose what the other three tiles show. Auto-refreshes once a minute.',
     use: 'Program summaries, permit counts, wall displays, morning "how are we doing" checks.',
     tags: ['dashboard', 'indicators', 'charts'],
     seed: kpiDashboardSeed,

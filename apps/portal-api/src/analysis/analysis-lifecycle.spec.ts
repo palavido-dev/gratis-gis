@@ -174,12 +174,12 @@ describe('AnalysisService.cancelJob', () => {
     });
     const out = (await makeService(world).cancelJob(user(), 'job-1')) as JobRow;
     expect(out.state).toBe('cancelled');
-    expect(world.importJobUpdates).toHaveLength(1);
-    expect(world.importJobUpdates![0]!.where).toEqual({
-      id: 'imp-1',
-      status: { in: ['queued', 'running'] },
-    });
+    // A queued import is cancelled at once; a running one only gets a cancel request.
+    expect(world.importJobUpdates).toHaveLength(2);
+    expect(world.importJobUpdates![0]!.where).toEqual({ id: 'imp-1', status: 'queued' });
     expect(world.importJobUpdates![0]!.data).toMatchObject({ status: 'cancelled' });
+    expect(world.importJobUpdates![1]!.where).toMatchObject({ id: 'imp-1', status: 'running' });
+    expect(world.importJobUpdates![1]!.data).toHaveProperty('cancelRequestedAt');
   });
 
   it('cancels an import recorded between the first read and the flip', async () => {

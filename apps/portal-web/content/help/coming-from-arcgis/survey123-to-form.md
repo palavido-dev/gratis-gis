@@ -20,7 +20,7 @@ related:
 A Survey123 survey can be brought over as a GratisGIS **form** by
 importing its XLSForm on the form designer. That is a file import,
 not a Survey123 drop-in. The ArcGIS Online content importer skips
-surveys and forms. The field PWA runs the form offline. It is not
+surveys and forms. The native iPhone and Android field apps run the form offline, and the browser field app does too. It is not
 Field Maps.
 
 ## Getting the XLSForm out of Survey123
@@ -70,14 +70,17 @@ can't change it after.
 - **Choices.** Each `select_one` / `select_multiple` choice list
  becomes either an inline list on the field or (if you ask the
  importer to) a reusable **Pick list** item.
-- **Required / read-only / relevant / constraint** column values.
-- **Default values.** Including computed defaults that use the
- expression language (today, position, username).
+- **Required and read-only** column values.
 - **Group structure.** Begin-group / end-group are honored as
  form sections; nested groups become nested sections.
 
 ## What does NOT carry over
 
+- **Logic.** The `relevant`, `constraint`, `calculation` and
+  `choice_filter` columns, and computed defaults, are kept as text
+  on the question but do nothing until you write them again with
+  the GratisGIS expression editor. Check each question that had one
+  of these columns; the importer's warnings do not cover every case.
 - **Pulldata / external choices** from a Survey123 reference CSV.
  The importer surfaces these as warnings; rebuild as joined
  layers or pick lists in GratisGIS.
@@ -92,8 +95,8 @@ can't change it after.
 
 ## After import
 
-- **Test submission.** Open the form in the field PWA preview
- mode and submit a test response. Verify it lands in the bound
+- **Test submission.** Open the form in the field app (or the browser preview
+ mode) and submit a test response. Verify it lands in the bound
  item.
 - **Sharing.** Set deliberately on the new form item; AGO
  sharing didn't carry.

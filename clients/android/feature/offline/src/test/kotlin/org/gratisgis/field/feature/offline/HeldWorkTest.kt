@@ -44,4 +44,21 @@ class HeldWorkTest {
     assertEquals(AccountScope("u1", "p"), m.scope)
     assertNull(ClearingMarker.decode(null))
   }
+
+  @Test
+  fun clearingMarkersAreAListOneToAnAccountAndAnOldSingleMarkerIsStillRead() {
+    val a = ClearingMarker("a", "p", "h", 5L, false)
+    val b = ClearingMarker("b", "p", "h", 6L, false)
+    val a2 = ClearingMarker("a", "p", "h", 9L, true)
+    var list = ClearingMarker.add(ClearingMarker.add(emptyList(), a), b)
+    assertEquals(listOf(a, b), list)
+    assertEquals("the same account again replaces its marker", listOf(b, a2), ClearingMarker.add(list, a2))
+    list = ClearingMarker.drop(list, a)
+    assertEquals("finishing A leaves B", listOf(b), list)
+    assertEquals(list, ClearingMarker.decodeAll(ClearingMarker.encodeAll(list)))
+    assertNull(ClearingMarker.encodeAll(emptyList()))
+    // A marker saved by an older version is one object, not a list.
+    assertEquals(listOf(a), ClearingMarker.decodeAll(a.encode()))
+    assertEquals(emptyList<ClearingMarker>(), ClearingMarker.decodeAll(null))
+  }
 }

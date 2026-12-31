@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.location.GpsBanners
@@ -30,6 +31,21 @@ import java.util.UUID
 interface TrackLogEnvironment {
   val location: LocationSource
   fun storeFor(): TrackStore
+
+  /** False when nobody is signed in: a track needs a person to belong to, so none is recorded. */
+  fun hasOwner(): Boolean = true
+
+  /** Who a recording started now belongs to (their user id), so a later sign-in by someone else can end it. */
+  fun ownerId(): String? = null
+}
+
+/** When a recording ends because of who is signed in. */
+object TrackOwnership {
+  /** A recording of [owner] ends when a different person [signedIn] arrives; the same person signing in again keeps it. */
+  fun endsFor(owner: String?, signedIn: String?): Boolean = owner != null && owner != signedIn
+
+  /** The clear of a removed account ends a recording of that account only. */
+  fun endsForClear(owner: String?, clearedUser: String): Boolean = owner != null && owner == clearedUser
 }
 
 object TrackLogHost {
@@ -43,6 +59,37 @@ object TrackLogHost {
 
   internal fun publish(p: TrackProgress?) {
     _recording.value = p
+    if (p == null) {
+      recordingOwner = null
+      closing = false
+    }
+  }
+
+  /** Set the moment a recording is asked to end for who signs in, so no further fix is written while the service winds down. */
+  @Volatile
+  internal var closing: Boolean = false
+
+  /** The user id of the person the recording in progress belongs to; null when none is running. */
+  @Volatile
+  var recordingOwner: String? = null
+    internal set
+
+  /**
+   * Ends the recording in progress when it belongs to somebody other than [userId], and saves it under the person who
+   * made it. A session that merely ended by itself does not call this: the recording goes on for the same person.
+   */
+  fun stopIfNotFor(context: Context, userId: String?) {
+    if (_recording.value != null && TrackOwnership.endsFor(recordingOwner, userId)) {
+      closing = true
+      stop(context)
+    }
+  }
+
+  /** Stop the recording and wait (up to [limitMs]) until its track is saved, e.g. before that person's tracks are deleted. */
+  suspend fun stopAndWait(context: Context, limitMs: Long = 5_000) {
+    if (_recording.value == null) return
+    stop(context)
+    kotlinx.coroutines.withTimeoutOrNull(limitMs) { _recording.first { it == null } }
   }
 
   private val _allowed = MutableStateFlow(true)
@@ -111,7 +158,7 @@ class TrackLogService : Service() {
     ensureChannel()
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
     ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(TrackProgress()), type)
-    if (env == null || !TrackLogHost.allowed.value) {
+    if (env == null || !TrackLogHost.allowed.value || !env.hasOwner()) {
       stopSelf()
       return
     }
@@ -121,7 +168,9 @@ class TrackLogService : Service() {
     session = track
     val location = env.location
     held = location.hold()
+    TrackLogHost.closing = false
     TrackLogHost.publish(TrackProgress())
+    TrackLogHost.recordingOwner = env.ownerId()
     collector = s.launch {
       track.start(System.currentTimeMillis())
       var lastSeen = Long.MIN_VALUE
@@ -130,7 +179,16 @@ class TrackLogService : Service() {
         if (fix.elapsedMs == lastSeen) return@collect
         lastSeen = fix.elapsedMs
         if (GpsBanners.isStale(fix, location.nowElapsedMs())) return@collect
-        if (track.onFix(fix, external = st.receiver != null)) {
+        if (TrackLogHost.closing) return@collect
+        // A point can arrive after the account's tracks were cleared (the clear gave up waiting): its track is gone, so drop it.
+        val saved = try {
+          track.onFix(fix, external = st.receiver != null)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          false
+        }
+        if (saved) {
           TrackLogHost.publish(track.progress)
           notify(track.progress)
         }

@@ -85,6 +85,8 @@ object RelatedRows {
       val s = p.content.trim()
       // A date or time is an answer, not a name: it would read as a raw timestamp.
       if (s.isEmpty() || UUID.matches(s) || DATE_SHAPED.matches(s)) return null
+      // The stand-in for a picture too big for this phone names nothing.
+      if (org.gratisgis.field.core.engine.OversizedInline.isMarker(p)) return null
       return if (s.length > 60) s.take(57) + "..." else s
     }
     // With the layer's field list, "first" means first in the form's order (as on iOS), not the order the
@@ -156,6 +158,8 @@ object RelatedRows {
     val field = summaryField ?: return null
     val v = row.properties[field] ?: return null
     if (v is JsonNull) return null
+    // The stand-in for a picture too big for this phone is no summary.
+    if (org.gratisgis.field.core.engine.OversizedInline.containsMarker(v)) return null
     if (v is JsonArray || v is JsonObject) return v.toString()
     val p = v as JsonPrimitive
     val s = p.content

@@ -18,8 +18,10 @@ import org.gratisgis.field.feature.offline.CollectionRemoval
 import org.gratisgis.field.feature.offline.OfflineJob
 import org.gratisgis.field.feature.offline.RemovalPreview
 import org.gratisgis.field.feature.outbox.OutboxRow
+import org.gratisgis.field.feature.outbox.observeRefusedPhotos
 import org.gratisgis.field.feature.outbox.observeRows
 import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.CollectionEntryRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,6 +54,8 @@ data class CollectionState(
   val preparing: Boolean = false,
   /** How many tap buttons the owner set up for Tap mode; 0 hides the Tap mode button. */
   val tapButtons: Int = 0,
+  /** Photos of this collection the portal refused: nothing else will send them, so the page says so. */
+  val refusedPhotos: Int = 0,
 )
 
 data class DiscardAsk(val draft: DraftEntity, val photos: Int)
@@ -90,6 +94,11 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
         _state.update { it.copy(queued = rows.filter { r -> r.collectionId == collection.id }) }
       }
     }
+    viewModelScope.launch {
+      app.outboxEnvironment.observeRefusedPhotos().collect { photos ->
+        _state.update { it.copy(refusedPhotos = photos.count { p -> p.collectionId == collection.id }) }
+      }
+    }
     // A download is a job of the application, shared with the Offline areas screen, so the two
     // can never fetch the same collection at once. This page shows it and reloads when it ends.
     val id = collection.id
@@ -120,7 +129,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       // they belong to on this portal. Another account's copy reads as
       // not downloaded; downloading replaces it.
       val own = scope != null && stored != null && scope.ownsCollection(stored)
-      val layers = if (own) app.db.layers().forCollection(id) else emptyList()
+      val layers = if (own) CollectionFieldAccess.lowerAdd(app.db, id, scope, app.db.layers().forCollection(id)) else emptyList()
       val links = if (own) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, id) else emptyList()
       val data = _state.value.collection.data ?: stored?.dataJson?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }.getOrNull() }
       // Shown under the name the map's layer list uses, not the data layer's own ('Issue reports', not 'Submissions').
@@ -140,7 +149,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           drafts = if (scope == null) emptyList()
           else app.db.drafts().forCollection(id).filter { d ->
             // A draft on the map needs its place to be resumed; a record on a table has none and never will.
-            scope.ownsDraft(d) && (d.geometryJson != null || layers.any { l -> l.dataLayerId == d.dataLayerId && l.layerKey == d.layerKey && (l.geometryType == null || CollectionEntryRules.formTargets(listOf(l)).isNotEmpty()) })
+            scope.ownsDraft(d) && (d.geometryJson != null || layers.none { l -> l.dataLayerId == d.dataLayerId && l.layerKey == d.layerKey } || layers.any { l -> l.dataLayerId == d.dataLayerId && l.layerKey == d.layerKey && (l.geometryType == null || CollectionEntryRules.formTargets(listOf(l)).isNotEmpty()) })
           },
         )
       }
@@ -219,7 +228,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   fun askRemove() {
     val scope = app.accountScope() ?: return fail("Signed out")
     viewModelScope.launch {
-      val preview = CollectionRemoval(app.db, app.blobStore).preview(scope, _state.value.collection.id)
+      val preview = CollectionRemoval(app.db, app.blobStore, app.pictures.keeper).preview(scope, _state.value.collection.id)
       val offer = networkOffer(scope)
       _state.update { it.copy(removeAsk = RemoveAsk(preview, network = offer.first, networkKept = offer.second), error = null) }
     }
@@ -264,9 +273,16 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     _state.update { it.copy(removeAsk = null, busy = true) }
     viewModelScope.launch {
       try {
-        val done = CollectionRemoval(app.db, app.blobStore).remove(scope, _state.value.collection.id)
-        if (!done) fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
-        else if (ask.alsoNetwork) ask.network?.let { runCatching { app.networks.removeCopy(it.id) } }
+        val removal = CollectionRemoval(app.db, app.blobStore, app.pictures.keeper)
+        val id = _state.value.collection.id
+        // A kept edit queued a moment ago lands first, so the removal deletes it; it cannot write its row back afterwards.
+        org.gratisgis.field.ui.details.EditDrafts.settle()
+        when (removal.removeConfirmed(scope, id, confirmed = ask.preview)) {
+          CollectionRemoval.Result.Sending -> fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
+          // The wait for a running download can be long; work saved meanwhile was not in what the person agreed to lose.
+          CollectionRemoval.Result.MoreToLose -> _state.update { it.copy(removeAsk = ask.copy(preview = removal.preview(scope, id), final = false)) }
+          CollectionRemoval.Result.Removed -> if (ask.alsoNetwork) ask.network?.let { runCatching { app.networks.removeCopy(it.id) } }
+        }
       } catch (t: Throwable) {
         fail(t.message ?: t.toString())
       } finally {

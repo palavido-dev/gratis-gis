@@ -9,6 +9,11 @@
 // taken back out. These columns are worked out at export time from the
 // form's questions, so they cover every record already collected without
 // anyone re-entering it, and they change nothing that is stored.
+import { boundFormFor, layerFormRef, type DataCollectionData } from '@gratis-gis/shared-types';
+import { isLegacyPointList } from '@gratis-gis/form-schema';
+
+import { geometryToWkt } from './csv-export.js';
+
 
 export interface ExtraColumn {
   /** The question the column comes from, added to the header when two headers would match. */
@@ -18,7 +23,15 @@ export interface ExtraColumn {
   type: 'string' | 'number' | 'boolean';
   /** The cell's value for one feature's properties; null for no answer. */
   get: (props: Record<string, unknown>) => string | number | boolean | null;
+  /**
+   * 'wkt' marks a shape written as Well-Known Text (a path, an area, a buffer or a route). It can be longer than a
+   * shapefile column holds, so a shapefile leaves these columns out and says which questions it left out.
+   */
+  kind?: 'wkt';
 }
+
+/** Columns that came after the others existed: written last, so no existing column changes position. */
+type Late = { late?: true };
 
 interface QuestionLike {
   type?: unknown;
@@ -28,6 +41,8 @@ interface QuestionLike {
   children?: unknown;
   rows?: unknown;
   columns?: unknown;
+  /** Removed rows past the column cap, exported together as one JSON column (see withStrayRows). */
+  strayJson?: unknown;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -75,11 +90,38 @@ function columnLabels(q: QuestionLike): Map<string, string> {
   return m;
 }
 
-type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] };
+const WKT_TYPES = new Set(['geotrace', 'geoshape', 'route', 'area-buffer']);
+
+type Built = Omit<ExtraColumn, 'questionId' | 'type'> & { type?: ExtraColumn['type'] } & Late;
+
+/**
+ * A path, area or route answer as Well-Known Text (longitude then latitude, EPSG:4326), or null when it holds none. A
+ * buffer and a route carry their shape in `geometry` (the server works it out); an old list of {lat, lng} points is
+ * written as a line (path) or a polygon (area, closed).
+ */
+export function mapAnswerWkt(type: string, value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (isLegacyPointList(value)) {
+    const pts = (value as Array<{ lat: number; lng: number }>).map((p) => [p.lng, p.lat]);
+    if (type === 'geoshape') {
+      if (pts.length < 3) return null;
+      const first = pts[0]!;
+      const last = pts[pts.length - 1]!;
+      const ring = first[0] === last[0] && first[1] === last[1] ? pts : [...pts, first];
+      return geometryToWkt({ type: 'Polygon', coordinates: [ring] });
+    }
+    return pts.length < 2 ? null : geometryToWkt({ type: 'LineString', coordinates: pts });
+  }
+  const shape = type === 'area-buffer' || type === 'route' ? (isObject(value) ? value.geometry : null) : value;
+  if (!isObject(shape) || typeof shape.type !== 'string') return null;
+  return geometryToWkt(shape);
+}
 
 function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
   const id = typeof q.id === 'string' ? q.id : null;
-  if (!id || taken.has(id)) return [];
+  if (!id) return [];
+  // A path, area, buffer or route often has a declared field of its own (JSON text); its WKT column is added anyway.
+  if (taken.has(id) && !WKT_TYPES.has(String(q.type))) return [];
   const label = typeof q.label === 'string' && q.label !== '' ? q.label : id;
   switch (q.type) {
     case 'acknowledge':
@@ -119,7 +161,24 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
     case 'matrix-multi':
     case 'matrix-dropdown': {
       const cols = columnLabels(q);
-      return rowsOf(q).map((row) => ({
+      const more = Array.isArray(q.strayJson) ? q.strayJson.filter((r): r is string => typeof r === 'string') : [];
+      const stray: Built[] =
+        more.length === 0
+          ? []
+          : [
+              {
+                // The removed rows past the cap: only their own answers, as JSON text, so nothing is lost.
+                header: `${label} / ${more.length} more removed rows`,
+                get: (p) => {
+                  const grid = p[id];
+                  if (!isObject(grid)) return null;
+                  const kept: Record<string, unknown> = {};
+                  for (const r of more) if (grid[r] !== null && grid[r] !== undefined) kept[r] = grid[r];
+                  return Object.keys(kept).length > 0 ? JSON.stringify(kept) : null;
+                },
+              },
+            ];
+      return rowsOf(q).map((row): Built => ({
         header: `${label} / ${row.label}`,
         ...(q.type === 'matrix-rating' ? { type: 'number' as const } : {}),
         get: (p) => {
@@ -142,8 +201,27 @@ function columnsFor(q: QuestionLike, taken: Set<string>): Built[] {
           }
           return null;
         },
-      }));
+      })).concat(stray);
     }
+    case 'geotrace':
+    case 'geoshape':
+    case 'route': {
+      const type = q.type;
+      return [{ header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt(type, p[id]) }];
+    }
+    case 'area-buffer':
+      return [
+        { header: `${label} (WKT)`, kind: 'wkt', late: true, get: (p) => mapAnswerWkt('area-buffer', p[id]) },
+        {
+          header: `${label} (distance, m)`,
+          type: 'number',
+          late: true,
+          get: (p) => {
+            const v = p[id];
+            return isObject(v) && typeof v.distanceMeters === 'number' ? v.distanceMeters : null;
+          },
+        },
+      ];
     case 'image-hotspot':
       return [
         {
@@ -186,6 +264,7 @@ export function compositeExportColumns(
   const taken = new Set<string>(declared);
   const used = new Set<string>([...reservedHeaders].map((h) => h.toLowerCase()));
   const out: ExtraColumn[] = [];
+  const late: ExtraColumn[] = [];
   const walk = (list: unknown): void => {
     if (!Array.isArray(list)) return;
     for (const raw of list) {
@@ -201,13 +280,15 @@ export function compositeExportColumns(
         if (used.has(header.toLowerCase())) header = `${c.header} [${id}]`;
         for (let n = 2; used.has(header.toLowerCase()); n++) header = `${c.header} [${id}] ${n}`;
         used.add(header.toLowerCase());
-        out.push({ ...c, type: c.type ?? 'string', header, questionId: id });
+        const { late: isLate, ...rest } = c;
+        (isLate ? late : out).push({ ...rest, type: c.type ?? 'string', header, questionId: id });
       }
       if (id) taken.add(id);
     }
   };
   walk(questions);
-  return out;
+  // Shapes (and a buffer's distance) go last: the extra columns that existed before keep their positions.
+  return [...out, ...late];
 }
 
 const NAME_PARTS = new Set(['prefix', 'first', 'middle', 'last', 'suffix']);
@@ -257,8 +338,17 @@ function orphanKind(value: unknown): string | null {
 export class OrphanScanner {
   private readonly skip: Set<string>;
   private readonly found = new Map<string, string>();
+  private readonly strays = new Map<string, Set<string>>();
 
-  constructor(knownIds: Iterable<string>, declared: Iterable<string>) {
+  /**
+   * `matrixRows` names the rows each matrix question has today (by question id). An answer that holds a row the form
+   * no longer has (the row was removed or renamed by id) is found here and exported under its row id.
+   */
+  constructor(
+    knownIds: Iterable<string>,
+    declared: Iterable<string>,
+    private readonly matrixRows: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  ) {
     this.skip = new Set<string>([...knownIds, ...declared]);
   }
 
@@ -267,6 +357,16 @@ export class OrphanScanner {
       const props = row.properties;
       if (!isObject(props)) continue;
       for (const [key, value] of Object.entries(props)) {
+        const current = this.matrixRows.get(key);
+        if (current && isObject(value)) {
+          for (const rowId of Object.keys(value)) {
+            if (current.has(rowId)) continue;
+            let set = this.strays.get(key);
+            if (!set) this.strays.set(key, (set = new Set<string>()));
+            set.add(rowId);
+          }
+          continue;
+        }
         if (this.skip.has(key) || key.startsWith('_') || this.found.has(key)) continue;
         const kind = orphanKind(value);
         if (kind) this.found.set(key, kind);
@@ -277,6 +377,61 @@ export class OrphanScanner {
   questions(): Array<Record<string, unknown>> {
     return [...this.found.keys()].sort().map((id) => ({ id, type: this.found.get(id), label: id }));
   }
+
+  /** Row ids stored under each matrix question that the form no longer has, sorted so the column order never depends on the data order. */
+  strayRows(): Map<string, string[]> {
+    return new Map([...this.strays.entries()].map(([id, set]) => [id, [...set].sort()]));
+  }
+}
+
+/** The rows each matrix question has today, by question id (repeating groups are not exported, so are not looked into). */
+export function matrixRowsOf(questions: unknown): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const walk = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const raw of list) {
+      if (!isObject(raw)) continue;
+      if (raw.type === 'group') {
+        if (!raw.repeat) walk(raw.children);
+        continue;
+      }
+      if (typeof raw.id === 'string' && typeof raw.type === 'string' && raw.type.startsWith('matrix-')) {
+        out.set(raw.id, new Set(rowsOf(raw as QuestionLike).map((r) => r.id)));
+      }
+    }
+  };
+  walk(questions);
+  return out;
+}
+
+/** The most removed-row columns one export adds; the rest of a matrix's removed rows go in one JSON column. */
+export const MAX_STRAY_COLUMNS = 50;
+
+/**
+ * The questions with the stray rows of each matrix added after its own rows, labelled by their row id. At most
+ * `budget` such columns are added across the whole export, in form order (a form that was edited for years could
+ * otherwise grow the file by hundreds of columns); a matrix's removed rows past that are exported together as one
+ * JSON column holding only their answers.
+ */
+export function withStrayRows(questions: unknown, strays: ReadonlyMap<string, string[]>, budget = MAX_STRAY_COLUMNS): unknown {
+  if (strays.size === 0 || !Array.isArray(questions)) return questions;
+  let left = budget;
+  const walk = (list: unknown[]): unknown[] =>
+    list.map((raw) => {
+      if (!isObject(raw)) return raw;
+      if (raw.type === 'group') return raw.repeat ? raw : { ...raw, children: Array.isArray(raw.children) ? walk(raw.children) : raw.children };
+      const extra = typeof raw.id === 'string' ? strays.get(raw.id) : undefined;
+      if (!extra || !Array.isArray(raw.rows)) return raw;
+      const take = extra.slice(0, Math.max(0, left));
+      left -= take.length;
+      const rest = extra.slice(take.length);
+      return {
+        ...raw,
+        rows: [...(raw.rows as unknown[]), ...take.map((id) => ({ id, label: id }))],
+        ...(rest.length > 0 ? { strayJson: rest } : {}),
+      };
+    });
+  return walk(questions);
 }
 
 /** Every page of `batches` scanned for orphaned answers (see {@link OrphanScanner}). */
@@ -285,9 +440,19 @@ export async function scanOrphanQuestions(
   knownIds: Iterable<string>,
   declared: Iterable<string>,
 ): Promise<Array<Record<string, unknown>>> {
-  const scanner = new OrphanScanner(knownIds, declared);
+  return (await scanAnswers(batches, knownIds, declared)).orphans;
+}
+
+/** The same read, also finding the rows a matrix answer holds that its question no longer has. */
+export async function scanAnswers(
+  batches: AsyncIterable<Array<{ properties?: unknown }>>,
+  knownIds: Iterable<string>,
+  declared: Iterable<string>,
+  matrixRows: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+): Promise<{ orphans: Array<Record<string, unknown>>; strays: Map<string, string[]> }> {
+  const scanner = new OrphanScanner(knownIds, declared, matrixRows);
   for await (const batch of batches) scanner.add(batch);
-  return scanner.questions();
+  return { orphans: scanner.questions(), strays: scanner.strayRows() };
 }
 
 /** The orphaned answers in one set of rows (see {@link OrphanScanner}). */
@@ -341,7 +506,7 @@ async function collectionWritesLayer(
 /**
  * The questions of the forms that write to this layer: forms paired to it
  * (`linkedLayerId`, and `linkedLayerKey` when the form names one) and
- * forms a data collection binds to it (`formBindings[layerKey]`, kept
+ * forms a data collection binds to it (`layerForms[layer ref]`, or the older `formBindings[layerKey]`, kept
  * only when that collection writes to this item). A deleted form still
  * counts, since its answers are still stored. Questions repeat across
  * forms under one id only once, the first form (oldest) winning, and a
@@ -371,7 +536,10 @@ export async function linkedFormQuestions(
     where: {
       orgId,
       type: 'data_collection',
-      data: { path: ['formBindings', layerKey, 'formItemId'], string_contains: '-' },
+      OR: [
+        { data: { path: ['formBindings', layerKey, 'formItemId'], string_contains: '-' } },
+        { data: { path: ['layerForms', layerFormRef(itemId, layerKey), 'formItemId'], string_contains: '-' } },
+      ],
     },
     select: { id: true, data: true },
     orderBy: ORDER,
@@ -379,9 +547,8 @@ export async function linkedFormQuestions(
   const formIds: string[] = [];
   for (const c of collections) {
     if (!(await collectionWritesLayer(prisma, orgId, c.data, itemId, mapItemIds))) continue;
-    const id = (c.data as { formBindings?: Record<string, { formItemId?: unknown }> } | null)?.formBindings?.[layerKey]
-      ?.formItemId;
-    if (typeof id === 'string' && !formIds.includes(id)) formIds.push(id);
+    const id = boundFormFor(c.data as DataCollectionData | null, itemId, layerKey);
+    if (id && !formIds.includes(id)) formIds.push(id);
   }
   const bound = formIds.length
     ? await prisma.item.findMany({
@@ -451,10 +618,10 @@ export async function resolveExtraColumns(args: {
   // Name, address and consent shapes are specific. A grid or hotspot is only a guess from the shape, so it is
   // taken only on a layer that has (or had) a form: any other layer's nested properties (imported data, a barcode
   // object) must export exactly as they did before.
-  const orphans = (await scanOrphanQuestions(args.batches(), known, args.declared)).filter(
-    (o) => o['type'] !== 'orphan-json' || questions.length > 0,
-  );
-  return compositeExportColumns([...questions, ...orphans], args.declared, args.reservedHeaders);
+  const scanned = await scanAnswers(args.batches(), known, args.declared, matrixRowsOf(questions));
+  const orphans = scanned.orphans.filter((o) => o['type'] !== 'orphan-json' || questions.length > 0);
+  // A matrix answer that holds a row the form no longer has keeps its column, named by the row id.
+  return compositeExportColumns([...(withStrayRows(questions, scanned.strays) as unknown[]), ...orphans], args.declared, args.reservedHeaders);
 }
 
 /** The properties a row gets for the extra columns, keyed by header. */

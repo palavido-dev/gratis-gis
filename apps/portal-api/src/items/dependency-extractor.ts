@@ -426,7 +426,8 @@ export function extractDependencies(
     // A data_collection references:
     //   - data.mapId: the map item the deployment wraps. Every
     //     data_collection has exactly one (structural).
-    //   - data.formBindings[layerKey].formItemId: optional explicit
+    //   - data.layerForms[layer ref].formItemId, and the older
+    //     data.formBindings[layerKey].formItemId: optional explicit
     //     form bound to a specific editable layer. Multiple bindings
     //     each contribute one ref. Layers without a binding fall
     //     through to schema-derived forms at runtime; nothing to
@@ -462,6 +463,14 @@ export function extractDependencies(
           const fid = (b as { formItemId?: unknown }).formItemId;
           if (typeof fid === 'string' && fid.length > 0) itemIds.add(fid);
         }
+      }
+    }
+    // The form each layer collects with, keyed by the layer's reference. A null entry (no custom form) adds nothing.
+    const layerForms = (data as { layerForms?: unknown }).layerForms;
+    if (layerForms && typeof layerForms === 'object' && !Array.isArray(layerForms)) {
+      for (const b of Object.values(layerForms as Record<string, unknown>)) {
+        const fid = (b as { formItemId?: unknown } | null)?.formItemId;
+        if (typeof fid === 'string' && fid.length > 0) itemIds.add(fid);
       }
     }
   }

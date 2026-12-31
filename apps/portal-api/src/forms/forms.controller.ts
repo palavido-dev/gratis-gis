@@ -24,6 +24,9 @@ import type { Response } from 'express';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { contentDisposition } from '../common/content-disposition.js';
+import { orgOwner } from '../storage/object-keys.js';
+import { StorageService } from '../storage/storage.service.js';
 import { FormsService } from './forms.service.js';
 
 class SubmitDto {
@@ -39,7 +42,10 @@ class SubmitDto {
 @ApiBearerAuth()
 @Controller('forms')
 export class FormsController {
-  constructor(private readonly forms: FormsService) {}
+  constructor(
+    private readonly forms: FormsService,
+    private readonly storage: StorageService,
+  ) {}
 
   /**
    * Submit a response. Idempotent on (formId, clientId) so a re-
@@ -95,6 +101,48 @@ export class FormsController {
       `attachment; filename="${pdf.filename}"`,
     );
     res.end(pdf.bytes);
+  }
+
+  /**
+   * A file kept from a question removed after the response was
+   * captured. Owner or org admin only; see FormsService.keptFile.
+   */
+  @Get(':id/submissions/:submissionId/kept-file')
+  async keptFile(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('submissionId') submissionId: string,
+    @Query('key') key: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (typeof key !== 'string' || key.length === 0 || key.length > 300) {
+      throw new BadRequestException('key is required.');
+    }
+    const file = await this.forms.keptFile(id, submissionId, key, user);
+    const upstream = await this.storage.streamObject(
+      file.storageKey,
+      orgOwner(file.orgId),
+      undefined,
+    );
+    res.on('close', () => upstream.body.destroy());
+    const servedType = (upstream.contentType ?? '').split(';')[0]!.trim().toLowerCase();
+    const plain = file.mime === 'application/octet-stream';
+    const inlineSafe = !plain && /^image\/(png|jpeg|webp|gif|avif)$/.test(servedType);
+    res.status(upstream.statusCode);
+    res.setHeader(
+      'Content-Type',
+      plain || !upstream.contentType ? 'application/octet-stream' : upstream.contentType,
+    );
+    if (upstream.contentLength !== undefined) {
+      res.setHeader('Content-Length', String(upstream.contentLength));
+    }
+    res.setHeader(
+      'Content-Disposition',
+      contentDisposition(inlineSafe ? 'inline' : 'attachment', file.fileName),
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    upstream.body.pipe(res);
   }
 
   @Get(':id/submissions/_count')

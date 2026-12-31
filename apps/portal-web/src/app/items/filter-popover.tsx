@@ -285,7 +285,7 @@ export function FilterPopover({
                 {ownerCounts.map(([userId, count]) => {
                   const active = ownerFilter?.has(userId) ?? false;
                   const label =
-                    ownerLabels?.[userId] ?? `${userId.slice(0, 8)}...`;
+                    ownerLabels?.[userId] ?? t('items.unknownOwner');
                   return (
                     <button
                       key={userId}

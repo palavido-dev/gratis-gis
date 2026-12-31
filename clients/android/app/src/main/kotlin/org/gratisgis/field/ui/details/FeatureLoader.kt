@@ -42,6 +42,9 @@ sealed interface FeatureResult {
   /** Not on this device, or the portal said it is gone (or would not show it to this person). */
   data object Gone : FeatureResult
 
+  /** The portal answered that this record is not there (404, or no such feature): it was deleted. Never said of a record only missing from the phone. */
+  data object Deleted : FeatureResult
+
   /** The portal could not be asked or did not answer (offline, 5xx, timeout, throttled): try again later. */
   data object Unreachable : FeatureResult
 }
@@ -50,6 +53,8 @@ sealed interface FeatureResult {
 internal sealed interface LiveFeature {
   data class Found(val featureJson: String) : LiveFeature
   data object Gone : LiveFeature
+  /** The portal itself said the record is not there. */
+  data object Deleted : LiveFeature
   data object Unreachable : LiveFeature
 }
 
@@ -78,7 +83,12 @@ class FeatureLoader(private val app: FieldApplication) {
     val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext gone
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
-    val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    // The cache holds whatever the last person to download the collection pulled: only this account's own copy is read.
+    val cached = if (account.hasDownloadedCopy(app.db.collections().get(ref.collectionId))) {
+      app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+    } else {
+      null
+    }
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A refused insert is not drawn on the map, but its sheet must still open so the person can discard it. The
     // portal has never had it, so nothing is asked of the portal for it.
@@ -90,6 +100,7 @@ class FeatureLoader(private val app: FieldApplication) {
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
     val liveResult = if (allowLive && cached == null && queuedInsert == null && refusedInsert == null) fetchLive(ref) else LiveFeature.Gone
     if (liveResult is LiveFeature.Unreachable) return@withContext FeatureResult.Unreachable
+    if (liveResult is LiveFeature.Deleted) return@withContext FeatureResult.Deleted
     val live = (liveResult as? LiveFeature.Found)?.featureJson
     val base = cached?.featureJson ?: queuedInsert ?: live ?: refusedInsert ?: return@withContext gone
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
@@ -120,16 +131,18 @@ class FeatureLoader(private val app: FieldApplication) {
     val row = app.db.collections().get(ref.collectionId)
     val account = app.accountScope() ?: return LiveFeature.Gone
     // Only this account's downloaded copy is read from Room; another account's is a live collection to this one.
-    if (row == null || (row.downloadedAt != null && account.ownsCollection(row))) return LiveFeature.Gone
+    if (row == null || account.hasDownloadedCopy(row)) return LiveFeature.Gone
     if (!app.connectivity.online.value) return LiveFeature.Unreachable
     val client = app.portal ?: return LiveFeature.Gone
     return try {
       val text = client.getFeaturesByEntity(ref.dataLayerId, ref.layerKey, ref.globalId, ref.collectionId)
       val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject
         ?: return LiveFeature.Unreachable // a captive portal or proxy page, not the portal's answer
-      InsertedCopy.firstFeature(parsed)?.toString()?.let { LiveFeature.Found(it) } ?: LiveFeature.Gone
+      InsertedCopy.firstFeature(parsed)?.toString()?.let { LiveFeature.Found(it) } ?: LiveFeature.Deleted
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
+    } catch (e: PortalError.NotFound) {
+      LiveFeature.Deleted
     } catch (e: Throwable) {
       liveFailure(e)
     }
@@ -142,14 +155,20 @@ class FeatureLoader(private val app: FieldApplication) {
     properties: JsonObject,
     geometry: JsonObject?,
     releasing: (suspend () -> Unit)? = null,
+    /** The kept unfinished edit of this record, removed in the same write that queues the save. */
+    draftKey: String? = null,
+    /** Removes the kept edit that is this screen's, in the same write; used instead of [draftKey] by the edit screen. */
+    dropDraft: (suspend () -> Unit)? = null,
   ) {
     // [releasing] (letting the photos held for this edit go up) shares the write with the update, so a failed
     // queue write rolls the release back and no photo is sent for a save that showed an error.
     val queueIt: suspend () -> Unit = {
       releasing?.invoke()
       enqueueUpdate(ref, loaded, properties, geometry)
+      draftKey?.let { app.db.forms().delete(it) }
+      dropDraft?.invoke()
     }
-    if (releasing == null) queueIt() else app.db.withTransaction { queueIt() }
+    if (releasing == null && draftKey == null && dropDraft == null) queueIt() else app.db.withTransaction { queueIt() }
   }
 
   private suspend fun enqueueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {

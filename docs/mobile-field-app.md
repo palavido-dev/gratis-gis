@@ -1,5 +1,7 @@
 # GratisGIS Field: native mobile app plan
 
+> **Note:** The native iPhone and Android apps are now the main field apps. This is the earlier design, written when the browser field app (PWA) was the planned 1.0 field surface.
+
 Status: in progress in `clients/android`, and not released. The client
 is Kotlin and Jetpack Compose. There is no Play Store listing and no
 released build. **v1.0.0 ships without a store-listed Android or iOS
@@ -328,7 +330,7 @@ Done 2026-09-13 (checked against the live realm first):
   template gets `field-app` the same way it gets `qgis-plugin`.
 - `offlineSessionIdleTimeout` is 2592000 in both realm templates. The
   reconcile scripts used to pin it on every run; they no longer do, so
-  an admin's choice in Admin > Security survives a deploy.
+  an admin's choice in Admin > Sign-in survives a deploy.
 - The Android redirect URI is therefore `gratisgis://auth-callback`
   (not `gratisgis-field://`, which an earlier draft of this document
   proposed before the existing client was found).
@@ -727,13 +729,15 @@ bundle, hashed with each platform's SHA-256; see
 `packages/shared-types/src/layer-schema-canonical.ts` for why the text
 and not the hash is what is shared.
 
-Six question types parse but have no capture control anywhere today
-(`UNCAPTURABLE_QUESTION_TYPES` at `packages/form-schema/src/index.ts:125`):
-`signature`, `geotrace`, `geoshape`, `pick-feature`, `route`,
-`area-buffer`. A native app is the natural place to close signature,
-geotrace and geoshape. Treat that as a bonus, not as v1 scope. Note
-that closing one means a renderer only; the engine already validates
-them.
+Every question type can be answered on the web form and on both phones: the list of types that cannot
+(`UNCAPTURABLE_QUESTION_TYPES` in `packages/form-schema/src/index.ts`) is empty. Path (`geotrace`) and area
+(`geoshape`) are drawn on the map: tap or move the map to add points, add the device location, or walk the line (the
+walk goes on with the phone locked and keeps to the collection's required GPS accuracy). An area buffer takes a point
+and a distance. A pick a feature takes one feature of another layer. A route takes two to ten stops and a way of
+travelling (car, on foot or bike); the phone shows a dotted straight line between the stops, and the portal draws the
+road line, distance and time after the record is sent (a background worker fills it within about half a minute, and a
+phone gets it with the next sync). The phone's own copy of the not-yet-capturable list (`WebOnlyQuestions`) is checked
+against the schema's set by a test.
 
 ## Play Store timeline
 

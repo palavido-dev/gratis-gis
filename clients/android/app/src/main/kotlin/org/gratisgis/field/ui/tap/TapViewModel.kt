@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +41,8 @@ data class TapState(
   /** A short line over the board: why a tap did not save, or that a coarse fix was saved with a warning. */
   val message: String? = null,
   val recent: List<TapCaptured> = emptyList(),
+  /** Buttons on a layer this person may not add to: shown as unavailable, never tapped into a refused record. */
+  val noAdd: Set<String> = emptySet(),
   /** A tap waiting for the person to confirm the spot (the collection's confirm setting, or the button's own flag). */
   val confirming: TapConfirm? = null,
 )
@@ -81,7 +84,15 @@ class TapViewModel(application: Application, private val collectionId: String) :
     viewModelScope.launch {
       // The board is read only from a copy that belongs to the signed-in account on this portal.
       val dataJson = withContext(Dispatchers.IO) { ownCollectionData() }
-      _state.update { it.copy(buttons = TapBoard.buttons(dataJson), loaded = true) }
+      val buttons = TapBoard.buttons(dataJson)
+      val noAdd = withContext(Dispatchers.IO) { buttons.filter { !mayAdd(it) }.map { it.id }.toSet() }
+      _state.update { it.copy(buttons = buttons, loaded = true, noAdd = noAdd) }
+      // A sync stores a fresh answer from the portal: read the buttons again so one that became allowed (or refused) follows it.
+      val scope = app.accountScope() ?: return@launch
+      app.db.forms().observeCachedAt(org.gratisgis.field.feature.sync.CollectionFieldAccess.keyFor(collectionId, scope)).drop(1).collect {
+        val again = withContext(Dispatchers.IO) { buttons.filter { !mayAdd(it) }.map { it.id }.toSet() }
+        _state.update { st -> st.copy(noAdd = again) }
+      }
     }
   }
 
@@ -95,6 +106,12 @@ class TapViewModel(application: Application, private val collectionId: String) :
     val scope = app.accountScope() ?: return null
     val row = app.db.collections().get(collectionId) ?: return null
     return if (scope.ownsCollection(row)) row.dataJson else null
+  }
+
+  /** The layer's own Add setting with this person's stored answer laid over it, the same as every other Add control. */
+  private suspend fun mayAdd(button: TapButton): Boolean {
+    val layer = app.db.layers().get(collectionId, button.dataLayerId, button.layerKey) ?: return true
+    return org.gratisgis.field.feature.sync.CollectionFieldAccess.lowerAdd(app.db, collectionId, app.accountScope(), listOf(layer)).single().addable
   }
 
   private var pending: TapPrepared? = null
@@ -148,6 +165,7 @@ class TapViewModel(application: Application, private val collectionId: String) :
     val dataJson = withContext(Dispatchers.IO) { ownCollectionData() } ?: return str(R.string.tap_layer_gone, button.label)
     val layer = withContext(Dispatchers.IO) { app.db.layers().get(collectionId, button.dataLayerId, button.layerKey) }
       ?: return str(R.string.tap_layer_gone, button.label)
+    if (!withContext(Dispatchers.IO) { mayAdd(button) }) return str(R.string.tap_no_add)
     val fix = app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       ?: return str(R.string.tap_need_fix)
     val engine = app.engine.await()

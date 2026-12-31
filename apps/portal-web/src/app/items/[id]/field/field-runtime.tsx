@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -56,6 +57,7 @@ import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rule
 import { deviceRulesOf, liveFill, pickListNamesFor, ruleListKey, runDeviceRules } from '@/lib/device-rules';
 import type { RuleSource } from '@gratis-gis/shared-types';
 import { cachedRuleTimeZone, loadRuleSources, ruleTimeZoneFor } from '@/lib/device-rule-sources';
+import { resolveQuestionPickList } from '@/lib/pick-list-choices';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
 import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
@@ -3665,7 +3667,7 @@ function buildTemplates(
  * point layers, line.color for lines, fill.color for polygons.
  */
 function pickFallbackColor(ml: MapLayer): string {
-  const s = ml.style;
+  const s = layerStyleOrDefault(ml);
   // Best-effort: try every kind so an unset color falls through.
   const point = (s.point as { color?: string } | undefined)?.color;
   const line = (s.line as { color?: string } | undefined)?.color;
@@ -3696,26 +3698,7 @@ function resolvePickListChoices(
     if (q.type === 'group') {
       return { ...q, children: q.children.map(resolveQuestion) };
     }
-    if (
-      q.type === 'select-one' ||
-      q.type === 'select-many' ||
-      q.type === 'ranking'
-    ) {
-      const pickListId = (q as { pickListId?: string }).pickListId;
-      if (!pickListId) return q;
-      // Don't clobber inline choices when they're already populated.
-      // The designer may have authored choices and ALSO referenced a
-      // pick list; the more-specific inline list wins.
-      if (q.choices && q.choices.length > 0) return q;
-      const list = pickLists[pickListId];
-      if (!list) return q;
-      const choices = list.entries.map((e) => ({
-        value: e.code,
-        label: e.label,
-      }));
-      return { ...q, choices };
-    }
-    return q;
+    return resolveQuestionPickList(q, pickLists);
   }
   return {
     ...form,
@@ -5695,7 +5678,7 @@ export function FormModal({
             form={form}
             initial={initial}
             onSubmit={handleSubmit}
-            {...(modal.mode === 'add' ? { deriveValues } : {})}
+            {...(modal.mode === 'add' ? { deriveValues } : { stored: initial })}
             submitLabel={
               modal.mode === 'add'
                 ? t('fieldRuntime.saveFeature')

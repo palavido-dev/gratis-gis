@@ -9,7 +9,9 @@ import type {
   DataLayerData,
   ItemWithShares,
 } from '@gratis-gis/shared-types';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import {
   Sheet,
@@ -50,6 +52,7 @@ interface Props {
 
 export function DataPreviewDrawer({ item, onClose }: Props) {
   const t = useT();
+  const locale = useLocale();
   // The items list ships without data_json by default now, but the
   // sublayer picker needs the item's layer manifest. Resolve the
   // full item by id at open time when the row arrived lite; rows
@@ -271,7 +274,7 @@ export function DataPreviewDrawer({ item, onClose }: Props) {
                         } hover:bg-accent/5`}
                       >
                         {fields.map((f) => {
-                          const value = formatCell(feat.properties?.[f]);
+                          const value = formatCell(feat.properties?.[f], locale);
                           return (
                             <td
                               key={f}
@@ -398,13 +401,13 @@ function collectFields(features: GeoJSON.Feature[]): string[] {
   return sorted;
 }
 
-function formatCell(v: unknown): string {
+function formatCell(v: unknown, locale: SupportedLocale): string {
   if (v === null || v === undefined) return '';
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   // Dates from ArcGIS come through as epoch millis. We can't tell
   // those apart from arbitrary numbers without schema context, so
   // just stringify here.
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale) ?? JSON.stringify(v);
   return String(v);
 }

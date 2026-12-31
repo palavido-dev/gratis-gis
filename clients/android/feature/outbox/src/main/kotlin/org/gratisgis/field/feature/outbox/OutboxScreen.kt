@@ -30,6 +30,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -53,7 +55,7 @@ import org.gratisgis.field.core.design.Spacing
  * leave the list when they reach the portal.
  */
 @Composable
-fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) {
+fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier, focusCollectionId: String? = null) {
   val controller = remember(environment) { OutboxController(environment) }
   val rows by remember(environment) { environment.observeRows() }.collectAsState(initial = emptyList())
   val ui by controller.state.collectAsState()
@@ -98,7 +100,72 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
       modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.summary"),
     )
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
+    // Work the person left under an earlier address stays where it is; this says so, quietly, with a way to send it here.
+    val elsewhere by produceState<FiledUnderAnotherAddress?>(null, environment, rows) { value = environment.filedUnderAnotherAddress() }
+    elsewhere?.let { note ->
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(
+          stringResource(R.string.outbox_filed_elsewhere, note.items, note.host),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f).testTag("outbox.filed_elsewhere"),
+        )
+        Text(
+          stringResource(R.string.outbox_filed_elsewhere_review),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(role = Role.Button) { scope.launch { environment.reviewFiledUnderAnotherAddress() } }.testTag("outbox.filed_elsewhere_review"),
+        )
+      }
+    }
+    // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which one to open.
+    var versionTick by remember { mutableIntStateOf(0) }
+    var versionOpen by remember { mutableIntStateOf(0) }
+    val otherVersion by produceState<FiledUnderAnotherAddress?>(null, environment, rows, versionTick) { value = environment.otherVersionKept() }
+    otherVersion?.let { note ->
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+      ) {
+        Text(
+          stringResource(R.string.outbox_other_version, note.items, note.host),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.weight(1f).testTag("outbox.other_version"),
+        )
+        Text(
+          stringResource(R.string.outbox_other_version_switch),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(role = Role.Button) {
+            scope.launch { versionOpen = environment.switchToOtherVersion(); versionTick++ }
+          }.testTag("outbox.other_version_switch"),
+        )
+      }
+      if (versionOpen > 0) {
+        Text(
+          stringResource(R.string.outbox_other_version_open),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.other_version_open"),
+        )
+      }
+    }
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
+    // Opened from a collection's page: its records and photos come first, and the page says so.
+    if (focusCollectionId != null && (rows.any { it.collectionId != focusCollectionId } || refused.any { it.collectionId != focusCollectionId })) {
+      Text(
+        stringResource(R.string.outbox_focus_note),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s4).testTag("outbox.focus_note"),
+      )
+    }
 
     if (rows.isEmpty() && refused.isEmpty()) {
       Column(
@@ -130,20 +197,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               modifier = Modifier.padding(top = Spacing.s8).testTag("outbox.section.RefusedPhotos"),
             )
           }
-          items(refused, key = { "photo.${it.id}" }) { blob ->
+          items(refused.sortedBy { if (it.collectionId == focusCollectionId) 0 else 1 }, key = { "photo.${it.id}" }) { blob ->
             RefusedPhotoCard(
               blob = blob,
               armed = ui.armedDiscard == blob.id,
               busy = ui.busy,
               onRetry = { scope.launch { controller.retryPhoto(blob) } },
               onDiscard = { scope.launch { controller.discardPhotoTapped(blob) } },
+              onKeep = { scope.launch { controller.keepCopy(blob) } },
             )
           }
         }
         // Group explicitly so a header can never be emitted twice, whatever order the rows arrive in.
         val bySection = rows.groupBy { OutboxSection.of(it.status) }
         OutboxSection.entries.forEach { section ->
-          val group = bySection[section].orEmpty()
+          val group = bySection[section].orEmpty().sortedBy { if (it.collectionId == focusCollectionId) 0 else 1 }
           if (group.isEmpty()) return@forEach
           item(key = "section.${section.name}") { SectionHeader(section, group.size) }
           items(group, key = { it.id }) { row ->
@@ -154,6 +222,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onRetry = { scope.launch { controller.retry(row) } },
               onDiscard = { scope.launch { controller.discardTapped(row) } },
               onReapply = { scope.launch { controller.prepareReapply(row) } },
+              onSendWithout = { scope.launch { controller.askSendWithoutMissing(row) } },
             )
           }
         }
@@ -216,6 +285,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         ) { Text(stringResource(R.string.outbox_rescue_save)) }
       },
       dismissButton = { TextButton(onClick = { askRescue = false }) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
+    )
+  }
+
+  ui.askSendWithout?.let { ask ->
+    AlertDialog(
+      onDismissRequest = controller::dismissSendWithout,
+      title = { Text(stringResource(R.string.outbox_send_without)) },
+      text = { Text(stringResource(R.string.outbox_send_without_note, ask.questions.joinToString(", ")), modifier = Modifier.testTag("outbox.sendWithout.note")) },
+      confirmButton = {
+        TextButton(
+          onClick = { scope.launch { controller.sendWithoutMissing(ask.row) } },
+          modifier = Modifier.testTag("outbox.sendWithout.confirm"),
+        ) { Text(stringResource(R.string.outbox_send_without_go)) }
+      },
+      dismissButton = { TextButton(onClick = controller::dismissSendWithout) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
     )
   }
 
@@ -300,6 +384,8 @@ private fun Notice(notice: OutboxNotice, modifier: Modifier = Modifier) {
     is OutboxNotice.Synced -> stringResource(R.string.outbox_notice_synced, notice.sent, notice.waiting, notice.parked)
     OutboxNotice.Reapplied -> stringResource(R.string.outbox_notice_reapplied)
     OutboxNotice.StillInConflict -> stringResource(R.string.outbox_notice_still_conflict)
+    OutboxNotice.LiveRecordUnreadable -> stringResource(R.string.outbox_reason_live_unreadable)
+    OutboxNotice.StandInHeld -> stringResource(R.string.outbox_reason_sketch_too_large)
     is OutboxNotice.Problem -> stringResource(R.string.outbox_notice_problem, notice.text)
   }
   Text(text, style = MaterialTheme.typography.bodySmall, modifier = modifier.testTag("outbox.notice"))
@@ -313,6 +399,7 @@ private fun RowCard(
   onRetry: () -> Unit,
   onDiscard: () -> Unit,
   onReapply: () -> Unit,
+  onSendWithout: () -> Unit,
 ) {
   val c = Contour.colors
   val tint = when (row.status) {
@@ -374,6 +461,11 @@ private fun RowCard(
             Text(stringResource(R.string.outbox_retry))
           }
         }
+        if (org.gratisgis.field.feature.sync.MissingFile.isMissing(row.entity.failureJson)) {
+          OutlinedButton(onClick = onSendWithout, enabled = !busy, modifier = Modifier.testTag("outbox.sendWithout.${row.id}")) {
+            Text(stringResource(R.string.outbox_send_without))
+          }
+        }
         if (row.canDiscard) {
           TextButton(onClick = onDiscard, modifier = Modifier.testTag("outbox.discard.${row.id}")) {
             Text(
@@ -388,19 +480,37 @@ private fun RowCard(
 }
 
 @Composable
-private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit) {
+private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit, onKeep: () -> Unit) {
   val reason = OutboxModel.parseReason(blob.failureJson)
+  val stranded = isStrandedEntryFile(blob)
   Card(Modifier.fillMaxWidth().testTag("outbox.photo.${blob.id}")) {
     Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Text(blob.fileName, style = MaterialTheme.typography.titleSmall)
-      Text(
-        reason?.let { reasonText(it) } ?: stringResource(R.string.outbox_reason_refused),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
-      )
+      if (stranded) {
+        // Which question and record it was taken for, in the person's words as far as the phone knows them.
+        val question = blob.fieldKey.orEmpty().substringAfterLast('.')
+        Text(
+          stringResource(R.string.outbox_photo_unplaced, question, blob.layerKey, blob.globalId.take(8)),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
+        )
+      } else {
+        Text(
+          reason?.let { reasonText(it) } ?: stringResource(R.string.outbox_reason_refused),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
+        )
+      }
       Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-        OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
-          Text(stringResource(R.string.outbox_retry))
+        // A stranded file cannot be sent again: it has no place left to go.
+        if (stranded) {
+          OutlinedButton(onClick = onKeep, enabled = !busy, modifier = Modifier.testTag("outbox.photo.keep.${blob.id}")) {
+            Text(stringResource(R.string.outbox_keep_copy))
+          }
+        } else {
+          OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
+            Text(stringResource(R.string.outbox_retry))
+          }
         }
         TextButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.testTag("outbox.photo.discard.${blob.id}")) {
           Text(
@@ -486,6 +596,7 @@ private fun reasonText(reason: OutboxReason): String {
     }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
+    "sync.sketchTooLarge" -> stringResource(R.string.outbox_reason_sketch_too_large)
     "sync.timedOut" -> stringResource(R.string.outbox_pass_timed_out)
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")
     "legacy.text" -> reason.params["text"] ?: stringResource(R.string.outbox_reason_other, reason.code)

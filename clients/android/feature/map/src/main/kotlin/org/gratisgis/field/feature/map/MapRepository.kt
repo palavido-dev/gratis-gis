@@ -22,6 +22,7 @@ import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.hasMap
 
 /** Everything the map needs to draw one downloaded collection. */
@@ -132,12 +133,15 @@ class MapRepository(
    * no map; the caller says so. Nothing is written to Room.
    */
   suspend fun loadOnline(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
+    liveOpenRefused = false
     val client = portal() ?: return@withContext null
     withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
       runCatching {
         val item = client.getItem(collectionId)
         val mapId = (item.data?.get("mapId") as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
-        val descriptor = descriptorFor(mapId)
+        // A map the portal did not answer for, and no saved copy of it: there is nothing to draw, and it must say so
+        // (null opens the "could not load" message), not open as an empty grey map that tells the person to go online.
+        val descriptor = descriptorOrNull(mapId, LIVE_FETCH_TIMEOUT_MS) ?: return@runCatching null
         val layerItems = descriptor.layers.map { it.dataLayerId }.distinct().mapNotNull { id ->
           runCatching { client.getItem(id) }.getOrNull()?.let { id to it.data }
         }.toMap()
@@ -175,8 +179,21 @@ class MapRepository(
           layerBounds = layerBoxes,
           glyphsUrl = OnlineLayers.glyphsUrl(client.apiBaseUrl),
         )
-      }.getOrNull()
+      }.onFailure { noteRefusal(it) }.getOrNull()
     }
+  }
+
+  /**
+   * True when the last [loadOnline] failed because the portal refused a read (403 or 404: the collection or its map is
+   * not shared with this account), not because it did not answer. The screen then says to ask the owner for access,
+   * instead of blaming the connection.
+   */
+  @Volatile
+  var liveOpenRefused: Boolean = false
+    private set
+
+  private fun noteRefusal(e: Throwable) {
+    if (e is PortalError.NotFound || (e is PortalError.Auth && e.status == 403)) liveOpenRefused = true
   }
 
   /**
@@ -336,24 +353,34 @@ class MapRepository(
       .mapNotNull { QueuedEdits.featureFromInsert(it) }
   }
 
-  private suspend fun descriptorFor(mapId: String): MapDescriptor {
+  private suspend fun descriptorFor(mapId: String): MapDescriptor =
+    descriptorOrNull(mapId, FETCH_TIMEOUT_MS) ?: MapDescriptor(emptyList(), null, null)
+
+  /**
+   * The map and its basemap from the portal, or the copy saved on this phone when the portal did not answer in
+   * [timeoutMs]; null when neither is there. Callers that must tell "no map" from "could not read it" use this.
+   */
+  private suspend fun descriptorOrNull(mapId: String, timeoutMs: Long): MapDescriptor? {
     val file = File(cacheDir, "map-${mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
     val client = portal()
     if (client != null) {
-      val fresh = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+      val fresh = withTimeoutOrNull(timeoutMs) {
         runCatching {
           val mapItem = client.getItem(mapId)
           val (refs, basemapId) = MapDescriptors.parseMapItem(
             JsonObject(mapOf("data" to (mapItem.data ?: JsonObject(emptyMap())))),
           )
+          var basemapUnread = false
           val basemap = basemapId?.let {
             runCatching {
               val item = client.getItem(it)
               MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))), it, client.apiBaseUrl)
-            }.getOrNull()
+            }.onFailure { basemapUnread = true }.getOrNull()
           }
-          if (basemapId == null) {
-            // A map saved with no basemap draws the portal's default one on the web, so it does here too.
+          // A map saved with no basemap draws the portal's default one on the web, so it does here too. So does one whose
+          // basemap item the portal would not give this phone (a read that failed): a plain background is worse than the
+          // default. A basemap that was read and cannot be drawn here (WMS) is left as it is.
+          if (basemapId == null || basemapUnread) {
             val pick = runCatching {
               MapDescriptors.defaultBasemapItem(
                 client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
@@ -363,7 +390,7 @@ class MapRepository(
             if (pick != null) return@runCatching MapDescriptor(refs, pick.first, pick.second)
           }
           MapDescriptor(refs, basemapId, basemap)
-        }.getOrNull()
+        }.onFailure { noteRefusal(it) }.getOrNull()
       }
       if (fresh != null) {
         // The picker's list is read after the map is up (see refreshBasemapOptions); until then the last cached one stands.
@@ -375,8 +402,8 @@ class MapRepository(
         return withOptions
       }
     }
-    return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }
-      .getOrDefault(MapDescriptor(emptyList(), null, null))
+    if (!file.isFile) return null
+    return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }.getOrNull()
   }
 
   /**
@@ -448,10 +475,89 @@ class MapRepository(
     return out
   }
 
+  /** A layer kept on this phone for a collection: its key, field order and whether it holds any rows. */
+  data class PickLayer(val layerKey: String, val order: List<String>, val hasRows: Boolean)
+
+  /** What the portal answered for a search of a layer that is not kept on this phone. */
+  data class PickOnline(val layerKey: String, val order: List<String>, val body: String)
+
+  /**
+   * The layer [dataLayerId] of [collectionId] as this phone keeps it, or null when the collection does not keep it (or keeps
+   * no rows of it). [wantedKey] names the sublayer; empty takes the first one kept. The phone only holds what the signed-in
+   * person was allowed to read.
+   */
+  suspend fun pickLayer(collectionId: String, dataLayerId: String, wantedKey: String?): PickLayer? = withContext(Dispatchers.IO) {
+    val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == dataLayerId }
+    val layer = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull() else layers.firstOrNull { it.layerKey == wantedKey }) ?: return@withContext null
+    PickLayer(layer.layerKey, fieldNames(layer.fieldsJson), db.features().hasRows(collectionId, dataLayerId, layer.layerKey))
+  }
+
+  /** Goes up every time a row of this layer is written (an edit, a sync, a clear), so a search index knows it is out of date. */
+  fun featureWrites(collectionId: String, dataLayerId: String, layerKey: String): Long =
+    org.gratisgis.field.core.database.FeatureWrites.of(db, collectionId, dataLayerId, layerKey)
+
+  /** Who the signed-in person is, for keeping what is built from their copy apart from another account's. */
+  fun accountKey(): String = scope()?.let { "${it.userId}|${it.portal}" } ?: "-"
+
+  /** The next [limit] features of a kept layer after [after] (feature id and GeoJSON text), in id order. */
+  suspend fun pickPage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int): List<Pair<String, String>> =
+    withContext(Dispatchers.IO) {
+      db.features().page(collectionId, dataLayerId, layerKey, after, limit).map { it.globalId to it.featureJson }
+    }
+
+  /** One kept feature's GeoJSON text and its layer's field order, or null when this phone does not hold it. */
+  suspend fun pickRow(collectionId: String, dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
+    val row = db.features().get(collectionId, dataLayerId, layerKey, featureId) ?: return@withContext null
+    val layer = db.layers().forCollection(collectionId).firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
+    row.featureJson to fieldNames(layer?.fieldsJson)
+  }
+
+  /**
+   * Searches the layer on the portal, with the person's own access: the response body of its search (`results`) for
+   * [query], or of its first page (`features`) with no query, with the layer's field order. Null with no signal, no
+   * sign-in, or when the portal refused.
+   */
+  suspend fun pickOnline(dataLayerId: String, wantedKey: String?, query: String, bbox: String? = null): PickOnline? = withContext(Dispatchers.IO) {
+    val client = portal() ?: return@withContext null
+    withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
+      runCatching {
+        val sub = onlineSublayer(client, dataLayerId, wantedKey) ?: return@runCatching null
+        PickOnline(sub.first, sub.second, client.searchLayerFeatures(dataLayerId, sub.first, query, 50, bbox))
+      }.getOrNull()
+    }
+  }
+
+  /** A sublayer's key and field order from its item: the one named, else the first drawn one (as the web picks it). */
+  private suspend fun onlineSublayer(client: PortalClient, dataLayerId: String, wantedKey: String?): Pair<String, List<String>>? {
+    val layers = (client.getItem(dataLayerId).data?.get("layers") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val pick = (if (wantedKey.isNullOrEmpty()) layers.firstOrNull { it["geometryType"] is JsonPrimitive } ?: layers.firstOrNull()
+      else layers.firstOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == wantedKey }) ?: return null
+    val key = (pick["id"] as? JsonPrimitive)?.contentOrNull ?: return null
+    return key to fieldNames(pick["fields"]?.toString())
+  }
+
+  private fun fieldNames(fieldsJson: String?): List<String> =
+    ((fieldsJson?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }) as? JsonArray).orEmpty()
+      .mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }
+
+  /** One feature's GeoJSON text from the portal and its layer's field order, or null when it answers no (gone, not allowed) or cannot be reached. */
+  suspend fun pickRowOnline(dataLayerId: String, layerKey: String, featureId: String): Pair<String, List<String>>? = withContext(Dispatchers.IO) {
+    val client = portal() ?: return@withContext null
+    withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
+      runCatching<Pair<String, List<String>>?> {
+        val body = client.getFeaturesByEntityChecked(dataLayerId, layerKey, featureId) ?: return@runCatching null
+        body to (onlineSublayer(client, dataLayerId, layerKey)?.second ?: emptyList())
+      }.getOrNull()
+    }
+  }
+
   companion object {
     private const val FETCH_TIMEOUT_MS = 5_000L
+
+    /** A live map has no saved copy to fall back on, so its map and basemap reads get longer than the quiet 5 seconds. */
+    private const val LIVE_FETCH_TIMEOUT_MS = 12_000L
     private const val OPTIONS_TIMEOUT_MS = 3_000L
-    private const val ONLINE_LOAD_TIMEOUT_MS = 15_000L
+    private const val ONLINE_LOAD_TIMEOUT_MS = 25_000L
     private const val BOUNDS_SAMPLE = 2_000
 
     /** Joins stored Feature texts into one FeatureCollection without re-parsing them. */

@@ -84,6 +84,10 @@ organization's own web address.
    quickest way to put a large layer on a map. WMS can draw in other
    coordinate systems.
 
+The WMTS list shows at most the 1,000 most recently updated data layers and
+says so in its description when it is cut. Layers that are not listed still
+work: use the address of the layer itself.
+
 Layer names look like `gg:L<item id>__<layer>`. QGIS shows each layer's
 title in the list; the name is only for programs. Click a feature with
 the Identify tool and QGIS asks the portal for its attributes.

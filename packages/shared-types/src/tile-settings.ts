@@ -13,6 +13,7 @@
  * never disagree.
  */
 import type { MapLayer } from './map';
+import { panelFieldRefs } from './feature-panel';
 
 export interface LayerTileSettings {
   /**
@@ -124,6 +125,8 @@ export function tileFieldRefs(layer: Pick<MapLayer, 'renderer' | 'labels' | 'fil
     if (popup.mode === 'all') return ['*'];
     if (popup.mode === 'picked') {
       for (const f of popup.fields ?? []) if (typeof f === 'string' && f) out.add(f);
+    } else if (popup.mode === 'panel') {
+      for (const f of panelFieldRefs(popup)) out.add(f);
     } else {
       templateFields(popup.titleTemplate, out);
       templateFields(popup.bodyTemplate, out);

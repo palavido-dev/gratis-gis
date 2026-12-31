@@ -59,7 +59,7 @@ final class StoreScreenshotTests: FieldUITestCase {
         var signedIn = false
         app.launch()
         step("sign-in") {
-            let field = element("signin.portal_url")
+            let field = portalField()
             guard waitFor(field, 90) else { return false }
             enter("https://demo.gratisgis.org", into: field)
             let go = element("signin.button")

@@ -1,0 +1,623 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Portal login theme: minimal skin over keycloak.v2 (Keycloak 26 /
+ * PatternFly 5). We inherit the parent theme's layout entirely and
+ * only recolor + typographically nudge things. Layout-level rules
+ * (positioning, grid, flex) were removed because Keycloak 26's PF5
+ * layout uses a two-column grid on large viewports: forcing flex
+ * on the containers collapses that layout onto itself.
+ *
+ * Design intent: light page, white card, portal accent on the
+ * primary button, portal system sans-serif, and the contour
+ * mark at the top of the card.
+ */
+
+:root {
+  /* Chart sheet (#173). These mirror the portal's globals.css
+     light-mode tokens: deep chart-blue accent, cool sheet neutrals.
+     Keep in sync with apps/portal-web/src/app/globals.css and
+     docs/design-system.md "Brand: Contour". */
+  --portal-accent: #0b6e69;
+  --portal-accent-hover: #08524e;
+  --portal-accent-foreground: #ffffff;
+  --portal-ink-0: #161d27;
+  --portal-ink-1: #272c35;
+  --portal-muted: #49505a;
+  --portal-border: #ccd0d7;
+  --portal-surface-0: #f6f7f9;
+  --portal-surface-1: #ffffff;
+  --portal-danger: #9f232d;
+
+  /* PF5 exposes color tokens as CSS variables. Re-map the ones the
+     parent theme actually uses so every downstream rule picks up our
+     palette without needing per-component overrides. */
+  --pf-v5-global--palette--black-900: var(--portal-ink-0);
+  --pf-v5-global--palette--black-800: var(--portal-ink-1);
+  --pf-v5-global--palette--black-600: var(--portal-muted);
+  --pf-v5-global--palette--black-400: var(--portal-muted);
+  --pf-v5-global--palette--black-300: var(--portal-border);
+  --pf-v5-global--palette--black-200: var(--portal-border);
+  --pf-v5-global--palette--black-150: var(--portal-surface-0);
+  --pf-v5-global--palette--black-100: var(--portal-surface-0);
+  --pf-v5-global--BackgroundColor--100: var(--portal-surface-1);
+  --pf-v5-global--BackgroundColor--light-100: var(--portal-surface-1);
+  --pf-v5-global--BackgroundColor--200: var(--portal-surface-0);
+  --pf-v5-global--Color--100: var(--portal-ink-1);
+  --pf-v5-global--Color--200: var(--portal-muted);
+  --pf-v5-global--link--Color: var(--portal-accent);
+  --pf-v5-global--link--Color--hover: var(--portal-accent-hover);
+  --pf-v5-global--primary-color--100: var(--portal-accent);
+  --pf-v5-global--primary-color--200: var(--portal-accent-hover);
+  --pf-v5-global--active-color--100: var(--portal-accent);
+  --pf-v5-global--BorderRadius--sm: 8px;
+  --pf-v5-global--BorderColor--100: var(--portal-border);
+  --pf-v5-global--BorderColor--300: var(--portal-border);
+}
+
+/* Page background: replace keycloak.v2's dark photo with a soft
+   neutral. Font-family too, so the login surface matches the app. */
+html,
+body {
+  background: var(--portal-surface-0);
+  background-image: none;
+  color: var(--portal-ink-1);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+body.login-pf,
+.login-pf-page {
+  background: var(--portal-surface-0) !important;
+  background-image: none !important;
+  min-height: 100vh;
+}
+
+/* Layout: brand (logo and organization name) above one centered card.
+ *
+ * The container is a flex column the height of the viewport, so the
+ * brand and the card centre together and a tall card (a long form, a
+ * phone in landscape) simply scrolls the page. The page-level footer
+ * (language selector, extra links) is hidden: the portal login flow
+ * does not use those controls.
+ */
+.pf-v5-c-login__container {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 100dvh !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 1.5rem 1rem !important;
+  grid-template-columns: none !important;
+  box-sizing: border-box;
+}
+.pf-v5-c-login__header,
+.login-pf-page-header,
+#kc-header {
+  display: block !important;
+  width: auto !important;
+  padding: 0 !important;
+  margin: 0 0 1.25rem !important;
+  text-align: center;
+}
+#kc-header-wrapper {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0 !important;
+  color: var(--portal-ink-0);
+  font-size: 1.1rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+#kc-header-wrapper::before {
+  content: "";
+  flex: none;
+  width: 34px;
+  height: 34px;
+  /* Versioned name, like this stylesheet's: Keycloak serves theme
+     resources with a 30 day max-age and keeps a gzip copy on disk,
+     so a changed file under an old name keeps reaching visitors. */
+  background-color: var(--portal-accent);
+  -webkit-mask: url("../img/logo.v2.svg") center / contain no-repeat;
+  mask: url("../img/logo.v2.svg") center / contain no-repeat;
+}
+.pf-v5-c-login__main {
+  position: static !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 26rem !important;
+  margin: 0 auto !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  align-self: center !important;
+  grid-column: auto !important;
+}
+.pf-v5-c-login__footer,
+.login-pf-page-footer {
+  display: none !important;
+}
+
+/* The card itself. keycloak.v2's stylesheet gives .pf-v5-c-login__main
+   an explicit dark background in some builds; override to the portal
+   surface-1 (white) so the slate-900 title reads cleanly. Same for
+   the header + body sub-sections since PF5 can set backgrounds per
+   sub-region. !important here only: the PF5 cascade has inline-style
+   specificity in places we can't rely on. */
+.pf-v5-c-login__main,
+.pf-v5-c-login__main-header,
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer,
+.login-pf-page .card-pf,
+#kc-content,
+#kc-content-wrapper {
+  background: var(--portal-surface-1) !important;
+  color: var(--portal-ink-1) !important;
+  border-color: var(--portal-border) !important;
+}
+.pf-v5-c-login__main {
+  border: 1px solid var(--portal-border) !important;
+  border-radius: 12px !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 12px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* The input fields inherit a dark background from keycloak.v2's
+   dark-pane rules when the card is dark. Force white there too. */
+.pf-v5-c-form-control,
+.pf-v5-c-form-control__input,
+#kc-form input[type="text"],
+#kc-form input[type="email"],
+#kc-form input[type="password"],
+#kc-form input[type="tel"] {
+  background: var(--portal-surface-1) !important;
+  color: var(--portal-ink-0) !important;
+  border: 1px solid var(--portal-border) !important;
+}
+
+/* Primary button: the bits PF5 tokens don't quite cover. */
+button.pf-v5-c-button.pf-m-primary,
+input[type="submit"].pf-v5-c-button.pf-m-primary,
+#kc-login,
+button[type="submit"].pf-m-primary {
+  background: var(--portal-accent);
+  border-color: var(--portal-accent);
+  color: var(--portal-accent-foreground);
+  border-radius: 8px;
+  font-weight: 600;
+}
+button.pf-v5-c-button.pf-m-primary:hover,
+#kc-login:hover,
+button[type="submit"].pf-m-primary:hover {
+  background: var(--portal-accent-hover);
+  border-color: var(--portal-accent-hover);
+}
+
+/* Inputs: keep the parent shape, just soften borders + focus ring
+   to the portal accent. */
+.pf-v5-c-form-control,
+.pf-v5-c-form-control__input,
+#kc-form input[type="text"],
+#kc-form input[type="email"],
+#kc-form input[type="password"] {
+  border-radius: 8px;
+}
+.pf-v5-c-form-control:focus-within,
+.pf-v5-c-form-control__input:focus,
+#kc-form input:focus {
+  outline: none;
+  border-color: var(--portal-accent);
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.25);
+}
+
+/* Labels: PF5 renders them in a specific color; nudge to our muted
+   shade so they match the app's form labels. */
+.pf-v5-c-form__label-text,
+.pf-v5-c-form__group-label-main,
+label {
+  color: var(--portal-muted);
+}
+
+/* Page title in the card ("Sign in to Portal"). keycloak.v2 puts it
+   inside .pf-v5-c-login__main-header with a nested h1. */
+.pf-v5-c-login__main-header {
+  display: block !important;
+  padding-bottom: 0.25rem;
+}
+.pf-v5-c-login__main-header-title,
+.pf-v5-c-login__main-header h1,
+#kc-page-title {
+  color: var(--portal-ink-0);
+  font-weight: 650;
+  font-size: 1.4rem;
+  line-height: 1.25;
+  margin: 0;
+  text-align: left;
+}
+
+/* Subtitle / descriptive text. */
+.pf-v5-c-login__main-header-desc,
+.pf-v5-c-login__footer-band,
+.pf-v5-c-login__main-footer-links a {
+  color: var(--portal-muted);
+}
+
+/* Link buttons + footer links */
+.pf-v5-c-button.pf-m-link,
+#kc-registration a,
+#kc-info a {
+  color: var(--portal-accent);
+}
+.pf-v5-c-button.pf-m-link:hover,
+#kc-registration a:hover,
+#kc-info a:hover {
+  color: var(--portal-accent-hover);
+  text-decoration: underline;
+}
+
+/* Input-group control buttons, which on the login form means the
+   show/hide-password toggle beside the password field.
+ *
+ * PatternFly resolves .pf-m-control's background from
+ * --pf-v5-global--BackgroundColor--400, which is #36373a: one of its
+ * dark-surface tokens. The remapping at the top of this file covers
+ * BackgroundColor 100 and 200 but not 400, so the toggle rendered as
+ * a near-black square against the white card with the eye glyph
+ * invisible inside it.
+ *
+ * Pinning the component's own tokens rather than remapping the global
+ * one, because --400 is a dark-surface value by design and anything
+ * else that legitimately wants a dark surface should keep getting it.
+ */
+.pf-v5-c-button.pf-m-control {
+  --pf-v5-c-button--m-control--BackgroundColor: var(--portal-surface-0);
+  --pf-v5-c-button--m-control--Color: var(--portal-ink-1);
+  --pf-v5-c-button--m-control--hover--BackgroundColor: var(--portal-border);
+  --pf-v5-c-button--m-control--focus--BackgroundColor: var(--portal-border);
+  --pf-v5-c-button--m-control--active--BackgroundColor: var(--portal-border);
+  --pf-v5-c-button--m-control--m-expanded--BackgroundColor: var(--portal-border);
+  --pf-v5-c-button--m-control--after--BorderTopColor: var(--portal-border);
+  --pf-v5-c-button--m-control--after--BorderRightColor: var(--portal-border);
+  --pf-v5-c-button--m-control--after--BorderBottomColor: var(--portal-border);
+  --pf-v5-c-button--m-control--after--BorderLeftColor: var(--portal-border);
+}
+
+/* Message pages (error, expired, signed out, info): the one next step
+ * is a full-width button, the sentence above it is plain text. */
+#kc-error-message .instruction,
+#kc-info-message .instruction {
+  color: var(--portal-muted);
+  font-size: 1rem;
+  margin: 0 0 1.25rem;
+}
+#kc-error-message .portal-trace {
+  font-size: 0.75rem;
+  margin: 1rem 0 0;
+}
+a.portal-next,
+#kc-info-message p > a {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  background: var(--portal-accent);
+  color: var(--portal-accent-foreground);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+a.portal-next + a.portal-next {
+  margin-top: 0.75rem;
+}
+/* The quieter of two next steps: an outline instead of a fill. */
+a.portal-next.portal-quiet {
+  background: transparent;
+  color: var(--portal-accent);
+  border: 1px solid var(--portal-accent);
+}
+a.portal-next.portal-quiet:hover {
+  background: var(--portal-surface-0);
+  color: var(--portal-accent-hover);
+  border-color: var(--portal-accent-hover);
+}
+a.portal-next:focus-visible,
+#kc-info-message p > a:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+a.portal-next:hover,
+#kc-info-message p > a:hover {
+  background: var(--portal-accent-hover);
+  color: var(--portal-accent-foreground);
+  text-decoration: none;
+}
+
+/* Dark: follows the device. keycloak.v2 puts pf-v5-theme-dark on <html>
+ * when the device prefers dark, so only the tokens change. */
+.pf-v5-theme-dark {
+  --portal-accent: #3fb8b0;
+  --portal-accent-hover: #6fd0c9;
+  --portal-accent-foreground: #06201e;
+  --portal-ink-0: #eef2f6;
+  --portal-ink-1: #dfe5eb;
+  --portal-muted: #a6b0bc;
+  --portal-border: #2c3745;
+  --portal-surface-0: #0f141b;
+  --portal-surface-1: #18202a;
+  --portal-danger: #f0868f;
+  color-scheme: dark;
+}
+.pf-v5-theme-dark .pf-v5-c-login__main {
+  box-shadow: none !important;
+}
+/* Phones: the card uses the full width and every control is easy to hit. */
+@media (max-width: 480px) {
+  .pf-v5-c-login__main-body,
+  .pf-v5-c-login__main-header {
+    padding-left: 1.25rem !important;
+    padding-right: 1.25rem !important;
+  }
+  #kc-page-title {
+    font-size: 1.25rem;
+  }
+}
+
+/* Alerts (sign-in errors, "an account already exists", notices): one calm
+ * look for every kind. A tinted panel, the message in normal weight and the
+ * page's own text colour, so it reads like the sentence it is rather than a
+ * warning label. PF5 gives the title the bold state colour; undo that. */
+.pf-v5-c-alert {
+  border-radius: 8px;
+  border: 1px solid var(--gg-alert-border, var(--portal-border));
+  background: var(--gg-alert-bg, var(--portal-surface-0)) !important;
+  box-shadow: none;
+  --pf-v5-c-alert--m-inline--BorderTopWidth: 0;
+}
+.pf-v5-c-alert::before {
+  display: none;
+}
+.pf-v5-c-alert .pf-v5-c-alert__title,
+.pf-v5-c-alert .kc-feedback-text {
+  color: var(--portal-ink-1) !important;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.pf-v5-c-alert.pf-m-warning {
+  --gg-alert-bg: #fff8e6;
+  --gg-alert-border: #e9c46a;
+}
+.pf-v5-c-alert.pf-m-info {
+  --gg-alert-bg: #eef6f6;
+  --gg-alert-border: #a9d3d0;
+}
+.pf-v5-c-alert.pf-m-success {
+  --gg-alert-bg: #eef7ee;
+  --gg-alert-border: #a8d5a8;
+}
+.pf-v5-c-alert.pf-m-danger {
+  --gg-alert-bg: #fef2f2;
+  --gg-alert-border: #f0b4b4;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-warning {
+  --gg-alert-bg: #2e2716;
+  --gg-alert-border: #6d5a24;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-info {
+  --gg-alert-bg: #14292b;
+  --gg-alert-border: #2d5a5c;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-success {
+  --gg-alert-bg: #172a1b;
+  --gg-alert-border: #2f5d37;
+}
+.pf-v5-theme-dark .pf-v5-c-alert.pf-m-danger {
+  --gg-alert-bg: #321b20;
+  --gg-alert-border: #6b2e36;
+}
+
+/* The "or" between the password form and the provider buttons: a thin rule
+ * on each side of the word, the same space above and below. The rule and the
+ * word are the muted shade, never louder than the buttons around them. */
+.pf-v5-c-login__main-body .pf-v5-c-login__main-footer {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
+.gg-or {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin: 1.5rem 0;
+  color: var(--portal-muted);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+.gg-or::before,
+.gg-or::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--portal-border);
+}
+
+/* "Sign in with <provider>" buttons. One full-width button per provider,
+ * stacked with an even gap, never wider than the card (long names wrap).
+ *
+ * Microsoft and Google follow each company's published sign-in button
+ * (logo, wording, colours, light and dark); anything else is a plain button
+ * in the portal's own colours with the name written out. Which look a method
+ * gets comes from its type (see social-providers.ftl), not from its name.
+ *
+ * Microsoft: Microsoft Entra "Sign in with Microsoft" branding guidelines.
+ * Light button white with a #8c8c8c border and #5e5e5e text, dark button
+ * #2f2f2f with white text, 41 px high, 21 px logo, 12 px padding and gap,
+ * Segoe UI semibold 15 px.
+ * Google: Sign in with Google branding guidelines. Light button white with a
+ * #747775 border and #1f1f1f text, dark button #131314 with a #8e918f border
+ * and #e3e3e3 text, 40 px high, 18 px logo, 12 px padding, Roboto 14 px. */
+.gg-idp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gg-idp-list > li {
+  margin: 0;
+  padding: 0;
+}
+.gg-idp-button,
+.gg-idp-button:visited {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 41px;
+  padding: 0.4rem 12px;
+  border: 1px solid var(--gg-idp-border);
+  border-radius: 8px;
+  background: var(--gg-idp-bg);
+  color: var(--gg-idp-fg) !important;
+  font: 600 15px/1.25 "Segoe UI", ui-sans-serif, system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  text-decoration: none !important;
+  cursor: pointer;
+}
+.gg-idp-button:hover {
+  background: var(--gg-idp-bg-hover);
+}
+.gg-idp-button:active {
+  background: var(--gg-idp-bg-active);
+}
+.gg-idp-button:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+.gg-idp-logo {
+  flex: none;
+}
+.gg-idp-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+/* The admin's own name for a method, shown under the standard wording when
+ * two methods of the same kind would otherwise look the same. */
+.gg-idp-sub {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  opacity: 0.85;
+}
+.gg-idp-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.gg-idp-microsoft {
+  --gg-idp-bg: #ffffff;
+  --gg-idp-bg-hover: #f3f3f3;
+  --gg-idp-bg-active: #e8e8e8;
+  --gg-idp-fg: #5e5e5e;
+  --gg-idp-border: #8c8c8c;
+}
+.gg-idp-google {
+  --gg-idp-bg: #ffffff;
+  --gg-idp-bg-hover: #f2f3f3;
+  --gg-idp-bg-active: #e8eaea;
+  --gg-idp-fg: #1f1f1f;
+  --gg-idp-border: #747775;
+  min-height: 40px;
+  gap: 10px;
+  font: 500 14px/1.25 Roboto, "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+.gg-idp-generic {
+  --gg-idp-bg: var(--portal-surface-1);
+  --gg-idp-bg-hover: var(--portal-surface-0);
+  --gg-idp-bg-active: var(--portal-border);
+  --gg-idp-fg: var(--portal-ink-0);
+  --gg-idp-border: var(--portal-border);
+  font-weight: 500;
+}
+.gg-idp-generic:hover {
+  border-color: var(--portal-accent);
+}
+.pf-v5-theme-dark .gg-idp-microsoft {
+  --gg-idp-bg: #2f2f2f;
+  --gg-idp-bg-hover: #3a3a3a;
+  --gg-idp-bg-active: #444444;
+  --gg-idp-fg: #ffffff;
+  --gg-idp-border: #2f2f2f;
+}
+.pf-v5-theme-dark .gg-idp-google {
+  --gg-idp-bg: #131314;
+  --gg-idp-bg-hover: #1f2021;
+  --gg-idp-bg-active: #2a2b2c;
+  --gg-idp-fg: #e3e3e3;
+  --gg-idp-border: #8e918f;
+}
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .gg-idp-button {
+    min-height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .gg-idp-button {
+    border-color: ButtonText;
+  }
+}
+
+/* Language selector (shown once the realm has languages): sits under the
+ * page title with room around it and looks like the other fields. */
+.pf-v5-c-login__main-header-utilities {
+  margin: 0.5rem 0 1rem;
+}
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderColor: var(--portal-border);
+  background: var(--portal-surface-1);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pf-v5-c-login__main-header-utilities select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 0.75rem;
+  color: var(--portal-ink-0);
+  background-color: transparent;
+  border: 1px solid var(--portal-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+/* "Try another way" (second-factor and similar pages): the parent's secondary
+ * button, in the portal's colours in both light and dark. */
+#try-another-way {
+  display: block;
+  margin-top: 0.75rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 41px;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--portal-accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--portal-accent) !important;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+#try-another-way:hover {
+  background: var(--portal-surface-0);
+  color: var(--portal-accent-hover) !important;
+}
+#try-another-way:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}

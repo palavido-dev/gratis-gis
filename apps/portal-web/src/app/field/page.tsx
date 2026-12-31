@@ -4,6 +4,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { CircleUserRound, ClipboardList, LogIn } from 'lucide-react';
 import type { ItemWithShares } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
+import { hasCapability } from '@/lib/capabilities';
 import { readAllCollections } from '@/lib/read-all-collections';
 import { EmptyState } from '@/components/empty-state';
 import { getServerLocale } from '@/lib/i18n/server';
@@ -43,13 +44,16 @@ export default async function FieldCatalogPage() {
   // in parallel with the list; a 401 on either means the session is
   // dead and lands in the same branch below.
   let currentUserId = '';
+  // Creating a deployment needs the publish capability (not a role
+  // name), so a reader is not offered a button that only refuses.
+  let canPublish = false;
   let groups: FieldCollectionGroup[] = [];
   try {
     // The group chips are a convenience: a failure fetching them must
     // not hide the list, so that call falls back to no chips.
     const [list, me, groupList] = await Promise.all([
       readAllCollections((path) => apiFetch<ItemWithShares[]>(path)),
-      apiFetch<{ id: string }>('/api/users/me'),
+      apiFetch<{ id: string; capabilities?: string[] }>('/api/users/me'),
       apiFetch<{ groups: FieldCollectionGroup[] }>('/api/items/collection-groups').catch(
         (groupErr) => {
           unstable_rethrow(groupErr);
@@ -59,6 +63,7 @@ export default async function FieldCatalogPage() {
     ]);
     deployments = list;
     currentUserId = me.id;
+    canPublish = hasCapability(me, 'can_publish_items');
     groups = groupList.groups ?? [];
   } catch (err) {
     // #254 phase 2: distinguish auth failure (silent session expiry,
@@ -125,13 +130,15 @@ export default async function FieldCatalogPage() {
         >
           <CircleUserRound className="h-8 w-8" strokeWidth={1.75} />
         </Link>
-        <Link
-          href="/items/new?type=data_collection"
-          className="hidden h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 sm:inline-flex"
-        >
-          <ClipboardList className="h-4 w-4" />
-          {t('field.newDeployment', undefined, locale)}
-        </Link>
+        {canPublish ? (
+          <Link
+            href="/items/new?type=data_collection"
+            className="hidden h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 sm:inline-flex"
+          >
+            <ClipboardList className="h-4 w-4" />
+            {t('field.newDeployment', undefined, locale)}
+          </Link>
+        ) : null}
       </div>
       <header className="mb-4 mt-1">
         <h1 className="text-3xl font-bold tracking-tight text-ink-0">
@@ -179,15 +186,21 @@ export default async function FieldCatalogPage() {
         <EmptyState
           icon={<ClipboardList className="h-5 w-5" />}
           title={t('field.emptyTitle', undefined, locale)}
-          description={t('field.emptyBody', undefined, locale)}
+          description={
+            canPublish
+              ? t('field.emptyBody', undefined, locale)
+              : t('field.emptyBodyReader', undefined, locale)
+          }
           action={
-            <Link
-              href="/items/new?type=data_collection"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-            >
-              <ClipboardList className="h-4 w-4" />
-              {t('field.createDeployment', undefined, locale)}
-            </Link>
+            canPublish ? (
+              <Link
+                href="/items/new?type=data_collection"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+              >
+                <ClipboardList className="h-4 w-4" />
+                {t('field.createDeployment', undefined, locale)}
+              </Link>
+            ) : undefined
           }
         />
       ) : (

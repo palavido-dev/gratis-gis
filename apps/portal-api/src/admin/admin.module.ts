@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { DirectoryGroupsService } from './directory-groups.js';
 import { Module } from '@nestjs/common';
 
 import { AdminAppTemplatesController } from './admin-app-templates.controller.js';
 import { AdminThemesController } from './admin-themes.controller.js';
 import { AdminUsersController } from './admin-users.controller.js';
+import { ServiceAccountsController } from './service-accounts.controller.js';
+import { ServiceAccountsService } from './service-accounts.service.js';
 import { AdminBasemapProbeController } from './admin-basemap-probe.controller.js';
 import { AdminBrandingController } from './admin-branding.controller.js';
 import { AdminCapabilitiesController } from './admin-capabilities.controller.js';
@@ -14,8 +17,15 @@ import { HousekeepingService } from './housekeeping.service.js';
 import { HousekeepingScheduleService } from './housekeeping-schedule.service.js';
 import { HousekeepingCronService } from './housekeeping-cron.service.js';
 import { ImportedInviteService } from './imported-invite.service.js';
+import { SamlMethodSource } from './saml-method-source.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { ProviderAddressCheckService } from './provider-address-check.service.js';
+import { ProviderCheckHealthService } from './provider-check-health.service.js';
+import { SamlCertificatesService } from './saml-certificates.service.js';
+import { SamlSignOutService } from './saml-sign-out.service.js';
+import { SecretExpiryService } from './secret-expiry.service.js';
+import { SecretExpiryStore } from './secret-expiry.js';
+import { SamlPinStore } from './saml-pin.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
 import { AdminAuditController } from './admin-audit.controller.js';
@@ -32,6 +42,7 @@ import { ResourceQuotaModule } from './resource-quota.module.js';
 import { PermissionsReportService } from './permissions-report.service.js';
 import { AdminOnboardingController } from './onboarding.controller.js';
 import { AdminSecurityController } from './admin-security.controller.js';
+import { AdminProviderCheckController } from './admin-provider-check.controller.js';
 import { OnboardingService } from './onboarding.service.js';
 import { DataLayerTablesModule } from '../data-layer/tables.module.js';
 import { ItemsModule } from '../items/items.module.js';
@@ -72,6 +83,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     AdminAppTemplatesController,
     AdminThemesController,
     AdminUsersController,
+    ServiceAccountsController,
     AdminBasemapProbeController,
     AdminBrandingController,
     AdminCapabilitiesController,
@@ -84,6 +96,7 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     PermissionsReportController,
     ReadinessController,
     AdminSecurityController,
+    AdminProviderCheckController,
     HousekeepingController,
     NotificationsAdminController,
     FieldQueueAdminController,
@@ -94,12 +107,21 @@ import { MapTilesAdminController } from './map-tiles-admin.controller.js';
     KeycloakAdminService,
     KeycloakSyncService,
     ImportedInviteService,
+    ServiceAccountsService,
     AdminGuard,
     OperatorOrgGuard,
     HousekeepingService,
     HousekeepingScheduleService,
     HousekeepingCronService,
     ProviderAddressCheckService,
+    ProviderCheckHealthService,
+    DirectoryGroupsService,
+    SecretExpiryService,
+    SamlCertificatesService,
+    SamlSignOutService,
+    SecretExpiryStore,
+    SamlPinStore,
+    SamlMethodSource,
     DiagnosticsService,
     OnboardingService,
     JobsMonitorService,

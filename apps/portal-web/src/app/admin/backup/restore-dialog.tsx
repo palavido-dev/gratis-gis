@@ -277,7 +277,7 @@ export function RestoreDialog({ runId, filename, orgName, onClose }: Props) {
             type="button"
             onClick={handleRestore}
             disabled={!canRestore}
-            className="inline-flex items-center gap-2 rounded-md border border-danger bg-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-2 rounded-md border border-danger bg-danger px-3 py-1.5 text-sm font-medium text-danger-foreground hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {restoring ? (
               <Loader2 className="h-4 w-4 animate-spin" />

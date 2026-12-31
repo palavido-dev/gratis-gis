@@ -7,10 +7,10 @@ final class WebOnlyQuestionsTests: XCTestCase {
         guard case .object(let schema)? = JSONValue.parse("""
         {"title":"T","questions":[
           {"id":"a","type":"text","label":"A"},
-          {"id":"v","type":"video","label":"Clip"},
-          {"id":"m","type":"matrix-single","label":"Grid"},
-          {"id":"t","type":"geotrace","label":"Route walked"},
-          {"id":"h","type":"video","label":"Hidden clip"}
+          {"id":"v","type":"matrix-multi","label":"Clip"},
+          {"id":"m","type":"matrix-dropdown","label":"Grid"},
+          {"id":"t","type":"route","label":"Route walked"},
+          {"id":"h","type":"matrix-multi","label":"Hidden clip"}
         ]}
         """) else { fatalError("bad schema") }
         return FormModelParser.parse(schema)
@@ -26,10 +26,34 @@ final class WebOnlyQuestionsTests: XCTestCase {
         XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)), ["Clip"])
     }
 
+    func testARequiredPathOrRouteIsNotAWebRowNowThatThePhoneCanDrawThem() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[
+          {"id":"w","type":"geotrace","label":"Path walked"},
+          {"id":"t","type":"route","label":"Route walked"}
+        ]}
+        """) else { fatalError("bad schema") }
+        var snap = FormSnapshot()
+        snap.states = states([("w", true, true), ("t", true, true)])
+        // Both have their own control, so neither is listed as something left for the web.
+        XCTAssertEqual(WebOnlyQuestions.blocking(WebOnlyQuestions.of(FormModelParser.parse(schema), snap)), [])
+        XCTAssertTrue(WebOnlyQuestions.of(FormModelParser.parse(schema), snap).isEmpty)
+    }
+
+    func testARequiredPickAFeatureIsNotAWebRowNowThatThePhoneCanChooseOne() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[{"id":"p","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}
+        """) else { fatalError("bad schema") }
+        var snap = FormSnapshot()
+        snap.states = states([("p", true, true)])
+        XCTAssertEqual(FormModelParser.parse(schema).questions.first?.kind, .pickFeature)
+        XCTAssertTrue(WebOnlyQuestions.of(FormModelParser.parse(schema), snap).isEmpty)
+    }
+
     func testAnOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
         var snap = FormSnapshot()
         snap.states = states([("v", true, true), ("m", false, true), ("t", true, true), ("h", true, false)])
-        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model(), snap)), ["Grid", "Route walked"])
+        XCTAssertEqual(WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model(), snap)), ["Grid"])
     }
 
     func testAHiddenQuestionIsNotListed() {
@@ -43,5 +67,22 @@ final class WebOnlyQuestionsTests: XCTestCase {
         snap.response = ["v": .string("kept")]
         snap.states = states([("v", true, true)])
         XCTAssertTrue(WebOnlyQuestions.blocking(WebOnlyQuestions.of(model(), snap)).isEmpty)
+    }
+
+    func testARankingWhoseListIsNotOnThePhoneIsAWebRowThatWaitsForTheListAndKeepsItsSavedAnswer() {
+        guard case .object(let schema)? = JSONValue.parse("""
+        {"title":"T","questions":[{"id":"r","type":"ranking","label":"Priorities","pickListId":"p1","choices":[]}]}
+        """) else { return XCTFail("bad schema") }
+        let model = FormModelParser.parse(schema)
+        XCTAssertEqual(model.find("r")?.kind, .unsupported, "never drawn as a ranking with no choices, so no saved value can look removed")
+        var snap = FormSnapshot()
+        snap.states = states([("r", true, true)])
+        let entries = WebOnlyQuestions.of(model, snap)
+        XCTAssertEqual(WebOnlyQuestions.waitingForList(entries), ["Priorities"])
+        XCTAssertEqual(WebOnlyQuestions.listsWaitedFor(entries), ["p1"])
+        // A saved answer stays in the response, untouched.
+        snap.response = ["r": .array([.string("a"), .string("b")])]
+        XCTAssertTrue(WebOnlyQuestions.of(model, snap).isEmpty)
+        XCTAssertEqual(snap.response["r"], .array([.string("a"), .string("b")]))
     }
 }

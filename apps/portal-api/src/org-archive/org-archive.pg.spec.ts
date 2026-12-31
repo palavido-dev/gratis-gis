@@ -1138,6 +1138,95 @@ d('org archive', () => {
     expect(report.warnings.join('\n')).toMatch(/Forged script.*not in the archive/);
   });
 
+  it('an imported collection that follows the map keeps its marker, and its map ticks arrive without a name and stay recorded', async () => {
+    const forged = join(work, 'forged-marked-collection.zip');
+    const MAP = '88888888-8888-4888-8888-888888888881';
+    const COLLECTION = '88888888-8888-4888-8888-888888888882';
+    const TICKED = '88888888-8888-4888-8888-888888888883';
+    const UNTOUCHED = '88888888-8888-4888-8888-888888888884';
+    await forge(archivePath, forged, (files, manifest) => {
+      const folder = JSON.parse(files.get(`items/${FOLDER_A}/item.json`)!.toString('utf8'));
+      const layer = (id: string, ticked: boolean) => ({
+        id: `l-${id}`,
+        source: { kind: 'data-layer', itemId: id, layerKey: 'sites' },
+        interactions: ticked ? { editingEnabled: true } : {},
+        ...(ticked ? { editableSetBy: ALICE_A } : {}),
+      });
+      const base = { ...folder, ownerId: ALICE_A, shares: [], layers: [] };
+      files.set(
+        `items/${MAP}/item.json`,
+        Buffer.from(
+          JSON.stringify({ ...base, id: MAP, type: 'map', title: 'Marked map', data: { layers: [layer(TICKED, true), layer(UNTOUCHED, false)] } }),
+        ),
+      );
+      files.set(
+        `items/${COLLECTION}/item.json`,
+        Buffer.from(
+          JSON.stringify({
+            ...base,
+            id: COLLECTION,
+            type: 'data_collection',
+            title: 'Marked collection',
+            data: { mapId: MAP, layerMarks: 'map', collectorAccess: { actions: 'add-edit', rows: 'all' }, collectorAccessSetBy: ALICE_A },
+          }),
+        ),
+      );
+      void manifest;
+    });
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    const map = (await dst.query(`SELECT id, data_json FROM item WHERE title = 'Marked map'`)).rows[0];
+    const collection = (await dst.query(`SELECT data_json FROM item WHERE title = 'Marked collection'`)).rows[0];
+    expect(collection.data_json.layerMarks).toBe('map');
+    expect(collection.data_json.collectorAccessSetBy).toBeUndefined();
+    const ticked = map.data_json.layers.find((l: { id: string }) => l.id === `l-${TICKED}`);
+    const untouched = map.data_json.layers.find((l: { id: string }) => l.id === `l-${UNTOUCHED}`);
+    expect(ticked.interactions.editingEnabled).toBe(true);
+    expect(ticked.editableSetBy).toBeUndefined();
+    expect(untouched.interactions.editingEnabled).not.toBe(true);
+    // The ticked layer is in the collection's own record, which is what lets an unnamed tick lend.
+    expect(collection.data_json.collectorMapLayers).toContain(`${TICKED}|sites`);
+  });
+
+  it('an imported collection keeps its per-layer forms: the layer id inside each key follows the layer when ids are remapped', async () => {
+    const forged = join(work, 'forged-layer-forms.zip');
+    const COLLECTION = '88888888-8888-4888-8888-888888888892';
+    let layerTitle = '';
+    await forge(archivePath, forged, (files) => {
+      const folder = JSON.parse(files.get(`items/${FOLDER_A}/item.json`)!.toString('utf8'));
+      layerTitle = folder.title;
+      const base = { ...folder, ownerId: ALICE_A, shares: [], layers: [] };
+      files.set(
+        `items/${COLLECTION}/item.json`,
+        Buffer.from(
+          JSON.stringify({
+            ...base,
+            id: COLLECTION,
+            type: 'data_collection',
+            title: 'Layer forms collection',
+            // The folder stands in for a layer item: any item of the archive is renumbered the same way.
+            data: {
+              targets: [{ dataLayerId: FOLDER_A, layerKey: 'sites' }],
+              collectorAccess: { actions: 'add', rows: 'all' },
+              layerForms: { [`${FOLDER_A}|sites`]: { formItemId: null }, [`${FOLDER_A}|valves`]: { formItemId: null } },
+            },
+          }),
+        ),
+      );
+    });
+    // The second run clashes with the first on every id, so every item is renumbered.
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    await importer().run({ archivePath: forged, apply: true, allowRepeat: true, log: () => undefined });
+    const copies = (await dst.query(`SELECT id, data_json FROM item WHERE title = 'Layer forms collection'`)).rows;
+    expect(copies).toHaveLength(2);
+    const second = copies.find((c: { id: string }) => c.id !== COLLECTION)!;
+    const layers = (await dst.query(`SELECT id FROM item WHERE title = $1 AND id <> $2`, [layerTitle, FOLDER_A])).rows;
+    const target = second.data_json.targets[0].dataLayerId as string;
+    expect(target).not.toBe(FOLDER_A);
+    expect(layers.map((l: { id: string }) => l.id)).toContain(target);
+    // The keys moved with the layer, and nothing is left pointing at the old id.
+    expect(Object.keys(second.data_json.layerForms).sort()).toEqual([`${target}|sites`, `${target}|valves`]);
+  });
+
   it('a killed import is removed by the next run, which then imports once', async () => {
     const forged = join(work, 'forged-killed.zip');
     await forge(archivePath, forged, (_files, manifest) => {

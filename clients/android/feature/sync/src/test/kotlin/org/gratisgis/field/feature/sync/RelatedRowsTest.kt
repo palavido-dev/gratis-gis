@@ -119,4 +119,13 @@ class RelatedRowsTest {
     assertEquals("Probenahme", RelatedRows.addName("Probenahme", "de"))
     assertEquals("x", RelatedRows.addName("X", "fr"))
   }
+
+  @Test
+  fun theStandInForATooLargePictureNamesNothingAndSummarisesNothing() {
+    val marker = org.gratisgis.field.core.engine.OversizedInline.MARKER
+    val r = row("a", """{"sketch":"$marker","site":"Pool 4"}""")
+    assertEquals("Pool 4", RelatedRows.title(r.properties))
+    assertNull(RelatedRows.title(Json.parseToJsonElement("""{"sketch":"$marker"}""").jsonObject))
+    assertNull(RelatedRows.summary(r, "sketch"))
+  }
 }

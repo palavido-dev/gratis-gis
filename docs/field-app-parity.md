@@ -103,6 +103,8 @@ comment and not a failure.
 | Feature | Android | iOS | Platform limit |
 |---|---|---|---|
 | Sign in to a portal (PKCE) and saved portals | yes | yes | |
+| Entry screen with the aerial photo, one Sign in button, Scan a QR code, Try the public demo, and Welcome back with Continue for a saved portal | yes | yes | |
+| Sign-in goes straight to the portal's required identity provider, with an emergency local sign-in and plain words for a refused password sign-in | yes | yes | |
 | Portal address set by device management (managed app configuration), with an optional lock | yes | yes | |
 | Clear a removed account's data on a managed phone (confirmed twice, unsent work held, two switches off by default) | yes | yes | |
 | Collections list with search and previews | yes | yes | |
@@ -129,10 +131,13 @@ comment and not a failure.
 | GPS accuracy requirement, warning and review flag | yes | yes | |
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
+| Each layer uses the form its collection binds to that layer (layerForms first, null meaning no custom form, then the older binding by layer key); the same rule as `boundFormFor` in shared-types | yes | yes | |
+| The phone asks the portal what the account may do in each collection at the start of a sync, and only an answer changes anything (a refusal, no answer or a slow one changes nothing) | yes | yes | |
 | Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
 | Consent, name and address questions answered on the phone | yes | yes | |
 | Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |
-| Photos, signatures, audio and files answered inside a repeating group's entries (new records; editing an existing record leaves them to the web) | yes | yes | |
+| Photos, signatures, audio and files answered inside a repeating group's entries | yes | yes | |
+| A choice question whose pick list is not on the phone fetches it when the form opens (online), and otherwise says in plain words that the list was not downloaded | yes | yes | |
 | Collections and utility network lists read to the end, a page at a time, with nothing tidied up after a partial list | yes | yes | |
 | A form says up front which required question the phone cannot answer, and after Submit which optional ones were left blank | yes | yes | |
 | A wrong or unknown portal address gets a plain sentence, not the system's error text | yes | yes | |
@@ -143,7 +148,9 @@ comment and not a failure.
 | Remove a stored file from a question while editing a record | yes | yes | |
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
+| Hands-free voice screen: one status, the words heard as they are said, the answered question highlighted, a tall form, "Saved. Point N" | yes | yes | iPhone: the form is a full screen cover, so it is already tall; the lit question, "Next question" outline and "Saved. Point N" show on the form and the map bar |
 | Tap mode | yes | yes | |
+| Collection page as status tiles (To send, Drafts, My submissions, Open on the map, Offline areas, Tap mode) with notices for offline, refused photos and no right to add | yes | yes | On a form collection with a map, Open on the map is a tile; on a map collection it is the main button |
 | Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |
 | Network tracing on the collection map | yes | yes | |
 | Own-edit window and edit access rules | yes | yes | |
@@ -157,9 +164,11 @@ comment and not a failure.
 | Storage screen in Account | yes | yes | |
 | Left-handed controls, theme and screen-on setting | yes | yes | |
 | Remove a collection from the phone (confirm, space freed) | yes | yes | |
+| A draft of a removed collection says why it cannot open and offers the download | yes | yes | |
 | Outbox conflict re-apply, summary line and server-state rows | yes | yes | |
 | Unsent counts in the map header and collection lists | yes | yes | |
 | Pick up an unfinished shape after the app was closed | yes | yes | |
+| An unfinished edit of a record is kept after the app closes, with its new files, and comes back when the record is opened again | yes | yes | |
 | Snap the placing pin to features and the shape being drawn | yes | yes | |
 | Location and instruments screen (satellites, HDOP, corrections) | yes | yes | On iOS, satellites, HDOP and corrections show only with an external receiver, because iOS does not report them for the phone's own GPS |
 | Track log with recent tracks and GPX share | yes | yes | |
@@ -177,10 +186,11 @@ comment and not a failure.
 | Tap the map while placing to bring that spot under the cross | yes | yes | |
 | Switch collection from the map title menu | yes | yes | |
 | Sign-out dialog and Account say how many edits are unsent | yes | yes | |
+| Sign-out dialog also says how many unfinished drafts stay on the phone | yes | yes | |
 | GPS chip names the receiver after the accuracy and word | yes | yes | |
 | Related cards say "None yet." and mark unsent rows "Not sent", with translated Add and For words | yes | yes | |
 | Related records of a collection that is not downloaded, read from the portal | yes | yes | |
-| New-record form has a quiet Save draft; an edit is titled "Edit {name}" with a Save changes button | yes | yes | |
+| New-record form has a quiet Save draft; an edit is titled "Edit {name}" with a Save changes button | yes | yes | Save draft and Close both keep the draft, close the form and say "Draft saved" (a bar on iOS, a toast on Android); an empty form says nothing |
 | Averaging says what to do when every fix is worse than the limit | yes | yes | |
 | A failed send tries again by itself while the app is open, from 30 s, doubling | yes | yes | |
 | Queue manifest posted so the phone shows in Admin > Field queues | yes | yes | |

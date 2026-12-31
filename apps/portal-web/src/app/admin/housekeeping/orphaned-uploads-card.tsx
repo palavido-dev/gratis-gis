@@ -253,7 +253,7 @@ export function OrphanedUploadsCard({ initial }: Props) {
                   type="button"
                   onClick={() => void purge()}
                   disabled={busy !== null}
-                  className="inline-flex items-center gap-1.5 rounded bg-danger px-2.5 py-1.5 text-xs font-medium text-white hover:bg-danger/90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded bg-danger px-2.5 py-1.5 text-xs font-medium text-danger-foreground hover:bg-danger/90 disabled:opacity-50"
                 >
                   {busy === 'purge' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

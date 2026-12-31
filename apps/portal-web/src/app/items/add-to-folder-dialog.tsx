@@ -132,7 +132,7 @@ export function AddToFolderDialog({
             type="button"
             onClick={() => picked && onSubmit(picked)}
             disabled={!picked || saving}
-            className="inline-flex h-8 items-center rounded-md border border-accent bg-accent px-3 text-xs font-medium text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-8 items-center rounded-md border border-accent bg-accent px-3 text-xs font-medium text-accent-foreground hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? t('items.adding') : t('items.addToFolder')}
           </button>

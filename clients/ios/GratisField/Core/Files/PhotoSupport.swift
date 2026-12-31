@@ -47,7 +47,14 @@ final class PhotoSupport {
         var liveFix: @MainActor () -> GpsFix? = { nil }
         var hold: @MainActor () -> LocationHold? = { nil }
         var copyToGallery: @MainActor () -> Bool = { false }
+        /// Who is signed in now, so a clip of someone who has signed out is left with that account.
+        var currentScope: () async -> AccountScope? = { nil }
+        /// Tells the person something, when the form it belongs to has gone.
+        var notify: @MainActor (String) -> Void = { _ in }
     }
+
+    /// Whether the form these files belong to is still open. Set by the form's model.
+    var formIsOpen: @MainActor () -> Bool = { true }
 
     var environment = Environment()
 
@@ -119,7 +126,89 @@ final class PhotoSupport {
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 
-    func remove(_ id: String) async { await store.delete(id) }
+    /// Keep a file already on disk (a recorded video), moved into the store and never read into memory.
+    func addFile(questionKey: String, movingFile url: URL, fileName: String, mimeType: String, limit: Int64? = nil,
+                 id fixedId: String? = nil) async throws -> (record: BlobRecord, facts: BlobFacts) {
+        let cap = Self.fileLimit(limit)
+        let length = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        if length > cap {
+            try? FileManager.default.removeItem(at: url)
+            throw FileTooLargeError(limitBytes: cap)
+        }
+        let id = fixedId ?? UUID().uuidString
+        let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,
+                             fieldKey: questionKey, fileName: fileName, mimeType: mimeType, sizeBytes: length,
+                             capturedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
+        do {
+            let saved = try await store.save(row, movingFrom: url)
+            return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    /// What a video recording for this form is made for, kept beside the file (see `VideoPending.Sidecar`).
+    func videoSidecar(questionKey: String, path: String, entryKeys: [String: String], lineage: String?, maxBytes: Int64?) -> VideoPending.Sidecar {
+        VideoPending.Sidecar(blobId: UUID().uuidString, questionKey: questionKey, path: path, entryKeys: entryKeys, lineage: lineage, started: Date(), maxBytes: maxBytes,
+                             userId: scope.userId, portal: scope.portal, collectionId: collectionId, dataLayerId: dataLayerId,
+                             layerKey: layerKey, featureId: featureId)
+    }
+
+    /// The key of this form's record in `OpenRecords`.
+    var recordKey: String { OpenRecords.key(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId) }
+
+    /// A recording that finished after its form was left: into the same record's form if it was reopened meanwhile (waiting
+    /// for that form to finish loading), otherwise into its stored draft or kept edit. With nowhere to put it the clip is
+    /// removed, and the person is told. A clip is removed ONLY when its record is known to have nowhere to put it: after an
+    /// error, or after a sign-out, the file stays (with its account) and the person is told. Returns whether it was added.
+    @MainActor
+    func addLateClip(_ blobId: String, facts: BlobFacts?, path: String, entryKeys: [String: String] = [:],
+                      lineage: String? = nil, notAdded: String? = nil) async -> Bool {
+        // What the person is told when the clip could not be put in its record: the voice message unless the caller names its own.
+        let notAdded = notAdded ?? String(localized: "audio_not_added")
+        var waits = 0
+        while let model = OpenRecords.shared.model(for: recordKey), !model.isClosed {
+            if model.isOpen {
+                switch await model.takeLateClipWhenReady(path: path, blobId: blobId, facts: facts, entryKeys: entryKeys, lineage: lineage) {
+                case .taken: return true
+                case .closed: continue
+                case .refused:
+                    // The reopened form is in another state (another entry now): not the stored draft behind it either.
+                    await removeFiles([blobId])
+                    environment.notify(notAdded)
+                    return false
+                case .notReady:
+                    // A form that never loaded says nothing about the clip: the file stays, and the person is told.
+                    environment.notify(notAdded)
+                    return false
+                }
+            }
+            // A form that is closing finishes its last write first, so that write cannot undo this one. When the wait runs
+            // out nothing is written under it and nothing is deleted.
+            if waits >= 300 {
+                environment.notify(notAdded)
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            waits += 1
+        }
+        // Signed out, or someone else signed in: the clip stays with its account.
+        let current = await environment.currentScope()
+        if current == scope {
+            switch try? await db.addClipToStored(scope: scope, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
+                                                 globalId: featureId, path: path, entryKeys: entryKeys, lineage: lineage, blobId: blobId) {
+            case .added?: return true
+            case .nowhere?: await removeFiles([blobId])
+            case .keep?, nil: break
+            }
+        }
+        environment.notify(notAdded)
+        return false
+    }
+
+    /// Not while the drain is sending it: a file mid-upload is left to the send.
+    func remove(_ id: String) async { await removeFiles([id]) }
 
     /// What the device knows about these files, for the engine's size and type checks.
     func facts(_ ids: [String]) async -> [String: BlobFacts] {
@@ -161,13 +250,19 @@ final class PhotoSupport {
         }
     }
 
-    /// The files taken for entries of a repeating group that the person removed (an edit of a record not yet sent). A
-    /// file is keyed to its entry by id (`visits[~3f9a].photo`), so `entryIds` names the entries that went.
-    func deleteEntryFiles(ids entryIds: Set<String>) async {
-        if entryIds.isEmpty { return }
-        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
-        where scope.ownsBlob(b) && (b.fieldKey.map { key in entryIds.contains { key.contains("[~\($0)]") } } ?? false) {
-            await store.delete(b.id)
+    /// The person took these files off the form, or took out the entry that held them. A file of an entry that was taken in
+    /// this edit (held) is theirs alone and goes at once. Any other file may still be named by an unsent write, so it is left
+    /// for the sweep, which deletes it once no write names it. A held file a drain is sending right now is marked removed,
+    /// which no drain sends again and the sweep deletes. A question's own file is deleted as before.
+    func removeFiles(_ ids: [String]) async {
+        for id in ids {
+            guard let row = try? await db.blob(id: id), scope.ownsBlob(row) else { continue }
+            if (row.fieldKey ?? "").contains("[") {
+                guard row.state == BlobStates.held else { continue }
+                if await !store.deleteUnlessSending(id) { try? await db.setBlobState(id: id, state: BlobStates.removed) }
+            } else {
+                _ = await store.deleteUnlessSending(id)
+            }
         }
     }
 

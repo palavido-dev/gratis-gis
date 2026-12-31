@@ -1,0 +1,171 @@
+{
+  "name": "clear-chain",
+  "description": "Changing the first answer clears the whole chain that no longer fits.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "state",
+        "type": "select-one",
+        "label": "State",
+        "choices": [
+          {
+            "value": "tx",
+            "label": "Texas"
+          },
+          {
+            "value": "la",
+            "label": "Louisiana"
+          }
+        ]
+      },
+      {
+        "id": "county",
+        "type": "select-one",
+        "label": "County",
+        "choices": [
+          {
+            "value": "harris",
+            "label": "Harris",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "orleans",
+            "label": "Orleans",
+            "values": {
+              "state": "la"
+            }
+          },
+          {
+            "value": "travis",
+            "label": "Travis",
+            "values": {
+              "state": "tx"
+            }
+          },
+          {
+            "value": "any",
+            "label": "Any",
+            "values": {}
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "state",
+              "source": "state"
+            }
+          ]
+        }
+      },
+      {
+        "id": "town",
+        "type": "select-many",
+        "label": "Town",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A",
+            "values": {
+              "county": "harris"
+            }
+          },
+          {
+            "value": "b",
+            "label": "B",
+            "values": {
+              "county": "harris"
+            }
+          },
+          {
+            "value": "c",
+            "label": "C",
+            "values": {
+              "county": "orleans"
+            }
+          }
+        ],
+        "choiceFilter": {
+          "rules": [
+            {
+              "column": "county",
+              "source": "county"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "state": "la",
+    "county": "harris",
+    "town": [
+      "a",
+      "b"
+    ]
+  },
+  "change": {
+    "before": {
+      "state": "tx",
+      "county": "harris",
+      "town": [
+        "a",
+        "b"
+      ]
+    },
+    "after": {
+      "state": "la",
+      "county": "harris",
+      "town": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  "expected": {
+    "state": {
+      "county": {
+        "allowed": [
+          1
+        ],
+        "waiting": false,
+        "outside": [
+          "harris"
+        ]
+      },
+      "town": {
+        "allowed": [
+          0,
+          1
+        ],
+        "waiting": false
+      }
+    },
+    "cleared": {
+      "response": {
+        "state": "la"
+      },
+      "notes": [
+        {
+          "path": "county",
+          "id": "county",
+          "removed": [
+            "harris"
+          ]
+        },
+        {
+          "path": "town",
+          "id": "town",
+          "removed": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    }
+  }
+}

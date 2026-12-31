@@ -102,6 +102,26 @@ export function groupsFromClaim(raw: unknown): string[] {
 }
 
 /**
+ * What the provider said about a person's groups at one sign-in.
+ * - `list`: it sent their groups (the list can be empty only when `none`).
+ * - `none`: it sent no groups, so the person is in none.
+ * - `overage`: it left the groups out because there are too many to list
+ *   (Microsoft Entra does this above 200 and sends a pointer instead). The
+ *   groups are unknown, which is not the same as none.
+ */
+export type GroupsState =
+  | { state: 'list'; groups: string[] }
+  | { state: 'none'; groups: [] }
+  | { state: 'overage'; groups: [] };
+
+export function groupsStateFromClaims(groups: unknown, overage: unknown): GroupsState {
+  const list = groupsFromClaim(groups);
+  if (list.length > 0) return { state: 'list', groups: list };
+  if (groupsFromClaim(overage).length > 0) return { state: 'overage', groups: [] };
+  return { state: 'none', groups: [] };
+}
+
+/**
  * The role for one sign-in. Highest mapped role wins; no match gives the
  * default role. A mapped admin only counts when `adminConfirmed` is set.
  */
@@ -114,4 +134,42 @@ export function resolveMappedRole(mapping: IdpGroupMapping, groups: string[]): O
     if (best === null || RANK[m.role]! > RANK[best]!) best = m.role;
   }
   return best ?? mapping.defaultRole;
+}
+
+/** True when a group is mapped to admin and an admin confirmed it. */
+export function mapsConfirmedAdmin(mapping: IdpGroupMapping): boolean {
+  return mapping.adminConfirmed && mapping.mappings.some((m) => m.role === 'admin');
+}
+
+export interface SignInRole {
+  role: OrgRole;
+  /**
+   * The person is an admin by hand (or from the installer), the groups
+   * would not make them one, and an admin group is mapped. Groups lower
+   * them, unless they are the last working admin.
+   */
+  groupsLowerAdmin: boolean;
+}
+
+/**
+ * The role for one sign-in through a mapped method.
+ *
+ * `tokenRole` is the role the Keycloak account itself carries. Only an
+ * admin by hand or from the installer writes it; a role that came from
+ * groups is kept in the portal only, so it is not mistaken for one.
+ * - No admin group is mapped: an admin stays admin, and the groups set
+ *   every other role.
+ * - An admin group is mapped: admin is for the people in it.
+ */
+export function resolveSignInRole(
+  mapping: IdpGroupMapping,
+  groups: string[],
+  tokenRole: OrgRole | undefined,
+): SignInRole {
+  const fromGroups = resolveMappedRole(mapping, groups);
+  if (tokenRole !== 'admin' || fromGroups === 'admin') {
+    return { role: fromGroups, groupsLowerAdmin: false };
+  }
+  if (!mapsConfirmedAdmin(mapping)) return { role: 'admin', groupsLowerAdmin: false };
+  return { role: fromGroups, groupsLowerAdmin: true };
 }

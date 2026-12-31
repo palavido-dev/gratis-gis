@@ -91,6 +91,14 @@ struct AccountScope: Equatable {
         row.ownerUserId == userId && row.portal == portal
     }
 
+    /// Whether this account's own downloaded copy of the collection is on the phone. Cached records and what is derived
+    /// from them (the parents a new record can link to) are read only then, because the cache is keyed by collection and
+    /// holds whatever the last person to download it pulled.
+    func hasDownloadedCopy(_ row: CollectionRecord?) -> Bool {
+        guard let row else { return false }
+        return row.downloadedAt != nil && ownsCollection(row)
+    }
+
     /// A draft is this account's only when it started it, on this portal.
     func ownsDraft(_ row: DraftRecord) -> Bool {
         row.ownerUserId == userId && row.portal == portal
@@ -198,6 +206,16 @@ enum BlobStates {
     static let failed = "failed"
     static let rejected = "rejected"
     static let insertSent = "insert-sent"
+
+    /// A file the person took out of a form while a drain was sending it: never sent again, and the sweep deletes it.
+    static let removed = "removed"
+
+    /// The reason code of a file taken for an entry the record no longer holds. Only the two paths that really strand a file set
+    /// it; a file that merely failed to upload (poor signal) carries another reason and is retried as usual. No schema change.
+    static let entryGone = "sync.entryGone"
+
+    /// Whether a file has no place left in its record. Such a file is never sent and never deleted on its own.
+    static func isStranded(state: String, failureJson: String?) -> Bool { state == failed && (failureJson?.contains("\"\(entryGone)\"") ?? false) }
 
     /// The queue's status word for a file's state, nil for a file nothing may send yet (held, or an insert's own).
     static func engineStatus(_ state: String) -> String? {

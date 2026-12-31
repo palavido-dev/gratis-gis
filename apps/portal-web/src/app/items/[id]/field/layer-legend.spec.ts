@@ -30,6 +30,19 @@ describe('layerLegend', () => {
     expect(l.classes.map((c) => c.label)).toEqual(['< 10', '10 to < 20', '≥ 20']);
   });
 
+  it('shows unlabeled time bin edges as dates, not raw timestamps', () => {
+    const l = layerLegend(
+      layer({
+        kind: 'time-bins',
+        field: 't',
+        boundaries: ['2024-01-01T00:00:00.000Z', '2025-06-01T08:30:00Z'],
+        bins: [{ color: '#1' }, { color: '#2' }, { color: '#3', label: 'Latest' }],
+      }),
+      'other',
+    );
+    expect(l.classes.map((c) => c.label)).toEqual(['< 2024-01-01', '2024-01-01 to < 2025-06-01 08:30', 'Latest']);
+  });
+
   it('is empty for a single symbol', () => {
     expect(layerLegend(layer({ kind: 'simple' }), 'other').classes).toEqual([]);
   });

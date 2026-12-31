@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import SwiftUI
 
 /// Voice answers for the open form: the mic starts a recognizer, and what is said fills the same form on screen,
@@ -19,10 +20,26 @@ final class VoiceInput: ObservableObject {
     private var submit: (() async -> Bool)?
     private var close: (() -> Void)?
     private var onNextPoint: (() -> Void)?
+    private var saveRunning = false
     @Published private(set) var supported = false
+    /// What the form needs from the microphone to draw its voice hints: listening on or off, and the lit question. The
+    /// form follows only these two, not every word heard, so it is not redrawn several times a second.
+    @Published private(set) var listening = false
+    @Published private(set) var lit: String?
+    private var hintsWatch: AnyCancellable?
+
+    private func watchHints() {
+        hintsWatch = mic.$active.combineLatest(mic.$spotlight).receive(on: DispatchQueue.main).sink { [weak self] active, spotlight in
+            self?.listening = active
+            self?.lit = spotlight
+        }
+    }
+    /// The ids of the questions voice can fill: the next one to answer is picked from these.
+    var voiceIds: Set<String> { Set(vocab.fields.map(\.id)) }
 
     init() {
         mic = VoiceMic()
+        defer { watchHints() }
         ownsMic = true
         pointStartsNext = false
         controller = VoiceFormController(vocab: .empty)
@@ -53,8 +70,22 @@ final class VoiceInput: ObservableObject {
         if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "stop_in_form_unsupported" { supported = false }
         mic.setHints(vocab.hints)
         mic.setHandler(self) { [weak self] heard in self?.process(heard) }
+        // UI tests: no speech recognition on a simulator, so the screen is shown as a spoken answer would leave it: what
+        // is heard, the first voiceable question set (as if said) and the next one waiting.
+        if UITestSeam.isActive, ProcessInfo.processInfo.environment["GG_UITEST_VOICE"] == "show_voice_screen", !sameForm,
+           let f = vocab.fields.first {
+            mic.showForPreview(status: .hearing, partial: "\(f.spoken) \(f.kind == .text ? "oak" : "5")", notCommand: nil, saved: pointStartsNext ? 2 : nil, line: nil)
+            let value: JSONValue = switch f.kind {
+            case .number, .integer: .number(5)
+            case .yesNo: .bool(true)
+            case .pick: .string(f.choices.first?.value ?? "")
+            case .text: .string("oak")
+            }
+            form.answer(f.id, value)
+            mic.markFilled(f.id, holdSeconds: 600)
+        }
         // Words said right after "point" were carried from the last record: they are for this one.
-        if let carried = mic.carry, !vocab.fields.isEmpty {
+        if let carried = mic.carry, mic.carryReady, !vocab.fields.isEmpty {
             mic.carry = nil
             process(Heard(alternatives: [carried], confidences: []))
         }
@@ -67,8 +98,10 @@ final class VoiceInput: ObservableObject {
         // The form's own microphone is closed before it lets go.
         if let session, session !== mic {
             mic.clearHandler(self)
-            if ownsMic { mic.stop() }
+            // The form's own microphone is let go of for good: its stop, and its spoken and tone feedback.
+            if ownsMic { mic.release() }
             mic = session
+            watchHints()
         }
         if session != nil { ownsMic = false }
     }
@@ -81,6 +114,7 @@ final class VoiceInput: ObservableObject {
         guard !ownsMic, mic.stopped != nil || mic.sessionOver else { return false }
         mic.clearHandler(self)
         mic = VoiceMic()
+        watchHints()
         ownsMic = true
         pointStartsNext = false
         // A plain form from here: "point" is no longer a command to save and start the next, and nothing follows a save.
@@ -121,7 +155,7 @@ final class VoiceInput: ObservableObject {
         mic.paused = controller.paused
         let feedback = mic.feedback
         for r in results {
-            for w in r.writes { form.answer(w.path, w.value) }
+            for w in r.writes { form.answer(w.path, w.value); if w.value != nil { mic.markFilled(w.path) } }
             // With the app off screen the person cannot see the form, so every answer is read aloud, not only guesses.
             var shown = r
             if !mic.appVisible && !r.writes.isEmpty && r.speak == nil { shown.speak = r.line }
@@ -132,10 +166,13 @@ final class VoiceInput: ObservableObject {
     }
 
     private func save(next: Bool, carry: String?) {
-        guard let form, let submit, !form.submitting else { return }
+        // A second "done" while the first is still saving is ignored, with no spoken answer.
+        guard let form, let submit, !form.submitting, !saveRunning else { return }
+        saveRunning = true
         // What followed "point" is for the next record's form.
         if next { mic.carry = carry }
         Task { @MainActor in
+            defer { saveRunning = false }
             if await submit() {
                 if ownsMic { VoiceConfirmation.saved() } else { mic.feedback.speak("saved") }
                 if next { onNextPoint?() }
@@ -171,6 +208,8 @@ struct VoiceStoppedLine: View {
 struct VoiceBar: View {
     @ObservedObject var mic: VoiceMic
     var notice: VoiceProblem?
+    /// The keyboard is up: only Stop and the status stay, so the microphone is seen and can be stopped.
+    var compact = false
     let toggle: () -> Void
 
     var body: some View {
@@ -184,15 +223,27 @@ struct VoiceBar: View {
                     .background(mic.active ? Contour.accent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md))
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.accent, lineWidth: 1.5))
             }
+            // Says what is being stopped; on screen the button reads just "Stop".
+            .accessibilityLabel(Text(LocalizedStringKey(mic.active ? "voice_stop_spoken" : "voice_start")))
             .accessibilityIdentifier("form.voice.toggle")
             VoiceStoppedLine(mic: mic, notice: notice)
             if let status = mic.status {
                 Text(Self.text(status)).font(FieldFont.caption).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("form.voice.status")
             }
-            ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
-                Text(verbatim: line).font(FieldFont.body).foregroundStyle(Contour.ink)
+            if let n = mic.savedNotice {
+                Text(verbatim: String(format: String(localized: "voice_saved_point"), n))
+                    .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    .accessibilityIdentifier("form.voice.saved")
             }
+            if !compact, let heard = mic.partial {
+                Text("voice_you_said").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                Text(verbatim: "\u{201C}\(heard)\u{201D}").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    .accessibilityIdentifier("form.voice.heard")
+            }
+            if !compact { ForEach(Array(mic.lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).font(FieldFont.body).foregroundStyle(Contour.ink)
+            } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s4)

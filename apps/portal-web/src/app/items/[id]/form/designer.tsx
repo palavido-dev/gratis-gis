@@ -7,6 +7,8 @@ import {
   withExpectedUpdatedAt,
 } from '@/lib/item-version';
 import { useFormat } from '@/lib/i18n/format';
+import { startingFormTitle } from '@/lib/form-title';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { useT } from '@/lib/i18n/locale-context';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -74,11 +76,13 @@ import {
   fromImportEnvelope,
   importXlsForm,
   parseExportEnvelope,
+  routeProfileOf,
   QUESTION_TYPES,
   isUncapturable,
   suggestExportFilename,
   suggestQuestionId,
   toExportEnvelope,
+  MAX_BUFFER_DISTANCE_M,
   uniqueQuestionId,
   type Choice,
   type Expression,
@@ -89,6 +93,7 @@ import {
   type XlsFormWorkbook,
 } from '@gratis-gis/form-schema';
 import { useConfirm } from '@/components/dialog-provider';
+import { LogicReviewPanel } from './logic-review-panel';
 import { BuilderShell } from '@/components/builder-shell/builder-shell';
 import {
   Dialog,
@@ -143,7 +148,7 @@ import {
   unboundRepeatGroups,
   moveInTree,
   mutateContainer,
-  removeFromTree,
+  removeFromTreeKeepingIds,
   renameQuestionInForm,
   shareRowInTree,
   uniquifyQuestionIds,
@@ -154,6 +159,8 @@ import {
 
 interface Props {
   itemId: string;
+  /** The item's own title: a form with none of its own starts with it, not "Untitled form". */
+  itemTitle?: string;
   /** The item's updatedAt as loaded; guards saves against a newer one. */
   updatedAt?: string;
   initial: FormSchema | null;
@@ -187,16 +194,15 @@ interface Props {
  * Field-mode runtime can map submissions back to the layer
  * automatically.
  */
-export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
+export function FormDesigner({ itemId, itemTitle, initial, canEdit, updatedAt }: Props) {
   const patchItem = useGuardedItemPatch(itemId, updatedAt);
   const t = useT();
   const fmt = useFormat();
   const confirmDialog = useConfirm();
-  const [form, setForm] = useState<FormSchema>(
-    () =>
-      initial ??
-      emptyForm(itemId, t('formDesigner.shell.untitledDefault')),
-  );
+  const [form, setForm] = useState<FormSchema>(() => {
+    const title = startingFormTitle(initial?.title, itemTitle);
+    return initial ? { ...initial, title } : emptyForm(itemId, title);
+  });
   const [selectedId, setSelectedId] = useState<QuestionId | null>(null);
   const [tab, setTab] = useState<'design' | 'preview' | 'responses'>('design');
   const [saving, setSaving] = useState(false);
@@ -288,7 +294,7 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
   );
 
   const removeQuestion = useCallback((id: QuestionId) => {
-    setForm((f) => removeFromTree(f, id));
+    setForm((f) => removeFromTreeKeepingIds(f, id));
     setSelectedId(null);
   }, []);
 
@@ -572,6 +578,7 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
         survey: sheetTo('survey'),
         choices: sheetTo('choices'),
         settings: sheetTo('settings'),
+        external_choices: sheetTo('external_choices'),
       };
       if (workbook.survey.length === 0) {
         setError(t('formDesigner.errors.xlsformEmpty'));
@@ -585,7 +592,21 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
       );
       return;
     }
-    const { schema, warnings } = importXlsForm(workbook, { itemId });
+    let imported: ReturnType<typeof importXlsForm>;
+    try {
+      imported = importXlsForm(workbook, { itemId });
+    } catch (err) {
+      setError(
+        t('formDesigner.errors.xlsformReadFailed', {
+          detail: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return;
+    }
+    const { schema } = imported;
+    // Required and visibility notes first: they change who can submit.
+    const rank = (w: string): number => (/Required was turned off|relevant /.test(w) ? 0 : 1);
+    const warnings = [...imported.warnings].sort((a, b) => rank(a) - rank(b));
     const hasContent = form.questions.length > 0;
     if (hasContent) {
       const ok = await confirmDialog({
@@ -609,12 +630,7 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
         t('formDesigner.errors.importedWithWarnings', {
           count: warnings.length,
           list:
-            warnings.slice(0, 12).join('\n') +
-            (warnings.length > 12
-              ? `\n${t('formDesigner.errors.importedWithWarningsMore', {
-                  count: warnings.length - 12,
-                })}`
-              : ''),
+            warnings.join('\n'),
         }),
       );
     }
@@ -857,6 +873,9 @@ export function FormDesigner({ itemId, initial, canEdit, updatedAt }: Props) {
                 date: fmt.dateTime(savedAt),
               })}
             </p>
+          ) : null}
+          {tab === 'design' && canEdit ? (
+            <LogicReviewPanel form={form} onChange={setForm} onSelect={setSelectedId} />
           ) : null}
           <div className="flex-1 overflow-auto">
             {tab === 'design' ? (
@@ -1471,7 +1490,7 @@ function Palette({
                 type="button"
                 onClick={() => toggleGroup(groupId)}
                 disabled={isSearching}
-                className="flex w-full items-center gap-1 px-0.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-muted/80 hover:text-ink-1 disabled:cursor-default disabled:opacity-90"
+                className="flex w-full items-center gap-1 px-0.5 py-0.5 text-2xs font-medium uppercase tracking-wide text-muted hover:text-ink-1 disabled:cursor-default disabled:opacity-90"
               >
                 {isOpen ? (
                   <ChevronDown className="h-3 w-3" />
@@ -2696,6 +2715,24 @@ function Properties({
         </Field>
       ) : null}
 
+      {question.type === 'area-buffer' ? (
+        <BufferSettings question={question} canEdit={canEdit} onChange={(patch) => onChange(patch as Partial<Question>)} />
+      ) : null}
+
+      {question.type === 'pick-feature' ? (
+        <PickFeatureSettings
+          formItemId={form.id}
+          sourceItemId={question.sourceItemId}
+          sourceLayerKey={question.sourceLayerKey}
+          canEdit={canEdit}
+          onChange={(patch) => onChange(patch as Partial<Question>)}
+        />
+      ) : null}
+
+      {question.type === 'route' ? (
+        <RouteSettings question={question} canEdit={canEdit} onChange={(patch) => onChange(patch as Partial<Question>)} />
+      ) : null}
+
       {question.type === 'name' ? (
         <ComponentToggleEditor
           label={t('formDesigner.properties.components')}
@@ -3438,6 +3475,319 @@ function Field({
       {children}
       {hint ? <p className="mt-0.5 text-2xs text-muted">{hint}</p> : null}
     </label>
+  );
+}
+
+/** An area buffer question's distances. Authors type metres; where the browser's region uses feet, the feet are shown beside them. */
+function BufferSettings({
+  question,
+  canEdit,
+  onChange,
+}: {
+  question: Extract<Question, { type: 'area-buffer' }>;
+  canEdit: boolean;
+  onChange: (patch: { defaultDistanceMeters?: number | undefined; maxDistanceMeters?: number | undefined; lockDistance?: boolean | undefined }) => void;
+}) {
+  const t = useT();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const feet = (m: number | undefined) => (system === 'imperial' && m !== undefined ? `${Math.round(m * 3.28084).toLocaleString()} ft` : null);
+  const start = question.defaultDistanceMeters;
+  const max = question.maxDistanceMeters;
+  const read = (raw: string, floor: number): number | undefined => {
+    const n = Number(raw);
+    return raw === '' || !(n > 0) ? undefined : Math.min(Math.max(n, floor), MAX_BUFFER_DISTANCE_M);
+  };
+  return (
+    <>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <Field label={t('formDesigner.properties.bufferDefault')} hint={[t('formDesigner.properties.bufferDefaultHint'), feet(start)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={max ?? MAX_BUFFER_DISTANCE_M}
+            value={start ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ defaultDistanceMeters: read(e.target.value, 0) })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label={t('formDesigner.properties.bufferMax')} hint={[t('formDesigner.properties.bufferMaxHint'), feet(max)].filter(Boolean).join(' ')}>
+          <input
+            type="number"
+            min={1}
+            max={MAX_BUFFER_DISTANCE_M}
+            value={max ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ maxDistanceMeters: read(e.target.value, 1) })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+      {start !== undefined && max !== undefined && start > max ? (
+        <p role="status" className="mb-2 text-2xs text-ink-1">{t('formDesigner.properties.bufferStartAboveMax')}</p>
+      ) : null}
+      <label className="mb-2 flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={question.lockDistance === true}
+          disabled={!canEdit}
+          onChange={(e) => onChange({ lockDistance: e.target.checked ? true : undefined })}
+          className="mt-0.5 h-3.5 w-3.5 cursor-pointer"
+        />
+        <span>
+          <span className="font-medium text-ink-1">{t('formDesigner.properties.bufferLock')}</span>
+          <span className="block text-2xs text-muted">{t('formDesigner.properties.bufferLockHint')}</span>
+        </span>
+      </label>
+    </>
+  );
+}
+
+/**
+ * Where a pick-a-feature question reads from: a data layer item (and its sublayer when it has more than one). Only
+ * layers the author can see are listed. The form stores the reference to the picked feature, never its values.
+ */
+/** How widely an item is shared, narrowest first. */
+const ACCESS_RANK: Record<string, number> = { private: 0, org: 1, public: 2 };
+
+function PickFeatureSettings({
+  formItemId,
+  sourceItemId,
+  sourceLayerKey,
+  canEdit,
+  onChange,
+}: {
+  formItemId: string;
+  sourceItemId: string;
+  sourceLayerKey: string | undefined;
+  canEdit: boolean;
+  onChange: (patch: { sourceItemId?: string; sourceLayerKey?: string | undefined }) => void;
+}) {
+  const t = useT();
+  const [layers, setLayers] = useState<LayerListItem[]>([]);
+  const [sublayers, setSublayers] = useState<Array<{ key: string; name: string }>>([]);
+  const [failed, setFailed] = useState(false);
+  // Whether the chosen layer can still be opened by the author, and how widely it and this form are shared.
+  const [sourceGone, setSourceGone] = useState(false);
+  const [sourceAccess, setSourceAccess] = useState<string | null>(null);
+  const [formAccess, setFormAccess] = useState<string | null>(null);
+  const [formGroups, setFormGroups] = useState<string[]>([]);
+  const [sourceGroups, setSourceGroups] = useState<string[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${encodeURIComponent(formItemId)}`);
+        if (!res.ok) return;
+        const item = (await res.json()) as { access?: string; shares?: Array<{ principalType?: string; principalId?: string }> };
+        if (live) {
+          setFormAccess(item.access ?? null);
+          setFormGroups((item.shares ?? []).filter((x) => x.principalType === 'group' && x.principalId).map((x) => x.principalId!));
+        }
+      } catch {
+        // The warning below is only a help; no answer means no warning.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [formItemId]);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch('/api/portal/items?lite=1&type=data_layer');
+        if (!res.ok) throw new Error(String(res.status));
+        const items = (await res.json()) as LayerListItem[];
+        if (live) setLayers(items);
+      } catch {
+        if (live) setFailed(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setSourceGone(false);
+    setSourceAccess(null);
+    setSourceGroups([]);
+    if (!sourceItemId) {
+      setSublayers([]);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${encodeURIComponent(sourceItemId)}`);
+        if (res.status === 403 || res.status === 404) {
+          if (live) {
+            setSourceGone(true);
+            setSublayers([]);
+          }
+          return;
+        }
+        if (!res.ok) throw new Error(String(res.status));
+        const item = (await res.json()) as { access?: string; shares?: Array<{ principalType?: string; principalId?: string }>; data?: { layers?: RawSublayer[] } };
+        if (live) {
+          setSourceAccess(item.access ?? null);
+          setSourceGroups((item.shares ?? []).filter((x) => x.principalType === 'group' && x.principalId).map((x) => x.principalId!));
+        }
+        const found = (item.data?.layers ?? []).flatMap((l) => {
+          const key = l.id ?? l.key;
+          return key ? [{ key, name: l.label ?? l.name ?? key }] : [];
+        });
+        if (live) setSublayers(found);
+      } catch {
+        if (live) setSublayers([]);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [sourceItemId]);
+
+  return (
+    <>
+      <Field label={t('formDesigner.properties.pickSource')} hint={t('formDesigner.properties.pickSourceHint')}>
+        <select
+          value={sourceItemId}
+          disabled={!canEdit}
+          onChange={(e) => onChange({ sourceItemId: e.target.value, sourceLayerKey: undefined })}
+          className={inputCls}
+        >
+          <option value="">{t('formDesigner.properties.pickSourceNone')}</option>
+          {sourceItemId && !layers.some((l) => l.id === sourceItemId) ? <option value={sourceItemId}>{sourceItemId}</option> : null}
+          {layers.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.title}
+            </option>
+          ))}
+        </select>
+        {failed ? <p className="mt-0.5 text-2xs text-danger">{t('formDesigner.errors.loadLayers')}</p> : null}
+        {sourceGone ? <p role="alert" className="mt-0.5 text-2xs text-danger">{t('formDesigner.properties.pickSourceGone')}</p> : null}
+        {!sourceGone && sourceItemId && sublayers.length > 0 && sourceLayerKey && !sublayers.some((l) => l.key === sourceLayerKey) ? (
+          <p role="alert" className="mt-0.5 text-2xs text-danger">{t('formDesigner.properties.pickSublayerGone')}</p>
+        ) : null}
+        {sourceAccess !== null && formAccess !== null && ACCESS_RANK[formAccess] !== undefined && ACCESS_RANK[sourceAccess] !== undefined && (ACCESS_RANK[formAccess]! > ACCESS_RANK[sourceAccess]! ||
+          (sourceAccess === 'private' && formGroups.some((g) => !sourceGroups.includes(g)))) ? (
+          <p role="status" className="mt-0.5 text-2xs text-ink-1">{t('formDesigner.properties.pickSourceNarrower')}</p>
+        ) : null}
+      </Field>
+      {sublayers.length > 1 ? (
+        <Field label={t('formDesigner.properties.pickSublayer')}>
+          <select
+            value={sourceLayerKey && sublayers.some((l) => l.key === sourceLayerKey) ? sourceLayerKey : (sourceLayerKey ?? sublayers[0]!.key)}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ sourceLayerKey: e.target.value })}
+            className={inputCls}
+          >
+            {sublayers.map((l) => (
+              <option key={l.key} value={l.key}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
+/** A route question's stops and ways of travelling. The portal draws the line when a record is saved. */
+const ROUTE_WAYS = ['auto', 'pedestrian', 'bicycle'] as const;
+
+function RouteSettings({
+  question,
+  canEdit,
+  onChange,
+}: {
+  question: Extract<Question, { type: 'route' }>;
+  canEdit: boolean;
+  onChange: (patch: {
+    minWaypoints?: number | undefined;
+    maxWaypoints?: number | undefined;
+    profile?: 'auto' | 'pedestrian' | 'bicycle' | undefined;
+    profiles?: Array<'auto' | 'pedestrian' | 'bicycle'> | undefined;
+  }) => void;
+}) {
+  const t = useT();
+  const offered = (question.profiles ?? []).length > 0 ? (question.profiles ?? []) : [...ROUTE_WAYS];
+  const read = (raw: string): number | undefined => {
+    const n = Math.floor(Number(raw));
+    return raw === '' || !Number.isFinite(n) ? undefined : Math.min(Math.max(n, 2), 10);
+  };
+  const toggle = (way: (typeof ROUTE_WAYS)[number], on: boolean) => {
+    const next = ROUTE_WAYS.filter((w) => (w === way ? on : offered.includes(w)));
+    if (next.length === 0) return;
+    onChange({ profiles: next.length === ROUTE_WAYS.length ? undefined : next });
+  };
+  const start = routeProfileOf(question.profile) ?? offered[0] ?? 'auto';
+  return (
+    <>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        <Field label={t('formDesigner.properties.routeMinStops')} hint={t('formDesigner.properties.routeStopsHint')}>
+          <input
+            type="number"
+            min={2}
+            max={10}
+            value={question.minWaypoints ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ minWaypoints: read(e.target.value) })}
+            className={inputCls}
+          />
+        </Field>
+        <Field label={t('formDesigner.properties.routeMaxStops')} hint={t('formDesigner.properties.routeStopsHint')}>
+          <input
+            type="number"
+            min={2}
+            max={10}
+            value={question.maxWaypoints ?? ''}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ maxWaypoints: read(e.target.value) })}
+            className={inputCls}
+          />
+        </Field>
+      </div>
+      <fieldset className="mb-2">
+        <legend className="mb-0.5 text-xs uppercase tracking-wide text-muted">{t('formDesigner.properties.routeProfiles')}</legend>
+        <div className="flex flex-wrap gap-3">
+          {ROUTE_WAYS.map((way) => (
+            <label key={way} className="flex items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={offered.includes(way)}
+                disabled={!canEdit}
+                onChange={(e) => toggle(way, e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer"
+              />
+              {t(`formDesigner.properties.route${way === 'auto' ? 'Auto' : way === 'pedestrian' ? 'Pedestrian' : 'Bicycle'}`)}
+            </label>
+          ))}
+        </div>
+        <p className="mt-0.5 text-2xs text-muted">{t('formDesigner.properties.routeProfilesHint')}</p>
+      </fieldset>
+      {offered.length > 1 ? (
+        <Field label={t('formDesigner.properties.routeStart')}>
+          <select
+            value={offered.includes(start) ? start : offered[0]}
+            disabled={!canEdit}
+            onChange={(e) => onChange({ profile: e.target.value as 'auto' | 'pedestrian' | 'bicycle' })}
+            className={inputCls}
+          >
+            {offered.map((way) => (
+              <option key={way} value={way}>
+                {t(`formDesigner.properties.route${way === 'auto' ? 'Auto' : way === 'pedestrian' ? 'Pedestrian' : 'Bicycle'}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+    </>
   );
 }
 
@@ -4786,7 +5136,7 @@ function ExpressionBuilderModal({
           <button
             type="button"
             onClick={() => onSave(treeToExpression(tree))}
-            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground hover:opacity-90"
           >
             {t('formDesigner.expressionBuilder.save')}
           </button>

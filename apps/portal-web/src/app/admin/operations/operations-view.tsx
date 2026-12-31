@@ -91,7 +91,7 @@ function MapTilesSection({ disabled }: { disabled: boolean }) {
         />
         <button
           type="button"
-          className="rounded-md bg-accent px-3 py-2 text-sm text-white disabled:opacity-60"
+          className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-60"
           disabled={disabled || busy || !valid}
           onClick={() => void save(n)}
         >
@@ -165,7 +165,7 @@ export function OperationsView({
             <h2 className="text-sm font-medium">{t('opsPage.readiness')}</h2>
             <button
               type="button"
-              className="mt-2 rounded-md bg-accent px-3 py-2 text-sm text-white disabled:opacity-60"
+              className="mt-2 rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-60"
               disabled={busy}
               onClick={() => void run('/api/portal/admin/readiness', undefined, setReadiness)}
             >

@@ -139,3 +139,7 @@ The locale picker stops showing the "(MT)" tag and the
 
 Open an issue with the `i18n` label, or comment on an open i18n
 PR.
+
+## Keys missing from a language
+
+The non-English catalogs are partial, so a key that only English has shows English text in that language. The test `apps/portal-web/src/lib/i18n/catalog-coverage.spec.ts` fails when an English key is missing from de, es, fr or pt-BR. Add the key, with the same `{placeholders}`, to each catalog. If you are not fluent in a language, ask for help in your pull request and a maintainer will write that text.

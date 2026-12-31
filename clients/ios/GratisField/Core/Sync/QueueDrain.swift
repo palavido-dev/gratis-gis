@@ -15,6 +15,8 @@ protocol FeatureWriteAPI {
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
     /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws
+    /// The same for a file on disk, sent as a stream: a video is never read whole into memory.
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws
     /// `POST .../features/{globalId}/attachments`: register a stored file as a layer attachment of an existing feature.
     func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
                             sizeBytes: Int64, storageKey: String, storageUrl: String) async throws
@@ -28,6 +30,9 @@ protocol FeatureWriteAPI {
 
 /// A test double that only sends inserts need not know the other routes.
 extension FeatureWriteAPI {
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws {
+        try await putPresigned(uploadUrl: uploadUrl, data: try Data(contentsOf: file), contentType: contentType)
+    }
     func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
         throw PortalError.server(status: 501, message: "addFormPhotos is not available")
     }
@@ -235,7 +240,7 @@ final class QueueDrain {
                 if record.op == "insert" { unsentInserts.remove(RelatedLinks.normalizeKey(record.globalId)) }
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
-                    for id in photoIds { await blobs?.delete(id) }
+                    await landed(photoIds, of: record)
                 } else if record.op == "delete" {
                     // Gone on the portal: gone from the map and the details sheet now, not at the next pull.
                     if await ownsCache(record, scope) {
@@ -244,7 +249,7 @@ final class QueueDrain {
                     }
                 } else {
                     // The photos this update sent are on the server with the feature now.
-                    for id in photoIds { await blobs?.delete(id) }
+                    await landed(photoIds, of: record)
                     // Later edits of the feature were read against the old version: move them onto the one this wrote, so
                     // they do not conflict with this device's own write.
                     let ownsIt = await ownsCache(record, scope)
@@ -276,18 +281,30 @@ final class QueueDrain {
             }
         }
 
+        // Files of entries no unsent write names any more: deleted when they are done with, otherwise set aside for a person.
+        await sweepEntryFiles(collectionId: collectionId, scope: scope)
         let after = try await db.queuedRows(collectionId: collectionId).filter { $0.portal == scope.portal && $0.ownerUserId == scope.userId }
         // The layer's own photos go once their feature is on the server (never while its insert is still queued).
         // The photos a form captured, for records that are on the portal now (the record went first).
-        let formPhotos = try await drainFormPhotos(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
+        let formPhotos = try await Self.unreadable { try await self.drainFormPhotos(collectionId: collectionId, scope: scope, waiting: after, manual: manual) }
         result.failed += formPhotos.failed
-        let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
+        let attachments = try await Self.unreadable { try await self.drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual) }
         result.failed += attachments.failed
         let deletes = try await drainAttachmentDeletes(collectionId: collectionId, scope: scope, manual: manual)
         result.failed += deletes.failed
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + formPhotos.remaining + attachments.remaining + deletes.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count + formPhotos.rejected
         return result
+    }
+
+    /// A pass over the files that cannot read them counts as one failure and sends nothing: the rows already handled
+    /// stay as they were saved, and nothing is deleted. Only a cancellation goes on up.
+    private static func unreadable(_ pass: () async throws -> AttachmentPass) async throws -> AttachmentPass {
+        do { return try await pass() } catch is CancellationError { throw CancellationError() } catch {
+            var failed = AttachmentPass()
+            failed.failed = 1
+            return failed
+        }
     }
 
     private enum Replay {
@@ -307,16 +324,19 @@ final class QueueDrain {
             if r.op == "delete" { return try await replayDelete(r) }
             // An earlier attempt may have created it with only the answer lost: look before sending again.
             // The files that attempt took with it are on the server with the feature, so they go now.
-            if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties, photoIds: await insertSentFiles(r, scope: scope).map(\.id)) }
+            if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties, photoIds: try await insertSentFiles(r, scope: scope).map(\.id)) }
             // Where the portal takes photos after the record, the record goes first and its photos follow
             // (`drainFormPhotos`): a slow photo must not keep the record off the portal. Otherwise the form's photos go
             // up first, and their descriptors become the question's answer.
-            var uploaded: (answers: JSONObject, ids: [String]) = ([:], [])
+            var uploaded: (answers: JSONObject, ofEntries: [String: JSONValue], ids: [String]) = ([:], [:], [])
             if await !recordFirst(r) { uploaded = try await uploadFormFiles(r, scope: scope) }
             var sent = properties
             if case .object(let o) = properties {
-                // A file taken for an entry of a repeating group goes into the entry its id names; then no id leaves the phone.
-                sent = .object(EntryFiles.strip(EntryFiles.place(o, uploaded.answers)))
+                // Each file an entry's answer names by a placeholder becomes its descriptor. A file still missing stops the
+                // write, which fails where the person can see it, rather than going out without the photo.
+                var withAnswers = o
+                for (question, answer) in uploaded.answers { withAnswers[question] = answer }
+                sent = .object(try Self.resolved(PendingFiles.resolveAll(withAnswers, uploaded.ofEntries)))
             }
             try await api.insertFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId,
                                         globalId: r.globalId, geometry: geometry, properties: sent)
@@ -343,14 +363,14 @@ final class QueueDrain {
     private func replayUpdate(_ r: QueueRecord, geometry: JSONValue?, properties sentByEdit: JSONValue, scope: AccountScope) async throws -> Replay {
         var properties = sentByEdit
         let uploaded = try await uploadFormFiles(r, scope: scope)
+        // Each file an entry's answer names by a placeholder becomes its descriptor (a file the person took off stays off);
+        // the other questions' answers join what the record already has.
+        var o = PendingFiles.resolveAll(sentByEdit.objectValue ?? [:], uploaded.ofEntries)
         if !uploaded.answers.isEmpty {
-            var o = sentByEdit.objectValue ?? [:]
-            let cached = await cachedProperties(r)
+            let cached = try await cachedProperties(r)
             for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? cached[question], added: added) }
-            properties = .object(o)
         }
-        // No entry id leaves the phone: an edit of a record not yet sent starts from entries that hold them.
-        if case .object(let o) = properties { properties = .object(EntryFiles.strip(o)) }
+        properties = .object(try Self.resolved(o))
         _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
                                        properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: true)
         let written = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
@@ -360,8 +380,9 @@ final class QueueDrain {
     }
 
     /// What the cached copy of the feature holds for each property, for the photos a question already has.
-    private func cachedProperties(_ r: QueueRecord) async -> JSONObject {
-        guard let row = try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId),
+    /// A copy that is not there holds nothing; one that cannot be read throws, so a patch never replaces photos it could not see.
+    private func cachedProperties(_ r: QueueRecord) async throws -> JSONObject {
+        guard let row = try await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId),
               let props = JSONValue.parse(row.featureJson)?["properties"]?.objectValue else { return [:] }
         return props
     }
@@ -474,63 +495,126 @@ final class QueueDrain {
 
     // MARK: a form's files
 
-    /// The files held for this feature that this account may send: the form's questions' files, released by Submit.
-    private func formFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
-        let present = r.op == "insert" ? entryIds(r) : []
-        return ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
+    /// A file taken for an entry of a repeating group: its key is the answer path it was taken at (`visits[1].photo`), which
+    /// only says where it was captured. A question's own file has the question id.
+    static func isEntryFile(_ f: BlobRecord) -> Bool { (f.fieldKey ?? "").contains("[") }
+
+    /// The ids of the files this write's answer names with a placeholder.
+    private func namedBy(_ r: QueueRecord) -> Set<String> {
+        r.propertiesJson.flatMap { JSONValue.parse($0) }.map { PendingFiles.all($0) } ?? []
+    }
+
+    /// `properties` as they may leave the phone: no placeholder may remain. A write that still names a missing file is
+    /// neither sent without the photo nor silently trimmed: it fails with a plain reason, where the person sees it.
+    static func resolved(_ properties: JSONObject) throws -> JSONObject {
+        if PendingFiles.hasAny(.object(properties)) { throw MissingFileError() }
+        return properties
+    }
+
+    /// The files held for this feature that this write may send: a question's files, released by Submit, and the files its
+    /// answer names with a placeholder. A file of an entry goes with the writes that name it and with no other.
+    /// A list that cannot be read throws: it is not an empty list, and the write must not go without its files.
+    private func formFiles(_ r: QueueRecord, scope: AccountScope) async throws -> [BlobRecord] {
+        let named = namedBy(r)
+        return try await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)
             .filter { f in
-                guard let key = f.fieldKey, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held else { return false }
-                // A file of an entry goes with the record that holds the entry, and only while the entry is still there.
-                if EntryFiles.isEntryKey(key) { return r.op == "insert" && EntryFiles.idsInKey(key).allSatisfy { present.contains($0) } }
-                return true
+                guard f.fieldKey != nil, f.ownerUserId == scope.userId, f.portal == scope.portal, f.state != BlobStates.held,
+                      f.state != BlobStates.removed, !BlobStates.isStranded(state: f.state, failureJson: f.failureJson) else { return false }
+                return Self.isEntryFile(f) ? named.contains(f.id) : true
             }
     }
 
-    private func entryIds(_ r: QueueRecord) -> Set<String> {
-        r.propertiesJson.flatMap { JSONValue.parse($0) }.map { EntryFiles.all($0) } ?? []
-    }
-
-    /// Files held for an entry the record no longer has, for a reason other than the person removing that entry (removing
-    /// it deletes its files). They are not uploaded and not deleted: each is marked failed, with a plain reason, so it shows
-    /// as needing attention and stays on the phone.
-    private func flagOrphanEntryFiles(_ r: QueueRecord, scope: AccountScope) async {
-        guard r.op == "insert" else { return }
-        let present = entryIds(r)
-        for b in (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [] {
-            guard let key = b.fieldKey, EntryFiles.isEntryKey(key), scope.ownsBlob(b), b.state != BlobStates.held, b.state != BlobStates.failed else { continue }
-            if EntryFiles.idsInKey(key).allSatisfy({ present.contains($0) }) { continue }
-            let reason = Self.message("sync.unexpected", ["error": "The entry this file was taken for is no longer in the record."]).jsonString
-            try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
+    /// A write that has landed: in one step put each uploaded entry file's descriptor in place of its placeholder in the
+    /// record's other unsent writes, and drop the file's row. Then the files themselves go.
+    private func landed(_ ids: [String], of r: QueueRecord) async {
+        if ids.isEmpty { return }
+        // The files of entries go only once the later writes of the record carry their descriptors: when that step fails
+        // (a full disk, say) they stay, still named by those writes, and the next pass places them without a second upload.
+        // Read the rows first, as Android does: a file whose row cannot be read is never taken for a plain one.
+        var entryIds = Set<String>()
+        for id in ids {
+            do { if let file = try await db.blob(id: id), Self.isEntryFile(file) { entryIds.insert(id) } } catch { return }
+        }
+        var placed = true
+        do { try await db.entryFilesLanded(of: r, ids: ids) } catch { placed = false }
+        for id in ids {
+            if !placed && entryIds.contains(id) { continue }
+            await blobs?.delete(id)
         }
     }
 
-    private func insertSentFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
-        await formFiles(r, scope: scope).filter { $0.state == BlobStates.insertSent }
+    /// The sweep: files of entries that no unsent write of the record names. One the person removed goes. One the live record
+    /// shows (its descriptor's key) goes too: the write that named it landed. Any other is set aside, marked as having no place,
+    /// for a person to keep a copy of or discard: the only place a file is ever stranded. A file still held by an edit on
+    /// screen, or being uploaded, is never touched, and a record the portal cannot be asked about now is left alone.
+    func sweepEntryFiles(collectionId: String, scope: AccountScope) async {
+        // A queue or file list that cannot be read is not an empty one: nothing names no file only when the queue was read.
+        guard let files = try? await db.blobs(collectionId: collectionId), let queued = try? await db.queuedRows(collectionId: collectionId) else { return }
+        let all = files.filter { Self.isEntryFile($0) && scope.ownsBlob($0) }
+        var byFeature: [String: [BlobRecord]] = [:]
+        for b in all { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
+        for (_, files) in byFeature {
+            guard let first = files.first else { continue }
+            let named = queued.filter { $0.dataLayerId == first.dataLayerId && $0.layerKey == first.layerKey && $0.globalId == first.globalId }
+                .reduce(into: Set<String>()) { $0.formUnion(namedBy($1)) }
+            var live: String?
+            var asked = false
+            for b in files {
+                if named.contains(b.id) || b.state == BlobStates.held || b.state == BlobStates.uploading { continue }
+                if b.state == BlobStates.removed { await blobs?.delete(b.id); continue }
+                if BlobStates.isStranded(state: b.state, failureJson: b.failureJson) { continue }
+                let reason = Self.message(BlobStates.entryGone, ["error": "No write on this phone names this file any more."]).jsonString
+                guard let key = b.storageKey else {
+                    try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now()))
+                    continue
+                }
+                // It went up, but only the portal can say whether the write that named it landed.
+                if !asked {
+                    asked = true
+                    if let data = try? await api.featuresByEntity(dataLayerId: b.dataLayerId, layerKey: b.layerKey, collectionId: b.collectionId, globalId: b.globalId) {
+                        live = String(data: data, encoding: .utf8)
+                    }
+                }
+                guard let live else { continue }
+                if live.contains("\"\(key)\"") { await blobs?.delete(b.id) }
+                else { try? await db.settleBlob(id: b.id, state: BlobStates.failed, retryCount: b.retryCount, failureJson: reason, attemptAt: Self.stamp(now())) }
+            }
+        }
+    }
+
+    private func insertSentFiles(_ r: QueueRecord, scope: AccountScope) async throws -> [BlobRecord] {
+        try await formFiles(r, scope: scope).filter { $0.state == BlobStates.insertSent }
     }
 
     /// Put each file in object storage and answer each question with the list of what was stored, as the web does:
     /// `{name, mimeType, sizeBytes, url, key}`. A failure leaves the files and any storage keys already recorded, so
     /// a retry sends only what is missing; it surfaces as the insert's own failure.
-    private func uploadFormFiles(_ r: QueueRecord, scope: AccountScope) async throws -> (answers: JSONObject, ids: [String]) {
-        await flagOrphanEntryFiles(r, scope: scope)
-        let files = await formFiles(r, scope: scope)
-        if files.isEmpty { return ([:], []) }
+    private func uploadFormFiles(_ r: QueueRecord, scope: AccountScope) async throws -> (answers: JSONObject, ofEntries: [String: JSONValue], ids: [String]) {
+        let files = try await formFiles(r, scope: scope)
+        if files.isEmpty { return ([:], [:], []) }
         // Marked before anything goes out, so an insert whose answer is lost can name exactly its files.
         for f in files where f.state != BlobStates.insertSent { try await db.setBlobState(id: f.id, state: BlobStates.insertSent) }
         var byQuestion: [String: [JSONValue]] = [:]
         var order: [String] = []
+        var ofEntries: [String: JSONValue] = [:]
         for f in files {
+            // The stored key is written to the file's row before anything is sent, so a kill cannot cause a second upload.
             let stored = try await storeBytes(f)
             guard let question = f.fieldKey else { continue }
-            if byQuestion[question] == nil { order.append(question) }
-            byQuestion[question, default: []].append(.object([
+            var fields: [String: JSONValue] = [
                 "name": .string(f.fileName), "mimeType": .string(f.mimeType), "sizeBytes": .number(Double(f.sizeBytes)),
                 "url": .string(stored.url), "key": .string(stored.key),
-            ]))
+            ]
+            if let seconds = await VideoFacts.durationSec(mimeType: f.mimeType, file: blobs?.url(f.id)) { fields["durationSec"] = .number(Double(seconds)) }
+            let descriptor: JSONValue = .object(fields)
+            // A file of an entry is named by a placeholder in the answer; the others by their question.
+            if Self.isEntryFile(f) { ofEntries[f.id] = descriptor; continue }
+            if byQuestion[question] == nil { order.append(question) }
+            byQuestion[question, default: []].append(descriptor)
         }
         var answers: JSONObject = [:]
         for q in order { answers[q] = .array(byQuestion[q] ?? []) }
-        return (answers, files.map(\.id))
+        return (answers, ofEntries, files.map(\.id))
     }
 
     /// The server deletes an upload nothing has claimed after 48 hours; the web reuses a key for a day. Mirrors
@@ -542,14 +626,15 @@ final class QueueDrain {
            now().timeIntervalSince(at) >= 0, now().timeIntervalSince(at) < Self.storageReuse {
             return (key, url)
         }
-        guard let data = blobs?.data(f.id) else {
+        // The size comes from the folder and the file is sent from disk, so a video is never held in memory.
+        guard let blobs, let length = blobs.size(f.id) else {
             throw PortalError.validation(status: 422, message: String(format: String(localized: "msg_file_gone"), f.fileName))
         }
-        let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: Int64(data.count))
-        if let cap = presign.maxBytes, Int64(data.count) > cap {
-            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is \(data.count) bytes; this portal accepts at most \(cap).")
+        let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: length)
+        if let cap = presign.maxBytes, length > cap {
+            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is \(length) bytes; this portal accepts at most \(cap).")
         }
-        try await api.putPresigned(uploadUrl: presign.uploadUrl, data: data, contentType: f.mimeType)
+        try await api.putPresignedFile(uploadUrl: presign.uploadUrl, file: blobs.url(f.id), contentType: f.mimeType)
         try await db.setBlobStorage(id: f.id, key: presign.key, url: presign.publicUrl, at: Self.stamp(now()))
         onProgress?()
         return (presign.key, presign.publicUrl)
@@ -580,7 +665,7 @@ final class QueueDrain {
         let data: Data
         do {
             data = try await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId)
-        } catch PortalError.notFound(_) { return false }
+        } catch PortalError.notFound { return false }
         guard let text = String(data: data, encoding: .utf8), case .array(let features)? = JSONValue.parse(text)?["features"] else { return false }
         return !features.isEmpty
     }
@@ -653,18 +738,21 @@ extension QueueDrain {
     /// portal refuses a record without it). A layer whose access this phone never learned keeps the old order.
     func recordFirst(_ r: QueueRecord) async -> Bool {
         // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
-        let held = (try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? []
-        if held.contains(where: { $0.fieldKey.map(EntryFiles.isEntryKey) == true }) { return false }
-        guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
+        // A list of files that cannot be read is not an empty one: the record then keeps the old order (files first), so
+        // no placeholder can leave the phone in a record.
+        guard let held = try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId) else { return false }
+        if held.contains(where: { Self.isEntryFile($0) }) { return false }
+        let owner: AccountScope? = r.ownerUserId.flatMap { u in r.portal.map { AccountScope(userId: u, portal: $0) } }
+        guard let access = await CollectionFieldAccess.load(db: db, collectionId: r.collectionId, scope: owner) else { return false }
         if !access.photosAfterRecord {
             if access.hasOwnEditWindow { return false }
             if access.entry(dataLayerId: r.dataLayerId, layerKey: r.layerKey)?.canEdit != true { return false }
         }
-        let questions = Set(((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
-            .compactMap(\.fieldKey))
+        let questions = Set(held.compactMap(\.fieldKey))
         if questions.isEmpty { return true }
         // A layer this phone holds no schema for has no required field it knows of: the portal's answer stands.
-        guard let fieldsJson = ((try? await db.layers(collectionId: r.collectionId)) ?? [])
+        guard let layers = try? await db.layers(collectionId: r.collectionId) else { return false }
+        guard let fieldsJson = layers
             .first(where: { $0.dataLayerId == r.dataLayerId && $0.layerKey == r.layerKey })?.fieldsJson,
               case .array(let fields)? = JSONValue.parse(fieldsJson) else { return true }
         let required = Set(fields.compactMap { f -> String? in
@@ -686,11 +774,11 @@ extension QueueDrain {
     func drainFormPhotos(collectionId: String, scope: AccountScope, waiting: [QueueRecord], manual: Bool) async throws -> AttachmentPass {
         var pass = AttachmentPass()
         let mine = try await db.blobs(collectionId: collectionId).filter {
-            $0.fieldKey != nil && !EntryFiles.isEntryKey($0.fieldKey ?? "") && scope.ownsBlob($0) && $0.state != BlobStates.held
+            $0.fieldKey != nil && !Self.isEntryFile($0) && scope.ownsBlob($0) && $0.state != BlobStates.held
         }
         if mine.isEmpty { return pass }
         let queued = Set(waiting.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
-        let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))
+        let access = await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope)
         var byFeature: [String: [BlobRecord]] = [:]
         for b in mine { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
         for (key, rows) in byFeature.sorted(by: { $0.key < $1.key }) {
@@ -712,10 +800,12 @@ extension QueueDrain {
                 guard try await db.claimBlob(id: row.id, expectedState: row.state, expectedAttemptAt: row.lastAttemptAt, attemptAt: Self.stamp(now())) else { continue }
                 do {
                     let stored = try await storeBytes(row)
-                    ready.append((row, .object([
+                    var fields: [String: JSONValue] = [
                         "name": .string(row.fileName), "mimeType": .string(row.mimeType), "sizeBytes": .number(Double(row.sizeBytes)),
                         "url": .string(stored.url), "key": .string(stored.key),
-                    ])))
+                    ]
+                    if let seconds = await VideoFacts.durationSec(mimeType: row.mimeType, file: blobs?.url(row.id)) { fields["durationSec"] = .number(Double(seconds)) }
+                    ready.append((row, .object(fields)))
                 } catch let e as PortalError {
                     if try await parkOrRetry(row, e, op: "update") { pass.rejected += 1 } else { pass.failed += 1 }
                 } catch is CancellationError {
@@ -1039,13 +1129,22 @@ extension QueueDrain {
                 if row.op == "update" {
                     let uploaded = try await uploadFormFiles(row, scope: scope)
                     photoIds = uploaded.ids
-                    if !uploaded.answers.isEmpty {
-                        var o = properties.objectValue ?? [:]
-                        let live = await liveProperties(row)
-                        for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                    if !uploaded.answers.isEmpty || !uploaded.ofEntries.isEmpty {
+                        // A file an entry's answer names by a placeholder takes its descriptor's place. Keeping the server's
+                        // version names none, so those files stay on the phone for the sweep (they are not in the record).
+                        var o = PendingFiles.resolveAll(properties.objectValue ?? [:], uploaded.ofEntries)
+                        let notPlaced = uploaded.ofEntries.filter { _, d in !JSONValue.object(o).jsonString.contains(d["key"]?.stringValue ?? "\u{0}") }.keys
+                        photoIds.removeAll { notPlaced.contains($0) }
+                        // The photos the record already has are read only when a question's own photos are being added to them.
+                        if !uploaded.answers.isEmpty {
+                            let live = try await liveProperties(row, base: base)
+                            for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? live[question], added: added) }
+                        }
                         properties = .object(o)
                     }
                 }
+                // A placeholder still in the write means a file for it is missing: it is not sent without the photo.
+                if case .object(let o) = properties { properties = .object(try Self.resolved(o)) }
                 _ = try await api.patchFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: featureId,
                                                properties: properties, geometry: geometry, baseObservationId: base, checkOnly: false)
             case .delete(let featureId, let base):
@@ -1055,7 +1154,7 @@ extension QueueDrain {
                                             baseObservationId: base, checkOnly: false, deleteRelated: cascade)
             case .post(let globalId, let properties, let geometry):
                 try await api.insertFeature(dataLayerId: row.dataLayerId, layerKey: row.layerKey, collectionId: row.collectionId, globalId: globalId,
-                                            geometry: geometry, properties: properties.objectValue.map { .object(EntryFiles.strip($0)) } ?? properties)
+                                            geometry: geometry, properties: properties)
             }
         } catch let e as PortalError {
             guard case .conflict(_, let code) = e, code == "feature-conflict" else { throw e }
@@ -1074,7 +1173,8 @@ extension QueueDrain {
             return .stillInConflict
         }
         try await db.deleteQueueRow(collectionId: row.collectionId, id: row.id)
-        for id in photoIds { await blobs?.delete(id) }
+        await landed(photoIds, of: row)
+        await sweepEntryFiles(collectionId: row.collectionId, scope: scope)
         // The copy on the phone follows what the portal holds now, so the map shows it before the next pull.
         if await ownsCache(row, scope) {
             switch plan {
@@ -1087,9 +1187,25 @@ extension QueueDrain {
         return .cleared
     }
 
-    /// The live feature's properties, else the version parked at conflict time; empty when neither is readable.
-    private func liveProperties(_ row: QueueRecord) async -> JSONObject {
-        if let live = await currentFeature(row), let props = live["properties"]?.objectValue { return props }
-        return row.conflictCurrentJson.flatMap { JSONValue.parse($0) }?["properties"]?.objectValue ?? [:]
+    /// The photos the record has, for the version this write is based on. The live feature's own list when it is still that
+    /// version, else the version parked at conflict time when that is the very version the write is based on. A list from any
+    /// other version could bring back a photo somebody removed or drop one they added, so then nothing is sent, the row
+    /// stays queued, and the next try plans again.
+    private func liveProperties(_ row: QueueRecord, base: String?) async throws -> JSONObject {
+        let unreadable = LiveRecordUnreadable()
+        if let live = await currentFeature(row), let props = live["properties"]?.objectValue {
+            guard base == nil || props["_observation_id"]?.stringValue == base else { throw unreadable }
+            return props
+        }
+        guard let parked = row.conflictCurrentJson.flatMap({ JSONValue.parse($0) })?["properties"]?.objectValue,
+              base == nil || parked["_observation_id"]?.stringValue == base else { throw unreadable }
+        return parked
     }
+}
+
+/// The portal's current version of a record, and the parked one, could not be read, so a photo could not join the photos it
+/// already has. The record was not changed (the new photos may already be on the portal). Shown by the Outbox after a
+/// re-apply, in the person's language, through `localizedDescription`.
+struct LiveRecordUnreadable: LocalizedError {
+    var errorDescription: String? { String(localized: "outbox_reason_live_unreadable") }
 }

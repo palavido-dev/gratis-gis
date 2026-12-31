@@ -29,10 +29,15 @@ object SignInTrust {
   /** What a trusted portal is remembered by: its sign-in server and its API address. */
   fun fingerprint(issuer: String, apiBaseUrl: String): String = clean(issuer) + " " + clean(apiBaseUrl)
 
-  /** Whether the person has to confirm before signing in at [issuer], with the API at [apiBaseUrl], for [portalUrl]. */
-  fun needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?): Boolean {
+  /**
+   * Whether the person has to confirm before signing in at [issuer], with the API at [apiBaseUrl], for [portalUrl].
+   * [fromLink] is true when the person did not type the address but it came from a link or QR code (and the phone is
+   * not managed): a portal this phone has not signed in to before ([trusted] is null) is then confirmed once even
+   * when everything is on its own host, because a printed look-alike address would otherwise lead straight to a sign-in page.
+   */
+  fun needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?, fromLink: Boolean = false): Boolean {
     val portal = host(portalUrl)
-    if (portal == host(issuer) && portal == host(apiBaseUrl)) return false
+    if (portal == host(issuer) && portal == host(apiBaseUrl)) return fromLink && trusted == null
     return trusted == null || trusted != fingerprint(issuer, apiBaseUrl)
   }
 
@@ -69,17 +74,12 @@ object SignInAddress {
   }
 
   /**
-   * The apps sign in over https. Plain http is for a test server on this machine or the local network only,
-   * where there is nothing to intercept it on the way.
+   * The apps sign in over https only. Plain http is refused for every address: the build has no cleartext exception, so
+   * Android would end the connection anyway, and the person should be told so in plain words.
    */
   fun isAllowed(url: String): Boolean {
     val u = runCatching { URI(url) }.getOrNull() ?: return false
-    val host = u.host?.lowercase() ?: return false
-    if (u.scheme.equals("https", true)) return true
-    if (!u.scheme.equals("http", true)) return false
-    if (host == "localhost" || host.endsWith(".local")) return true
-    val p = host.split('.').mapNotNull { it.toIntOrNull() }
-    if (p.size != 4 || host.any { it.isLetter() }) return false
-    return p[0] == 127 || p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31)
+    if (u.host.isNullOrEmpty()) return false
+    return u.scheme.equals("https", true)
   }
 }

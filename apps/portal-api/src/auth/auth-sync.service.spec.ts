@@ -161,6 +161,17 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     expect(prisma.organization.upsert).not.toHaveBeenCalled();
   });
 
+  it('names a new person with no first or last name after their username', async () => {
+    // Keycloak sends no `name` claim when both parts are empty, and the row's full name cannot be empty.
+    const prisma = makePrisma();
+    prisma.user.findFirst.mockImplementation(async () => null as never);
+    const { name: _name, email: _email, ...noNameNoEmail } = makeClaims({ preferred_username: 'ana@palavido.org' });
+    await svc(prisma).upsertFromClaims(noNameNoEmail as KeycloakClaims);
+    const call = prisma.user.upsert.mock.calls[0]![0] as unknown as { create: { fullName: string; email: string } };
+    expect(call.create.fullName).toBe('ana@palavido.org');
+    expect(call.create.email).toBe('ana@palavido.org@local.gratisgis');
+  });
+
   it('creates the org only when the read misses', async () => {
     const prisma = makePrisma({ org: null });
     await svc(prisma).upsertFromClaims(makeClaims());
@@ -703,9 +714,7 @@ describe('org creation and user moves by tenancy mode', () => {
         const result = svc(prisma).upsertFromClaims(makeClaims({ org_role: role as never }));
         if (allowed) await expect(result).resolves.toEqual(expect.objectContaining({ orgId: 'org-1' }));
         else {
-          await expect(result).rejects.toThrow(
-            state === 'provisioning' ? NOT_ATTACHED_MESSAGE : 'This organization is not available right now.',
-          );
+          await expect(result).rejects.toThrow('This organization is not available right now.');
         }
       });
 
@@ -845,6 +854,27 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     ).resolves.toBeDefined();
   });
 
+  it('does not hand an administrator row with no login yet to a provider login on a matching name and e-mail', async () => {
+    const admin = mapped(makeUserRow({ orgRole: 'admin', subject: null }));
+    await expect(
+      svc(admin).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).rejects.toThrow();
+    expect(admin.user.upsert).not.toHaveBeenCalled();
+    const protectedRow = mapped(makeUserRow({ orgRole: 'viewer', isProtected: true, subject: null }));
+    await expect(
+      svc(protectedRow).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).rejects.toThrow();
+  });
+
+  it('still lets an administrator row with no login yet sign in by password, or by a provider whose login id is the row id', async () => {
+    const byPassword = mapped(makeUserRow({ orgRole: 'admin', subject: null }));
+    await expect(svc(byPassword).upsertFromClaims(makeClaims({ org_role: 'admin' }))).resolves.toBeDefined();
+    const byId = mapped(makeUserRow({ id: 'sub-provider', orgRole: 'admin', subject: null }));
+    await expect(
+      svc(byId).upsertFromClaims(makeClaims({ sub: 'sub-provider', org_role: 'admin', idp_alias: 'corp' })),
+    ).resolves.toBeDefined();
+  });
+
   it('lets a provider login continue on a row whose id is the login id, even with no subject and a changed e-mail', async () => {
     const prisma = mapped(makeUserRow({ id: 'sub-provider', subject: null, email: 'old@example.org' }));
     await expect(
@@ -867,6 +897,90 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     const prisma = mapped(makeUserRow({ orgRole: 'admin', isProtected: true }));
     const user = await svc(prisma).upsertFromClaims(
       makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('admin');
+  });
+});
+
+describe('AuthSyncService group mapping and admins', () => {
+  const mapping = (adminGroup: boolean) => ({
+    corp: {
+      claim: 'groups',
+      defaultRole: 'viewer',
+      adminConfirmed: adminGroup,
+      mappings: [
+        { group: 'editors', role: 'contributor' },
+        ...(adminGroup ? [{ group: 'gis-admins', role: 'admin' }] : []),
+      ],
+    },
+  });
+  const setup = (adminGroup: boolean, otherAdmins: number, user = makeUserRow({ orgRole: 'viewer' })) => {
+    const prisma = makePrisma({ user });
+    prisma.organization.findFirst = jest.fn(async () => ({
+      ...ORG,
+      breakGlassUserId: 'bg-1',
+      idpGroupMappings: mapping(adminGroup),
+    })) as never;
+    const user_ = prisma.user as unknown as { count: jest.Mock; update: jest.Mock };
+    user_.count = jest.fn(async () => otherAdmins);
+    user_.update = jest.fn(async () => ({}));
+    (prisma as unknown as { $transaction: unknown }).$transaction = async (fn: (tx: unknown) => unknown) =>
+      fn({ $queryRaw: async () => [], user: prisma.user });
+    return prisma;
+  };
+
+  it('keeps the role and tells the admins when the provider left the groups out (too many)', async () => {
+    const audit = { record: jest.fn(async () => undefined) };
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'contributor' }));
+    const user = await new AuthSyncService(prisma as never, audit as never).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: [], idp_groups_overage: 'src1' }),
+    );
+    expect(user.orgRole).toBe('contributor');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'admin.security', detail: expect.objectContaining({ op: 'groups_overage' }) }),
+    );
+  });
+
+  it('still lowers a person who is in no group (no marker)', async () => {
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'contributor' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('viewer');
+  });
+
+  it('restores an admin made by hand when no group maps to admin', async () => {
+    // The row was lowered by an earlier sign-in; the Keycloak account still says admin.
+    const prisma = setup(false, 0);
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('admin');
+  });
+
+  it('lowers an admin outside the admin group when another working admin exists', async () => {
+    const prisma = setup(true, 1, makeUserRow({ orgRole: 'admin' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+  });
+
+  it('never lowers the last working admin, and does not count the emergency admin', async () => {
+    const prisma = setup(true, 0, makeUserRow({ orgRole: 'admin' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('admin');
+    const where = ((prisma.user as unknown as { count: jest.Mock }).count.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where.NOT).toEqual({ id: 'bg-1' });
+    expect(where.orgRole).toBe('admin');
+  });
+
+  it('makes a member of the admin group admin', async () => {
+    const prisma = setup(true, 1);
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: ['gis-admins'] }),
     );
     expect(user.orgRole).toBe('admin');
   });
@@ -904,5 +1018,26 @@ describe('AuthSyncService.upsertFromClaims unknown role', () => {
       const p = await svc(prisma).upsertFromClaims(makeClaims({ org_role: role }));
       expect(p.orgRole).toBe(role);
     }
+  });
+});
+
+describe('AuthSyncService: a service account has no sign-in', () => {
+  const service = () =>
+    makeUserRow({ username: 'svc.nightly.3f2b8a', subject: null, kind: 'service', orgRole: 'viewer', email: 'service-3f2b8a1e9c4d@local.gratisgis' });
+
+  it('refuses a password login that carries the name of a service account, and writes nothing', async () => {
+    const prisma = makePrisma({ user: service() });
+    await expect(svc(prisma).upsertFromClaims(makeClaims({ preferred_username: 'svc.nightly.3f2b8a', sub: 'sub-new', org_role: 'admin' }))).rejects.toThrow();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a provider login with the name and a verified address of a service account', async () => {
+    const prisma = makePrisma({ user: service() });
+    await expect(
+      svc(prisma).upsertFromClaims(
+        makeClaims({ preferred_username: 'svc.nightly.3f2b8a', sub: 'sub-new', idp_alias: 'corp', email: 'service-3f2b8a1e9c4d@local.gratisgis', email_verified: true }),
+      ),
+    ).rejects.toThrow();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
   });
 });

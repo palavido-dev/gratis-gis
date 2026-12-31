@@ -6,6 +6,7 @@ import { SignOutButton } from '@/components/user-menu';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { AvatarEditor } from './avatar-editor';
+import { PasswordActions } from './password-actions';
 import { ProfileIdentityForm } from './profile-identity-form';
 
 interface Me {
@@ -18,6 +19,8 @@ interface Me {
   orgName: string | null;
   orgRole: string;
   avatarUrl: string | null;
+  /** Alias of the provider this session signed in through; none for a portal password. */
+  signedInVia?: string | null;
 }
 
 export async function generateMetadata() {
@@ -68,9 +71,14 @@ export default async function ProfilePage() {
         initial={{
           firstName: me.firstName,
           lastName: me.lastName,
-          email: me.email,
+          // An account whose provider sent no email carries a placeholder
+          // address in the portal. Showing it would make a name change look
+          // like an email change, so the box starts empty.
+          email: /@local\.gratisgis\s*$/i.test(me.email) ? '' : me.email,
         }}
       />
+
+      {me.signedInVia ? null : <PasswordActions />}
 
       <section className="mt-8 space-y-3 rounded-lg border border-border bg-surface-1 p-4 shadow-card">
         <p className="text-xs font-medium uppercase tracking-wide text-muted">

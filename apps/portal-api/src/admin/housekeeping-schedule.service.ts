@@ -520,6 +520,8 @@ export class HousekeepingScheduleService {
     const candidates = await this.prisma.user.findMany({
       where: {
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         deletedAt: null,
         disabledAt: null,
         autoDisableAt: { not: null, lte: new Date() },
@@ -579,6 +581,8 @@ export class HousekeepingScheduleService {
     const candidates = await this.prisma.user.findMany({
       where: {
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         deletedAt: null,
         disabledAt: null,
         OR: [

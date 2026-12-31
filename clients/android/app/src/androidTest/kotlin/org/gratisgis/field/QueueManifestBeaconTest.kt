@@ -18,6 +18,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.CollectionEntity
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.testing.FixturePortal
+import org.gratisgis.field.feature.sync.DrainEnvironment
+import org.gratisgis.field.feature.sync.DrainHost
 import org.gratisgis.field.feature.sync.DrainWorker
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,22 +40,30 @@ class QueueManifestBeaconTest {
   private val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   private val ids = FixturePortal.Ids
 
+  private var appDrainEnvironment: DrainEnvironment? = null
+
   @Before
   fun initWorkManager() {
     WorkManagerTestInitHelper.initializeTestWorkManager(
       app,
       Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
     )
+    appDrainEnvironment = DrainHost.environment
   }
 
   @After
   fun tearDown() {
     runCatching { WorkManager.getInstance(app).cancelAllWork().result.get() }
+    DrainHost.environment = appDrainEnvironment
     app.backgroundDrainEnabled = true
   }
 
   private fun signedInWithCollection() {
-    FixtureSession.install(signedIn = true, backgroundDrain = true)
+    // The app's own scheduler must not see the rows: it would start a second drain on them while this test's
+    // worker runs, the worker would find the row claimed, and a drain that left a row behind answers "retry".
+    // So the app's drain stays off and this test hands its worker the same environment directly.
+    FixtureSession.install(signedIn = true, backgroundDrain = false)
+    DrainHost.environment = DrainEnvironment { app.drainContext() }
     val scope = checkNotNull(app.outboxEnvironment.accountScope())
     runBlocking(Dispatchers.IO) {
       app.db.collections().upsert(

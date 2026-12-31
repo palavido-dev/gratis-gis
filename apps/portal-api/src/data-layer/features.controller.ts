@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { endRepeatOnPhoneRead } from './move-repeat-db.js';
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpException,
   HttpStatus,
@@ -19,6 +22,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { createReadStream } from 'node:fs';
@@ -83,6 +87,20 @@ import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
+import {
+  builtListCodes,
+  fieldProblem,
+  mergeMapping,
+  outsideValues,
+  planOutsideFixes,
+  withPickListEntries,
+  PICK_LIST_HARD_LIMIT,
+  PICK_LIST_WARN_AT,
+  pickListValues,
+  planPickList,
+  planProblem,
+  withFieldPickList,
+} from './pick-list-from-values.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import { resolveV3LayerAccess } from './layer-access.js';
@@ -113,6 +131,8 @@ import {
   parseDeltaBboxParam,
   parseDeltaLimit,
   parseSinceParam,
+  accessFingerprint,
+  tagLayerRefusal,
 } from './layer-delta.js';
 import {
   featureStreamBudget,
@@ -126,7 +146,12 @@ import { resolveExtraColumns } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { collectionWriteGrant, type CollectionOp } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  layerViewOnlyError,
+  type CollectionOp,
+} from './collection-grant.js';
 import {
   applyAccuracyRequirement,
   canEditGpsReviewFields,
@@ -147,6 +172,8 @@ import {
 } from './tile-settings.js';
 import { Throttle } from '@nestjs/throttler';
 import { TileThrottle } from '../common/tile-throttle.js';
+import { isUuidShape } from '../common/uuid-shape.js';
+import { answerHashPage, parseHashRequest } from './row-hash-page.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
@@ -177,6 +204,63 @@ export class CalculateFieldDto {
 export class RenameFieldDto {
   @IsString() from!: string;
   @IsString() to!: string;
+}
+
+export class PickListFromValuesDto {
+  @IsString() field!: string;
+  /** The list entries the person confirmed in the preview; a different list now stops the conversion. */
+  @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsString({ each: true }) expectedEntries?: string[];
+  /** Combine spellings that differ only in case or spaces, rewriting the records that use the others. */
+  @IsOptional() @IsBoolean() merge?: boolean;
+}
+
+class PickListFixDto {
+  @IsString() from!: string;
+  @IsOptional() @IsString() to?: string;
+  @IsOptional() @IsBoolean() add?: boolean;
+}
+
+export class FixPickListOutsideDto {
+  @IsString() field!: string;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => PickListFixDto) fixes!: PickListFixDto[];
+}
+
+/** The preview as the screen reads it. */
+function pickListPreviewBody(field: string, plan: ReturnType<typeof planPickList>, truncated: boolean) {
+  return {
+    field,
+    groups: plan.groups,
+    blankCount: plan.blankCount,
+    filledCount: plan.filledCount,
+    duplicateGroups: plan.duplicateGroups,
+    recordsToMerge: plan.recordsToMerge,
+    entriesUnmerged: plan.entriesUnmerged,
+    entriesMerged: plan.entriesMerged,
+    warnAt: PICK_LIST_WARN_AT,
+    hardLimit: PICK_LIST_HARD_LIMIT,
+    problemUnmerged: planProblem(plan, false, truncated),
+    problemMerged: planProblem(plan, true, truncated),
+  };
+}
+
+function sameEntries(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.every((v, i) => v === y[i]);
+}
+
+/** The values are not what the person previewed. Nothing was converted; the new preview is in the body. */
+function valuesChanged(preview: ReturnType<typeof pickListPreviewBody>, merged = 0): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'values-changed',
+    message:
+      'The values in this field changed while you were looking. Nothing was converted. Look at the updated list and try again.',
+    merged,
+    preview,
+  });
 }
 
 class AppendFeaturesBodyDto {
@@ -313,7 +397,35 @@ export class DataLayerFeaturesController {
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
     @Optional() private readonly authSync?: AuthSyncService,
-  ) {}
+  ) {
+    // The save of a picked-feature answer asks this (see map-pick-check.ts), so the check uses the access every read here uses.
+    this.v3.pickReader = (user, itemId, layerKey, featureId) => this.canReadPickedFeature(user, itemId, layerKey, featureId);
+  }
+
+  /**
+   * Whether `user` may read one feature of a layer: the layer's read rules (own rows, area limit) applied exactly as a
+   * list does. A missing item, layer or feature, a layer the person cannot read, a feature outside their scope and an id
+   * that is not an id all give false, so no answer tells them which it was. Any other failure (a database error, a
+   * timeout) is thrown: it is not an answer, and the save leaves the pick unmarked.
+   */
+  private async canReadPickedFeature(user: AuthUser, itemId: string, layerKey: string, featureId: string): Promise<boolean> {
+    try {
+      const { opts } = await this.buildScopedReadOpts(user, itemId, layerKey, {
+        bbox: undefined,
+        clip: undefined,
+        parentFk: undefined,
+        parentId: undefined,
+        timeField: undefined,
+        timeFrom: undefined,
+        timeTo: undefined,
+      });
+      const found = await this.v3.listFeatures(itemId, layerKey, { ...opts, entity: featureId, limit: 1 });
+      return found.features.length > 0;
+    } catch (e) {
+      if (e instanceof HttpException && [400, 401, 403, 404].includes(e.getStatus())) return false;
+      throw e;
+    }
+  }
 
   @GuestAllowed()
   @Get('features')
@@ -1095,6 +1207,166 @@ export class DataLayerFeaturesController {
   }
 
   /**
+   * Row hashes for the whole layer, for a move to GratisGIS to check its copy (row hash spec, version 2).
+   * One keyset page of `{ id, attr, geom }` per call. The person must be able to read every row: a share
+   * with an own-rows limit or an area limit is refused, because a hash list of part of a layer would read
+   * as a complete answer. `limit=0` returns the field list alone. Pages echo `asOf` and `syncVersion`; the
+   * caller sends the same `asOf` back with `after` and stops when `syncVersion` changes.
+   */
+  // A full keyset query per page. A move of a million rows asks for a few hundred pages, so the limit sits
+  // well above that and well below a loop.
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Get('row-hashes')
+  async rowHashes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    if (geoLimit !== null && geoLimit !== undefined) {
+      throw new ForbiddenException('Row hashes need access to the whole layer. Your access is limited to an area.');
+    }
+    if (rowScope !== 'all') {
+      throw new ForbiddenException('Row hashes need access to the whole layer. Your access is limited to your own rows.');
+    }
+    const request = parseHashRequest(layer as never, query, isUuidShape);
+    const asOf = request.asOf ?? new Date();
+    const page =
+      request.limit === 0
+        ? { rows: [], nextCursor: null }
+        : await this.v3.readHashPage(itemId, layerId, {
+            fieldNames: request.hashed.map((f) => f.name),
+            withGeometry: !isTable,
+            after: request.after,
+            pageSize: request.limit,
+            asOf,
+          });
+    return answerHashPage({
+      request,
+      hasGeometry: !isTable,
+      syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+      asOf,
+      page,
+    });
+  }
+
+  /**
+   * The shapes of up to 100 named rows at full precision, for the shape check of a move to GratisGIS (the rows whose shape hashes differ).
+   * The same access as the row hashes: the whole layer, so a share with an own-rows or area limit is refused. Nothing is rounded or simplified
+   * (15 decimals, the answer says so), and a stored shape with Z or M values says so and is still given in two dimensions, so the caller can
+   * refuse it. Read only.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 1200 } })
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Get('row-shapes')
+  async rowShapes(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Query('ids') idsRaw: string | undefined,
+    @Query('asOf') asOfRaw: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    if (geoLimit !== null && geoLimit !== undefined) {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to an area.');
+    }
+    if (rowScope !== 'all') {
+      throw new ForbiddenException('Row shapes need access to the whole layer. Your access is limited to your own rows.');
+    }
+    if (isTable) throw new BadRequestException('A table has no shapes.');
+    const ids = (idsRaw ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+    if (ids.length === 0) throw new BadRequestException('ids must name at least one row.');
+    if (ids.length > ROW_SHAPES_MAX) throw new BadRequestException(`ids names more than ${ROW_SHAPES_MAX} rows.`);
+    if (!ids.every((i) => isUuidShape(i))) throw new BadRequestException('ids must be row ids.');
+    let asOf = new Date();
+    if (asOfRaw !== undefined && asOfRaw !== '') {
+      asOf = new Date(asOfRaw);
+      if (!Number.isFinite(asOf.getTime())) throw new BadRequestException('asOf must be an RFC 3339 timestamp.');
+    }
+    // A full call holds a few hundred MiB until its answer has been written out, so only a few run at once on a server, a few for one organization, and one person runs one at a time.
+    // The place is freed when the answer has been written out or the response closes (the caller left), once; an error before that frees it at once.
+    if (
+      shapesRunning >= ROW_SHAPES_MAX_CONCURRENT ||
+      shapesOrgs.atShare(user.orgId) ||
+      shapesUsers.has(user.id)
+    ) {
+      res.setHeader('Retry-After', '5');
+      throw new HttpException({ statusCode: 429, message: 'The server is busy reading shapes. Try again in a few seconds.' }, 429);
+    }
+    // A caller who has already gone never gets a place, because "close" would never fire for them.
+    if (res.destroyed || res.writableEnded) throw new HttpException({ statusCode: 499, message: 'The caller has gone.' }, 499);
+    shapesRunning++;
+    shapesOrgs.take(user.orgId);
+    shapesUsers.add(user.id);
+    let freed = false;
+    let workDone = false;
+    let closed = false;
+    let holdTimer: NodeJS.Timeout | undefined;
+    const free = (): void => {
+      if (freed) return;
+      freed = true;
+      if (holdTimer) clearTimeout(holdTimer);
+      shapesUsers.delete(user.id);
+      shapesRunning--;
+      shapesOrgs.release(user.orgId);
+    };
+    // The place is freed only when the work has finished AND the response has closed, so a caller who drops during the query cannot start another while it still runs.
+    res.once('close', () => {
+      closed = true;
+      if (workDone) free();
+    });
+    // The answer has been handed to the connection: nothing is held any more, so the place does not wait for the caller to hang up.
+    res.once('finish', () => {
+      if (workDone) free();
+    });
+    try {
+      const found = await this.v3.readShapes(itemId, layerId, { ids, asOf });
+      const byId = new Map(found.map((f) => [f.id.toLowerCase(), f] as const));
+      // The geometry text from PostGIS is already JSON: it is spliced into the answer, not parsed and written out again, which would hold it three times over.
+      const shapes = ids.map((id) => {
+        const f = byId.get(id.toLowerCase());
+        if (!f) return JSON.stringify({ id, found: false, hasShape: false, hasZ: false, hasM: false, tooLarge: false, notSent: false, geometry: null });
+        const zm = f.zmFlag ?? 0;
+        const head = JSON.stringify({
+          id: f.id,
+          found: true,
+          // A shape that was not sent (too large, or the call was full) still exists: hasShape says so, geometry is null.
+          hasShape: f.geometry !== null || f.tooLarge || f.notSent,
+          tooLarge: f.tooLarge,
+          notSent: f.notSent,
+          hasZ: zm === 2 || zm === 3,
+          hasM: zm === 1 || zm === 3,
+        });
+        return `${head.slice(0, -1)},"geometry":${f.geometry ?? 'null'}}`;
+      });
+      const text =
+        JSON.stringify({
+          asOf: asOf.toISOString(),
+          syncVersion: (layer as { syncVersion?: number }).syncVersion ?? 0,
+          coordinateSystem: 'EPSG:4326',
+          decimals: 15,
+          simplified: false,
+        }).slice(0, -1) + `,"shapes":[${shapes.join(',')}]}`;
+      // Sent as a file of type application/json, so the text goes out exactly as built and is never read as a page.
+      // A reader who never finishes would hold the place for good: the response is cut after a while, which closes it and frees the place.
+      workDone = true;
+      if (closed) free();
+      else {
+        holdTimer = setTimeout(() => res.destroy(), ROW_SHAPES_HOLD_MS);
+        holdTimer.unref();
+      }
+      return new StreamableFile(Buffer.from(text, 'utf8'), { type: 'application/json' });
+    } catch (err) {
+      // No answer is being held after an error, so the place is freed at once.
+      workDone = true;
+      free();
+      throw err;
+    }
+  }
+
+  /**
    * Grouped aggregate read for dashboard widgets.
    *
    * `?agg=count`, `?agg=sum:acres&groupBy=status`, optionally
@@ -1450,6 +1722,7 @@ export class DataLayerFeaturesController {
     @Query('limit') limitParam?: string,
     @Query('after') afterParam?: string,
     @Query('bbox') bboxParam?: string,
+    @Query('access') accessParam?: string,
   ) {
     const since = parseSinceParam(sinceParam);
     const limit = parseDeltaLimit(limitParam);
@@ -1464,6 +1737,8 @@ export class DataLayerFeaturesController {
       'read',
       { tableParentClip: true },
     );
+    // A change feed read is how a phone keeps a copy: the layer can no longer be copied over again.
+    await endRepeatOnPhoneRead(this.prisma, itemId, layerId);
     return this.v3.listDelta(itemId, layerId, since, {
       limit,
       ...(after !== undefined ? { after } : {}),
@@ -1474,6 +1749,16 @@ export class DataLayerFeaturesController {
         : {}),
       ...(isTable ? { isTable: true } : {}),
       ...(parentClip ? { parentFkAnyFilter: parentClip } : {}),
+      // Asked for by a client that keeps a copy of a layer it reads by its own access (see accessFingerprint).
+      ...(accessParam === 'fingerprint'
+        ? {
+            accessFingerprint: accessFingerprint({
+              ...(geoLimit ? { geoLimit } : {}),
+              ...(rowScope === 'own' ? { ownRowsUserId: user.id } : {}),
+              ...(parentClip ? { parentIds: parentClip.parentIds } : {}),
+            }),
+          }
+        : {}),
     });
   }
 
@@ -2396,6 +2681,178 @@ export class DataLayerFeaturesController {
     }
   }
 
+  /**
+   * What "Convert to pick list" would do to a text field: its different values with counts, spellings that
+   * differ only in case or spaces, and whether a list can be built. Writes nothing.
+   */
+  @Post('features/pick-list-preview')
+  async pickListPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const { plan, truncated } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    return pickListPreviewBody(body.field, plan, truncated);
+  }
+
+  /**
+   * Turn a text field's existing values into its pick list. With `merge`, spellings that differ only in case
+   * or spaces are first rewritten to one spelling, row by row through the normal update path (history, sync and
+   * restore to a time see each change). The values are counted again once the rewrite is done and right before
+   * the schema changes; if they are not what the person previewed, nothing is converted and the new preview
+   * comes back (409, code `values-changed`). The schema change is last, so a stop partway leaves tidier values
+   * and no list, never a list that records break; running it again finishes.
+   */
+  @Post('features/convert-to-pick-list')
+  async convertToPickList(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const merge = body.merge === true;
+    const { plan, truncated, item, isTable } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    const problem = planProblem(plan, merge, truncated);
+    if (problem) throw new BadRequestException(problem);
+    const wanted = pickListValues(plan, merge);
+    // What the person confirmed. A client that sends it must see the same list; one that does not gets the
+    // list as it is now (an API call has no preview to compare with).
+    if (body.expectedEntries !== undefined && !sameEntries(body.expectedEntries, wanted.map((v) => v.code))) {
+      throw valuesChanged(pickListPreviewBody(body.field, plan, truncated));
+    }
+    let merged = 0;
+    if (merge && plan.recordsToMerge > 0) {
+      const done = await this.v3.rewriteFieldText({
+        itemId,
+        layerId,
+        field: body.field,
+        mapping: mergeMapping(plan),
+        user,
+        isTable,
+      });
+      merged = done.rewritten;
+    }
+    // Count again, after the rewrite: a value saved since the preview (a phone syncing, someone typing) has to
+    // be in the list or the person has to see it first.
+    const recount = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    const values = pickListValues(recount.plan, merge);
+    if (!sameEntries(wanted.map((v) => v.code), values.map((v) => v.code)) || (merge && recount.plan.recordsToMerge > 0)) {
+      throw valuesChanged(pickListPreviewBody(body.field, recount.plan, recount.truncated), merged);
+    }
+    const again = planProblem(recount.plan, merge, recount.truncated);
+    if (again) throw new BadRequestException(again);
+    // Read the item again: another person may have edited the schema while the rows were rewritten.
+    const fresh = await this.items.get(user, itemId);
+    const freshLayer = ((fresh.data as { layers?: Array<{ id?: string; fields?: FeatureField[] }> } | null)?.layers ?? []).find(
+      (l) => l.id === layerId,
+    );
+    const stillOk = freshLayer ? fieldProblem(freshLayer, body.field) : 'This layer no longer exists.';
+    if (stillOk) throw new ConflictException(stillOk);
+    await this.items.update(user, itemId, {
+      data: withFieldPickList(fresh.data ?? item.data, layerId, body.field, values) as Prisma.InputJsonValue,
+    });
+    return { field: body.field, entries: values.length, merged, blankCount: recount.plan.blankCount };
+  }
+
+  /**
+   * Values a list built from existing values does not have: the records a phone sent with a value off the
+   * list, or typed before the list existed on an older form copy. For the screen that lets the owner fix them.
+   */
+  @Post('features/pick-list-outside')
+  async pickListOutside(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const { codes, rows, truncated } = await this.builtListValues(user, itemId, layerId, body.field);
+    const outside = outsideValues(codes, rows);
+    return {
+      field: body.field,
+      entries: codes,
+      outside,
+      records: outside.reduce((n, o) => n + o.count, 0),
+      truncated,
+    };
+  }
+
+  /**
+   * Fix values off a list built from existing values: each is rewritten to an entry already on the list, or
+   * added to the list as a new entry. The rows are rewritten through the normal update path, which also clears
+   * their review flag; added entries are saved last.
+   */
+  @Post('features/fix-pick-list-outside')
+  async fixPickListOutside(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: FixPickListOutsideDto,
+  ) {
+    const { codes, rows, isTable, item } = await this.builtListValues(user, itemId, layerId, body.field);
+    const outside = outsideValues(codes, rows);
+    const planned = planOutsideFixes(codes, outside, body.fixes);
+    if ('problem' in planned) throw new BadRequestException(planned.problem);
+    let rewritten = 0;
+    if (planned.mapping.size > 0) {
+      rewritten = (
+        await this.v3.rewriteFieldText({ itemId, layerId, field: body.field, mapping: planned.mapping, user, isTable })
+      ).rewritten;
+    }
+    if (planned.added.length > 0) {
+      // Entries first, rows after: a row set to an added entry would otherwise sit off the list for a moment.
+      // (Added values stay as they are in the rows, so nothing is rewritten for them.)
+      const fresh = await this.items.get(user, itemId);
+      await this.items.update(user, itemId, {
+        data: withPickListEntries(fresh.data ?? item.data, layerId, body.field, planned.added) as Prisma.InputJsonValue,
+      });
+    }
+    return { field: body.field, rewritten, added: planned.added.length };
+  }
+
+  /** Shared by the preview and the conversion: who may do it, what the field is, and its values counted. */
+  private async pickListPlanFor(user: AuthUser, itemId: string, layerId: string, field: string) {
+    const guard = await this.pickListGuard(user, itemId, layerId);
+    const problem = fieldProblem(guard.layer, field);
+    if (problem) throw new BadRequestException(problem);
+    const counted = await this.countFieldValues(itemId, layerId, field);
+    return { plan: planPickList(counted.rows as Array<{ value: string; count: number }>), truncated: counted.truncated, item: guard.item, isTable: guard.isTable };
+  }
+
+  /** Same guard for a list that already exists: who may fix it, and its values counted. */
+  private async builtListValues(user: AuthUser, itemId: string, layerId: string, field: string) {
+    const guard = await this.pickListGuard(user, itemId, layerId);
+    const codes = builtListCodes(guard.layer, field);
+    if (!codes) throw new BadRequestException('This field has no pick list that was built from its values.');
+    const counted = await this.countFieldValues(itemId, layerId, field);
+    return { codes, rows: counted.rows, truncated: counted.truncated, item: guard.item, isTable: guard.isTable };
+  }
+
+  /** The list is part of the layer's field settings: owner, admin or the Manage share, with unrestricted write. */
+  private async pickListGuard(user: AuthUser, itemId: string, layerId: string) {
+    await this.items.assertCanConfigure(user, itemId);
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // Merging rewrites any record, so a write limited to own rows or to an area is not enough.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Making a pick list needs unrestricted edit access to the layer, because it looks at every record.',
+      );
+    }
+    return { isTable, item, layer: layer as unknown as Parameters<typeof fieldProblem>[0] };
+  }
+
+  private async countFieldValues(itemId: string, layerId: string, field: string) {
+    const counted = await this.v3.aggregateFeatures(itemId, layerId, {
+      groupBy: [field],
+      aggs: [{ op: 'count', as: 'n' }],
+      limit: 1000,
+    });
+    return {
+      rows: counted.groups.map((g) => ({ value: (g.key[field] ?? null) as string | null, count: Number(g.values.n ?? 0) })),
+      truncated: counted.truncated,
+    };
+  }
+
   @GuestAllowed()
   @Patch('features/:fid')
   async update(
@@ -2902,27 +3359,45 @@ export class DataLayerFeaturesController {
               collection.op,
             )
         : undefined;
-    return resolveV3LayerAccess(
-      {
-        items: this.items,
-        sharing: this.sharing,
-        features: (id, parent, args) =>
-          this.v3.pageFeatures(id, parent, {
-            limit: args.limit,
-            geoLimit: args.geoLimit,
-            ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
-          }),
-      },
+    const resolve = () =>
+      resolveV3LayerAccess(
+        {
+          items: this.items,
+          sharing: this.sharing,
+          features: (id, parent, args) =>
+            this.v3.pageFeatures(id, parent, {
+              limit: args.limit,
+              geoLimit: args.geoLimit,
+              ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
+            }),
+        },
+        user,
+        itemId,
+        layerId,
+        mode,
+        {
+          ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
+          ...(viaCollection ? { viaCollection } : {}),
+          ...(opts.addOnly ? { addOnly: true } : {}),
+        },
+      );
+    // A refused read says so with a code the field apps act on (and only on that code): a 403 or 404 from a proxy or
+    // firewall in front of the portal carries none, and must never make a phone drop its copy of a layer.
+    const resolveRead = () => (mode === 'read' ? resolve().catch((e: unknown) => { throw tagLayerRefusal(e); }) : resolve());
+    if (!(mode === 'write' && collection?.id)) return resolveRead();
+    // A write that names a collection whose map shows the layer as view only is refused for everyone,
+    // including people who could edit the layer on their own.
+    const collectionId = collection.id;
+    return collectionLayerViewOnly(
+      { prisma: this.prisma, items: this.items },
       user,
+      collectionId,
       itemId,
       layerId,
-      mode,
-      {
-        ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
-        ...(viaCollection ? { viaCollection } : {}),
-        ...(opts.addOnly ? { addOnly: true } : {}),
-      },
-    );
+    ).then((viewOnly) => {
+      if (viewOnly) throw layerViewOnlyError();
+      return resolveRead();
+    });
   }
 }
 
@@ -2978,6 +3453,18 @@ function exportFilenameStem(
  * codepath; takes the minimal layer shape the assertV3Layer helper
  * surfaces.
  */
+/** The most rows one call of the shape route names. */
+const ROW_SHAPES_MAX = 100;
+/** Row shape reads that run at once on one server, per organization, and (separately) one per person. */
+const ROW_SHAPES_MAX_CONCURRENT = 2;
+
+/** The longest an answer may take to be read out before the response is cut, so a reader that stalls cannot keep a place. */
+const ROW_SHAPES_HOLD_MS = 5 * 60_000;
+let shapesRunning = 0;
+const shapesUsers = new Set<string>();
+/** Places held per organization: on a server that hosts several, no organization holds more than half (the counts are per API process); a single-organization server may use them all. */
+const shapesOrgs = new OrgSlots(ROW_SHAPES_MAX_CONCURRENT);
+
 const GEOJSON_GEOMETRY_TYPES = new Set([
   'Point',
   'MultiPoint',

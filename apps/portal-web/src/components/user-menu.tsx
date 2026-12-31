@@ -90,7 +90,7 @@ export async function clearUserCaches(): Promise<void> {
  * mobile field user in the field sandbox through a sign-out +
  * sign-in cycle. Other sign-outs return to the landing page.
  */
-export async function federatedSignOut(): Promise<void> {
+export async function federatedSignOut(landOn?: string): Promise<void> {
   await clearUserCaches();
   // The IndexedDB half of the same problem. The worker's purge covers
   // its own tile / geojson / page caches; cached features, form
@@ -156,9 +156,11 @@ export async function federatedSignOut(): Promise<void> {
   const onFieldRoute =
     typeof window !== 'undefined' &&
     window.location.pathname.startsWith('/field');
-  const target = onFieldRoute
-    ? '/api/auth/federated-logout?redirect=/field'
-    : '/api/auth/federated-logout';
+  const target = landOn
+    ? `/api/auth/federated-logout?redirect=${encodeURIComponent(landOn)}`
+    : onFieldRoute
+      ? '/api/auth/federated-logout?redirect=/field'
+      : '/api/auth/federated-logout';
   window.location.assign(target);
 }
 
@@ -186,6 +188,7 @@ export async function signOutWithUnsyncedGuard(
   // Not a component, so it cannot call useT itself; the caller hands
   // its own translator down, exactly as it does with confirm.
   t: (key: string, vars?: Record<string, string | number>) => string,
+  landOn?: string,
 ): Promise<void> {
   let pending = 0;
   try {
@@ -208,7 +211,7 @@ export async function signOutWithUnsyncedGuard(
     });
     if (!ok) return;
   }
-  await federatedSignOut();
+  await federatedSignOut(landOn);
 }
 
 /**

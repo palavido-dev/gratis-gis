@@ -29,6 +29,7 @@ import {
   validateObservation,
 } from '@gratis-gis/engine';
 import {
+  LOOSE_COMBINING_MARKS,
   LOOSE_FROM,
   LOOSE_TO,
   MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
@@ -36,6 +37,7 @@ import {
   looseText,
 } from '@gratis-gis/shared-types';
 
+import { childRefusal, exposureRefusal, repeatRefusal } from '../data-layer/move-repeat.js';
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
@@ -762,7 +764,7 @@ function compileAttrFilter(
  * Carrefour with an accent are one value (#1735).
  */
 function looseSql(expr: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}))`;
+  return Prisma.sql`lower(regexp_replace(replace(replace(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}), ${'\u00c6'}::text, ${'AE'}::text), ${'\u00e6'}::text, ${'ae'}::text), ${LOOSE_COMBINING_MARKS}::text, ${''}::text, ${'g'}::text))`;
 }
 
 /**
@@ -1203,7 +1205,32 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
  * turns every layer back to the log at once. Set FEATURE_CURRENT_READS=0
  * and restart to roll back; nothing else changes, the table is derived.
  */
+/** The most shape bytes one row hash page carries before it stops and hands back a cursor. */
+const HASH_PAGE_WKB_BYTES = 32 * 1024 * 1024;
+/** The row shapes read: the shapes of one call, and one shape, in bytes of two dimensional binary (GeoJSON at 15 places is about 3 times as large). */
+const SHAPES_BATCH_WKB_BYTES = 8 * 1024 * 1024;
+const SHAPES_ONE_WKB_BYTES = 8 * 1024 * 1024;
+
 const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
+
+/**
+ * The layer as a replace import leaves it, for the edit guard of the next one: its syncVersion, the time, how
+ * many attachment edits it has seen, and the job that made the copy. Built from the layer row read under the
+ * item lock in the import's own transaction.
+ */
+function copyPointOf(
+  layer: Record<string, unknown>,
+  syncVersion: number,
+  copyJobId: string | undefined,
+): { syncVersion: number; copiedAt: string; attachmentEdits: number; copyJobId?: string } {
+  const edits = typeof layer.attachmentEdits === 'number' ? layer.attachmentEdits : 0;
+  return {
+    syncVersion,
+    copiedAt: new Date().toISOString(),
+    attachmentEdits: edits,
+    ...(copyJobId !== undefined ? { copyJobId } : {}),
+  };
+}
 
 function asItemData(value: unknown): {
   version?: number;
@@ -1473,6 +1500,15 @@ export class DataLayerEngine {
        * whole copy is rolled back.
        */
       expectSyncVersion?: number;
+      /**
+       * A replace import: record where it left the layer (syncVersion, time, attachments) in the same
+       * transaction, so a guarded replace later has a copy point to compare with.
+       */
+      recordCopyPoint?: boolean;
+      /** The import job doing this replace; recorded in the copy point so only it may tag attachments. */
+      copyJobId?: string;
+      /** The layer's attachmentEdits when the guard looked; checked again under the lock. */
+      expectAttachmentEdits?: number;
     },
   ): Promise<{ wrote: boolean; syncVersion: number }> {
     const scope = this.scope(args.itemId, args.layerId);
@@ -1486,11 +1522,26 @@ export class DataLayerEngine {
         const now = asItemData(locked.rows[0]?.data_json);
         const layerNow = now?.layers?.find((l) => l.id === args.layerId);
         const seen = typeof layerNow?.syncVersion === 'number' ? layerNow.syncVersion : 0;
-        if (seen !== args.expectSyncVersion) {
+        const seenAttachments = typeof layerNow?.attachmentEdits === 'number' ? layerNow.attachmentEdits : 0;
+        if (
+          seen !== args.expectSyncVersion ||
+          (args.expectAttachmentEdits !== undefined && seenAttachments !== args.expectAttachmentEdits)
+        ) {
           throw new ConflictException(
             'The portal copy of this layer was edited while the copy was running. Nothing was replaced. Run the copy again to see the edits.',
           );
         }
+      }
+      // A repeat copy of a move's layer: the flag and the related layers are checked again under the same lock,
+      // so a phone read, a switch, or an edit to related records made while the copy ran rolls it back.
+      const dataNow = asItemData(locked.rows[0]?.data_json);
+      const layerRepeat = dataNow?.layers?.find((l) => l.id === args.layerId);
+      if (layerRepeat && layerRepeat.moveState !== undefined && layerRepeat.copyPoint !== undefined) {
+        const refused =
+          repeatRefusal(layerRepeat as never) ??
+          (await exposureRefusal((sql, params) => writer.query(sql, params) as never, args.itemId)) ??
+          (await childRefusal((sql, params) => writer.query(sql, params) as never, dataNow, args.layerId));
+        if (refused) throw new ConflictException(`${refused} Nothing was replaced.`);
       }
     }
     // The ids this load wrote are needed only to tell a replace which old
@@ -1543,6 +1594,26 @@ export class DataLayerEngine {
       const layer = data?.layers?.find((l) => l.id === args.layerId);
       const prev =
         layer && typeof layer.syncVersion === 'number' ? layer.syncVersion : 0;
+      if (args.replace && args.recordCopyPoint && data && Array.isArray(data.layers)) {
+        // A replace that changed nothing still defines the layer as an untouched copy.
+        const lockedNow = await writer.query<{ data_json: unknown }>(
+          'SELECT data_json FROM item WHERE id = $1::uuid FOR UPDATE',
+          [args.itemId],
+        );
+        const nowData = asItemData(lockedNow.rows[0]?.data_json);
+        const at = nowData?.layers?.findIndex((l) => l.id === args.layerId) ?? -1;
+        if (nowData && Array.isArray(nowData.layers) && at >= 0) {
+          const layersNow = nowData.layers.slice();
+          const was = layersNow[at]!;
+          const syncNow = typeof was.syncVersion === 'number' ? was.syncVersion : 0;
+          layersNow[at] = { ...was, copyPoint: copyPointOf(was, syncNow, args.copyJobId) };
+          await writer.query(
+            `UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1::uuid`,
+            [args.itemId, JSON.stringify({ ...nowData, layers: layersNow })],
+          );
+          return { wrote: false, syncVersion: syncNow };
+        }
+      }
       return { wrote: false, syncVersion: prev };
     }
     locked ??= await writer.query<{ data_json: unknown }>(
@@ -1614,7 +1685,13 @@ export class DataLayerEngine {
       );
     }
     const nextLayers = data.layers.slice();
-    nextLayers[idx] = { ...current, syncVersion: next };
+    nextLayers[idx] = {
+      ...current,
+      syncVersion: next,
+      ...(args.replace && args.recordCopyPoint
+        ? { copyPoint: copyPointOf(current, next, args.copyJobId) }
+        : {}),
+    };
     await writer.query(
       `UPDATE item
        SET data_json = $2::jsonb, updated_at = now()
@@ -1864,7 +1941,7 @@ export class DataLayerEngine {
             t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'create',
             t.attrs::jsonb,
             CASE WHEN t.geom_json IS NULL THEN NULL
-                 ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+                 ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
             t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
           FROM unnest(
             ${ids}::uuid[],
@@ -1896,7 +1973,13 @@ export class DataLayerEngine {
         // Keyed by scope AND entity: a batch may span scopes, and the
         // same entity id deduping in one scope must not mask a real
         // insert of that id in another.
-        return new Set(rows.map((r) => `${r.scope}|${r.entity}`));
+        const keys = new Set(rows.map((r) => `${r.scope}|${r.entity}`));
+        // A route answer waiting for its road line is queued in the same transaction as the row.
+        await this.engine.queueRouteJobs(
+          tx,
+          uniqueRows.map(({ obs }) => obs).filter((o) => keys.has(`${o.scope}|${o.entity}`)),
+        );
+        return keys;
       };
       const insertedKeys = db
         ? await insertGuarded(db)
@@ -1988,6 +2071,84 @@ export class DataLayerEngine {
       args.expectedHeadObservationId,
       db,
     );
+  }
+
+  /**
+   * True when the feature's head is `base`, or only route lines the portal filled in have been written since `base`. A
+   * client's edit made against `base` is then the same edit it always was (see EngineService.onlyRouteFillsSince).
+   */
+  async headIsOrOnlyRouteFillsSince(
+    itemId: string,
+    layerId: string,
+    entity: string,
+    base: string,
+    head: unknown,
+  ): Promise<boolean> {
+    if (head === base) return true;
+    return this.engine.onlyRouteFillsSince(this.prisma, this.scope(itemId, layerId), entity, base);
+  }
+
+  /**
+   * Rewrite the head of one feature without it being anyone's edit: the new observation has the same author, the same
+   * valid time and the same transaction time as the head it follows, so the feature's "last edited" and "last editor"
+   * stay as they were, and is marked `routeFill` so a client edit made before it is not a conflict. It still sorts as
+   * the newest (its id is the later one) and carries the layer's next syncVersion, so a phone's next change-only
+   * download brings it. Meant for the route line fill only; `source` comes from `commitLayerSync`, never from a client.
+   *
+   * `transform` gets the head's attributes and returns the new ones, or null to write nothing. Runs under the same
+   * per-entity lock every guarded write takes, so what it read is still the head when it writes.
+   */
+  async rewriteHeadQuietly(
+    tx: Prisma.TransactionClient,
+    args: {
+      itemId: string;
+      layerId: string;
+      entity: string;
+      source: SourceRef;
+      transform: (attrs: Record<string, unknown>) => Record<string, unknown> | null;
+    },
+  ): Promise<'gone' | 'unchanged' | 'written'> {
+    const scope = this.scope(args.itemId, args.layerId);
+    await tx.$executeRaw(featureWriteLocksSql([scope], [args.entity]));
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        kind: string;
+        valid_from: Date;
+        valid_to: Date | null;
+        tx_time: Date;
+        author_sub: string;
+        attrs: unknown;
+        geom: string | null;
+      }>
+    >`
+      SELECT id, kind, valid_from, valid_to, tx_time, author_sub, attrs, ST_AsGeoJSON(geom) AS geom
+      FROM observation
+      WHERE scope = ${scope} AND entity = ${args.entity}::uuid
+      ORDER BY valid_from DESC, tx_time DESC, id DESC
+      LIMIT 1
+    `;
+    const head = rows[0];
+    if (!head || head.kind === 'delete' || head.attrs === null || typeof head.attrs !== 'object' || Array.isArray(head.attrs)) return 'gone';
+    const next = args.transform(head.attrs as Record<string, unknown>);
+    if (next === null) return 'unchanged';
+    await this.engine.write(
+      {
+        scope,
+        entity: args.entity,
+        kind: 'update',
+        validFrom: head.valid_from,
+        validTo: head.valid_to,
+        txTime: head.tx_time,
+        attrs: next,
+        geom: head.geom === null ? null : (JSON.parse(head.geom) as GeoJsonGeometry),
+        author: { sub: head.author_sub, displayName: '' },
+        source: { ...args.source, details: { ...(args.source.details ?? {}), routeFill: true } },
+        parents: [],
+      },
+      tx,
+    );
+    return 'written';
   }
 
   /** One observation, unguarded or guarded by the expected head. */
@@ -2118,7 +2279,7 @@ export class DataLayerEngine {
         t.id, t.tx_time, t.valid_from, NULL, t.scope, t.entity, 'update',
         t.attrs::jsonb,
         CASE WHEN t.geom_json IS NULL THEN NULL
-             ELSE ST_GeomFromGeoJSON(t.geom_json) END,
+             ELSE ST_Force2D(ST_GeomFromGeoJSON(t.geom_json)) END,
         t.cell, t.author_sub, t.source::jsonb, '{}'::uuid[]
       FROM unnest(
         ${prepared.map((p) => requireId(p.obs.id))}::uuid[],
@@ -2148,6 +2309,11 @@ export class DataLayerEngine {
     // one batch must not read the other layer's result.
     const keyOf = (scope: string, entity: string) => `${scope}|${entity}`;
     const insertedIds = new Map(inserted.map((r) => [keyOf(r.scope, r.entity), r.id]));
+    // A route answer waiting for its road line is queued in the same transaction as the row.
+    await this.engine.queueRouteJobs(
+      tx,
+      prepared.map((p) => p.obs).filter((o) => insertedIds.has(keyOf(o.scope, o.entity))),
+    );
     const missed = prepared.filter((p) => !insertedIds.has(keyOf(p.obs.scope, p.obs.entity)));
     let heads = new Map<string, string>();
     if (missed.length > 0) {
@@ -3742,6 +3908,143 @@ export class DataLayerEngine {
       },
     ));
     return JSON.parse(hit.buf.toString()) as AggregateFeaturesResult;
+  }
+
+  /**
+   * One keyset page of what the row hash needs, for the whole layer: each live entity's latest version,
+   * the value cells of the named fields (jsonb type word and text, numbers never parsed here) and, when
+   * asked, the shape as plain two dimensional well known binary (hex). Same collapse as readFeaturePage's
+   * unfiltered shape: latest observation per entity at `asOf`, tombstones dropped after the page is cut so
+   * the cursor still moves past them. The caller has already checked that the person may read all of it.
+   */
+  async readHashPage(args: {
+    itemId: string;
+    layerId: string;
+    fieldNames: string[];
+    withGeometry: boolean;
+    after: string | null;
+    pageSize: number;
+    asOf: Date;
+    /** Stop adding rows once their shapes pass this many bytes. The first row always comes. */
+    maxWkbBytes?: number;
+  }): Promise<{
+    rows: Array<{ id: string; cells: Record<string, [string | null, string | null]>; wkbHex: string | null }>;
+    nextCursor: string | null;
+  }> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const pageSize = Math.min(Math.max(Math.floor(args.pageSize), 1), 5000);
+    const cap = Math.max(1, Math.floor(args.maxWkbBytes ?? HASH_PAGE_WKB_BYTES));
+    const cursorFilter: Prisma.Sql =
+      args.after === null ? Prisma.empty : Prisma.sql`AND entity > ${args.after}::uuid`;
+    const geomSelect: Prisma.Sql = args.withGeometry
+      ? Prisma.sql`CASE WHEN geom IS NULL THEN NULL ELSE ST_AsBinary(ST_Force2D(geom)) END`
+      : Prisma.sql`NULL::bytea`;
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        entity: string;
+        kind: string;
+        cells: Record<string, [string | null, string | null]> | null;
+        wkb_hex: string | null;
+        total: number;
+      }>
+    >`
+      WITH heads AS (
+        SELECT DISTINCT ON (entity) entity, kind, attrs, ${geomSelect} AS wkb
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          ${cursorFilter}
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+        LIMIT ${pageSize}
+      ),
+      sized AS (
+        SELECT h.*,
+               COALESCE(octet_length(h.wkb), 0) AS len,
+               SUM(COALESCE(octet_length(h.wkb), 0)) OVER (ORDER BY h.entity) AS running,
+               COUNT(*) OVER () AS total
+        FROM heads h
+      )
+      SELECT
+        s.entity::text AS entity,
+        s.kind,
+        (
+          SELECT jsonb_object_agg(e.key, jsonb_build_array(jsonb_typeof(e.value), e.value #>> '{}'))
+          FROM jsonb_each(COALESCE(s.attrs, '{}'::jsonb)) e
+          WHERE e.key = ANY(${args.fieldNames}::text[])
+        ) AS cells,
+        encode(s.wkb, 'hex') AS wkb_hex,
+        s.total::int AS total
+      FROM sized s
+      -- The first row always stays, so one shape larger than the cap still gets through.
+      WHERE s.running - s.len < ${cap}
+      ORDER BY s.entity
+    `;
+    const scanned = rows.length > 0 ? rows[0]!.total : 0;
+    const cutShort = rows.length < scanned;
+    return {
+      rows: rows
+        .filter((r) => r.kind !== 'delete')
+        .map((r) => ({ id: r.entity, cells: r.cells ?? {}, wkbHex: r.wkb_hex })),
+      nextCursor: cutShort || scanned >= pageSize ? rows[rows.length - 1]!.entity : null,
+    };
+  }
+
+  /**
+   * The shapes of a few named rows, for the move's shape check, read at full double precision: each entity's latest version at `asOf`, the
+   * two dimensional shape as GeoJSON with 15 decimal places (nothing is simplified or snapped; 15 places is within 6e-11 m of the stored
+   * value, which is not always bit for bit), and whether the stored shape has Z or M values (PostGIS zm flag: 0 none, 1 M, 2 Z, 3 both). An
+   * entity that is not live (no version, or its latest is a delete) is left out of the answer. Read only. The caller has already checked that
+   * the person may read every row of the layer.
+   *
+   * The answer is bounded, so a few huge polygons cannot take the server down. A shape whose two dimensional binary form is larger than
+   * `maxShapeBytes` is answered with `tooLarge` and no geometry. Shapes are added in id order until their binary sizes pass `maxBatchBytes`;
+   * the rest are answered with `notSent` and no geometry, and the caller asks for them again in a smaller call. The first shape that fits
+   * always comes, so asking again always makes progress. The text is only built for the shapes that are sent.
+   */
+  async readShapes(args: {
+    itemId: string;
+    layerId: string;
+    ids: string[];
+    asOf: Date;
+    maxBatchBytes?: number;
+    maxShapeBytes?: number;
+  }): Promise<Array<{ id: string; geometry: string | null; zmFlag: number | null; tooLarge: boolean; notSent: boolean }>> {
+    const scope = this.scope(args.itemId, args.layerId);
+    const batchCap = Math.max(1, Math.floor(args.maxBatchBytes ?? SHAPES_BATCH_WKB_BYTES));
+    const shapeCap = Math.max(1, Math.floor(args.maxShapeBytes ?? SHAPES_ONE_WKB_BYTES));
+    const rows = await this.prisma.$queryRaw<
+      Array<{ entity: string; kind: string; g: string | null; zm: number | null; too_large: boolean; not_sent: boolean }>
+    >`
+      WITH heads AS (
+        SELECT DISTINCT ON (entity) entity, kind, geom
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${args.asOf}
+          AND entity = ANY(${args.ids}::uuid[])
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      ),
+      sized AS (
+        SELECT h.*,
+               CASE WHEN h.geom IS NULL THEN 0 ELSE octet_length(ST_AsBinary(ST_Force2D(h.geom))) END AS len
+        FROM heads h
+      ),
+      running AS (
+        SELECT s.*,
+               SUM(CASE WHEN s.len <= ${shapeCap} THEN s.len ELSE 0 END) OVER (ORDER BY s.entity) AS used
+        FROM sized s
+      )
+      SELECT r.entity::text AS entity, r.kind,
+             CASE WHEN r.geom IS NULL OR r.len > ${shapeCap} OR (r.used > ${batchCap} AND r.used - r.len > 0) THEN NULL
+                  ELSE ST_AsGeoJSON(ST_Force2D(r.geom), 15)::text END AS g,
+             CASE WHEN r.geom IS NULL THEN NULL ELSE ST_Zmflag(r.geom)::int END AS zm,
+             (r.geom IS NOT NULL AND r.len > ${shapeCap}) AS too_large,
+             (r.geom IS NOT NULL AND r.len <= ${shapeCap} AND r.used > ${batchCap} AND r.used - r.len > 0) AS not_sent
+      FROM running r
+      ORDER BY r.entity
+    `;
+    return rows
+      .filter((r) => r.kind !== 'delete')
+      .map((r) => ({ id: r.entity, geometry: r.g, zmFlag: r.zm, tooLarge: r.too_large, notSent: r.not_sent }));
   }
 
   /**

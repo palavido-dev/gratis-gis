@@ -2,7 +2,6 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertContentDescriptionContains
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +24,7 @@ import org.junit.runner.RunWith
 class CardEntryTest {
 
   @get:Rule
-  val compose = createEmptyComposeRule()
+  val compose = fieldEmptyComposeRule()
 
   private var scenario: ActivityScenario<MainActivity>? = null
   private val flow by lazy { FieldFlow(compose) }
@@ -64,6 +63,11 @@ class CardEntryTest {
     compose.onNodeWithText(formTitle).performClick()
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Crew A")
+    // The form lifts itself clear of the keyboard while it slides in, which moves the Submit button; a tap that lands
+    // mid slide misses it and nothing happens. Close the keyboard and settle first, so the button is where it stays.
+    flow.settle()
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    flow.settle()
     flow.tap("form.submit")
     // Submitting closes the form and lands back on the list.
     flow.waitForTag("collections.list")
