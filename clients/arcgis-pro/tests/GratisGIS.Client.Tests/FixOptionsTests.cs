@@ -176,3 +176,24 @@ public class DatumOptionsTests
     public void Facts_steps_reach_the_result() =>
         Assert.Equal("x", MoveCheck.Evaluate(new LayerFacts { Name = "L", TransformationOptions = new[] { new DatumStepFacts("x", null) } }).DatumOptions[0].Identity);
 }
+
+public class AcceptNotesTests
+{
+    private static CheckResult R(params Finding[] f) => new() { Layer = "L", Findings = f, Complete = true };
+
+    [Fact]
+    public void Only_notes_that_need_no_fix_are_accepted_and_they_are_listed_in_the_report()
+    {
+        var note = new Finding("reproject-same-datum", Severity.Warning, "Shapes are converted", "d", null);
+        var choice = new Finding("curves", Severity.Warning, "Curves", "d", null);
+        var stop = new Finding("no-coordinate-system", Severity.Stop, "No system", "d", null);
+        var r = R(note, choice, stop);
+        var c = new LayerChoices();
+        Assert.Single(LayerStatus.OpenNotes(r, c));
+        Assert.Equal(1, LayerStatus.AcceptNotes(r, c));
+        Assert.Equal(0, LayerStatus.AcceptNotes(r, c));
+        Assert.Contains("Note accepted: Shapes are converted.", c.ReportLines());
+        Assert.Equal(LayerState.NeedsYou, LayerStatus.Of(r, c));
+        Assert.False(c.Settles(choice));
+    }
+}

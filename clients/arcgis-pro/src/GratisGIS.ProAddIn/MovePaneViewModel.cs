@@ -29,7 +29,29 @@ internal sealed class MovePaneViewModel : DockPane
     {
         CheckCommand = new RelayCommand(async () => await CheckAsync(), () => !Busy);
         SaveCommand = new RelayCommand(SaveReport, () => !Busy && Rows.Count > 0);
-        Rows.CollectionChanged += (_, _) => { NotifyPropertyChanged(nameof(HasRows)); NotifyPropertyChanged(nameof(Headline)); };
+        Rows.CollectionChanged += (_, _) => { NotifyPropertyChanged(nameof(HasRows)); NotifyPropertyChanged(nameof(Headline)); RefreshNotes(); };
+        AcceptNotesCommand = new RelayCommand(() => { ListedNotes.Clear(); foreach (var n in OpenNoteLines()) ListedNotes.Add(n); Accepting = true; }, () => NoteCount > 0 && !Busy);
+        ConfirmNotesCommand = new RelayCommand(() => { foreach (var r in Rows) LayerStatus.AcceptNotes(r.Result, r.Choices); Accepting = false; RefreshNotes(); });
+        CancelNotesCommand = new RelayCommand(() => Accepting = false);
+    }
+
+    public ObservableCollection<string> ListedNotes { get; } = new();
+    public ICommand AcceptNotesCommand { get; }
+    public ICommand ConfirmNotesCommand { get; }
+    public ICommand CancelNotesCommand { get; }
+    private bool _accepting; public bool Accepting { get => _accepting; private set { SetProperty(ref _accepting, value); NotifyPropertyChanged(nameof(NotAccepting)); } }
+    public bool NotAccepting => !_accepting;
+    public int NoteCount => Rows.Sum(r => LayerStatus.OpenNotes(r.Result, r.Choices).Count);
+    public string NotesButtonText => $"Accept notes ({NoteCount})";
+    public bool HasNotes => NoteCount > 0;
+
+    /// <summary>The list shown before one confirmation, so nothing is accepted unseen. Only notes that need no fix are in it.</summary>
+    private IEnumerable<string> OpenNoteLines() => Rows.SelectMany(r => LayerStatus.OpenNotes(r.Result, r.Choices).Select(k => r.LayerName + ": " + k.Finding.Title));
+
+    internal void RefreshNotes()
+    {
+        NotifyPropertyChanged(nameof(NoteCount)); NotifyPropertyChanged(nameof(NotesButtonText)); NotifyPropertyChanged(nameof(HasNotes));
+        CommandManager.InvalidateRequerySuggested();
     }
 
     public static void Show() => FrameworkApplication.DockPaneManager.Find(PaneId)?.Activate();

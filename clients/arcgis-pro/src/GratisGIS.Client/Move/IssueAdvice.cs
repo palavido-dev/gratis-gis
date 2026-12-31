@@ -152,6 +152,18 @@ public static class LayerStatus
     public static IReadOnlyList<KeyedFinding> AcceptableNotes(CheckResult r) =>
         r.KeyedWarnings.Where(k => IssueAdvice.For(k.Finding).Kind == FixKind.Acknowledge).ToList();
 
+    /// <summary>The notes in this result that the person has not accepted yet.</summary>
+    public static IReadOnlyList<KeyedFinding> OpenNotes(CheckResult r, LayerChoices choices) =>
+        AcceptableNotes(r).Where(k => !choices.AcceptedNotes.ContainsKey(k.Key)).ToList();
+
+    /// <summary>Records every open note of the result. Only the acknowledge kind is ever recorded: no choice, yes or stop is accepted this way. Returns how many were recorded.</summary>
+    public static int AcceptNotes(CheckResult r, LayerChoices choices)
+    {
+        var open = OpenNotes(r, choices);
+        foreach (var k in open) choices.AcceptedNotes[k.Key] = k.Finding.Title;
+        return open.Count;
+    }
+
     /// <summary>The headline for the whole list: how many layers are ready and how many need the person.</summary>
     public static string MapHeadline(IReadOnlyCollection<LayerState> states)
     {
