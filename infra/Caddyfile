@@ -255,6 +255,45 @@ www.{$PORTAL_DOMAIN} {
             header_up X-Forwarded-Host {http.request.host}
         }
     }
+    # Live connections for one map (who is on the map, shared drawing) are
+    # held in the memory of the one portal-api instance that serves them, so
+    # two people on the same map have to reach the same instance. These two
+    # blocks send every request for a map to the same replica: the
+    # WebSockets by the mapId in their address, the presence requests by the
+    # map id in their path (copied to a header the policy can read). The
+    # choice follows the replicas that answer, so if one is restarted or
+    # added its maps move to another and back; saves from two rooms merge
+    # (they never overwrite each other), so that is safe. Without this
+    # section a map can end up with a room on each replica. An install
+    # whose proxy is not this one runs portal-api as one replica
+    # (GG_API_REPLICAS=1), or sends the same map to the same replica.
+    @realtimeSockets path /api/realtime/ws /api/realtime/drawings-ws
+    handle @realtimeSockets {
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy query mapId
+            lb_try_duration 5s
+            lb_try_interval 250ms
+        }
+    }
+    @realtimePresence path_regexp realtimeMap ^/api/realtime/maps/([^/]+)/presence
+    handle @realtimePresence {
+        request_header X-GG-Map "{http.regexp.realtimeMap.1}"
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy header X-GG-Map
+            lb_try_duration 5s
+            lb_try_interval 250ms
+        }
+    }
     # portal-api runs as N replicas (deploy.replicas in
     # docker-compose.prod.yml). `dynamic a` re-resolves the DNS A
     # record every 30s and round-robins across every IP that comes
