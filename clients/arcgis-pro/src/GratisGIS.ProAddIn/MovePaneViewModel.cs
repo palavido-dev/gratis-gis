@@ -154,7 +154,7 @@ internal sealed class MovePaneViewModel : DockPane
         if (client is not null && !string.IsNullOrWhiteSpace(facts.SourceIdentity))
             matches = await new SourceApi(client).TryFindAllAsync(facts.SourceIdentity!, ct);
         var (copies, why) = ExistingCopy.FromLookup(facts.SourceIdentity, client is not null, matches);
-        return facts with { ExistingCopies = copies, CopiesNotLookedUpBecause = why };
+        return facts with { ExistingCopies = copies, CopiesNotLookedUpBecause = why, SourceIsLocal = client is not null && string.IsNullOrWhiteSpace(facts.SourceIdentity) };
     }
 
     /// <summary>One layer again, in place, after the person changed something.</summary>

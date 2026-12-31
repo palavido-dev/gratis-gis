@@ -74,8 +74,8 @@ internal static class LayerExport
             // Hidden fields drop columns from the export, so the copy would not be the whole feature class.
             if (layer.GetFieldDescriptions().Any(f => !f.IsVisible)) return null;
             // A join or a query layer is a different data connection class, so this is null for them.
-            if (layer.GetDataConnection() is not CIMStandardDataConnection c) return null;
-            return SourceKey.Identity(c.WorkspaceFactory.ToString(), c.WorkspaceConnectionString, c.Dataset);
+            if (MoveCheckReader.Source(layer.GetDataConnection()) is not var (factory, connString, dataset)) return null;
+            return SourceKey.Identity(factory, connString, dataset);
         });
 
     /// <summary>

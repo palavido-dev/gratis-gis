@@ -534,3 +534,26 @@ public class ClassMembershipTests
         Assert.Contains("archive", r.Findings.Where(f => f.Severity == Severity.Stop).Select(f => f.Code));
     }
 }
+
+public class LocalSourceCopiesTests
+{
+    [Fact]
+    public void A_local_source_gives_a_note_not_an_unchecked_item_and_does_not_block_ready()
+    {
+        var facts = MoveCheckTests.CleanFacts() with
+        {
+            ExistingCopies = null, SourceIsLocal = true,
+            Fields = new[] { new FieldFacts("NAME", FieldKind.Text, 40) { OverLongText = 0 } },
+        };
+        var r = MoveCheck.Evaluate(facts);
+        Assert.DoesNotContain(r.Findings, x => x.Code == "copies-not-looked-up");
+        Assert.Contains(r.Findings, x => x.Code == "copies-local" && x.Severity == Severity.Info);
+    }
+
+    [Fact]
+    public void A_lookup_that_failed_for_another_reason_stays_unchecked()
+    {
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = null, SourceIsLocal = false });
+        Assert.Contains(r.Findings, x => x.Code == "copies-not-looked-up" && x.Severity == Severity.NotChecked);
+    }
+}
