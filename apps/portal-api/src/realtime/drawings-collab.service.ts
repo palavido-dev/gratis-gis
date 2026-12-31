@@ -435,6 +435,9 @@ export class DrawingsCollabService {
     room.snapshotTimer = timer;
   }
 
+  /** The stamp read failed once already and was logged. */
+  private stampFailureLogged = false;
+
   private startSync(room: CollabRoom): void {
     const timer = setInterval(() => {
       void this.syncFromStore(room);
@@ -467,9 +470,19 @@ export class DrawingsCollabService {
     try {
       let stamp: string | null | undefined;
       try {
-        stamp = await this.drawings.setStamp(room.mapId, room.drawingSetId);
-      } catch {
+        stamp = await runInTenantContext(tenantContextForCaller(peers[0]!.user), () =>
+          this.drawings.setStamp(room.mapId, room.drawingSetId),
+        );
+      } catch (err) {
         stamp = undefined; // no cheap read: fall back to the full read
+        if (!this.stampFailureLogged) {
+          this.stampFailureLogged = true;
+          this.log.warn(
+            `drawings collab: the saved-at read failed, looks use the full read: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
       }
       if (stamp !== undefined && stamp !== null && stamp === room.syncedAt) return;
       // The first person may have lost read access: try the next.
