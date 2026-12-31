@@ -314,6 +314,51 @@ public class DatumExtentTests
     }
 }
 
+public class DatumWidenTests
+{
+    [Fact]
+    public void A_700_foot_layer_is_padded_around_its_centre()
+    {
+        var min = DatumExtent.MinSpanMetres / 0.3048006096; // US survey feet
+        var w = DatumExtent.Widen(1000, 2000, 1700, 2500, min)!.Value;
+        Assert.Equal(min, w.XMax - w.XMin, 6);
+        Assert.Equal(min, w.YMax - w.YMin, 6);
+        Assert.Equal(1350, (w.XMin + w.XMax) / 2, 6);
+        Assert.Equal(2250, (w.YMin + w.YMax) / 2, 6);
+    }
+
+    [Fact]
+    public void A_single_point_is_padded_too()
+    {
+        var w = DatumExtent.Widen(500000, 4400000, 500000, 4400000, 10000)!.Value;
+        Assert.Equal(495000, w.XMin, 6); Assert.Equal(505000, w.XMax, 6);
+        Assert.Equal(4395000, w.YMin, 6); Assert.Equal(4405000, w.YMax, 6);
+    }
+
+    [Fact]
+    public void A_large_layer_is_left_as_it_is()
+    {
+        var w = DatumExtent.Widen(0, 0, 200000, 200000, 32808)!.Value;
+        Assert.Equal((0.0, 0.0, 200000.0, 200000.0), w);
+    }
+
+    [Fact]
+    public void Only_the_short_side_grows()
+    {
+        var w = DatumExtent.Widen(0, 0, 50000, 100, 10000)!.Value;
+        Assert.Equal(0, w.XMin); Assert.Equal(50000, w.XMax);
+        Assert.Equal(-4950, w.YMin, 6); Assert.Equal(5050, w.YMax, 6);
+    }
+
+    [Fact]
+    public void An_extent_that_is_not_usable_gives_nothing()
+    {
+        Assert.Null(DatumExtent.Widen(double.NaN, 0, 1, 1, 10000));
+        Assert.Null(DatumExtent.Widen(0, 0, double.PositiveInfinity, 1, 10000));
+        Assert.Null(DatumExtent.Widen(5, 0, 1, 1, 10000));
+    }
+}
+
 public class DatumNameTests
 {
     [Fact]

@@ -16,4 +16,27 @@ public static class DatumExtent
         if (extentWkid is null or 0) return DatumExtentPlan.LeaveOut;
         return ShapeTransformation.SameWkid(layerWkid.Value, extentWkid.Value) ? DatumExtentPlan.UseAsIs : DatumExtentPlan.ProjectFirst;
     }
+
+    /// <summary>The smallest area worth asking Pro about, in metres: about 10 km across. A layer of a few hundred feet gives Pro too little to rank on.</summary>
+    public const double MinSpanMetres = 10_000;
+
+    /// <summary>
+    /// Pads a small extent around its centre to at least <paramref name="minSpan"/> in each direction (in the extent's own units); a larger
+    /// extent is returned as it is. Not a number (empty or unknown extent) gives null so the caller leaves the extent out.
+    /// </summary>
+    public static (double XMin, double YMin, double XMax, double YMax)? Widen(double xMin, double yMin, double xMax, double yMax, double minSpan)
+    {
+        if (double.IsNaN(xMin) || double.IsNaN(yMin) || double.IsNaN(xMax) || double.IsNaN(yMax)) return null;
+        if (double.IsInfinity(xMin) || double.IsInfinity(yMin) || double.IsInfinity(xMax) || double.IsInfinity(yMax)) return null;
+        if (xMax < xMin || yMax < yMin || !(minSpan > 0)) return null;
+        (double lo, double hi) Grow(double a, double b)
+        {
+            if (b - a >= minSpan) return (a, b);
+            var mid = (a + b) / 2;
+            return (mid - minSpan / 2, mid + minSpan / 2);
+        }
+        var x = Grow(xMin, xMax);
+        var y = Grow(yMin, yMax);
+        return (x.lo, y.lo, x.hi, y.hi);
+    }
 }

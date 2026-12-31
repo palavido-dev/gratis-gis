@@ -217,6 +217,14 @@ internal static class MoveCheckReader
                     case DatumExtentPlan.ProjectFirst: extent = GeometryEngine.Instance.Project(raw, sr) as Envelope; break;
                 }
                 if (extent is not null && (extent.IsEmpty || double.IsNaN(extent.XMin))) extent = null;
+                if (extent is not null)
+                {
+                    // A layer a few hundred feet wide (or a single point) gives Pro too little to rank on: ask about the area around it.
+                    var perUnit = sr.Unit is LinearUnit lu ? lu.MetersPerUnit : 111_320.0 * (sr.Unit is AngularUnit au ? au.RadiansPerUnit * 180.0 / Math.PI : 1.0);
+                    var min = perUnit > 0 ? DatumExtent.MinSpanMetres / perUnit : 0;
+                    var w = DatumExtent.Widen(extent.XMin, extent.YMin, extent.XMax, extent.YMax, min);
+                    extent = w is null ? null : EnvelopeBuilderEx.CreateEnvelope(w.Value.XMin, w.Value.YMin, w.Value.XMax, w.Value.YMax, sr);
+                }
             }
             catch (Exception) { extent = null; }
             var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, -1, false);
