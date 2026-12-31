@@ -726,6 +726,60 @@
     "answer",
     "answer"
    ]
+  },
+  {
+   "name": "a bare entry on two lists asks which field",
+   "say": "other",
+   "rejected": true,
+   "reasonStartsWith": "which field"
+  }
+ ],
+ "vocabularies": [
+  {
+   "name": "two questions with the same name are both left out",
+   "questions": [
+    {
+     "id": "a",
+     "type": "number",
+     "label": "Height"
+    },
+    {
+     "id": "b",
+     "type": "number",
+     "label": "Height"
+    },
+    {
+     "id": "c",
+     "type": "number",
+     "label": "Cover"
+    }
+   ],
+   "offered": [
+    "c"
+   ]
+  },
+  {
+   "name": "the same name with different case and punctuation is the same name",
+   "questions": [
+    {
+     "id": "a",
+     "type": "text",
+     "label": "Notes"
+    },
+    {
+     "id": "b",
+     "type": "text",
+     "label": "notes!"
+    },
+    {
+     "id": "c",
+     "type": "integer",
+     "label": "Count"
+    }
+   ],
+   "offered": [
+    "c"
+   ]
   }
  ]
 }

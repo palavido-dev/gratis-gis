@@ -12,9 +12,11 @@ Add a case here when a rule changes or a bug is found, and every platform picks 
 
 - `form`: the form schema the cases run against (the Transect form the Android test uses).
 - `vocabulary`: the question ids voice offers for that form, in order.
+- `vocabularies`: small forms (`questions`) and the ids voice offers for each (`offered`), for rules about which questions are offered at all.
 - `numbers`: `words` (the recognizer's words) and `value` (a number, or `null` when it must be refused).
 - `cases`: each has a `say` phrase, an optional `filled` list of question ids already answered, and one of
   - `answers`: the answers it gives, as `id=value` (value as text: `40`, `2.5`, `true`, the pick value). Only answers are compared.
   - `types`: the full list of results: `answer`, `newPoint`, `undo`, `repeat`, `done`, `pause`, `resume`, `note`, `unrecognized`. With `noteText`, the text of the note.
   - `rejected`: true when no answer is stored and at least one `unrecognized` comes back.
+  - `reasonStartsWith`: with `rejected`, the spoken reason must start with this (the phones say "which field, X or Y" when a bare entry is on two lists).
   - `assumed`: true when the first answer was a guess (no field name said).

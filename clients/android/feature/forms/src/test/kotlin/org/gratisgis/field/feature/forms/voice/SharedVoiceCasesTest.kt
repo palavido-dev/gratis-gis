@@ -59,6 +59,16 @@ class SharedVoiceCasesTest {
   }
 
   @Test
+  fun smallFormsOfferTheQuestionsTheSharedListSays() {
+    for (v in root.getValue("vocabularies").jsonArray) {
+      val o = v.jsonObject
+      val form = JsonObject(mapOf("title" to JsonPrimitive("Cases"), "questions" to o.getValue("questions")))
+      val offered = VoiceVocabulary.from(FormModelParser.parse(form)).fields.map { it.id }
+      assertEquals(o.getValue("name").jsonPrimitive.content, strings(o["offered"]?.jsonArray), offered)
+    }
+  }
+
+  @Test
   fun numbersAreParsedAsTheSharedListSays() {
     for (n in root.getValue("numbers").jsonArray) {
       val o = n.jsonObject
@@ -90,6 +100,10 @@ class SharedVoiceCasesTest {
       if (c["rejected"]?.jsonPrimitive?.booleanOrNull == true) {
         assertTrue(label, out.none { it is VoiceCommand.Answer })
         assertTrue(label, out.any { it is VoiceCommand.Unrecognized })
+        c["reasonStartsWith"]?.let { want ->
+          val reason = out.filterIsInstance<VoiceCommand.Unrecognized>().first().reason
+          assertTrue("$label: reason was \"$reason\"", reason.startsWith(want.jsonPrimitive.content))
+        }
       }
       if (c["assumed"]?.jsonPrimitive?.booleanOrNull == true) {
         assertTrue(label, (out.first() as VoiceCommand.Answer).assumed)
