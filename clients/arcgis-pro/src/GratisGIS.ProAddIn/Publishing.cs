@@ -142,7 +142,8 @@ internal static class PublishDialog
         var uploadBoxes = new List<(int PlanIndex, CheckBox Box)>();
         foreach (var (planIndex, name) in uploads ?? Array.Empty<(int, string)>())
         {
-            var box = new CheckBox { Content = name, IsChecked = true, Margin = new Thickness(0, 2, 0, 0) };
+            // A TextBlock, not a string: a string content treats the first underscore as an access key and drops it from the name.
+            var box = new CheckBox { Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap }, IsChecked = true, Margin = new Thickness(0, 2, 0, 0) };
             System.Windows.Automation.AutomationProperties.SetName(box, "Publish " + name);
             uploadBoxes.Add((planIndex, box));
         }
@@ -150,6 +151,17 @@ internal static class PublishDialog
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
         var go = new WpfButton { Content = "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new WpfButton { Content = "Cancel" };
+
+        // Publish stays off until there is a title: an empty title would start an export that can only fail at the end.
+        var working = false;
+        void Refresh()
+        {
+            var has = title.Text.Trim().Length > 0;
+            go.IsEnabled = has && !working;
+            if (!working && !has) { msg.Foreground = B("Text2"); msg.Text = "Type a title to publish."; }
+            else if (!working && msg.Text == "Type a title to publish.") msg.Text = "";
+        }
+        title.TextChanged += (_, _) => Refresh();
 
         var form = new StackPanel { Margin = new Thickness(16, 6, 16, 12) };
         form.Children.Add(new TextBlock { Text = heading, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4), TextWrapping = TextWrapping.Wrap });
@@ -188,7 +200,7 @@ internal static class PublishDialog
             form.Children.Add(Label("Layers only on this computer"));
             form.Children.Add(new TextBlock
             {
-                Text = "These layers are not on the portal yet and will be uploaded. Untick a layer to leave it out of the map.",
+                Text = "These layers are not on the portal yet and will be uploaded. Each one keeps the name it has in the Contents pane. Untick a layer to leave it out of the map.",
                 TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
             });
             foreach (var (_, box) in uploadBoxes) form.Children.Add(box);
@@ -215,7 +227,9 @@ internal static class PublishDialog
         {
             void Lock(bool on)
             {
-                go.IsEnabled = title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
+                working = !on;
+                go.IsEnabled = on && title.Text.Trim().Length > 0;
+                title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
                 foreach (var (_, box) in uploadBoxes) box.IsEnabled = on;
                 foreach (var box in reuseBoxes) box.IsEnabled = on;
                 foreach (var r in accessRadios) r.IsEnabled = on;
@@ -240,9 +254,10 @@ internal static class PublishDialog
                 if (closed) return;
                 msg.Foreground = B("ErrBorder");
                 msg.Text = ex is PortalException or NoLayersProbedException ? ex.Message : "Something went wrong: " + ex.Message;
-                Lock(true); cancel.IsEnabled = true;
+                Lock(true); cancel.IsEnabled = true; Refresh();
             }
         };
+        Refresh();
         win.ShowDialog();
         return Task.CompletedTask;
     }

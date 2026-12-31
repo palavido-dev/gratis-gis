@@ -41,10 +41,18 @@ public static class RestoreLink
         }
         catch (PortalException e) when (e.StatusCode == 404)
         {
-            return NotAvailableMessage;
+            // The portal gives the same status for a switched off feature and for a layer it does not know, but not the same words.
+            return e.Message.Contains("Layer not found", StringComparison.OrdinalIgnoreCase) ? LayerNotFoundMessage(layerName) : NotAvailableMessage;
         }
     }
 
-    /// <summary>The portal answers 404 while the feature is switched off, and on a portal too old to have it.</summary>
-    public const string NotAvailableMessage = "This portal does not have Restore to a time switched on, or it is too old to have it. Ask a portal administrator.";
+    /// <summary>
+    /// The portal answers 404 while the feature is switched off, on a portal too old to have it, and when it cannot find the item or the layer for this person.
+    /// The answer does not say which, so the text does not claim one.
+    /// </summary>
+    public const string NotAvailableMessage = "The portal answered \"not found\" for Restore to a time on this layer. Either the feature is not switched on for this portal (or the portal is too old to have it), or you cannot see this layer's item on the portal. Ask a portal administrator.";
+
+    /// <summary>The portal said it does not know this layer: the item was replaced, or the layer was removed or renumbered.</summary>
+    public static string LayerNotFoundMessage(string layerName) =>
+        $"The portal does not have \"{layerName}\" any more as this layer. It may have been replaced or removed. Add it again from the GratisGIS Catalog.";
 }
