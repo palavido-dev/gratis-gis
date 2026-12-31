@@ -1,5 +1,7 @@
 # GratisGIS Field: native mobile app plan
 
+> **Note:** The native iPhone and Android apps are now the main field apps. This is the earlier design, written when the browser field app (PWA) was the planned 1.0 field surface.
+
 Status: in progress in `clients/android`, and not released. The client
 is Kotlin and Jetpack Compose. There is no Play Store listing and no
 released build. **v1.0.0 ships without a store-listed Android or iOS

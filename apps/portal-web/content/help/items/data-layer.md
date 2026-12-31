@@ -143,7 +143,7 @@ concurrency review, not multi-user CRDT merge on drawings.
 ## Related
 
 - [Data collection](/help/items/data-collection) for offline queue,
-  dry-run push, and where collectors open the field PWA.
+  dry-run push, and where collectors open the field apps.
 - [HTTP API](/help/reference/api) for `checkOnly=true`, `delta?since=N`,
   and the `syncConflicts` shape.
 - [Map](/help/items/map) for how maps reference this item.
