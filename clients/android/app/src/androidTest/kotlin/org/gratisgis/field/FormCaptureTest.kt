@@ -375,45 +375,120 @@ class FormCaptureTest {
     assertTheOpenedDraftHasItsAnswer("after the night mode switch")
   }
 
-  /**
-   * Proof run, not for main: the route of aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated, thirty times from a fresh
-   * install, counting how many times the Name box was empty (or the draft was not found) instead of stopping at the first.
-   */
-  @Test
-  fun proofDraftRouteThirtyTimes() {
-    val failures = mutableListOf<String>()
-    repeat(30) { n ->
-      try {
-        openForm(schema())
-        type("name", "Stream A")
-        compose.waitUntil(60_000) {
-          runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
-            .any { it.responseJson.contains("Stream A") }
-        }
-        scenario!!.close()
-        openForm(schema(), reinstall = false)
-        val drafts = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
-        if (drafts.size != 1) { failures += "run $n: ${drafts.size} drafts"; return@repeat }
-        waitForTag("collection.draft")
-        compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
-        waitForTag("draft.continue")
-        compose.onNodeWithTag("draft.continue").performClick()
-        waitForTag("form.input.name")
-        val shown = try {
-          compose.onNodeWithTag("form.input.name").assertTextContains("Stream A"); "shown"
-        } catch (e: AssertionError) {
-          val inRoom = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.joinToString { it.responseJson }
-          "EMPTY, room now: $inRoom"
-        }
-        if (shown != "shown") failures += "run $n: $shown"
-      } catch (e: Throwable) {
-        failures += "run $n: ${e.javaClass.simpleName}: ${e.message?.take(120)}"
-      } finally {
-        runCatching { scenario?.close() }
-      }
+  /** Proof run, not for main: the route of aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated, once, from a fresh install. */
+  private fun proofRun() {
+    openForm(schema())
+    type("name", "Stream A")
+    compose.waitUntil(60_000) {
+      runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+        .any { it.responseJson.contains("Stream A") }
     }
-    assertTrue("the draft route failed ${failures.size} of 30 times: $failures", failures.isEmpty())
+    scenario!!.close()
+    openForm(schema(), reinstall = false)
+    val drafts = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+    assertEquals("drafts in Room after reopening: ${drafts.joinToString { it.responseJson }}", 1, drafts.size)
+    waitForTag("collection.draft")
+    compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
+    waitForTag("draft.continue")
+    compose.onNodeWithTag("draft.continue").performClick()
+    waitForTag("form.input.name")
+    val inRoom = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.joinToString { it.responseJson }
+    try {
+      compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
+    } catch (e: AssertionError) {
+      throw AssertionError("PROOF: the Name box is empty after Continue; Room held: $inRoom", e)
+    }
   }
+
+  @Test
+  fun proofDraftRoute01() = proofRun()
+
+  @Test
+  fun proofDraftRoute02() = proofRun()
+
+  @Test
+  fun proofDraftRoute03() = proofRun()
+
+  @Test
+  fun proofDraftRoute04() = proofRun()
+
+  @Test
+  fun proofDraftRoute05() = proofRun()
+
+  @Test
+  fun proofDraftRoute06() = proofRun()
+
+  @Test
+  fun proofDraftRoute07() = proofRun()
+
+  @Test
+  fun proofDraftRoute08() = proofRun()
+
+  @Test
+  fun proofDraftRoute09() = proofRun()
+
+  @Test
+  fun proofDraftRoute10() = proofRun()
+
+  @Test
+  fun proofDraftRoute11() = proofRun()
+
+  @Test
+  fun proofDraftRoute12() = proofRun()
+
+  @Test
+  fun proofDraftRoute13() = proofRun()
+
+  @Test
+  fun proofDraftRoute14() = proofRun()
+
+  @Test
+  fun proofDraftRoute15() = proofRun()
+
+  @Test
+  fun proofDraftRoute16() = proofRun()
+
+  @Test
+  fun proofDraftRoute17() = proofRun()
+
+  @Test
+  fun proofDraftRoute18() = proofRun()
+
+  @Test
+  fun proofDraftRoute19() = proofRun()
+
+  @Test
+  fun proofDraftRoute20() = proofRun()
+
+  @Test
+  fun proofDraftRoute21() = proofRun()
+
+  @Test
+  fun proofDraftRoute22() = proofRun()
+
+  @Test
+  fun proofDraftRoute23() = proofRun()
+
+  @Test
+  fun proofDraftRoute24() = proofRun()
+
+  @Test
+  fun proofDraftRoute25() = proofRun()
+
+  @Test
+  fun proofDraftRoute26() = proofRun()
+
+  @Test
+  fun proofDraftRoute27() = proofRun()
+
+  @Test
+  fun proofDraftRoute28() = proofRun()
+
+  @Test
+  fun proofDraftRoute29() = proofRun()
+
+  @Test
+  fun proofDraftRoute30() = proofRun()
 
   @Test
   fun screenshotsInLightAndDark() {
