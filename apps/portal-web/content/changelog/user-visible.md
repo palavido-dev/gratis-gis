@@ -24,6 +24,7 @@ new release banner when cutting a version tag.
 ## 2026-12-24 - Copy confirmation for screen readers
 
 Screen readers now announce when an icon-only copy action succeeds.
+
 ## 2026-12-24 - One main landmark in What's new
 
 Screen-reader users now find one main content landmark on the release history page, whether they are signed in or not.
