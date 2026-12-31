@@ -923,6 +923,7 @@ struct MapScreen: View {
                     captureError = nil
                     if let m = await support.makeMove(content.collectionId, layerId, details.globalId) {
                         moving = MoveSession(model: m, layerId: layerId, globalId: details.globalId)
+                        sketchWatch.follow(m)
                     } else {
                         captureError = String(localized: "details_missing")
                     }
@@ -2470,19 +2471,30 @@ struct TapChoiceSheet: View {
     }
 }
 
-/// Counts the changes of the capture model that the map's sketch depends on (its vertices, phase and layer). A view that holds
-/// the model as plain state is not updated by them; one that holds this and reads `changes` is, once per change.
+/// Counts the changes of the models the map's sketch depends on: capture (its vertices, phase and layers) and the move of a
+/// shape (its vertices and picked vertex). A view that holds such a model as plain state is not updated by them; one that
+/// holds this and reads `changes` is, once per change.
 final class CaptureSketchWatch: ObservableObject {
     @Published private(set) var changes = 0
-    private var subscription: AnyCancellable?
+    private var captureSubscription: AnyCancellable?
+    private var moveSubscription: AnyCancellable?
 
     func follow(_ model: CaptureModel) {
-        subscription = Publishers.Merge3(model.$vertices.map { _ in () }, model.$phase.map { _ in () }, model.$template.map { _ in () })
-            // `@Published` sends before the value is stored; the next turn of the run loop sees the new one.
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.changes &+= 1
-                MapOpenLog.note("sketch: the capture model changed, the map is told")
-            }
+        captureSubscription = Publishers.Merge4(model.$vertices.map { _ in () }, model.$phase.map { _ in () },
+                                                model.$template.map { _ in () }, model.$templates.map { _ in () })
+            .sink { [weak self] _ in self?.bump("capture") }
+    }
+
+    @MainActor
+    func follow(_ model: MoveModel) {
+        moveSubscription = model.$edit.map { _ in () }.sink { [weak self] _ in self?.bump("move") }
+    }
+
+    private func bump(_ what: String) {
+        // `@Published` sends before the value is stored; the next turn of the run loop sees the new one.
+        DispatchQueue.main.async { [weak self] in
+            self?.changes &+= 1
+            MapOpenLog.note("sketch: the \(what) model changed, the map is told")
+        }
     }
 }

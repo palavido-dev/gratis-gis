@@ -45,16 +45,23 @@ final class SketchRedrawTests: FieldUITestCase {
             }
         }
         idle(2)
-        // The map above the placing bar: the whole width, from below the top buttons to just above the bar.
+        // Where the vertex lands: the crosshair, in the middle of the map between the status lines above and the placing bar
+        // below (the shots of the first run put it about 60 points below that middle). Only this square is compared, so the
+        // Vertices count, the buttons and the position text cannot make a missing vertex look drawn.
         let window = app.windows.firstMatch.frame
-        let region = CGRect(x: 0, y: window.height * 0.15, width: window.width, height: max(40, add.frame.minY - 120 - window.height * 0.15))
+        let status = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Vertices'")).firstMatch
+        let top = status.exists ? status.frame.maxY : window.height * 0.1
+        let bottom = add.frame.minY - 53
+        let middle = (top + bottom) / 2
+        let region = CGRect(x: window.midX - 60, y: middle - 100, width: 120, height: 200)
+        let tapArea = CGRect(x: 0, y: top, width: window.width * 0.8, height: bottom - top)
         var worst = 0.0
         for n in 1...count {
             if n > 1 {
                 // A tap on the map brings that spot under the cross (a camera move). Let it settle, so the map stands still again
                 // and the new vertex is a different spot than the last.
-                let x = window.width * (0.2 + 0.6 * Double((n * 7) % 10) / 10)
-                let y = region.minY + region.height * (0.25 + 0.5 * Double((n * 3) % 10) / 10)
+                let x = tapArea.width * (0.2 + 0.6 * Double((n * 7) % 10) / 10)
+                let y = tapArea.minY + tapArea.height * (0.25 + 0.5 * Double((n * 3) % 10) / 10)
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
                 idle(pause)
             }
