@@ -17,6 +17,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Fixed: on Android and iPhone, rows of a downloaded layer that left a person's reach (their area, own-rows-only or share changed) no longer stay on the phone after a change-only sync. The phone reads the layer whole once, resumes it if the signal drops, removes rows only when it is complete, and replays changes made meanwhile. A layer the portal says is no longer readable or is gone has its rows removed; a proxy's error page or an outage keeps them. Records not yet sent are never removed.
 - Fixed: on Android and iPhone, refreshing a downloaded collection no longer drops a layer because its item lookup answered a plain 404, when the portal (2.7.0 and later) sends its own codes. Only the portal's own answer (layer gone or not readable) removes a layer, and it now removes the layer from the collection's list, not only its rows, once no unsent work names it. A portal older than 2.7.0 behaves as before.
 
+## [2.7.5] - 2026-12-31
+
+Patch release. Updates the ws WebSocket library to 8.23.4, which fixes a memory exhaustion problem (GHSA-rx28-c24h-x234). Upgrading is recommended. Nothing else in 2.7.4 changes.
+
+Upgrading: there are no database changes and no settings to change, so the upgrade is quick.
+
+- Security: ws is now 8.23.4 everywhere the portal uses it, and a root override keeps it from resolving to an older version. This closes GHSA-rx28-c24h-x234. (#2467, #2468)
+
 ## [2.7.4] - 2026-12-30
 
 Patch release. Fixes the redirect address on Admin > Sign-in, which since 2.7.0 was shown without its host (for example "/broker/microsoft/endpoint"), so a new Microsoft or Google sign-in method could not be set up by copying it. The rest of the release is small fixes to the same page.
