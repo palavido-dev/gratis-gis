@@ -285,8 +285,9 @@ class FormCaptureTest {
   }
 
   private fun boxText(): String? = runCatching {
-    compose.onNodeWithTag("form.input.name").fetchSemanticsNode().config
-      .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text
+    val config = compose.onNodeWithTag("form.input.name").fetchSemanticsNode().config
+    val key = androidx.compose.ui.semantics.SemanticsProperties.EditableText
+    if (config.contains(key)) config[key].text else null
   }.getOrNull()
 
   /**
