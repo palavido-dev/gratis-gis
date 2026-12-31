@@ -1763,7 +1763,10 @@ struct MapLibreView: UIViewRepresentable {
         }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
+            c.sketchSetAt = Date()
+            MapOpenLog.note("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
             CaptureSketchLayers.update(on: style, json: sketchJSON)
+            MapOpenLog.note("sketch: source shape set")
         }
         if let command, command.id != c.handledCommandId {
             c.handledCommandId = command.id
@@ -1808,6 +1811,16 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBearing = 0.0
         var reportedInset: CGFloat = 0
         var drawnSketch = CaptureSketch.empty
+        /// When the sketch source last got a new shape, so the next drawn frames can be logged (see `mapViewDidFinishRenderingFrame`).
+        var sketchSetAt: Date?
+        private var framesLogged = 0
+
+        func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+            guard let set = sketchSetAt else { return }
+            if Date().timeIntervalSince(set) > 4 { sketchSetAt = nil; framesLogged = 0; return }
+            framesLogged += 1
+            if framesLogged <= 6 { MapOpenLog.note("sketch: a frame was drawn \(Int(Date().timeIntervalSince(set) * 1000)) ms after the shape was set (fully rendered: \(fullyRendered))") }
+        }
         var drawnTrace = TraceOverlay.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
