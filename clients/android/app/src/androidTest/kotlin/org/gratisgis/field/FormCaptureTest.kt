@@ -49,6 +49,7 @@ class FormCaptureTest {
 
   @After
   fun tearDown() {
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = null
     nightMode(false)
     scenario?.close()
     app.useLocationSource(null)
@@ -251,8 +252,8 @@ class FormCaptureTest {
     assertTrue(absent("form.input.name"))
   }
 
-  @Test
-  fun aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated() {
+  /** Type a name, wait until it is stored, and close the activity: what is left is the draft in Room. */
+  private fun startADraftAndCloseTheActivity() {
     openForm(schema())
     type("name", "Stream A")
     compose.waitUntil(60_000) {
@@ -260,18 +261,118 @@ class FormCaptureTest {
         .any { it.responseJson.contains("Stream A") }
     }
     scenario!!.close()
-    // A new activity: the state in memory is gone, Room is not.
+  }
+
+  private fun storedDrafts() = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+
+  /** A new activity: the state in memory is gone, Room is not. Open the draft from the collection's page, up to its form. */
+  private fun openTheDraftFromTheCollectionPage() {
     openForm(schema(), reinstall = false)
     // The draft is on the collection's page, with the place it was started at.
-    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.single()
+    val draft = storedDrafts().singleOrNull() ?: throw AssertionError("expected one draft before opening it: ${draftsInWords()}")
     assertTrue("a draft keeps where it was placed", draft.geometryJson != null)
     waitForTag("collection.draft")
     compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
     // A draft with a place shows its preview first; Continue opens it.
     waitForTag("draft.continue")
     compose.onNodeWithTag("draft.continue").performClick()
+  }
+
+  /** What Room holds for the collection's drafts, in words, for a failure message: how many, their ids and their answers. */
+  private fun draftsInWords(): String {
+    val rows = storedDrafts()
+    return "${rows.size} draft(s) in Room: " + rows.joinToString("; ") { "id ${it.id} with ${it.responseJson}" }
+  }
+
+  private fun boxText(): String? = runCatching {
+    val config = compose.onNodeWithTag("form.input.name").fetchSemanticsNode().config
+    val key = androidx.compose.ui.semantics.SemanticsProperties.EditableText
+    if (config.contains(key)) config[key].text else null
+  }.getOrNull()
+
+  /**
+   * The form is open on the draft: what Room holds and what the box shows are checked apart, so a failure says which one
+   * lost the answer. A box that is empty is watched for five more seconds before the test fails, and the failure says
+   * whether it filled later (a check that looked too early) or stayed empty (a form that opened without its answers).
+   * Either way it fails. Exactly one draft must be in Room: a second one means the form opened as a new record.
+   */
+  private fun assertTheOpenedDraftHasItsAnswer(round: String) {
     waitForTag("form.input.name")
+    val rows = storedDrafts()
+    if (rows.size != 1) {
+      throw AssertionError("$round: the form opened as a new record: ${draftsInWords()}")
+    }
+    val stored = rows.single().responseJson
+    assertTrue("$round: the draft in Room lost its answer: ${draftsInWords()}", stored.contains("Stream A"))
+    if (boxText()?.contains("Stream A") == true) return
+    val began = System.nanoTime()
+    var shownAfterMs: Long? = null
+    while (System.nanoTime() - began < 5_000_000_000L) {
+      Thread.sleep(50)
+      if (boxText()?.contains("Stream A") == true) {
+        shownAfterMs = (System.nanoTime() - began) / 1_000_000L
+        break
+      }
+    }
+    val outcome = if (shownAfterMs != null) "the box filled after $shownAfterMs ms, so the check looked too early" else "the box stayed empty for 5 s"
+    throw AssertionError("$round: the box was empty over a draft that held the answer; $outcome. Room before: $stored. Room now: ${draftsInWords()}")
+  }
+
+  @Test
+  fun aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated() {
+    startADraftAndCloseTheActivity()
+    openTheDraftFromTheCollectionPage()
+    assertTheOpenedDraftHasItsAnswer("reopened")
+  }
+
+  /**
+   * A slow phone, forced: the draft's form is open and its saved answers are not read yet. The form shows no question to
+   * type into then, and the draft in Room is untouched; once the read finishes the box has the answer.
+   */
+  @Test
+  fun aDraftOpenedSlowlyShowsItsAnswerAndKeepsItInRoom() {
+    startADraftAndCloseTheActivity()
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = { reached.set(true); gate.await() }
+    openTheDraftFromTheCollectionPage()
+    compose.waitUntil(30_000) { reached.get() }
+    Thread.sleep(1_500)
+    assertTrue("no question to type into while the draft is being read", absent("form.input.name"))
+    assertTrue("the draft in Room is untouched while it is read: ${draftsInWords()}", storedDrafts().singleOrNull()?.responseJson?.contains("Stream A") == true)
+    gate.complete(Unit)
+    assertTheOpenedDraftHasItsAnswer("opened slowly")
+    // And it stays: give any late write time to land, then look again.
+    Thread.sleep(1_500)
+    assertTrue("a late write emptied the draft: ${draftsInWords()}", storedDrafts().singleOrNull()?.responseJson?.contains("Stream A") == true)
     compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
+  }
+
+  /** The same close, reopen and check twenty times over one draft, so a failure that is rare still shows. */
+  @Test
+  fun aDraftSurvivesBeingReopenedTwentyTimes() {
+    startADraftAndCloseTheActivity()
+    for (round in 1..20) {
+      openTheDraftFromTheCollectionPage()
+      assertTheOpenedDraftHasItsAnswer("round $round of 20")
+      scenario!!.close()
+    }
+  }
+
+  /**
+   * The activity is really recreated with the form open (the view model is kept, the screen is built again), and then
+   * the night mode is switched with the draft open. The box must show the answer, and Room still hold it, after each.
+   */
+  @Test
+  fun aDraftOpenKeepsItsAnswerThroughARecreationAndANightModeSwitch() {
+    startADraftAndCloseTheActivity()
+    openTheDraftFromTheCollectionPage()
+    assertTheOpenedDraftHasItsAnswer("opened")
+    scenario!!.recreate()
+    assertTheOpenedDraftHasItsAnswer("after the activity was recreated")
+    nightMode(true)
+    waitForNight()
+    assertTheOpenedDraftHasItsAnswer("after the night mode switch")
   }
 
   @Test
