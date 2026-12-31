@@ -17,8 +17,9 @@ public enum Severity
 
 /// <param name="Code">Stable id, so the screen, the saved report and the tests refer to the same thing.</param>
 /// <param name="Fix">What the person can do about it, in a sentence. Null for Info.</param>
+/// <param name="Also">The other field when two fields clash (name-case): renaming either one settles it.</param>
 /// <param name="Subject">The field or list the finding is about, when it is about one. A choice is matched to its finding by code and subject.</param>
-public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null, string? Subject = null);
+public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null, string? Subject = null, string? Also = null);
 
 /// <summary>A finding with the key that names it inside one result: its position in the result's list, which is unique even when two findings read the same. Keys are only meaningful for the result they came from.</summary>
 public sealed record KeyedFinding(string Key, Finding Finding);
@@ -94,7 +95,7 @@ public static class MoveCheck
 
     private static void Add(List<Finding> o, LayerFacts f)
     {
-        void Stop(string code, string title, string detail, string fix, string? subject = null) => o.Add(new Finding(code, Severity.Stop, title, detail, fix, subject));
+        void Stop(string code, string title, string detail, string fix, string? subject = null, string? also = null) => o.Add(new Finding(code, Severity.Stop, title, detail, fix, subject, also));
         void Warn(string code, string title, string detail, string fix, string? subject = null) => o.Add(new Finding(code, Severity.Warning, title, detail, fix, subject));
         void Info(string code, string title, string detail) => o.Add(new Finding(code, Severity.Info, title, detail));
 
@@ -216,7 +217,7 @@ public static class MoveCheck
         foreach (var fld in f.Fields)
         {
             if (seen.TryGetValue(fld.Name, out var first) && first != fld.Name)
-                Stop("name-case", $"Two fields differ only by capital letters: {first} and {fld.Name}", "The portal treats field names as one name whatever their capitals.", "Rename one of them in a copy.", subject: fld.Name);
+                Stop("name-case", $"Two fields differ only by capital letters: {first} and {fld.Name}", "The portal treats field names as one name whatever their capitals.", "Rename one of them in a copy.", subject: fld.Name, also: first);
             else seen[fld.Name] = fld.Name;
             if (PortalFieldNames.Contains(fld.Name, StringComparer.OrdinalIgnoreCase))
                 Stop("name-reserved", $"The field {fld.Name} has a name the portal keeps for itself", "The portal writes a field of this name on every layer, or reserves it.", "Rename the field in a copy.", subject: fld.Name);

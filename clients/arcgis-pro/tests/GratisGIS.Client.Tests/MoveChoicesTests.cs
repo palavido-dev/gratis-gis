@@ -13,7 +13,7 @@ public class MoveChoicesTests
     public void Nothing_is_settled_until_the_person_chooses()
     {
         var c = new LayerChoices();
-        foreach (var code in new[] { "definition-query", "z-or-m", "curves", "transformation-no-step", "name-case", "text-too-long", "date-zone", "disk-space" })
+        foreach (var code in new[] { "definition-query", "z-or-m", "curves", "transformation-no-step", "name-case", "text-too-long", "date-zone" })
             Assert.False(c.Settles(F(code, subject: "A")), code);
     }
 
@@ -22,8 +22,16 @@ public class MoveChoicesTests
     {
         var c = new LayerChoices();
         Assert.Equal(LayerState.NeedsChoice, LayerStatus.Of(R(F("definition-query")), c));
-        c.Rows = RowScope.OnlyShown;
+        c.Rows = RowScope.All;
         Assert.Equal(LayerState.Ready, LayerStatus.Of(R(F("definition-query")), c));
+    }
+
+    [Fact]
+    public void Only_the_rows_shown_settles_nothing_until_the_filtered_export_is_built()
+    {
+        Assert.False(LayerChoices.OnlyShownBuilt);
+        var c = new LayerChoices { Rows = RowScope.OnlyShown };
+        Assert.Equal(LayerState.NeedsChoice, LayerStatus.Of(R(F("definition-query")), c));
     }
 
     [Fact]
@@ -31,7 +39,8 @@ public class MoveChoicesTests
     {
         var c = new LayerChoices();
         c.NumbersAsText.Add("a");
-        Assert.True(c.Settles(F("big-numbers", subject: "A")));
+        Assert.True(c.Settles(F("big-numbers", subject: "a")));
+        Assert.False(c.Settles(F("big-numbers", subject: "A")));
         Assert.False(c.Settles(F("big-numbers", subject: "B")));
         Assert.False(c.Settles(F("big-numbers", subject: null)));
     }
@@ -70,11 +79,11 @@ public class MoveChoicesTests
     [Fact]
     public void The_report_lists_each_choice()
     {
-        var c = new LayerChoices { Rows = RowScope.OnlyShown, DatumStep = "S" };
+        var c = new LayerChoices { Rows = RowScope.All, DatumStep = "S" };
         c.Renames["Type"] = "Type_2";
         c.LeaveOutFields.Add("Blob");
         var lines = c.ReportLines();
-        Assert.Contains("Rows: only the rows the map showed.", lines);
+        Assert.Contains("Rows: every row of the feature class.", lines);
         Assert.Contains("Datum step to WGS 84: S.", lines);
         Assert.Contains("Field Type is named Type_2 in the copy.", lines);
         Assert.Contains("Field Blob is left out of the copy.", lines);
@@ -91,13 +100,31 @@ public class MoveChoicesTests
 
     [Theory]
     [InlineData("", "Type a name.")]
-    [InlineData("1abc", "Start with a letter or an underscore.")]
-    [InlineData("a b", "Use letters, numbers and underscores only.")]
+    [InlineData("1abc", "Start with a letter (A to Z) or an underscore.")]
+    [InlineData("été", "Start with a letter (A to Z) or an underscore.")]
+    [InlineData("abé", "Use the letters A to Z, numbers and underscores only.")]
+    [InlineData("a b", "Use the letters A to Z, numbers and underscores only.")]
     [InlineData("Submitted_By", "The portal keeps that name for itself.")]
     [InlineData("other", "Another field already has that name, whatever its capitals.")]
     [InlineData("name", "Type a different name.")]
     public void A_typed_rename_is_refused_with_the_reason(string typed, string why) =>
         Assert.Equal(why, RenameProposal.Problem(typed, new[] { "NAME", "Other" }, "name"));
+
+    [Fact]
+    public void Type_and_TYPE_are_different_fields_for_choices_but_the_name_clash_is_settled_by_either()
+    {
+        var c = new LayerChoices();
+        c.Renames["TYPE"] = "TYPE_2";
+        var clash = new Finding("name-case", Severity.Stop, "t", "d", null, "TYPE", "Type");
+        Assert.True(c.Settles(clash));
+        var c2 = new LayerChoices();
+        c2.Renames["Type"] = "Type_2";
+        Assert.True(c2.Settles(clash));
+        Assert.False(new LayerChoices().Settles(clash));
+        c2.LeaveOutFields.Add("TYPE");
+        Assert.DoesNotContain("TYPE", c2.FinalNames(new[] { "Type", "TYPE" }));
+        Assert.Equal(new[] { "Type_2" }, c2.FinalNames(new[] { "Type", "TYPE" }));
+    }
 
     [Fact]
     public void A_good_typed_rename_has_no_problem() =>
