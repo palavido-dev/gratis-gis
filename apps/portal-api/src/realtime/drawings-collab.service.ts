@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -11,12 +12,17 @@ import type { DrawingFeature } from '@gratis-gis/shared-types';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { DrawingsService } from '../items/drawings.service.js';
+import { featureCanon } from '../items/drawing-canon.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mintConnectionId } from './connection-id.js';
 import { TICKET_TTL_MS, mintStoredTicket, packUser, takeStoredTicket, unpackUser } from './ticket-store.js';
 import { SharingService } from '../items/sharing.service.js';
 import { DRAWINGS_WS_MAX_UPDATES_PER_SEC } from './drawings-collab-frame.js';
-import { runAsSystem } from '../common/tenant-context.js';
+import {
+  runAsSystem,
+  runInTenantContext,
+  tenantContextForCaller,
+} from '../common/tenant-context.js';
 
 /**
  * Ephemeral Yjs rooms for markup co-editing
@@ -28,6 +34,17 @@ import { runAsSystem } from '../common/tenant-context.js';
  */
 const SNAPSHOT_DEBOUNCE_MS = 1_500;
 const ROOM_IDLE_MS = 60_000;
+/**
+ * How often a room looks at the store for what another instance's room
+ * saved, when nothing here is waiting to be saved. Without it a room where
+ * nobody has changed anything keeps showing the old copy.
+ */
+export const COLLAB_SYNC_MS = 4_000;
+/**
+ * When the last person leaves and the final save fails, the room is kept
+ * and the save tried again after each of these waits, then given up on.
+ */
+export const COLLAB_FINAL_SAVE_RETRY_MS = [5_000, 15_000, 45_000];
 /**
  * How often every peer's access is checked again. Access is decided
  * at ticket mint; without a re-check a writer whose share was removed
@@ -88,11 +105,19 @@ interface CollabRoom {
   /** True when the doc has changes no snapshot has saved yet. */
   dirty: boolean;
   /**
-   * What this room last loaded from or saved to the store, by feature id
-   * (see canon). A save sends only the difference from it, so a room never
+   * What this room last loaded from or saved to the store, by feature id. A save sends only the difference from it, so a room never
    * overwrites what another instance's room stored meanwhile.
    */
-  baseline: Map<string, string>;
+  baseline: Map<string, DrawingFeature>;
+  /** Saves of one room run one after the other, in the order asked. */
+  saveChain: Promise<void>;
+  /** A periodic look is queued or running. */
+  looking: boolean;
+  /** The set's `updatedAt` as of the last save or look at the store. */
+  syncedAt: string | null;
+  syncTimer: ReturnType<typeof setInterval> | null;
+  /** Failed final saves so far, after the last person left. */
+  finalFailures: number;
   /** Upper bound on the encoded doc size; recomputed when near the cap. */
   approxBytes: number;
   reauthTimer: ReturnType<typeof setInterval> | null;
@@ -211,6 +236,7 @@ export class DrawingsCollabService {
         room = booted;
         this.rooms.set(key, room);
         this.startReauth(room);
+        this.startSync(room);
       }
     }
     if (room.peers.size >= COLLAB_MAX_PEERS) {
@@ -291,11 +317,7 @@ export class DrawingsCollabService {
         clearTimeout(room.snapshotTimer);
         room.snapshotTimer = null;
       }
-      void this.snapshotNow(room).finally(() => {
-        if (room.peers.size === 0 && this.rooms.get(key) === room) {
-          this.destroyRoom(key, room);
-        }
-      });
+      void this.finishRoom(key, room);
     } else {
       this.scheduleSnapshot(room);
     }
@@ -319,11 +341,11 @@ export class DrawingsCollabService {
     if (!set) throw new NotFoundException('Drawing set not found');
     const doc = new Y.Doc();
     const features = doc.getMap<string>('features');
-    const baseline = new Map<string, string>();
+    const baseline = new Map<string, DrawingFeature>();
     doc.transact(() => {
       for (const f of set.features) {
         features.set(f.id, JSON.stringify(f));
-        baseline.set(f.id, canon(f));
+        baseline.set(f.id, f);
       }
     });
     return {
@@ -336,6 +358,11 @@ export class DrawingsCollabService {
       lastWriter: null,
       dirty: false,
       baseline,
+      saveChain: Promise.resolve(),
+      looking: false,
+      syncedAt: set.updatedAt ?? null,
+      syncTimer: null,
+      finalFailures: 0,
       approxBytes: Y.encodeStateAsUpdate(doc).byteLength,
       reauthTimer: null,
     };
@@ -344,6 +371,7 @@ export class DrawingsCollabService {
   private destroyRoom(key: string, room: CollabRoom): void {
     if (room.snapshotTimer) clearTimeout(room.snapshotTimer);
     if (room.reauthTimer) clearInterval(room.reauthTimer);
+    if (room.syncTimer) clearInterval(room.syncTimer);
     room.doc.destroy();
     this.rooms.delete(key);
   }
@@ -407,17 +435,122 @@ export class DrawingsCollabService {
     room.snapshotTimer = timer;
   }
 
-  private async snapshotNow(room: CollabRoom): Promise<void> {
+  private startSync(room: CollabRoom): void {
+    const timer = setInterval(() => {
+      void this.syncFromStore(room);
+    }, COLLAB_SYNC_MS);
+    timer.unref?.();
+    room.syncTimer = timer;
+  }
+
+  /**
+   * Take in what the store holds that this room did not have, when this
+   * room has nothing waiting to be saved. The look runs on the room's save
+   * queue, so it never overlaps a save, and it only touches features the
+   * room has not changed since it last loaded or saved them. It first reads
+   * the set's saved-at stamp alone, and reads the whole set only when that
+   * differs from what this room last saw.
+   */
+  private syncFromStore(room: CollabRoom): Promise<void> {
+    if (room.dirty || room.peers.size === 0 || room.looking) return Promise.resolve();
+    room.looking = true;
+    const run = room.saveChain.then(() => this.lookOnce(room));
+    room.saveChain = run.catch(() => undefined);
+    return run.finally(() => {
+      room.looking = false;
+    });
+  }
+
+  private async lookOnce(room: CollabRoom): Promise<void> {
+    if (room.dirty || room.peers.size === 0) return;
+    const peers = [...room.peers.values()];
+    try {
+      let stamp: string | null | undefined;
+      try {
+        stamp = await this.drawings.setStamp(room.mapId, room.drawingSetId);
+      } catch {
+        stamp = undefined; // no cheap read: fall back to the full read
+      }
+      if (stamp !== undefined && stamp !== null && stamp === room.syncedAt) return;
+      // The first person may have lost read access: try the next.
+      for (const peer of peers) {
+        let sets;
+        try {
+          sets = await runInTenantContext(tenantContextForCaller(peer.user), () =>
+            this.drawings.list(peer.user, room.mapId),
+          );
+        } catch {
+          continue;
+        }
+        const set = sets.find((s) => s.id === room.drawingSetId);
+        if (!set) return;
+        if (set.updatedAt && set.updatedAt === room.syncedAt) return;
+        room.syncedAt = set.updatedAt ?? null;
+        // Features equal to the room's baseline have no local change, so
+        // they are safe to replace; any other keeps the room's version.
+        this.foldIn(room, new Map(room.baseline), set.features, true);
+        return;
+      }
+    } catch {
+      /* the next look tries again */
+    }
+  }
+
+  /**
+   * The last person left. Save what is waiting; if that fails, keep the
+   * room and try again after a wait, a few times, then say what was
+   * dropped. Someone who joins in the meantime keeps the room.
+   */
+  private async finishRoom(key: string, room: CollabRoom): Promise<void> {
+    await this.snapshotNow(room);
+    if (room.peers.size > 0 || this.rooms.get(key) !== room) return;
+    if (!room.dirty) {
+      this.destroyRoom(key, room);
+      return;
+    }
+    const wait = COLLAB_FINAL_SAVE_RETRY_MS[room.finalFailures];
+    room.finalFailures += 1;
+    if (wait === undefined) {
+      this.log.error(
+        `drawings collab: dropped unsaved changes after ${room.finalFailures} failed saves map=${room.mapId} set=${room.drawingSetId}`,
+      );
+      this.destroyRoom(key, room);
+      return;
+    }
+    const timer = setTimeout(() => {
+      room.snapshotTimer = null;
+      void this.finishRoom(key, room);
+    }, wait);
+    timer.unref?.();
+    room.snapshotTimer = timer;
+  }
+
+  /** Saves of one room run one after the other, in the order they were asked. */
+  private snapshotNow(room: CollabRoom): Promise<void> {
+    const run = room.saveChain.then(() => this.saveOnce(room));
+    room.saveChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async saveOnce(room: CollabRoom): Promise<void> {
     if (!room.dirty) return;
     // Send only what this room changed since it last loaded or saved, and
     // let the store apply it under its lock. A whole-list save would write
-    // over what a room on another instance stored in the meantime.
+    // over what a room on another instance stored in the meantime. Each
+    // changed feature carries the copy this room started from, so that a
+    // feature another room changed meanwhile gets only this room's changes.
     const started = featureMapFromDoc(room.doc);
     const upsert: DrawingFeature[] = [];
+    const base: Record<string, DrawingFeature> = {};
     for (const [id, f] of started) {
-      if (room.baseline.get(id) !== canon(f)) upsert.push(f);
+      const was = room.baseline.get(id);
+      if (!was || featureCanon(was) !== featureCanon(f)) {
+        upsert.push(f);
+        if (was) base[id] = was;
+      }
     }
     const removeIds = [...room.baseline.keys()].filter((id) => !started.has(id));
+    for (const id of removeIds) base[id] = room.baseline.get(id)!;
     if (upsert.length === 0 && removeIds.length === 0) {
       room.dirty = false;
       return;
@@ -444,9 +577,16 @@ export class DrawingsCollabService {
           { kind: 'user', user },
           room.mapId,
           room.drawingSetId,
-          { featureChanges: { upsert, removeIds } },
+          { featureChanges: { upsert, removeIds, base } },
         );
-        this.foldIn(room, started, upsert, removeIds, stored?.features ?? null);
+        room.finalFailures = 0;
+        room.syncedAt = stored?.updatedAt ?? room.syncedAt;
+        if (stored?.features) {
+          this.foldIn(room, started, stored.features);
+        } else {
+          for (const f of upsert) room.baseline.set(f.id, f);
+          for (const id of removeIds) room.baseline.delete(id);
+        }
         return;
       } catch (err) {
         lastErr = err;
@@ -460,54 +600,51 @@ export class DrawingsCollabService {
       }`,
     );
     // Tell the people in the room, rather than only the server log.
+    const message =
+      lastErr instanceof BadRequestException
+        ? lastErr.message
+        : 'Markup changes could not be saved.';
     for (const p of room.peers.values()) {
-      p.send({ type: 'error', message: 'Markup changes could not be saved.' });
+      p.send({ type: 'error', message });
     }
   }
 
   /**
-   * After a save, take in what the store holds that this room did not
-   * have: features another instance's room added, changed or removed. A
-   * feature is only touched when nobody in this room changed it since
-   * the save began (`started`); that one waits for the next save. What
-   * changes is sent to the people in the room as an ordinary update.
+   * Make the room match the stored set, for every feature nobody in the
+   * room changed while the save was running (`started` is the room as the
+   * save began). That takes in what another instance's room added, changed
+   * or removed, and the stored form of what this room just sent. A feature
+   * someone here changed meanwhile keeps their version and is saved next.
+   * What changes is sent to the people in the room as an ordinary update.
    */
   private foldIn(
     room: CollabRoom,
     started: Map<string, DrawingFeature>,
-    sent: DrawingFeature[],
-    removed: string[],
     stored: DrawingFeature[] | null,
+    lookOnly = false,
   ): void {
-    for (const f of sent) room.baseline.set(f.id, canon(f));
-    for (const id of removed) room.baseline.delete(id);
-    const sentIds = new Set(sent.map((f) => f.id));
-    const removedIds = new Set(removed);
+    if (!stored) return;
     const map = room.doc.getMap<string>('features');
     const now = featureMapFromDoc(room.doc);
-    const untouched = (id: string): boolean => {
-      const a = started.get(id);
-      const b = now.get(id);
-      return a === undefined || b === undefined ? a === b : canon(a) === canon(b);
-    };
-    if (!stored) return;
     const storedById = new Map(stored.map((f) => [f.id, f]));
+    const same = (a: DrawingFeature | undefined, b: DrawingFeature | undefined): boolean =>
+      a === undefined || b === undefined ? a === b : featureCanon(a) === featureCanon(b);
     const before = Y.encodeStateVector(room.doc);
     let changed = false;
     room.doc.transact(() => {
-      for (const [id, f] of storedById) {
-        if (sentIds.has(id) || room.baseline.get(id) === canon(f)) continue;
-        if (!untouched(id)) continue;
-        map.set(id, JSON.stringify(f));
-        room.baseline.set(id, canon(f));
-        changed = true;
-      }
-      for (const id of [...room.baseline.keys()]) {
-        if (storedById.has(id) || sentIds.has(id) || removedIds.has(id)) continue;
-        if (!untouched(id)) continue;
-        map.delete(id);
-        room.baseline.delete(id);
-        changed = true;
+      const ids = new Set([...storedById.keys(), ...room.baseline.keys(), ...started.keys()]);
+      for (const id of ids) {
+        const theirs = storedById.get(id);
+        if (same(started.get(id), now.get(id)) && !same(now.get(id), theirs)) {
+          if (theirs) map.set(id, JSON.stringify(theirs));
+          else map.delete(id);
+          changed = true;
+        }
+        // A look leaves the baseline of a feature with unsaved local
+        // changes alone, so the next save still sends them against it.
+        if (lookOnly && !same(started.get(id), now.get(id))) continue;
+        if (theirs) room.baseline.set(id, theirs);
+        else room.baseline.delete(id);
       }
     }, 'fold-in');
     if (!changed) return;
@@ -560,26 +697,5 @@ function featureMapFromDoc(doc: Y.Doc): Map<string, DrawingFeature> {
     }
   });
   return out;
-}
-
-/**
- * A feature in a fixed form, to tell whether two copies differ. The save
- * time and the order of keys are left out: the store stamps its own time on
- * what it saves and writes the keys in its own order.
- */
-function canon(f: DrawingFeature): string {
-  const sort = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(sort);
-    if (v && typeof v === 'object') {
-      return Object.fromEntries(
-        Object.entries(v as Record<string, unknown>)
-          .filter(([k]) => k !== 'updatedAt')
-          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-          .map(([k, x]) => [k, sort(x)]),
-      );
-    }
-    return v;
-  };
-  return JSON.stringify(sort(f));
 }
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { featureCanon, valueCanon } from './drawing-canon.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -104,6 +105,24 @@ export class DrawingsService {
     return sets.map((s) => anonymousDrawingSet(publicDrawingSet(s), names));
   }
 
+  /**
+   * The saved-at stamp of one markup set, read without loading the map's
+   * data or its shares. Used only by the live room's periodic look, which
+   * already passed the read check when its people joined. Returns null
+   * when the map or set is gone.
+   */
+  async setStamp(mapId: string, setId: string): Promise<string | null> {
+    const rows = await this.prisma.$queryRaw<Array<{ stamp: string | null }>>`
+      SELECT jsonb_path_query_first(
+               data,
+               '$.drawings[*] ? (@.id == $id).updatedAt',
+               jsonb_build_object('id', ${setId}::text)
+             ) #>> '{}' AS stamp
+        FROM item
+       WHERE id = ${mapId}::uuid AND deleted_at IS NULL AND type = 'map'`;
+    return rows[0]?.stamp ?? null;
+  }
+
   async create(
     author: DrawingsAuthor,
     mapId: string,
@@ -182,7 +201,7 @@ export class DrawingsService {
        * instance that saved meanwhile is not overwritten. When given, it
        * is applied instead of `features` and `appendFeatures`.
        */
-      featureChanges?: { upsert: DrawingFeature[]; removeIds: string[] };
+      featureChanges?: FeatureChanges;
     },
   ): Promise<DrawingSet> {
     const { data, item } = await this.loadMapForWrite(author, mapId);
@@ -575,19 +594,70 @@ function assertDrawingsSize(
 }
 
 /**
- * The stored features after `changes`: the ids in removeIds are dropped and
- * the upserted features replace the stored ones of the same id, or are
- * added. What was stored and is not named stays as it is.
+ * Changes a shared drawing room makes to a set. `base` holds, by feature
+ * id, the copy the room started from for each feature it edits or removes.
+ * With it, an edit lands on a feature that another room changed meanwhile
+ * as only the fields this room changed, and a removal of a feature that
+ * was changed meanwhile is refused. Without it, the change is applied as
+ * given.
+ */
+export interface FeatureChanges {
+  upsert: DrawingFeature[];
+  removeIds: string[];
+  base?: Record<string, DrawingFeature>;
+}
+
+/**
+ * The stored features after `changes`. Removed ids are dropped, upserted
+ * features replace the stored ones of the same id or are added, and what
+ * is not named stays as it is. A feature removed in one room and edited in
+ * another comes out edited (the edit wins over the removal).
  */
 export function applyFeatureChanges(
   existing: DrawingFeature[],
-  changes: { upsert: DrawingFeature[]; removeIds: string[] },
+  changes: FeatureChanges,
 ): DrawingFeature[] {
-  const gone = new Set(changes.removeIds);
-  const added = sanitizeFeatures(changes.upsert);
+  // Counted before any cut, so extras are refused, not dropped silently.
+  if (!Array.isArray(changes.upsert) || changes.upsert.length > MAX_FEATURES_PER_SET) {
+    throw new BadRequestException(
+      `A markup set holds at most ${MAX_FEATURES_PER_SET} features.`,
+    );
+  }
+  // The body comes from a client: take only what has the right shape.
+  const base: Record<string, DrawingFeature> =
+    changes.base && typeof changes.base === 'object' && !Array.isArray(changes.base)
+      ? changes.base
+      : {};
+  const removeIds = Array.isArray(changes.removeIds)
+    ? changes.removeIds.filter((id) => typeof id === 'string')
+    : [];
+  const stored = new Map(existing.map((f) => [f.id, f]));
+  const unchanged = (id: string): boolean => {
+    const s = stored.get(id);
+    const b = base[id];
+    return !s || !b || typeof b !== 'object' || featureCanon(s) === featureCanon(b);
+  };
+  const gone = new Set(removeIds.filter((id) => unchanged(id)));
+  const resolved = changes.upsert.map((u) => {
+    const s = stored.get(u.id);
+    const b = base[u.id];
+    if (!s || !b || typeof b !== 'object' || featureCanon(s) === featureCanon(b)) return u;
+    // Changed elsewhere since this room's copy: put on only what this room changed.
+    const merged: Record<string, unknown> = { ...s };
+    const mine = u as unknown as Record<string, unknown>;
+    const was = b as unknown as Record<string, unknown>;
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(was)])) {
+      if (k === 'id' || k === 'updatedAt') continue;
+      if (valueCanon(mine[k]) === valueCanon(was[k])) continue;
+      if (k in mine) merged[k] = mine[k];
+      else delete merged[k];
+    }
+    return merged as unknown as DrawingFeature;
+  });
+  const added = sanitizeFeatures(resolved);
   const replaced = new Map(added.map((f) => [f.id, f]));
   const kept = existing
-    .filter((f) => !gone.has(f.id))
+    .filter((f) => !gone.has(f.id) || replaced.has(f.id))
     .map((f) => replaced.get(f.id) ?? f);
   const known = new Set(kept.map((f) => f.id));
   const out = [...kept, ...added.filter((f) => !known.has(f.id))];
