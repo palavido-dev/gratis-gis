@@ -23,6 +23,8 @@ enum class FormFetchProblem(val message: Int) {
     fun of(t: Throwable): FormFetchProblem = when {
       t is PortalError.Auth && t.status == 401 -> SignIn
       t is PortalError.Auth && t.status == 403 -> NoAccess
+      // The collection was deleted or unshared since the list loaded: from here it reads the same as no access.
+      t is PortalError.NotFound -> NoAccess
       t is java.io.IOException || t is io.ktor.client.plugins.HttpRequestTimeoutException -> NoConnection
       else -> Other
     }

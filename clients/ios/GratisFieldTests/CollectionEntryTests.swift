@@ -72,6 +72,8 @@ final class FormFetchProblemTests: XCTestCase {
 
     func testARefusalSaysTheAccountHasNoAccess() {
         XCTAssertEqual(FormFetchProblem(PortalError.auth(status: 403, message: "forbidden", code: nil)), .noAccess)
+        // A collection deleted or unshared since the list loaded answers 404.
+        XCTAssertEqual(FormFetchProblem(PortalError.notFound(message: "gone")), .noAccess)
     }
 
     func testAnythingElseSaysItCouldNotFetchAndToTryAgain() {

@@ -18,6 +18,9 @@ enum FormFetchProblem: Equatable {
             case 403: self = .noAccess
             default: self = .other
             }
+        } else if case PortalError.notFound = error {
+            // The collection was deleted or unshared since the list loaded: from here it reads the same as no access.
+            self = .noAccess
         } else if error is URLError {
             self = .noConnection
         } else {

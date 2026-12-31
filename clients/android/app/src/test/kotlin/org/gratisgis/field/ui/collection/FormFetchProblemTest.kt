@@ -20,6 +20,8 @@ class FormFetchProblemTest {
   @Test
   fun aRefusalSaysTheAccountHasNoAccess() {
     assertEquals(FormFetchProblem.NoAccess, FormFetchProblem.of(PortalError.Auth(403, "forbidden")))
+    // A collection deleted or unshared since the list loaded answers 404.
+    assertEquals(FormFetchProblem.NoAccess, FormFetchProblem.of(PortalError.NotFound("gone")))
   }
 
   @Test
