@@ -60,9 +60,18 @@ final class SketchRedrawTests: FieldUITestCase {
             }
             logMarker("vertex \(n): before the tap")
             let before = XCUIScreen.main.screenshot()
+            let tapStart = Date()
             add.tap()
             let tapped = Date()
             logMarker("vertex \(n): tapped")
+            // The pixels below can change for other reasons, so this is what is asserted: the app must hand the new vertex to the map
+            // at once. (Dec 30: the first screen update to see a new vertex came about four seconds after the tap, on a map that
+            // stood still, until something else, such as moving the map, made the screen update.)
+            let handed = secondsUntilAppLogs("sketch: source shape set", since: tapStart, timeout: 8)
+            logMarker("vertex \(n): the map was given the vertex \(handed.map { "\(Int($0 * 1000)) ms" } ?? "never") after the tap began (the tap itself took \(Int(tapped.timeIntervalSince(tapStart) * 1000)) ms)")
+            XCTAssertNotNil(handed, "vertex \(n): the map was never given the new vertex")
+            // The tap call returns when the app is idle, so the update belongs inside it; a second after it is already late.
+            XCTAssertLessThan(handed ?? 99, tapped.timeIntervalSince(tapStart) + 1.0, "vertex \(n): the map was given the new vertex \(handed ?? 99) s after the tap began, \(tapped.timeIntervalSince(tapStart)) s of it the tap itself")
             var changed = 0
             var seconds = 0.0
             while seconds < 8 && changed < Self.enoughPixels {

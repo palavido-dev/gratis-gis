@@ -13,7 +13,7 @@ enum MapOpenLog {
         logger.info("\(text, privacy: .public)")
         #if DEBUG
         guard UITestSeam.isActive else { return }
-        let line = "\(ISO8601DateFormatter().string(from: Date())) \(text)\n"
+        let line = "\(stamp(Date())) \(text)\n"
         let url = URL(fileURLWithPath: "/tmp/gratisgis-ui-shots/app.log")
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: url) {
@@ -22,6 +22,13 @@ enum MapOpenLog {
             try? line.write(to: url, atomically: true, encoding: .utf8)
         }
         #endif
+    }
+
+    /// The time of a line, to the millisecond, so a test can tell a delay of a second from none.
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
     }
 
     /// Milliseconds since `start`, for a line.
