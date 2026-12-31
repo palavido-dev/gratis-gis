@@ -213,9 +213,14 @@
     # blocks send every request for a map to the same replica: the
     # WebSockets by the mapId in their address, the presence requests by the
     # map id in their path (copied to a header the policy can read). The
-    # choice follows the replicas that answer, so if one is restarted or
-    # added its maps move to another and back; saves from two rooms merge
-    # (they never overwrite each other), so that is safe. Without this
+    # choice follows the replicas in DNS, which these two blocks look at
+    # every second, so a replica that stops loses its maps to the other one
+    # within about a second and gets them back when it returns; saves from
+    # two rooms merge (they never overwrite each other), so that is safe.
+    # Caddy's passive health checks do not work with `dynamic a` (checked),
+    # so a request for a map whose replica is in DNS but not listening yet
+    # (just started) is retried until it is, for up to 30 s for a socket
+    # (a presence request fails after 5 s and the page asks again). Without this
     # section a map can end up with a room on each replica. An install
     # whose proxy is not this one runs portal-api as one replica
     # (GG_API_REPLICAS=1), or sends the same map to the same replica.
@@ -225,10 +230,10 @@
             dynamic a {
                 name portal-api
                 port 4000
-                refresh 30s
+                refresh 1s
             }
             lb_policy query mapId
-            lb_try_duration 5s
+            lb_try_duration 30s
             lb_try_interval 250ms
             header_up X-Forwarded-Host {http.request.host}
         }
@@ -240,7 +245,7 @@
             dynamic a {
                 name portal-api
                 port 4000
-                refresh 30s
+                refresh 1s
             }
             lb_policy header X-GG-Map
             lb_try_duration 5s
