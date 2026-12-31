@@ -113,6 +113,18 @@ public class StylePublishTests
     }
 
     [Fact]
+    public void The_report_says_which_layers_were_uploaded_as_new()
+    {
+        Assert.Equal("", StyleReport.UploadedNote(Array.Empty<string>()));
+        var one = StyleReport.UploadedNote(new[] { "ZZ test points" });
+        Assert.Contains("Uploaded as new layer: ZZ test points", one);
+        Assert.Contains("It is now on the portal", one);
+        Assert.Contains("Uploaded as new layers: A, B", StyleReport.UploadedNote(new[] { "A", "B" }));
+        var text = StyleReport.FullReport("My map", Array.Empty<(string, StyleTranslation)>(), Array.Empty<string>(), Array.Empty<string>(), new[] { "ZZ test points" });
+        Assert.Contains("Uploaded as new layer: ZZ test points", text);
+    }
+
+    [Fact]
     public void TheSavedReportHoldsTheHeadlineTheReusedNoteTheNotesAndEveryLayer()
     {
         var layers = new[] { ("Parcels", With(Fit.Approximated)) };

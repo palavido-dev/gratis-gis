@@ -10,6 +10,7 @@ using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Controls;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
+using GratisGIS.Client;
 using GratisGIS.Client.Move;
 using ProMessageBox = ArcGIS.Desktop.Framework.Dialogs.MessageBox;
 
@@ -131,6 +132,7 @@ internal sealed class MovePaneViewModel : DockPane
         try
         {
             var facts = await MoveCheckReader.ReadAsync(layer, progressor);
+            facts = await WithCopiesAsync(facts, progressor.CancellationToken);
             // A new look starts with no choices: the data may have changed, so every earlier yes is asked again.
             var choices = keep ?? new LayerChoices();
             choices.KnownFields = facts.Fields.Select(f => f.Name).ToList();
@@ -142,6 +144,17 @@ internal sealed class MovePaneViewModel : DockPane
             // One layer that cannot be read must not hide the others. It shows as not checked, with the reason.
             return new LayerRow(layer, new CheckResult { Layer = layer.Name, Findings = new[] { new Finding("read-failed", Severity.Stop, "This layer could not be read", ex.Message, "Open the layer's properties and check its source.") } }, keep ?? new LayerChoices(), RecheckAsync);
         }
+    }
+
+    /// <summary>Asks the portal for copies already made from this layer's source. Read only. If it cannot be done the check says why and never says "none".</summary>
+    private static async Task<LayerFacts> WithCopiesAsync(LayerFacts facts, CancellationToken ct)
+    {
+        var client = GratisModule.Current.Session.Client;
+        IReadOnlyList<SourceMatch>? matches = null;
+        if (client is not null && !string.IsNullOrWhiteSpace(facts.SourceIdentity))
+            matches = await new SourceApi(client).TryFindAllAsync(facts.SourceIdentity!, ct);
+        var (copies, why) = ExistingCopy.FromLookup(facts.SourceIdentity, client is not null, matches);
+        return facts with { ExistingCopies = copies, CopiesNotLookedUpBecause = why };
     }
 
     /// <summary>One layer again, in place, after the person changed something.</summary>
