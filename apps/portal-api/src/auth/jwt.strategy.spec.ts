@@ -70,7 +70,7 @@ describe('JwtStrategy.validate', () => {
   });
 
   it('passes a complete payload on, saying it came through no provider', async () => {
-    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null });
+    await expect(strategy.validate(req, good)).resolves.toEqual({ id: 'u-1', orgId: 'o-1', signedInVia: null, signedInAt: null, signedInClient: 'portal-web' });
     expect(upsert).toHaveBeenCalledWith(good);
     expect(enforce).toHaveBeenCalledWith({ id: 'u-1', orgId: 'o-1' }, null, req);
   });
