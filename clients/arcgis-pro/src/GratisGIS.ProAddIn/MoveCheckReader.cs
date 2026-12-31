@@ -134,7 +134,7 @@ internal static class MoveCheckReader
             if (relFailure is not null) failures.Add(relFailure);
             var (attachments, attachRead, attachFailure) = ReadAttachments(fc);
             if (attachFailure is not null) failures.Add(attachFailure);
-            var inTopology = ReadInTopology(fc);
+            var membership = ReadMembership(fc);
 
             var sr = def.GetSpatialReference();
             return new LayerFacts
@@ -158,11 +158,14 @@ internal static class MoveCheckReader
                 HasCurves = shapeType == GeometryType.Unknown ? null : (wantCurves ? curvesFound : false),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
-                InTopology = inTopology,
+                InTopology = membership.InTopology,
+                InNetwork = membership.InNetwork,
+                IsArchiveClass = membership.IsArchive,
+                Versioning = membership.Versioning,
                 Attachments = attachments,
                 AttachmentsRead = attachRead,
                 Failures = failures,
-                // Left unset on purpose, so each shows as "not checked": versioning, archive and network membership (the Pro SDK cannot read geometric networks, and a utility network is not read here),
+                // Left unset where it cannot be established, so each shows as "not checked": versioning of a versioned class, network membership of a class inside a feature dataset (the Pro SDK cannot read geometric networks, and a utility network is not read here),
                 // time zones, the portal's pick lists, disk and storage. Copies already on the portal are looked up by the pane (it holds the sign-in).
             };
         }, progressor);
@@ -313,6 +316,47 @@ internal static class MoveCheckReader
             finally { Release(store); }
         }
         catch (Exception ex) { return (null, new ReadFailure("Relationships", ex.Message)); }
+    }
+
+    /// <summary>
+    /// Topology, network, archiving and versioning for one class, only as far as they can be established (see <see cref="ClassMembership"/>).
+    /// A shapefile (a file system datastore) has none. For a geodatabase: archiving from <c>Table.IsArchiveEnabled</c>, versioning from
+    /// <c>Dataset.GetRegistrationType</c> (only "not versioned" is taken as an answer), and whether the class sits in a feature dataset
+    /// (via <c>FeatureClass.GetFeatureDataset</c>, null outside any), because topologies and networks live in feature datasets.
+    /// </summary>
+    private static Membership ReadMembership(FeatureClass fc)
+    {
+        object? store = null;
+        try
+        {
+            store = fc.GetDatastore();
+            if (store is FileSystemDatastore) return ClassMembership.Decide(SourceStore.Shapefile, null, null, null, RegistrationKind.Unknown);
+            if (store is not Geodatabase gdb) return ClassMembership.Decide(SourceStore.Other, null, null, null, RegistrationKind.Unknown);
+
+            // A feature service layer also opens as a Geodatabase, but a service has no feature datasets to look in, and utility networks and topologies are published through services: nothing is established for it.
+            if (gdb.GetConnector() is ServiceConnectionProperties) return ClassMembership.Decide(SourceStore.Service, null, null, null, RegistrationKind.Unknown);
+            bool? inDataset = ReadInFeatureDataset(fc);
+            bool? topology = inDataset == false ? null : ReadInTopology(fc);
+            bool? archive = null;
+            try { archive = fc.IsArchiveEnabled(); } catch (Exception) { /* not read */ }
+            var registration = RegistrationKind.Unknown;
+            try { registration = fc.GetRegistrationType() == RegistrationType.Nonversioned ? RegistrationKind.Nonversioned : RegistrationKind.Versioned; } catch (Exception) { /* not read */ }
+            return ClassMembership.Decide(SourceStore.Geodatabase, inDataset, topology, archive, registration);
+        }
+        catch (Exception) { return ClassMembership.Decide(SourceStore.Other, null, null, null, RegistrationKind.Unknown); }
+        finally { Release(store); }
+    }
+
+    /// <summary>True when the class sits in a feature dataset, false when it sits outside every one (GetFeatureDataset returns null), null when it cannot be told.</summary>
+    private static bool? ReadInFeatureDataset(FeatureClass fc)
+    {
+        try
+        {
+            var fds = fc.GetFeatureDataset();
+            Release(fds);
+            return fds != null;
+        }
+        catch (Exception) { return null; }
     }
 
     /// <summary>

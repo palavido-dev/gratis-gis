@@ -482,3 +482,55 @@ public class ClassNameTests
         Assert.False(ClassNames.Lists(new[] { "Parcels" }, null));
     }
 }
+
+public class ClassMembershipTests
+{
+    private static CheckResult Ev(LayerFacts f) => MoveCheck.Evaluate(f with { Fields = f.Fields.Select(x => x.Kind == FieldKind.Text ? x with { OverLongText = 0 } : x).ToArray() });
+
+    [Fact]
+    public void A_shapefile_has_none_of_them()
+    {
+        var m = ClassMembership.Decide(SourceStore.Shapefile, null, null, null, RegistrationKind.Unknown);
+        Assert.Equal((false, false, false), (m.InTopology, m.InNetwork, m.IsArchive));
+        Assert.Equal(VersioningKind.None, m.Versioning!.Kind);
+    }
+
+    [Fact]
+    public void A_plain_file_geodatabase_class_outside_a_feature_dataset_is_ready()
+    {
+        var m = ClassMembership.Decide(SourceStore.Geodatabase, inFeatureDataset: false, inTopologyRead: null, archiveEnabled: false, RegistrationKind.Nonversioned);
+        var r = Ev(MoveCheckTests.CleanFacts() with { InTopology = m.InTopology, InNetwork = m.InNetwork, IsArchiveClass = m.IsArchive, Versioning = m.Versioning });
+        Assert.True(r.Ready);
+        Assert.DoesNotContain(r.Findings, f => f.Code is "topology-not-read" or "network-not-read" or "archive-not-read" or "versioning-not-read");
+    }
+
+    [Fact]
+    public void Whatever_cannot_be_established_stays_not_read_and_blocks_ready()
+    {
+        // In a feature dataset: the network is never read.
+        var inside = ClassMembership.Decide(SourceStore.Geodatabase, true, false, false, RegistrationKind.Nonversioned);
+        Assert.Null(inside.InNetwork);
+        Assert.False(inside.InTopology);
+        Assert.False(Ev(MoveCheckTests.CleanFacts() with { InTopology = inside.InTopology, InNetwork = inside.InNetwork, IsArchiveClass = inside.IsArchive, Versioning = inside.Versioning }).Ready);
+        // Unknown whether it sits in a dataset (another kind of geodatabase): nothing is assumed.
+        var unknown = ClassMembership.Decide(SourceStore.Geodatabase, null, null, null, RegistrationKind.Unknown);
+        Assert.Null(unknown.InTopology); Assert.Null(unknown.InNetwork); Assert.Null(unknown.IsArchive); Assert.Null(unknown.Versioning);
+        // Versioned: its other versions are not read.
+        Assert.Null(ClassMembership.Decide(SourceStore.Geodatabase, false, null, false, RegistrationKind.Versioned).Versioning);
+        // A feature service has no feature datasets and can publish networks and topologies: all unknown, whatever was passed.
+        var service = ClassMembership.Decide(SourceStore.Service, false, false, false, RegistrationKind.Nonversioned);
+        Assert.Null(service.InTopology); Assert.Null(service.InNetwork); Assert.Null(service.IsArchive); Assert.Null(service.Versioning);
+        // Anything else, or a failed read: all unknown.
+        var other = ClassMembership.Decide(SourceStore.Other, false, false, false, RegistrationKind.Nonversioned);
+        Assert.Null(other.InTopology); Assert.Null(other.Versioning);
+    }
+
+    [Fact]
+    public void An_archive_class_is_still_stopped()
+    {
+        var m = ClassMembership.Decide(SourceStore.Geodatabase, false, null, true, RegistrationKind.Nonversioned);
+        var r = Ev(MoveCheckTests.CleanFacts() with { InTopology = m.InTopology, InNetwork = m.InNetwork, IsArchiveClass = m.IsArchive, Versioning = m.Versioning });
+        Assert.False(r.Ready);
+        Assert.Contains("archive", r.Findings.Where(f => f.Severity == Severity.Stop).Select(f => f.Code));
+    }
+}
