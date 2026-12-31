@@ -75,8 +75,8 @@ export async function takeStoredTicket(
   // so this runs as system work. The table holds no org column and is not locked.
   let row;
   try {
-    row = await runAsSystem('realtime-ticket', () =>
-      db.realtimeTicket.delete({ where: { tokenHash: hashOf(ticket) } }),
+    row = await runAsSystem('realtime-ticket', async () =>
+      await db.realtimeTicket.delete({ where: { tokenHash: hashOf(ticket) } }),
     );
   } catch {
     return null;
