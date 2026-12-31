@@ -27,12 +27,25 @@ object BlobStates {
   const val FAILED = "failed"
   const val REJECTED = "rejected"
 
+  /** A file the person removed from a form while a drain was sending it: it is never sent again, and the sweep deletes it. */
+  const val REMOVED = "removed"
+
   /**
    * A form photo that an insert attempt took with it. It stays on the device until the insert is
    * known to have landed (the answer may be lost), so a retry of the insert sends it again, while
    * a later update of the same feature never sends it a second time.
    */
   const val INSERT_SENT = "insert-sent"
+
+  /**
+   * The reason code of a file taken for an entry the record no longer holds. Only the two paths that really strand a file
+   * set it; a file that merely failed to upload (poor signal) carries another reason and is retried as usual. No schema
+   * change: it is read from the failure the row already stores.
+   */
+  const val ENTRY_GONE = "sync.entryGone"
+
+  /** Whether a file has no place left in its record: failed with [ENTRY_GONE]. Such a file is never sent and never deleted on its own. */
+  fun isStranded(state: String, failureJson: String?): Boolean = state == FAILED && failureJson?.contains("\"$ENTRY_GONE\"") == true
 
   /**
    * How long an uploaded photo's storage key is reused. The web reuses

@@ -214,6 +214,11 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
   fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
   gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || gg_abort_before_pull
+  # A pull that runs out of disk half way is the worst time to find out.
+  if declare -F gg_check_pull_room >/dev/null; then
+    echo "=== Checking free disk for the new images ==="
+    gg_check_pull_room "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" "$GG_DEPLOY_COMMIT" || gg_abort_before_pull
+  fi
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -649,7 +654,7 @@ json.dump(client, sys.stdout)
   # values is a no-op.
   GG_FIELD_CID="$(kc_client_id field-app)"
   if [[ -n "$GG_FIELD_CID" ]]; then
-    printf '%s' '{"redirectUris":["gratisgis://auth-callback"],"webOrigins":[],"attributes":{"pkce.code.challenge.method":"S256"}}' \
+    printf '%s' '{"redirectUris":["gratisgis://auth-callback"],"webOrigins":[],"attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"+"}}' \
       > /tmp/gg-field-app-update.json
     docker cp /tmp/gg-field-app-update.json \
       "$KEYCLOAK_CONTAINER:/tmp/gg-field-app-update.json"
@@ -963,6 +968,27 @@ if rows:
         fi
       fi
     fi
+  fi
+
+  # --- sign-in claims and Keycloak's account page ---
+  # Group roles and "Require your identity provider" need the idp_alias and
+  # idp_groups claims on the sign-in clients, and the second needs the account
+  # page switched off. portal-api-admin has no manage-clients role on purpose,
+  # so neither can be done from Admin > Sign-in; the master admin does both here.
+  # Safe to repeat. See infra/keycloak/reconcile-sign-in.py.
+  echo "Reconciling sign-in claims and the account page..."
+  if python3 infra/keycloak/reconcile-sign-in.py \
+      --kcadm "docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh"; then
+    echo "  sign-in claims, account page and languages are in order."
+  else
+    # A warning, not a stop: the portal itself works, and stopping would block
+    # an upgrade for a feature most installs do not use. Admin > Sign-in
+    # refuses with a message naming this command until it has run, and
+    # doctor.sh reports it.
+    echo "WARN: a sign-in step did not finish (see above): the sign-in claims, the account page or the languages." >&2
+    echo "      Until the claims and the account page are done, Admin > Sign-in group roles and" >&2
+    echo "      'Require your identity provider' will not work. To run the steps again:" >&2
+    echo "      python3 infra/keycloak/reconcile-sign-in.py --kcadm \"docker exec -i $KEYCLOAK_CONTAINER /opt/keycloak/bin/kcadm.sh\"" >&2
   fi
 fi
 

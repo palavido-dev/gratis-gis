@@ -28,6 +28,62 @@ final class VoiceMic: ObservableObject {
     var sessionOver = false
     /// The last few things heard and what was done with them, newest first.
     @Published private(set) var lines: [String] = []
+    /// What is being said right now. For the screen only: never acted on, stored or logged, cleared when the phrase ends.
+    @Published private(set) var partial: String?
+    /// A phrase that was not a command, shown for a moment so the person sees what the phone heard, then cleared. Like
+    /// `partial` it is never stored or logged: people talk near their phones.
+    @Published private(set) var notCommand: String?
+    private var notCommandToken = 0
+
+    /// The answer path the last spoken value went into: the form lights that question for a moment (like Android).
+    @Published private(set) var spotlight: String?
+    private var spotlightToken = 0
+
+    func markFilled(_ path: String, holdSeconds: Double = 2.5) {
+        spotlightToken += 1
+        let mine = spotlightToken
+        spotlight = path
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(holdSeconds * 1_000_000_000))
+            if self?.spotlightToken == mine { self?.spotlight = nil }
+        }
+    }
+
+    /// Points this session has saved, and the number of the one just saved for a few seconds (else nil).
+    private var savedPoints = 0
+    private var savedToken = 0
+    @Published private(set) var savedNotice: Int?
+
+    /// A new hands-free session: its points are counted from 1 again.
+    func resetSavedPoints() {
+        savedPoints = 0
+        savedToken += 1
+        savedNotice = nil
+    }
+
+    /// A point of this session was saved, by voice or by the Submit button.
+    func markSaved() {
+        savedPoints += 1
+        savedToken += 1
+        let mine = savedToken
+        savedNotice = savedPoints
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self?.savedToken == mine { self?.savedNotice = nil }
+        }
+    }
+
+    func showNotCommand(_ text: String?) {
+        notCommandToken += 1
+        let mine = notCommandToken
+        let trimmed = text?.trimmingCharacters(in: .whitespaces)
+        notCommand = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        guard notCommand != nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if self?.notCommandToken == mine { self?.notCommand = nil }
+        }
+    }
 
     /// Who gets what is heard. Nil: nobody is in front, so it is dropped.
     private(set) var handler: ((Heard) -> Void)?
@@ -61,7 +117,10 @@ final class VoiceMic: ObservableObject {
     /// False while the app is not on screen (the phone locked, or another app in front). Set by the session.
     var appVisible = true
     /// Words said after "point", waiting for the new record's form to open and take them.
-    var carry: String?
+    var carry: String? { didSet { carryReady = false } }
+    /// The words in `carry` belong to a point that has been handed to a form: only that form takes them. Words from a
+    /// point that was cancelled never become ready, so a form opened by hand cannot pick them up.
+    var carryReady = false
 
     private var loop: SpeechLoop?
     private var hints: [String] = []
@@ -102,7 +161,8 @@ final class VoiceMic: ObservableObject {
         guard loop == nil else { return }
         guard let l = SpeechLoop(hints: { [weak self] in self?.hints ?? [] }, locale: VoiceSupport.locale,
                                  onHeard: { [weak self] heard in self?.handler?(heard) },
-                                 onStatus: { [weak self] s in self?.statusChanged(s) }) else {
+                                 onStatus: { [weak self] s in self?.statusChanged(s) },
+                                 onPartial: { [weak self] text in self?.partial = text }) else {
             status = .unavailable
             return
         }
@@ -127,6 +187,10 @@ final class VoiceMic: ObservableObject {
         loop = nil
         active = false
         status = nil
+        partial = nil
+        spotlight = nil
+        savedNotice = nil
+        showNotCommand(nil)
         if had { releaseAudioSoon() }
     }
 
@@ -144,6 +208,17 @@ final class VoiceMic: ObservableObject {
     /// restarts the microphone (which would cut it off while the app is in the background).
     func setHints(_ next: [String]) {
         hints = next
+    }
+
+    /// UI tests only: shows the strips as if the phone were listening, with nothing heard. A simulator has no speech
+    /// recognition, so a test sets what it needs to see (what is heard, a phrase that was not a command, a point saved).
+    func showForPreview(status: SpeechStatus?, partial: String?, notCommand: String?, saved: Int?, line: String?) {
+        self.status = status
+        active = status != nil
+        self.partial = partial
+        self.notCommand = notCommand
+        if let saved { savedNotice = saved }
+        lines = line.map { [$0] } ?? []
     }
 
     func addLine(_ text: String) {

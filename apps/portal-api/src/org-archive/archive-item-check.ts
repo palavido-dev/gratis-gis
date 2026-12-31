@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
+import { assertNoReservedQuestionIds, assertValidChoiceFilters, withoutRetiredIds } from '../forms/submission-orphans.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
 import {
@@ -17,8 +18,10 @@ import {
   assertPostgisLayersOnSave,
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
-import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS } from '../data-layer/collection-provenance.js';
+import { COLLECTOR_ACCESS_SET_BY, COLLECTOR_MAP_LAYERS, LAYER_MARKS } from '../data-layer/collection-provenance.js';
+import { withoutEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
+import { RULE_PINS_KEY } from '../data-layer/layer-rule-pins.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
 import { ArchiveError } from './archive-format.js';
 import { findObjectKeys, walkStrings } from './object-refs.js';
@@ -72,6 +75,8 @@ export async function checkImportedItem(item: {
     assertItemAssetKey(type, data);
     assertRenderSafeData(type, data);
     if (type === 'form') {
+      assertNoReservedQuestionIds(data);
+      assertValidChoiceFilters(data);
       const stamped = stampFormEngineVersion(data as Json);
       assertFormPatternsCompile(stamped);
       assertFormNotifyLimits(stamped);
@@ -120,6 +125,34 @@ function clearUnresolvedKeys(
  * been rewritten to the new ones. `uploaded` is every key this import
  * stored.
  */
+/**
+ * A layer's copy point names a version counter and an attachment counter of the install it was written
+ * on. On another install those numbers mean nothing, and a stale one could make a guarded replace think
+ * the layer was or was not edited. Drop it, and the older source fields that played the same part, so an
+ * imported layer reads as "no copy recorded" and can only be replaced by a person who says so.
+ */
+function dropCopyPoints(rec: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(rec.layers)) return rec;
+  const layers = rec.layers.map((l) => {
+    const layer = asRecord(l);
+    if (!layer) return l;
+    const out = { ...layer };
+    delete out.copyPoint;
+    // A move's state belongs to the install that ran it; an imported layer starts with none.
+    delete out.moveState;
+    delete out.moveRepeat;
+    const source = asRecord(out.source);
+    if (source) {
+      const src = { ...source };
+      delete src.copySyncVersion;
+      delete src.copiedAt;
+      out.source = src;
+    }
+    return out;
+  });
+  return { ...rec, layers };
+}
+
 export function cleanImportedItemData(
   item: { type: string; data: unknown },
   uploaded: ReadonlySet<string>,
@@ -131,10 +164,12 @@ export function cleanImportedItemData(
     // Names a user of the source install and is server state: drop it.
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[RULES_SET_BY];
-    data = rec;
+    // Pins name items of the source install: drop them, the next rules save records new ones.
+    delete rec[RULE_PINS_KEY];
+    data = dropCopyPoints(rec);
   }
   data = sanitizeAttributionInData(data);
-  if (item.type === 'form') data = stampFormEngineVersion(data as Json);
+  if (item.type === 'form') data = stampFormEngineVersion(withoutRetiredIds(data) as Json);
   if (item.type === 'script') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[SOURCE_EDITED_BY];
@@ -143,9 +178,13 @@ export function cleanImportedItemData(
   // The record of who set a collection's access names a user of the
   // source install and is server state: drop it, so the importing owner's
   // own right on each layer is what the collection can lend.
+  // On a map, who ticked each layer's field switch names a user of the source install: drop it.
+  if (item.type === 'map') data = withoutEditableSetBy(data) as typeof data;
   if (item.type === 'data_collection') {
     const rec = { ...(asRecord(data) ?? {}) };
     delete rec[COLLECTOR_ACCESS_SET_BY];
+    // An imported collection keeps the rule it was exported with, so it never arrives marked.
+    delete rec[LAYER_MARKS];
     delete rec[COLLECTOR_MAP_LAYERS];
     data = rec;
   }

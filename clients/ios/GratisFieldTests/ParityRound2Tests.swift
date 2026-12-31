@@ -11,6 +11,8 @@ final class ParityRound2Tests: XCTestCase {
         XCTAssertEqual(SignOutCopy.body(unsent: 0), String(localized: "signout_body"))
         XCTAssertTrue(SignOutCopy.body(unsent: 1).hasPrefix("1 edit is not sent yet"))
         XCTAssertTrue(SignOutCopy.body(unsent: 3).hasPrefix("3 edits are not sent yet"))
+        XCTAssertTrue(SignOutCopy.body(unsent: 0, drafts: 2).hasSuffix("2 drafts are not finished. They stay on this phone, under this account."))
+        XCTAssertTrue(SignOutCopy.body(unsent: 1, drafts: 1).hasSuffix("1 draft is not finished. It stays on this phone, under this account."))
         XCTAssertTrue(SignOutCopy.hint(unsent: 1).hasPrefix("1 edit is still waiting"))
         XCTAssertTrue(SignOutCopy.hint(unsent: 2).hasPrefix("2 edits are still waiting"))
     }

@@ -47,11 +47,19 @@ object LayerRules {
     read: Map<String, JsonElement>,
     now: String,
   ) {
+    db.forms().upsert(entity(db, collectionId, read, now))
+  }
+
+  /** The row [store] would write, for a caller that saves it together with other rows. */
+  suspend fun entity(
+    db: FieldDatabase,
+    collectionId: String,
+    read: Map<String, JsonElement>,
+    now: String,
+  ): FormEntity {
     val kept = load(db, collectionId).filterKeys { it !in read.keys }
     val withRules = read.filterValues { it is JsonArray && it.isNotEmpty() }
-    db.forms().upsert(
-      FormEntity(id = key(collectionId), schemaJson = encode(kept + withRules), requiredEngineVersion = null, cachedAt = now),
-    )
+    return FormEntity(id = key(collectionId), schemaJson = encode(kept + withRules), requiredEngineVersion = null, cachedAt = now)
   }
 
   /** The enabled `link` rules of a layer's rules array. */
@@ -93,9 +101,12 @@ class ParentLinker(private val db: FieldDatabase, private val engine: FieldEngin
     layer: LayerEntity,
     properties: JsonObject,
     geometry: JsonElement?,
+    /** Whose phone copy the parents are read from. Another person's copy is never used: the portal decides then. */
+    account: org.gratisgis.field.core.database.AccountScope?,
   ): ParentLinkResult {
     val none = ParentLinkResult(properties, emptyList(), emptyMap())
     if (geometry == null || geometry is JsonNull) return none
+    if (account == null || !account.hasDownloadedCopy(db.collections().get(collectionId))) return none
     val rules = LayerRules.linkRules(LayerRules.load(db, collectionId)[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
     if (rules.isEmpty()) return none
     val layers = db.layers().forCollection(collectionId).filter { it.dataLayerId == layer.dataLayerId }

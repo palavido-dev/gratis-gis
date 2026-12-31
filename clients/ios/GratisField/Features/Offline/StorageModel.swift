@@ -32,6 +32,8 @@ struct StorageReport: Equatable {
     var sharedMapsBytes: Int64 = 0
     /// The shared map files, largest first, for the Storage screen's list.
     var sharedMaps: [SharedMap] = []
+    /// Files nothing names, or nil when they could not be counted.
+    var leftover: LeftoverReport?
 
     /// Maps on the device, each shared file once.
     var mapsBytes: Int64 { collections.reduce(0) { $0 + $1.mapsBytes } - sharedOverlapBytes }

@@ -15,6 +15,8 @@ function make(opts: { submissionHit: boolean; rows?: unknown[]; attrKeys?: strin
   let served = false;
   const prisma = {
     item: { findFirst: jest.fn(async () => ({ orgId: 'o' })) },
+    $executeRaw: jest.fn(async () => 1),
+    $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
     featureAttachment: {
       findFirst: jest.fn(async () => ({ id: 'att1', storageKey: KEY })),
       findMany: jest.fn(async () => {

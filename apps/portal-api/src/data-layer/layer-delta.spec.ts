@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import {
+  accessFingerprint,
   parseDeltaAfterParam,
   parseDeltaBboxParam,
   parseDeltaLimit,
   parseSinceParam,
   syncVersionSource,
+  tagLayerRefusal,
 } from './layer-delta.js';
 
 describe('parseSinceParam', () => {
@@ -81,4 +83,42 @@ describe('parseDeltaBboxParam', () => {
       expect(() => parseDeltaBboxParam(raw)).toThrow(BadRequestException);
     },
   );
+});
+
+describe('accessFingerprint', () => {
+  const area = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+  it('is stable for the same reach and moves when the reach narrows', () => {
+    const open = accessFingerprint({});
+    expect(accessFingerprint({})).toBe(open);
+    expect(accessFingerprint({ geoLimit: area })).not.toBe(open);
+    expect(accessFingerprint({ ownRowsUserId: 'U1' })).not.toBe(open);
+    expect(accessFingerprint({ ownRowsUserId: 'u1' })).toBe(accessFingerprint({ ownRowsUserId: 'U1' }));
+    expect(accessFingerprint({ ownRowsUserId: 'u2' })).not.toBe(accessFingerprint({ ownRowsUserId: 'u1' }));
+    expect(accessFingerprint({ parentIds: ['a'] })).not.toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
+    expect(accessFingerprint({ parentIds: ['b', 'a'] })).toBe(accessFingerprint({ parentIds: ['a', 'b'] }));
+  });
+
+  it('does not change when several area shares come back in another order', () => {
+    const other = { type: 'Polygon', coordinates: [[[5, 5], [6, 5], [6, 6], [5, 5]]] };
+    const ab = { type: 'GeometryCollection', geometries: [area, other] };
+    const ba = { type: 'GeometryCollection', geometries: [other, area] };
+    expect(accessFingerprint({ geoLimit: ba })).toBe(accessFingerprint({ geoLimit: ab }));
+    expect(accessFingerprint({ geoLimit: { type: 'GeometryCollection', geometries: [area] } })).not.toBe(
+      accessFingerprint({ geoLimit: ab }),
+    );
+  });
+});
+
+describe('tagLayerRefusal', () => {
+  it('names a 403 and a 404 of a layer read, and leaves anything else as it was', () => {
+    const forbidden = tagLayerRefusal(new ForbiddenException('No access.')) as ForbiddenException;
+    expect(forbidden.getStatus()).toBe(403);
+    expect((forbidden.getResponse() as { code: string }).code).toBe('layer_not_readable');
+    const gone = tagLayerRefusal(new NotFoundException('Missing.')) as NotFoundException;
+    expect((gone.getResponse() as { code: string }).code).toBe('layer_not_found');
+    const coded = new ForbiddenException({ message: 'Read only.', code: 'org_read_only' });
+    expect(tagLayerRefusal(coded)).toBe(coded);
+    const other = new BadRequestException('x');
+    expect(tagLayerRefusal(other)).toBe(other);
+  });
 });

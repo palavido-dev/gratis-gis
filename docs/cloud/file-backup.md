@@ -175,6 +175,15 @@ Each rule is stateful: one email when the condition starts, and the alert
 resolves by itself when it clears. A problem that lasts for hours is one
 email, not one every few minutes.
 
+Azure sends these by its own mail path, not the portal's. In a live test on
+2.7.0, mail for a VM-start rule reached a Gmail address 3 to 8 minutes late,
+and three mails arrived per start (one each for Started, Accepted and
+Succeeded). Mail to a second address in another Microsoft 365 tenant never
+arrived, although the action group listed the receiver as Enabled, so a
+receiver's status cannot show an unconfirmed address. Send a test to every
+alert address, and check junk and quarantine for senders at
+`azure-noreply@microsoft.com`.
+
 Turn either pair off with `alertOnFileBackup` or `alertOnDatabaseBackup`
 if you do not enable that backup, or the silence rule fires every time.
 The log lines these rules match come from the scripts' output; check in the

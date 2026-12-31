@@ -20,7 +20,7 @@ describe('the phones copy of the uncapturable question types', () => {
       join(root, 'clients/android/feature/forms/src/main/kotlin/org/gratisgis/field/feature/forms/WebOnlyQuestions.kt'),
       'utf8',
     );
-    const m = src.match(/UNCAPTURABLE = setOf\(([^)]*)\)/);
+    const m = src.match(/UNCAPTURABLE = (?:setOf|emptySet)(?:<String>)?\(([^)]*)\)/);
     expect(m).not.toBeNull();
     expect(quoted(m?.[1] ?? '')).toEqual(schema);
   });

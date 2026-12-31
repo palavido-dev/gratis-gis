@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { headers } from 'next/headers';
+import { AuthMessageCard } from '@/components/auth-message-card';
 import { MyOrganizationsList } from '@/components/my-organizations-list';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
@@ -20,22 +21,19 @@ export default async function OrgMismatchPage() {
   await headers();
   const orgs = await fetchMyOrganizations();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
-      <div className="w-full max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
-        <h1 className="text-base font-semibold text-ink-0">
-          {t('orgAddress.mismatchTitle', undefined, locale)}
-        </h1>
-        <p className="mt-2 text-sm text-ink-1">
-          {orgs.length > 0
-            ? t('orgAddress.mismatchPick', undefined, locale)
-            : t('orgAddress.mismatchNone', undefined, locale)}
-        </p>
-        {orgs.length > 0 ? <MyOrganizationsList orgs={orgs} /> : null}
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <ViewAsVisitor label={t('orgAddress.mismatchVisitor', undefined, locale)} />
-          <MismatchSignOut label={t('orgAddress.mismatchSignOut', undefined, locale)} />
-        </div>
+    <AuthMessageCard
+      title={t('orgAddress.mismatchTitle', undefined, locale)}
+      body={
+        orgs.length > 0
+          ? t('orgAddress.mismatchPick', undefined, locale)
+          : t('orgAddress.mismatchNone', undefined, locale)
+      }
+    >
+      {orgs.length > 0 ? <MyOrganizationsList orgs={orgs} /> : null}
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <ViewAsVisitor label={t('orgAddress.mismatchVisitor', undefined, locale)} />
+        <MismatchSignOut label={t('orgAddress.mismatchSignOut', undefined, locale)} />
       </div>
-    </div>
+    </AuthMessageCard>
   );
 }

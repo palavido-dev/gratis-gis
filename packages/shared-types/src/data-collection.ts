@@ -95,6 +95,14 @@ export interface DataCollectionData {
    */
   formBindings?: Record<string, DataCollectionFormBinding>;
   /**
+   * The form each layer collects with, keyed by the layer's reference, `<data layer item id>|<layer key>`
+   * (the same reference `collectorMapLayers` uses). Read first; a layer with no entry here falls back to
+   * `formBindings[layerKey]`, which is keyed by layer key alone and so is shared by every layer with that key.
+   * `{ formItemId: null }` means "no custom form": the form made from the layer's fields, even where
+   * `formBindings` has an entry for the key. See `boundFormFor`.
+   */
+  layerForms?: Record<string, { formItemId: string | null }>;
+  /**
    * NOT READ BY ANYTHING. Kept only so items that already carry it
    * round-trip unchanged.
    *
@@ -249,3 +257,26 @@ export interface DataCollectionOfflineConfig {
 export const DEFAULT_DATA_COLLECTION: Omit<DataCollectionData, 'mapId'> = {
   version: 1,
 };
+
+/** The reference a layer's entry in `layerForms` is stored under: `<data layer item id>|<layer key>`. */
+export function layerFormRef(dataLayerId: string, layerKey: string): string {
+  return `${dataLayerId}|${layerKey}`;
+}
+
+/**
+ * The form a collection binds to one layer, or null when the layer collects with the form made from its fields.
+ * The layer's own entry in `layerForms` wins (a null `formItemId` there is an explicit "no custom form"); a layer
+ * with no entry uses the older `formBindings[layerKey]`, which every layer with that key shares.
+ */
+export function boundFormFor(
+  data: Pick<DataCollectionData, 'formBindings' | 'layerForms'> | null | undefined,
+  dataLayerId: string,
+  layerKey: string,
+): string | null {
+  const own = data?.layerForms?.[layerFormRef(dataLayerId, layerKey)];
+  if (own && typeof own === 'object') {
+    return typeof own.formItemId === 'string' && own.formItemId.length > 0 ? own.formItemId : null;
+  }
+  const id = data?.formBindings?.[layerKey]?.formItemId;
+  return typeof id === 'string' && id.length > 0 ? id : null;
+}

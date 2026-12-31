@@ -40,11 +40,11 @@ tracked as follow-up work.
 ## Esri Experience Builder → GratisGIS Custom Web App
 
 Experience Builder is more flexible than Web AppBuilder (full-page
-layouts, multi-page apps, data injection between widgets). The
-GratisGIS Custom template handles single-page widget composition;
-**multi-page** custom apps are tracked as future scope. For now,
-if you'd build an Experience with two pages, build two GratisGIS
-web app items and link between them.
+layouts, multi-page apps, data injection between widgets). A
+GratisGIS Custom app can have several pages, with buttons and
+links that move between them. What it does not have is Experience
+Builder's data actions between widgets, per-device layouts, AI
+chat or its wider widget set.
 
 If you're recreating an Experience that was just "a map with
 widgets" (most are), the Custom template covers that today.
@@ -79,7 +79,7 @@ now:
 - **StoryMaps**. The narrative-with-embedded-maps format. Tracked
  as future scope.
 - **Workforce / Field Maps configuration**. The GratisGIS field
- PWA is the field-facing surface; the configuration concepts
+ apps (native iPhone and Android, with a browser fallback) are the field-facing surface; the configuration concepts
  (assignments, dispatcher) are simpler today.
 - **GeoForm** (the older AGO survey app). Use **Form** with a
  Survey response template instead.

@@ -36,6 +36,8 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">O portal recusou esta edição.</string>
     <string name="outbox_reason_unexpected">O aplicativo não conseguiu enviar esta edição: %1$s</string>
+    <string name="outbox_reason_sketch_too_large">Esta edição contém um desenho grande demais para este telefone. Ela não foi enviada, então a imagem do portal está segura. Descarte esta edição e altere esse registro na web.</string>
+    <string name="outbox_reason_live_unreadable">Não foi possível ler a versão atual deste registro no portal, então o registro não foi alterado. Tente novamente.</string>
     <string name="outbox_pass_timed_out">O envio demorou demais e foi interrompido. Ele tentará de novo.</string>
     <string name="outbox_reason_other">O portal deu um motivo que esta versão do aplicativo não consegue mostrar (%1$s).</string>
     <string name="outbox_your_edit">Sua edição</string>
@@ -75,4 +77,15 @@
     <string name="outbox_rescue_link">Salvar em um arquivo</string>
     <string name="outbox_rescue_save">Salvar</string>
     <string name="outbox_rescue_cancel">Agora não</string>
+    <string name="outbox_focus_note">Os registros e fotos da coleção de onde você veio aparecem primeiro.</string>
+    <string name="outbox_photo_unplaced">Este arquivo não tem mais lugar no registro e não foi enviado: %1$s em %2$s %3$s. Guarde uma cópia fora do telefone e depois descarte.</string>
+    <string name="outbox_keep_copy">Guardar cópia</string>
+    <string name="outbox_send_without">Enviar sem o arquivo ausente</string>
+    <string name="outbox_send_without_note">Estas perguntas perdem o arquivo: %1$s. O restante do registro é enviado.</string>
+    <string name="outbox_send_without_go">Enviar</string>
+    <string name="outbox_filed_elsewhere">O trabalho não enviado (%1$d) continua guardado no endereço anterior %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">Enviar aqui</string>
+    <string name="outbox_other_version">Outra versão de %1$d edições não concluídas foi mantida do endereço anterior %2$s.</string>
+    <string name="outbox_other_version_switch">Mudar para essa versão</string>
+    <string name="outbox_other_version_open">Conclua ou feche primeiro a edição aberta desse registro e depois mude.</string>
 </resources>

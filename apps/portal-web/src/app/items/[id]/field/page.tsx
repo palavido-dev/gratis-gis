@@ -11,6 +11,7 @@ import type {
   PickListData,
 } from '@gratis-gis/shared-types';
 import {
+  boundFormFor,
   collectionRequiredAccuracy,
   relatedChildLinks,
   relatedLinkOf,
@@ -260,11 +261,17 @@ export default async function FieldRuntimePage(props: Props) {
       target: true,
     });
   }
+  // A collection that follows the map's marks counts a layer as editable only when the map stores an
+  // actual tick; a layer with no stored switch is view only there.
+  const followsMarks =
+    !!dc.mapId && (dc as unknown as { layerMarks?: unknown }).layerMarks === 'map';
   for (const ml of mapData?.layers ?? []) {
     if (ml.source?.kind !== 'data-layer') continue;
     const ref: LayerRef = {
       dataLayerId: ml.source.itemId,
-      mapLayerEditable: ml.interactions?.editingEnabled !== false,
+      mapLayerEditable: followsMarks
+        ? ml.interactions?.editingEnabled === true
+        : ml.interactions?.editingEnabled !== false,
     };
     if (ml.source.layerKey) ref.layerKey = ml.source.layerKey;
     const key = `${ref.dataLayerId}:${ref.layerKey ?? ''}`;
@@ -313,6 +320,19 @@ export default async function FieldRuntimePage(props: Props) {
     const item = dataLayerItems[i];
     if (item) dataLayerById.set(uniqueDataLayerIds[i]!, item);
   }
+
+  // A collection that follows the map's marks answers what the caller may add, layer by layer, from the
+  // server: the map's own switch is only part of it (a layer is also view only to people whose own
+  // access is narrower). When the answer cannot be read the page falls back to the map's switch, and the
+  // server still refuses what is not allowed.
+  const fieldAccess = followsMarks
+    ? await fetchItem<{ layers?: Array<{ dataLayerId: string; layerKey: string; canAdd: boolean }> }>(
+        `/api/items/${params.id}/field-access`,
+      ).catch(() => null)
+    : null;
+  const canAddByLayer = fieldAccess?.layers
+    ? new Map(fieldAccess.layers.map((l) => [`${l.dataLayerId}:${l.layerKey}`, l.canAdd]))
+    : null;
 
   // Build the per-layer "editable target" descriptors the runtime
   // consumes. Each entry pairs a v3 sublayer with its parent
@@ -363,8 +383,9 @@ export default async function FieldRuntimePage(props: Props) {
     const addable =
       !ref.expressionRef &&
       (sublayer.editingEnabled !== false || ownFormTable) &&
-      ref.mapLayerEditable !== false;
-    const binding = dc.formBindings?.[sublayer.id];
+      ref.mapLayerEditable !== false &&
+      (canAddByLayer === null || canAddByLayer.get(`${dlItem.id}:${sublayer.id}`) !== false);
+    const boundForm = boundFormFor(dc, dlItem.id, sublayer.id);
     // Phase C: enumerate child layers within the same data_layer
     // item that reference this layer via parentFkColumn. Used by
     // FormModal's "Add related" affordance so a worker editing a
@@ -404,7 +425,7 @@ export default async function FieldRuntimePage(props: Props) {
       // Only the explicit false is carried; absent means enabled, as
       // the server reads it.
       ...(sublayer.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
-      ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+      ...(boundForm ? { boundFormItemId: boundForm } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id)
@@ -430,7 +451,7 @@ export default async function FieldRuntimePage(props: Props) {
       if (seenLayerKey.has(key)) continue;
       const sub = data.layers.find((l) => l.id === child.layerKey);
       if (!sub) continue;
-      const binding = dc.formBindings?.[sub.id];
+      const boundChildForm = boundFormFor(dc, parent.dataLayerId, sub.id);
       editableLayers.push({
         dataLayerId: parent.dataLayerId,
         dataLayerTitle: parent.dataLayerTitle,
@@ -444,7 +465,7 @@ export default async function FieldRuntimePage(props: Props) {
         // rows show, but the popup must not offer Add or Edit on it.
         addable: sub.editingEnabled !== false && parent.addable !== false,
         ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
-        ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+        ...(boundChildForm ? { boundFormItemId: boundChildForm } : {}),
         isRelatedChild: true,
         parentKeyColumn: child.parentFkColumn,
       });

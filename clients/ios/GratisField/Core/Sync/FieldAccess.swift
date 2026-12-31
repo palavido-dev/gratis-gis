@@ -52,12 +52,46 @@ struct CollectionFieldAccess: Codable, Equatable {
         layers.first { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }
     }
 
-    /// The `form` table key a collection's access is kept under.
+    /// The `form` table key an entry kept before access was stored per person is under. Such an entry was written by
+    /// whoever downloaded the collection last, so it is read only for that person.
     static func key(_ collectionId: String) -> String { "field-access:" + collectionId }
+
+    /// The key one person's access to a collection is kept under on one portal (the same key Android uses).
+    static func key(_ collectionId: String, scope: AccountScope) -> String {
+        "field-access:\(scope.userId):\(scope.portal):\(collectionId)"
+    }
+
+    /// The access `scope` was given for `collectionId` by its last download; nil when none was stored for this person (or
+    /// nobody is signed in), so what another person on the phone was allowed is never applied to this one.
+    static func load(db: FieldDatabase, collectionId: String, scope: AccountScope?) async -> CollectionFieldAccess? {
+        guard let scope else { return nil }
+        if let own = decode(try? await db.form(id: key(collectionId, scope: scope))) { return own }
+        // An entry from before access was kept per person is this person's only when they downloaded the collection.
+        guard let row = try? await db.collection(id: collectionId), scope.ownsCollection(row) else { return nil }
+        return decode(try? await db.form(id: key(collectionId)))
+    }
 
     static func decode(_ record: FormRecord?) -> CollectionFieldAccess? {
         guard let record else { return nil }
         return try? JSONDecoder().decode(CollectionFieldAccess.self, from: Data(record.schemaJson.utf8))
+    }
+
+    /// `layers` as this person sees them: Add is off wherever the portal said this account may not add. The layer's own
+    /// setting (from the download) is never changed, so another person on the phone keeps Add, and Add is back as soon as a
+    /// later answer allows it. A layer the answer does not name keeps its own setting.
+    func lowerAdd(_ layers: [LayerRecord]) -> [LayerRecord] {
+        layers.map { layer in
+            guard layer.addable, let entry = entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey), !entry.canAdd else { return layer }
+            var lowered = layer
+            lowered.addable = false
+            return lowered
+        }
+    }
+
+    /// `layers` with this person's Add right laid over them; unchanged when no access is kept for them.
+    static func lowerAdd(db: FieldDatabase, collectionId: String, scope: AccountScope?, layers: [LayerRecord]) async -> [LayerRecord] {
+        if layers.isEmpty { return layers }
+        return await load(db: db, collectionId: collectionId, scope: scope)?.lowerAdd(layers) ?? layers
     }
 
     var encoded: String { (try? String(data: JSONEncoder().encode(self), encoding: .utf8)) ?? "{\"layers\":[]}" }

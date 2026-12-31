@@ -54,9 +54,16 @@ d('item row lock against Postgres', () => {
     );
     const url = new URL(TEST_URL!);
     url.searchParams.set('options', `-c search_path=${schema}`);
+    // Prisma gives a transaction two seconds to start by default, and on
+    // a busy CI runner three callers opening connections at once can take
+    // longer. The helper under test keeps the default; this client does
+    // not, so the test checks the lock and not the runner's speed.
     client = new PrismaClient({
       adapter: new PrismaPg({ connectionString: url.toString(), max: 4 }),
+      transactionOptions: { maxWait: 20_000, timeout: 30_000 },
     });
+    // Open the pool's connections before the timed callers need them.
+    await Promise.all([1, 2, 3].map(() => client.$queryRaw`SELECT 1`));
   });
 
   afterAll(async () => {

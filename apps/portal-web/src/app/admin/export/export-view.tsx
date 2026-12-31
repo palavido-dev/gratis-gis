@@ -230,7 +230,7 @@ export function ExportView({ scope }: { scope: 'org' | 'user' }) {
             onClick={() => void start()}
             disabled={starting}
             data-testid="export-start"
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
           >
             {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {t('orgExport.start')}

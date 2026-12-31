@@ -158,8 +158,17 @@ export async function PublicLanding({
     ? t('landing.openMyItems', undefined, locale)
     : t('nav.signIn', undefined, locale);
 
+  const Content = usableSession ? 'div' : 'main';
   return (
     <div className="flex min-h-screen flex-col">
+      {!usableSession ? (
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-foreground focus:shadow-raised focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-surface-0"
+        >
+          {t('landing.skipToMain', undefined, locale)}
+        </a>
+      ) : null}
       {/* #274: TopBar duplicates the org wordmark + an auth CTA.
           For authenticated visitors the AppShell's left rail and
           top bar already cover both, so showing the public TopBar
@@ -196,6 +205,11 @@ export async function PublicLanding({
         }}
       />
 
+      <Content
+        id={!usableSession ? 'main-content' : undefined}
+        tabIndex={!usableSession ? -1 : undefined}
+        className="flex flex-1 flex-col focus:outline-hidden"
+      >
       <Hero
         title={org.title}
         subtitle={org.subtitle}
@@ -230,9 +244,9 @@ export async function PublicLanding({
               </p>
               <Link
                 href={ctaHref}
-                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90"
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
               >
-                <LogIn className="h-4 w-4" />
+                <LogIn className="h-4 w-4" aria-hidden="true" />
                 {ctaLabel}
               </Link>
             </div>
@@ -256,7 +270,7 @@ export async function PublicLanding({
                overflowing. */
             <ul className="grid justify-center gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),17.5rem))]">
               {items.map((item) => (
-                <ItemCard key={item.id} item={item} />
+                <ItemCard key={item.id} item={item} locale={locale} />
               ))}
             </ul>
           )}
@@ -267,9 +281,9 @@ export async function PublicLanding({
         <section className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
           <Link
             href={ctaHref}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0"
           >
-            <LogIn className="h-5 w-5" />
+            <LogIn className="h-5 w-5" aria-hidden="true" />
             {ctaLabel}
           </Link>
         </section>
@@ -291,6 +305,7 @@ export async function PublicLanding({
       {whatsNew && whatsNew.length > 0 ? (
         <WhatsNewSection entries={whatsNew} locale={locale} />
       ) : null}
+      </Content>
 
       {/* The footer opens HERE, after the content sections.
           It carries `text-center`, and for one release its opening
@@ -306,15 +321,22 @@ export async function PublicLanding({
             href={versionReleaseUrl()!}
             target="_blank"
             rel="noreferrer"
-            className="underline hover:text-ink-0"
+            className="rounded-sm underline hover:text-ink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
           >
             GratisGIS {GG_VERSION}
+            <span className="sr-only">
+              {' '}
+              {t('landing.opensInNewTab', undefined, locale)}
+            </span>
           </a>
         ) : (
           <span>GratisGIS {GG_VERSION}</span>
         )}{' '}
         &middot;{' '}
-        <Link href="/credits" className="underline hover:text-ink-0">
+        <Link
+          href="/credits"
+          className="rounded-sm underline hover:text-ink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
+        >
           {t('landing.builtOn', undefined, locale)}
         </Link>
       </footer>
@@ -349,7 +371,7 @@ function WhatsNewSection({
           </div>
           <Link
             href="/whats-new"
-            className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline"
+            className="inline-flex items-center gap-1 rounded-sm text-sm font-medium text-accent hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
           >
             {t('landing.whatsNewViewAll', undefined, locale)}
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -445,21 +467,25 @@ function ProjectAboutSection({ locale }: { locale: SupportedLocale }) {
             icon={Brush}
             title={t('landing.featureHousekeepingTitle', undefined, locale)}
             body={t('landing.featureHousekeepingBody', undefined, locale)}
+            headingLevel="h4"
           />
           <FeatureTile
             icon={RefreshCw}
             title={t('landing.featureSyncTitle', undefined, locale)}
             body={t('landing.featureSyncBody', undefined, locale)}
+            headingLevel="h4"
           />
           <FeatureTile
             icon={Bell}
             title={t('landing.featureEmailTitle', undefined, locale)}
             body={t('landing.featureEmailBody', undefined, locale)}
+            headingLevel="h4"
           />
           <FeatureTile
             icon={Users}
             title={t('landing.featureSharingTitle', undefined, locale)}
             body={t('landing.featureSharingBody', undefined, locale)}
+            headingLevel="h4"
           />
         </ul>
 
@@ -468,10 +494,14 @@ function ProjectAboutSection({ locale }: { locale: SupportedLocale }) {
             href={repoUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface-1 px-4 text-sm font-medium text-ink-1 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface-1 px-4 text-sm font-medium text-ink-1 hover:bg-surface-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0"
           >
             <GithubMark className="h-4 w-4" />
             {t('landing.ctaGithub', undefined, locale)}
+            <span className="sr-only">
+              {' '}
+              {t('landing.opensInNewTab', undefined, locale)}
+            </span>
           </a>
           {/* #146: Send feedback goes to the in-portal /feedback
               form rather than GitHub Issues. The whole point of
@@ -481,9 +511,9 @@ function ProjectAboutSection({ locale }: { locale: SupportedLocale }) {
               who want the richer surface. */}
           <Link
             href="/feedback"
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90"
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0"
           >
-            <MessageSquarePlus className="h-4 w-4" />
+            <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
             {t('landing.ctaFeedback', undefined, locale)}
           </Link>
           {/* #141: Discussions link for longer-form conversations
@@ -494,10 +524,14 @@ function ProjectAboutSection({ locale }: { locale: SupportedLocale }) {
             href={`${repoUrl}/discussions`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface-1 px-4 text-sm font-medium text-ink-1 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface-1 px-4 text-sm font-medium text-ink-1 hover:bg-surface-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0"
           >
-            <MessageCircle className="h-4 w-4" />
+            <MessageCircle className="h-4 w-4" aria-hidden="true" />
             {t('landing.ctaDiscussions', undefined, locale)}
+            <span className="sr-only">
+              {' '}
+              {t('landing.opensInNewTab', undefined, locale)}
+            </span>
           </a>
           <span className="text-xs text-muted sm:ml-2">
             {t('landing.ctaHint', undefined, locale)}
@@ -529,7 +563,7 @@ function TestingBanner({ locale }: { locale: SupportedLocale }) {
           {t('landing.testingNotice', undefined, locale)}{' '}
           <Link
             href="/signin?callbackUrl=%2Fitems"
-            className="font-medium underline underline-offset-2"
+            className="rounded-sm font-medium underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-0"
           >
             {t('landing.testingSignInLink', undefined, locale)}
           </Link>
@@ -543,17 +577,20 @@ function FeatureTile({
   icon: Icon,
   title,
   body,
+  headingLevel = 'h3',
 }: {
   icon: LucideIcon;
   title: string;
   body: string;
+  headingLevel?: 'h3' | 'h4';
 }) {
+  const Heading = headingLevel;
   return (
     <li className="flex flex-col gap-2">
       <span className="flex h-9 w-9 items-center justify-center rounded-md bg-accent/10 text-accent">
-        <Icon className="h-5 w-5" />
+        <Icon className="h-5 w-5" aria-hidden="true" />
       </span>
-      <h3 className="text-sm font-semibold text-ink-0">{title}</h3>
+      <Heading className="text-sm font-semibold text-ink-0">{title}</Heading>
       <p className="text-sm text-muted">{body}</p>
     </li>
   );
@@ -581,9 +618,9 @@ function TopBar({
       </div>
       <Link
         href="/signin?callbackUrl=%2Fitems"
-        className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90"
+        className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1"
       >
-        <LogIn className="h-4 w-4" />
+        <LogIn className="h-4 w-4" aria-hidden="true" />
         {t('nav.signIn', undefined, locale)}
       </Link>
     </header>
@@ -637,9 +674,16 @@ function Hero({
   );
 }
 
-function ItemCard({ item }: { item: LandingData['items'][number] }) {
+function ItemCard({
+  item,
+  locale,
+}: {
+  item: LandingData['items'][number];
+  locale: SupportedLocale;
+}) {
   const Icon: LucideIcon = getItemTypeIcon(item.type);
   const tile = getItemTypeTileClasses(item.type);
+  const opensInNewTab = hasRuntime(item);
   return (
     <li>
       <Link
@@ -651,10 +695,10 @@ function ItemCard({ item }: { item: LandingData['items'][number] }) {
         // same-tab to /items/:id which redirects to sign-in -- those
         // shouldn't be on the landing yet (no public detail page),
         // and the parent grid filters them out.
-        {...(hasRuntime(item)
+        {...(opensInNewTab
           ? { target: '_blank', rel: 'noopener noreferrer' }
           : {})}
-        className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface-1 shadow-card transition-colors hover:border-accent/50"
+        className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface-1 shadow-card transition-colors hover:border-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0"
       >
         {item.thumbnailUrl ? (
           // Hosted thumbnail path: MinIO-backed, origin-safe.
@@ -677,7 +721,7 @@ function ItemCard({ item }: { item: LandingData['items'][number] }) {
           <div
             className={`flex aspect-3/2 w-full items-center justify-center ${tile}`}
           >
-            <Icon className="h-10 w-10" />
+            <Icon className="h-10 w-10" aria-hidden="true" />
           </div>
         )}
         <div className="flex flex-1 flex-col p-3">
@@ -691,6 +735,11 @@ function ItemCard({ item }: { item: LandingData['items'][number] }) {
             <p className="mt-1 line-clamp-2 text-sm leading-snug text-muted">
               {item.description}
             </p>
+          ) : null}
+          {opensInNewTab ? (
+            <span className="sr-only">
+              {t('landing.opensInNewTab', undefined, locale)}
+            </span>
           ) : null}
         </div>
       </Link>

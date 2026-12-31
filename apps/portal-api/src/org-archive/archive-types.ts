@@ -44,6 +44,11 @@ export interface ArchiveUser {
   lastSeenAt: string | null;
   disabledAt: string | null;
   deletedAt: string | null;
+  /** 'service' for an account made for a script. Absent in older archives, which hold people only. */
+  kind: 'person' | 'service';
+  serviceNote: string | null;
+  /** The person who answered for a service account, when the archive names one. */
+  serviceContactId: string | null;
   capabilityOverrides: Array<{ capability: string; enabled: boolean; note: string | null }>;
 }
 

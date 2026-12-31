@@ -736,7 +736,7 @@ export function OffsiteSection() {
             type="button"
             onClick={save}
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? t('adminBackup.offsite.saving') : t('adminBackup.offsite.save')}
@@ -987,7 +987,7 @@ export function RestoreTestSection() {
                 type="button"
                 onClick={() => void start(confirmBytes)}
                 disabled={starting}
-                className="rounded-md border border-accent bg-accent px-3 py-1 text-xs font-medium text-white disabled:opacity-60"
+                className="rounded-md border border-accent bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60"
               >
                 {t('adminBackup.test.confirmStart')}
               </button>

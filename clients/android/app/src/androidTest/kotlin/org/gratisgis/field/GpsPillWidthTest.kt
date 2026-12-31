@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,7 +28,7 @@ import org.junit.runner.RunWith
 class GpsPillWidthTest {
 
   @get:Rule
-  val compose = createComposeRule()
+  val compose = fieldComposeRule()
 
   @Test
   fun aLongReceiverNameIsTheOnlyPartThatIsCut() {

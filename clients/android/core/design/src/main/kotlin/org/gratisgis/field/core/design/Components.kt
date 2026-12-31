@@ -325,6 +325,8 @@ fun SecondaryButton(
   modifier: Modifier = Modifier,
   @DrawableRes icon: Int? = null,
   enabled: Boolean = true,
+  /** The text and icon colour when enabled; unset keeps the theme's. */
+  contentColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
 ) {
   OutlinedButton(
     onClick = onClick,
@@ -333,6 +335,11 @@ fun SecondaryButton(
     shape = MaterialTheme.shapes.small,
     border = BorderStroke(1.5.dp, if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
     contentPadding = ButtonPadding,
+    colors = if (contentColor == androidx.compose.ui.graphics.Color.Unspecified) {
+      androidx.compose.material3.ButtonDefaults.outlinedButtonColors()
+    } else {
+      androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = contentColor)
+    },
   ) {
     ButtonContent(text, icon, loading = false)
   }

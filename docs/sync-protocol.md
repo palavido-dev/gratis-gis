@@ -1,6 +1,6 @@
 # Field sync protocol
 
-How an offline client (the field PWA, the Android app, QGIS or any
+How an offline client (the iPhone and Android apps, the browser field app, QGIS or any
 other) keeps a copy of a data layer current, and how it sends edits
 back without overwriting someone else's. The server side is
 `listDelta` in `apps/portal-api/src/data-layer/features.service.ts`
@@ -34,6 +34,8 @@ response `syncVersion` of the last page of a completed walk.
 ```
 GET /api/items/{id}/layers/{layerKey}/delta?since=N[&after=OBS][&limit=L][&bbox=W,S,E,N]
 ```
+
+A client that keeps a copy of a layer it reads by its own access (a layer kept for a pick question, not one of a collection's own) can add `access=fingerprint`. The response then carries `accessFingerprint`, a hash of what this person may read of the layer now: the share's area limit, whether only their own rows are visible (and whose), and the parents an area-limited table is read through. A delta only reports rows that changed, so a row that left the person's reach (an area narrowed, own-rows-only switched on, a share narrowed) never arrives as a delete. A client stores the value with its cursor and reads the layer whole when it differs, or when the server sends none.
 
 `limit` defaults to 1000 and is at most 10000. `bbox` is the area the
 client caches, in WGS84 degrees; leave it out for the whole layer.

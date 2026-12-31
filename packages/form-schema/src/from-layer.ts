@@ -54,7 +54,7 @@ export interface LayerFieldForGeneration {
    *  value-ref forwards the pick_list reference and the runtime
    *  resolves it. */
   domain?:
-    | { type: 'coded-value'; values: Array<{ code: string | number; label: string }> }
+    | { type: 'coded-value'; values: Array<{ code: string | number; label: string }>; fromValues?: boolean }
     | { type: 'coded-value-ref'; pickListItemId: string }
     | { type: 'range'; min: number; max: number };
 }

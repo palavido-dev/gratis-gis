@@ -6,7 +6,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mintConnectionId } from './connection-id.js';
@@ -14,6 +13,13 @@ import { SharingService } from '../items/sharing.service.js';
 import { refuseAccess } from '../common/org-not-found.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import {
+  TICKET_TTL_MS,
+  mintStoredTicket,
+  packUser,
+  takeStoredTicket,
+  unpackUser,
+} from './ticket-store.js';
 
 /**
  * #156 Realtime presence + live cursors.
@@ -29,7 +35,6 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
  * the small-team buyer; Redis cross-replica fanout lands later.
  */
 const HEARTBEAT_TTL_MS = 5_000;
-const TICKET_TTL_MS = 30_000;
 
 /** Active member of a presence room. */
 export interface PresenceMember {
@@ -69,13 +74,6 @@ interface RoomState {
 /** How a member of another organization appears in a roster. */
 export const OTHER_ORG_DISPLAY_NAME = 'Guest';
 
-interface TicketRecord {
-  user: AuthUser;
-  mapId: string;
-  connectionId: string;
-  expiresAt: number;
-}
-
 const PALETTE: string[] = [
   '#0ea5e9', // sky
   '#f97316', // orange
@@ -92,7 +90,6 @@ export class RealtimeService {
   /** user:map -> time until which a passed read check is reused. */
   private readonly readOk = new Map<string, number>();
   private readonly rooms = new Map<string, RoomState>();
-  private readonly tickets = new Map<string, TicketRecord>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -101,25 +98,26 @@ export class RealtimeService {
 
   /**
    * Mint a short-lived WS ticket after the same can-read check as
-   * heartbeat. Single-use: consumeTicket deletes it.
+   * heartbeat. Kept in Postgres and single-use: consumeTicket deletes it.
    */
   async mintTicket(
     user: AuthUser,
     mapId: string,
     connectionId?: string,
+    person = false,
   ): Promise<PresenceTicketIssue> {
+    const viaPassword = person && (user.signedInVia ?? null) === null;
     await this.assertCanRead(user, mapId);
-    this.pruneTickets();
     const id =
       typeof connectionId === 'string' && connectionId.length > 0
         ? connectionId.slice(0, 80)
         : mintConnectionId();
-    const ticket = randomBytes(24).toString('base64url');
-    this.tickets.set(ticket, {
-      user,
+    const ticket = await mintStoredTicket(this.prisma, 'presence', {
+      user: packUser(user),
       mapId,
       connectionId: id,
-      expiresAt: Date.now() + TICKET_TTL_MS,
+      person,
+      viaPassword,
     });
     return {
       ticket,
@@ -133,18 +131,26 @@ export class RealtimeService {
    * Validate and consume a WS ticket. Returns the authenticated
    * principal + connection id bound to the map, or throws.
    */
-  consumeTicket(
+  async consumeTicket(
     ticket: string,
     mapId: string,
-  ): { user: AuthUser; connectionId: string } {
-    this.pruneTickets();
-    const row = this.tickets.get(ticket);
-    if (!row || row.mapId !== mapId || row.expiresAt < Date.now()) {
-      this.tickets.delete(ticket);
+  ): Promise<{ user: AuthUser; connectionId: string; person: boolean; viaPassword: boolean }> {
+    const row = (await takeStoredTicket(this.prisma, 'presence', ticket)) as {
+      user: Parameters<typeof unpackUser>[0];
+      mapId: string;
+      connectionId: string;
+      person: boolean;
+      viaPassword: boolean;
+    } | null;
+    if (!row || row.mapId !== mapId) {
       throw new UnauthorizedException('Presence ticket expired or invalid.');
     }
-    this.tickets.delete(ticket);
-    return { user: row.user, connectionId: row.connectionId };
+    return {
+      user: unpackUser(row.user),
+      connectionId: row.connectionId,
+      person: row.person,
+      viaPassword: row.viaPassword,
+    };
   }
 
   /**
@@ -322,13 +328,6 @@ export class RealtimeService {
         room.members.delete(id);
         room.memberOrgs.delete(id);
       }
-    }
-  }
-
-  private pruneTickets(): void {
-    const now = Date.now();
-    for (const [k, v] of this.tickets) {
-      if (v.expiresAt < now) this.tickets.delete(k);
     }
   }
 

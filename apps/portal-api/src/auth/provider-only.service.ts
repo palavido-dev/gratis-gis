@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap, Optional, UnauthorizedException } from '@nestjs/common';
 
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { exactNameForms } from './username-forms.js';
 import {
   judge,
   parseAllowedIps,
-  PROVIDER_ONLY_MESSAGE,
+  emergencyAddressBody,
+  providerRequiredBody,
   type ProviderOnlyPolicy,
   type ProviderOnlyVerdict,
 } from './provider-only.js';
@@ -38,7 +40,7 @@ export function envProviderForcedOff(env: NodeJS.ProcessEnv = process.env): bool
  * once on the replica that saved it).
  */
 @Injectable()
-export class ProviderOnlyService {
+export class ProviderOnlyService implements OnApplicationBootstrap {
   private readonly log = new Logger(ProviderOnlyService.name);
   private readonly cache = new Map<string, { at: number; policy: ProviderOnlyPolicy | null }>();
 
@@ -46,6 +48,30 @@ export class ProviderOnlyService {
     private readonly prisma: PrismaService,
     @Optional() private readonly audit?: AdminAuditService,
   ) {}
+
+  /**
+   * When the server's own settings force the requirement on, there is no page
+   * to choose an emergency admin on, so say loudly at start-up if
+   * GRATIS_BREAK_GLASS_USER does not name an active admin of the organization.
+   * (Whether that admin has a password is shown in Admin > Sign-in, which can ask Keycloak.)
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      if (isMultiTenant() || envProviderForcedOff() || envProviderAlias() === null) return;
+      const org = await runAsSystem('auth-sync', async () =>
+        await this.prisma.organization.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } }),
+      );
+      if (!org) return;
+      const policy = await this.load(org.id);
+      if (policy?.breakGlassUserId === null || policy === null) {
+        this.log.warn(
+          'GRATIS_SIGN_IN_PROVIDER_ONLY is set, but GRATIS_BREAK_GLASS_USER does not name an active admin of the organization. If the provider is down, nobody can sign in with a password. Set it to an admin who has a password and restart.',
+        );
+      }
+    } catch {
+      // A failed check must never stop the server from starting.
+    }
+  }
 
   /** Forget cached answers, after the setting changed. */
   invalidate(): void {
@@ -93,7 +119,7 @@ export class ProviderOnlyService {
       const row = await runAsSystem('auth-sync', async () =>
         by === 'id'
           ? await this.prisma.user.findFirst({ where: { orgId, id: value }, select })
-          : await this.prisma.user.findFirst({ where: { orgId, username: value }, select }),
+          : await this.prisma.user.findFirst({ where: { orgId, username: { in: exactNameForms(value) } }, select }),
       );
       return row && row.orgRole === 'admin' && row.deletedAt === null && row.disabledAt === null ? row.id : null;
     };
@@ -134,7 +160,11 @@ export class ProviderOnlyService {
   ): Promise<void> {
     const v = await this.verdict(user.orgId, { userId: user.id, idpAlias, ip: req.ip });
     if (v === 'ok') return;
-    if (v === 'refused') throw new UnauthorizedException(PROVIDER_ONLY_MESSAGE);
+    if (v === 'emergency_address') throw new UnauthorizedException(emergencyAddressBody());
+    if (v === 'refused') {
+      const policy = await this.policyFor(user.orgId);
+      throw new UnauthorizedException(providerRequiredBody(policy?.alias ?? null));
+    }
     void this.audit
       ?.record({
         orgId: user.orgId,

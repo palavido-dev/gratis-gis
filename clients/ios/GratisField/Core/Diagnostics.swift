@@ -41,6 +41,7 @@ enum Diagnostics {
         out.append("  data \(size(storage.dataBytes + storage.schemaBytes))")
         out.append("  not yet sent \(size(storage.unsentBytes))")
         out.append("  other accounts \(size(storage.otherBytes))")
+        out.append(storage.leftover.map { "  leftover files (named by nothing): \($0.count), \(size($0.bytes))" } ?? "  leftover files: not counted")
         out.append("")
         out.append("Queue (\(queue.count) rows)")
         for (status, rows) in Dictionary(grouping: queue, by: \.syncStatus).sorted(by: { $0.key < $1.key }) {

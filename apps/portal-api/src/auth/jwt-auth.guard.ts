@@ -22,6 +22,7 @@ import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { looksLikeAiCallCredential } from './ai-call-credential.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
+import { ProviderEnforcementService } from './provider-enforce.service.js';
 import {
   MCP_CAPABILITY_KEY,
   MCP_CREDENTIAL_KEY,
@@ -79,14 +80,32 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     @Optional() private readonly customSignin?: CustomSigninService,
     @Optional() private readonly mcpCall?: McpCallCredentialService,
     @Optional() private readonly aiCall?: AiCallCredentialService,
+    @Optional() private readonly providerEnforce?: ProviderEnforcementService,
   ) {
     super();
   }
 
   override async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const allowed = await this.authenticate(ctx);
-    if (allowed) this.assertCallerBelongsToHost(ctx);
+    if (allowed) {
+      this.assertCallerBelongsToHost(ctx);
+      await this.checkOwnerWithProvider(ctx);
+    }
     return allowed;
+  }
+
+  /**
+   * A person who got in with something other than a Keycloak bearer token (an API key, an Esri token, an assistant
+   * or AI credential, a custom-address session) has not been through the provider account check, which the JWT
+   * strategy runs. Apply it to the person who owns the credential. Does nothing unless the check is switched on.
+   */
+  private async checkOwnerWithProvider(ctx: ExecutionContext): Promise<void> {
+    if (!this.providerEnforce) return;
+    const req = ctx.switchToHttp().getRequest<{ user?: { id?: unknown; orgId?: unknown } | null; providerChecked?: boolean }>();
+    const user = req.user;
+    if (!user || req.providerChecked === true) return;
+    if (typeof user.id !== 'string' || typeof user.orgId !== 'string' || user.id === '') return;
+    await runAsSystem('auth-sync', () => this.providerEnforce!.enforceOwner({ userId: user.id as string, orgId: user.orgId as string }));
   }
 
   /**

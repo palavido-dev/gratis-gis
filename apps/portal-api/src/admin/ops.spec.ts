@@ -148,13 +148,14 @@ describe('job monitor', () => {
 
   it('cancels with one conditional write and refuses a job that already finished', async () => {
     const where: unknown[] = [];
-    let status = 'running';
+    let status = 'queued';
     const prisma = {
       importJob: {
-        updateMany: async (args: { where: { status: { in: string[] } } }) => {
+        updateMany: async (args: { where: { status: string } }) => {
           where.push(args.where);
-          if (!args.where.status.in.includes(status)) return { count: 0 };
-          status = 'cancelled';
+          // A running import only gets a cancel request: its status stays running until the worker stops.
+          if (args.where.status !== status) return { count: 0 };
+          if (status === 'queued') status = 'cancelled';
           return { count: 1 };
         },
         findFirst: async () => ({
@@ -173,11 +174,7 @@ describe('job monitor', () => {
     );
     const first = await svc.cancel(user, 'import', 'job-1');
     expect(first.status).toBe('cancelled');
-    expect(where[0]).toEqual({
-      id: 'job-1',
-      orgId: 'org-1',
-      status: { in: ['queued', 'running'] },
-    });
+    expect(where[0]).toEqual({ id: 'job-1', orgId: 'org-1', status: 'queued' });
     await expect(svc.cancel(user, 'import', 'job-1')).rejects.toBeInstanceOf(
       BadRequestException,
     );

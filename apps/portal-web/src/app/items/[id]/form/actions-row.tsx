@@ -95,7 +95,7 @@ export function FormActionsRow({ formId, linkedLayerId }: Props) {
         href={`/forms/${formId}/respond`}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-xs font-medium text-white shadow-card hover:bg-accent/90"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-xs font-medium text-accent-foreground shadow-card hover:bg-accent/90"
         title={t('formDesigner.actionsRow.openFormTitle')}
       >
         <ExternalLink className="h-3.5 w-3.5" />

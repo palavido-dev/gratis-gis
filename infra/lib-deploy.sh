@@ -437,6 +437,188 @@ gg_check_images() {
   fi
 }
 
+# Free KiB on the disk that holds Docker's images, which is where a pull
+# lands. Prints nothing when it cannot be read.
+gg_docker_root_free_kb() {
+  local root
+  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  [[ -d "$root" ]] || root=/var/lib/docker
+  [[ -d "$root" ]] || return 0
+  df -Pk "$root" 2>/dev/null | awk 'NR==2 {print $4}'
+}
+
+# What to tell a person whose pull ran out of disk. Nothing here deletes
+# anything: these are the commands they run themselves.
+gg_disk_full_hint() {
+  echo "The disk that holds Docker's images has no room left. Free some space and run this again:"
+  echo "  - See what takes it: docker system df"
+  echo "  - Clear Docker's build cache (safe, it only slows the next build): docker builder prune -af"
+  echo "  - Remove images no container uses: docker image prune -a"
+  echo "  - Delete safety copies you no longer need from the upgrade folder (/var/backups/gratisgis)"
+  echo "Your site and its data are not touched by any of these. Nothing was changed by this run."
+}
+
+# The compressed size, in bytes, of an image in a registry: the sum of
+# its layers. `docker buildx imagetools inspect --raw` reads our
+# single-platform OCI images and multi-arch indexes alike; `docker
+# manifest inspect` is the fallback, since some Docker CLIs refuse our
+# images with "unsupported manifest format". A multi-arch index is
+# followed to the manifest for this machine. Fails when it cannot be read.
+# Usage: gg_image_bytes <image ref>
+gg_image_bytes() {
+  local ref="$1" raw out digest n
+  raw="$(docker buildx imagetools inspect --raw "$ref" 2>/dev/null)" \
+    || raw="$(docker manifest inspect "$ref" 2>/dev/null)" || return 1
+  [[ -n "$raw" ]] || return 1
+  out="$(printf '%s' "$raw" | python3 -I -c '
+import json, platform, sys
+d = json.load(sys.stdin)
+if "layers" in d:
+    print("SIZE", sum(int(l.get("size", 0)) for l in d["layers"]) + int(d.get("config", {}).get("size", 0)))
+else:
+    want = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine(), "amd64")
+    for m in d.get("manifests", []):
+        p = m.get("platform", {})
+        if p.get("architecture") == want and p.get("os", "linux") == "linux":
+            print("DIGEST", m["digest"]); break
+' 2>/dev/null)" || return 1
+  case "$out" in
+    "SIZE "*) n="${out#SIZE }" ;;
+    "DIGEST "*)
+      digest="${out#DIGEST }"
+      raw="$(docker buildx imagetools inspect --raw "${ref%:*}@${digest}" 2>/dev/null)" \
+        || raw="$(docker manifest inspect "${ref%:*}@${digest}" 2>/dev/null)" || return 1
+      n="$(printf '%s' "$raw" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+print(sum(int(l.get("size", 0)) for l in d["layers"]) + int(d.get("config", {}).get("size", 0)))
+' 2>/dev/null)" || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  [[ "$n" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$n"
+}
+
+# How many times its download size an image takes on disk. With the
+# containerd image store (the default for new installs since Docker 29)
+# the compressed copy stays next to the unpacked one, so it is 5. With
+# the classic overlay2 store the download is deleted once unpacked, and
+# 4 is generous. GG_PULL_FACTOR overrides it.
+gg_pull_factor() {
+  local f="${GG_PULL_FACTOR:-}"
+  case "$f" in ''|*[!0-9]*|0) f="" ;; esac
+  if [[ -z "$f" ]]; then
+    if docker info -f '{{ .DriverStatus }}' 2>/dev/null | grep -q 'io.containerd.snapshotter'; then
+      f=5
+    else
+      f=4
+    fi
+  fi
+  printf '%s\n' "$f"
+}
+
+# How much disk a pull of these images needs, in KiB, worked out from
+# the compressed layer sizes in the registry times gg_pull_factor. Layers
+# shared between images, or already on disk, are counted again on
+# purpose: the over-count is part of the margin, so do not "correct" it.
+# The old images stay on disk until the new ones are in place, and they
+# are already in what is used. Prints the number, or fails (printing
+# nothing) when the registry cannot be asked.
+# Usage: gg_pull_need_kb <registry path> <tag> <web image> <with scripts> [with routing]
+gg_pull_need_kb() {
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair ref n total=0 factor
+  factor="$(gg_pull_factor)"
+  while IFS= read -r pair; do
+    ref="$(GG_RELEASE_MANIFEST= gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
+    n="$(gg_image_bytes "$ref")" || return 1
+    total=$((total + n))
+  done < <(gg_image_pairs "$web" "$scripts" "$routing")
+  printf '%s\n' $(( total / 1024 * factor ))
+}
+
+# What else the new version brings that is not one of our images, in
+# KiB: third-party images its compose file names that are not on this
+# server yet (Keycloak, when its version moves), and about 2 GB when the
+# database image will be built here because its inputs changed. A size
+# that cannot be read counts as 1 GB, and says so. Never fails.
+# Usage: gg_extra_need_kb <commit>
+gg_extra_need_kb() {
+  local commit="$1" tmp img n total=0 factor inputs built
+  factor="$(gg_pull_factor)"
+  tmp="infra/.compose-target.$$.yml"
+  if git show "${commit}:infra/docker-compose.prod.yml" > "$tmp" 2>/dev/null; then
+    while IFS= read -r img; do
+      [[ -n "$img" && "$img" != gratis-gis* ]] || continue
+      docker image inspect "$img" >/dev/null 2>&1 && continue
+      if n="$(gg_image_bytes "$img")"; then
+        total=$((total + n / 1024 * factor))
+      else
+        echo "  Could not read the size of ${img}; counting 1 GB for it." >&2
+        total=$((total + 1024 * 1024))
+      fi
+    done < <(docker compose --project-directory infra -f "$tmp" --env-file infra/.env.prod config --images 2>/dev/null || true)
+  else
+    echo "  Could not read the compose file of ${commit:0:12}; other images are not counted." >&2
+  fi
+  rm -f "$tmp"
+  inputs="$({ git show "${commit}:infra/postgres/Dockerfile"; git show "${commit}:infra/init-prod-db.sql"; git show "${commit}:infra/init-prod-db.sh"; } 2>/dev/null | sha256sum | cut -c1-16)"
+  built="$(docker image inspect gratis-gis-postgres:prod --format '{{ index .Config.Labels "org.gratisgis.pg-inputs" }}' 2>/dev/null || true)"
+  if [[ "$built" != "$inputs" ]]; then
+    total=$((total + 2 * 1024 * 1024))
+  fi
+  printf '%s\n' "$total"
+}
+
+# The whole need of a pull, in KiB: our images, what else comes with
+# them, and a margin of 2 GB (GG_PULL_MARGIN_MB). Fails, printing
+# nothing, when our images' sizes cannot be read.
+# Usage: gg_pull_total_kb <registry path> <tag> <web image> <with scripts> <with routing> <commit>
+gg_pull_total_kb() {
+  local own extra
+  own="$(gg_pull_need_kb "$1" "$2" "$3" "$4" "$5")" || return 1
+  [[ -n "$own" ]] || return 1
+  extra="$(gg_extra_need_kb "$6")"
+  [[ "$extra" =~ ^[0-9]+$ ]] || extra=0
+  printf '%s\n' $(( own + extra + ${GG_PULL_MARGIN_MB:-2048} * 1024 ))
+}
+
+# The least free disk a pull should have, whatever the estimate says:
+# 20 GB, the figure that held up in practice. GG_MIN_BUILD_GB changes it.
+gg_pull_floor_kb() {
+  printf '%s\n' "${GG_MIN_BUILD_KB:-$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))}"
+}
+
+# Stop before anything changes when the pull will not fit. Says how much
+# the new images need and how much is free. It wants the larger of the
+# estimate and the 20 GB floor. When the registry cannot be asked it
+# says so loudly and goes on, as it did before this check existed.
+# GG_SKIP_DISK_CHECK=1 skips it. Returns 1 when short.
+# Usage: gg_check_pull_room <registry path> <tag> <web image> <with scripts> <with routing> <commit>
+gg_check_pull_room() {
+  local need free floor
+  [[ "${GG_SKIP_DISK_CHECK:-0}" == "1" ]] && return 0
+  if ! need="$(gg_pull_total_kb "$@")" || [[ -z "$need" ]]; then
+    echo "  WARNING: could not read the image sizes from the registry, so the disk check is skipped."
+    echo "  Make sure at least $(( $(gg_pull_floor_kb) / 1024 / 1024 )) GB is free where Docker keeps its images (docker system df shows the use)."
+    return 0
+  fi
+  floor="$(gg_pull_floor_kb)"
+  (( need < floor )) && need="$floor"
+  free="$(gg_docker_root_free_kb)"
+  if ! [[ "$free" =~ ^[0-9]+$ ]]; then
+    echo "  WARNING: could not read the free disk where Docker keeps its images, so the disk check is skipped."
+    return 0
+  fi
+  if (( free < need )); then
+    echo "Not enough free disk to pull the new images:"
+    echo "  free $((free / 1024)) MB, needed about $((need / 1024)) MB (the unpacked images, other images that change, the database image if it is rebuilt here, and a margin; never under $((floor / 1024 / 1024)) GB)."
+    gg_disk_full_hint
+    return 1
+  fi
+  echo "  Disk for the new images: $((free / 1024)) MB free, about $((need / 1024)) MB needed."
+}
+
 # Pull every image of a deploy first, and only when all of them are
 # here tag them for compose, so a failed pull never leaves :latest
 # half new. Then untag the GHCR names and drop dangling layers, so the
@@ -448,10 +630,21 @@ gg_pull_images() {
     remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1
     # A dropped connection to the registry is the usual cause of a
     # failed pull, so try again a couple of times before giving up.
-    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
+    # A full disk is the other cause, and trying again cannot help it.
+    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}" err
     case "$max" in ''|*[!0-9]*|0) max=3 ;; esac
-    until docker pull --quiet "$remote" >/dev/null; do
+    err="$(mktemp)"
+    until docker pull --quiet "$remote" >/dev/null 2>"$err"; do
+      if grep -qi 'no space left on device' "$err"; then
+        cat "$err" >&2
+        rm -f "$err"
+        echo "FATAL: could not pull ${remote}: the disk is full. No image was retagged; the stack is as it was." >&2
+        gg_disk_full_hint >&2
+        return 1
+      fi
       if [ "$attempt" -ge "$max" ]; then
+        cat "$err" >&2
+        rm -f "$err"
         echo "FATAL: could not pull ${remote} after ${max} tries. No image was retagged; the stack is as it was." >&2
         echo "This is usually a network hiccup. Running the installer or deploy again is safe: it picks up where it stopped." >&2
         return 1
@@ -460,6 +653,7 @@ gg_pull_images() {
       attempt=$((attempt + 1))
       sleep "${GG_PULL_RETRY_DELAY:-5}"
     done
+    rm -f "$err"
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
     remote="$(gg_image_ref "$registry" "${pair%%:*}" "$tag")" || return 1

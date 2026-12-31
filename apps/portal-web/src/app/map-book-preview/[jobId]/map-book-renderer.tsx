@@ -32,6 +32,7 @@ import {
   PX_PER_INCH,
   resolvePaperInches,
   effectiveLayerScale,
+  layerHiddenAtZoom,
   type BasemapData,
   type LonLat,
   type MapData,
@@ -67,6 +68,8 @@ export interface MapBookPageSpec {
 
 export interface SheetResult {
   failed: string[];
+  /** Visible layers this page left out because its scale is outside their zoom range. */
+  outOfRange?: string[];
   incomplete: boolean;
   noBasemap: boolean;
 }
@@ -437,14 +440,14 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
       map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: cam.bearing, pitch: 0 });
       // Drop the previous page's data, then read this frame's.
       clearData();
-      const { failed, drawn: drawnLayers } = await loadPageLayers(map, bundle.map.data, credential, superseded);
+      const { failed, outOfRange, drawn: drawnLayers } = await loadPageLayers(map, bundle.map.data, credential, superseded);
       if (superseded()) throw new Error('superseded');
       setDrawn(drawnLayers);
       syncDrawings(map, bundle.map.data.drawings ?? []);
       await paint();
       const incomplete = !map.areTilesLoaded();
       await freeze();
-      return { failed, incomplete, noBasemap: bundle.basemap === null };
+      return { failed, outOfRange, incomplete, noBasemap: bundle.basemap === null };
     };
     return () => {
       dropSnapshot();
@@ -593,7 +596,7 @@ async function loadPageLayers(
   mapData: MapData,
   credential: string,
   superseded: () => boolean,
-): Promise<{ failed: string[]; drawn: DrawnLayer[] }> {
+): Promise<{ failed: string[]; outOfRange: string[]; drawn: DrawnLayer[] }> {
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [
     b.getWest(),
@@ -604,12 +607,15 @@ async function loadPageLayers(
   const zoom = map.getZoom();
   const all = mapData.layers ?? [];
   const failures: string[] = [];
+  const outOfRange: string[] = [];
   const loads: Array<Promise<{ layer: MapLayer; data: GeoJSON.FeatureCollection } | null>> = [];
   for (const layer of all) {
     if (!layer.visible || layer.source.kind === 'group') continue;
-    const scale = effectiveLayerScale(layer, all);
-    if (scale.minZoom != null && zoom < scale.minZoom) continue;
-    if (scale.maxZoom != null && zoom >= scale.maxZoom) continue;
+    // A layer the map hides at this scale stays off the page, and the book says so.
+    if (layerHiddenAtZoom(layer, all, zoom)) {
+      outOfRange.push(layer.title);
+      continue;
+    }
     const req = layerRequest(layer, bbox, mapData);
     if (!req) {
       failures.push(layer.title);
@@ -632,7 +638,7 @@ async function loadPageLayers(
   const loaded = (await Promise.all(loads)).filter(
     (r): r is { layer: MapLayer; data: GeoJSON.FeatureCollection } => r !== null,
   );
-  if (superseded()) return { failed: [], drawn: [] };
+  if (superseded()) return { failed: [], outOfRange: [], drawn: [] };
   for (const { layer, data } of loaded) {
     const sourceId = `pg:${layer.id}`;
     addGeoJsonSourceFromData(map, sourceId, data);
@@ -646,8 +652,10 @@ async function loadPageLayers(
   }
   const drawn: DrawnLayer[] = loaded
     .filter(({ layer }) => !failures.includes(layer.title))
+    // A layer with nothing in this page's frame stays out of the legend.
+    .filter(({ data }) => (data.features?.length ?? 0) > 0)
     .map(({ layer, data }) => ({ layer, family: dominantFamily(data) }));
-  return { failed: Array.from(new Set(failures)), drawn };
+  return { failed: Array.from(new Set(failures)), outOfRange: Array.from(new Set(outOfRange)), drawn };
 }
 
 type GeometryFamily = 'point' | 'line' | 'polygon';

@@ -589,7 +589,7 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
                 <button
                   type="button"
                   onClick={() => newInputRef.current?.click()}
-                  className="mt-4 inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-accent/90"
+                  className="mt-4 inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/90"
                 >
                   <UploadIcon className="h-4 w-4" />
                   Choose lidar files
@@ -643,7 +643,7 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
                       setError(null);
                       void runBuild(pendingRetry.files, pendingRetry.endpoint);
                     }}
-                    className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-white hover:bg-accent/90"
+                    className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-foreground hover:bg-accent/90"
                   >
                     Retry the failed tiles
                   </button>
@@ -984,7 +984,7 @@ function HillshadeSection({ itemId, jobs, setJobs }: JobsProps) {
               type="button"
               onClick={() => void submit()}
               disabled={submitting || active}
-              className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1273,7 +1273,7 @@ function ColorizeSection({ itemId, jobs, setJobs }: JobsProps) {
             disabled={
               submitting || active || !rasterItemId || imageryOptions.length === 0
             }
-            className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -65,10 +65,21 @@ d('storage key ownership against Postgres', () => {
         id uuid PRIMARY KEY,
         storage_key text NOT NULL
       );
+      CREATE TABLE feature_attachment_trash (
+        id uuid PRIMARY KEY,
+        storage_key text NOT NULL
+      );
     `);
     await admin.query(
       readFileSync(
         join(__dirname, '..', '..', 'prisma', 'migrations', '20261109110000_storage_upload_grant', 'migration.sql'),
+        'utf8',
+      ),
+    );
+    // Size and expiry columns, added later.
+    await admin.query(
+      readFileSync(
+        join(__dirname, '..', '..', 'prisma', 'migrations', '20261224160000_upload_grant_size_expiry', 'migration.sql'),
         'utf8',
       ),
     );
@@ -132,6 +143,15 @@ d('storage key ownership against Postgres', () => {
     expect(
       await isKeyReferencedElsewhere(prisma, 'item-file/a', { itemId: fileItem }),
     ).toBe(true);
+  });
+
+  it('counts a file waiting in the move trash as still in use', async () => {
+    expect(await isKeyReferencedElsewhere(prisma, 'feature-attachment/waiting')).toBe(false);
+    await admin.query(
+      `INSERT INTO ${schema}.feature_attachment_trash (id, storage_key) VALUES ($1, 'feature-attachment/waiting')`,
+      [randomUUID()],
+    );
+    expect(await isKeyReferencedElsewhere(prisma, 'feature-attachment/waiting')).toBe(true);
   });
 
   it('a key is attachable only by the user it was issued to', async () => {

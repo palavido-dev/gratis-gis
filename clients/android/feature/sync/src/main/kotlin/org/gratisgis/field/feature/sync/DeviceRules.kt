@@ -158,7 +158,7 @@ class DeviceRuleSources(private val api: RuleListApi?, private val store: RuleLi
     val problems = mutableListOf<String>()
     val fetched = HashMap<String, PickListFetch>()
     // Kept last-known for offline: a date a rule fills there must use the zone the portal will use at sync.
-    answer.timeZone?.let { store.put(RuleLists.timeZoneKey(dataLayerId), it) }
+    answer.timeZone?.takeIf { it.isNotEmpty() }?.let { store.put(RuleLists.timeZoneKey(dataLayerId), it) }
     for (layerKey in layerKeys) {
       val byName = answer.lists[layerKey].orEmpty()
       // A cached name the portal no longer lists for this layer is dropped too: never keep a guess the portal gave up.
@@ -188,7 +188,7 @@ class DeviceRuleSources(private val api: RuleListApi?, private val store: RuleLi
     refresh(dataLayerId, listOf(layerKey))
     return RuleInputs(
       JsonArray(store.withPrefix(RuleLists.prefix(dataLayerId, layerKey)).mapNotNull { RuleLists.decodeSource(it.second) }),
-      store.get(RuleLists.timeZoneKey(dataLayerId)),
+      store.get(RuleLists.timeZoneKey(dataLayerId))?.takeIf { it.isNotEmpty() },
     )
   }
 }

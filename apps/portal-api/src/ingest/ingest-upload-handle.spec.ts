@@ -68,6 +68,13 @@ describe('upload handle', () => {
     expect(verifyUploadHandle(signUploadHandle(c, KEY), KEY)).toEqual(c);
   });
 
+  it('carries an optional SHA-256 and refuses a malformed one', () => {
+    const sha = 'a'.repeat(64);
+    expect(verifyUploadHandle(signUploadHandle(claims({ sha }), KEY), KEY)?.sha).toBe(sha);
+    expect(verifyUploadHandle(signUploadHandle(claims(), KEY), KEY)?.sha).toBeUndefined();
+    expect(verifyUploadHandle(signUploadHandle(claims({ sha: 'xyz' }), KEY), KEY)).toBeNull();
+  });
+
   it('refuses a handle signed with another key', () => {
     const handle = signUploadHandle(claims(), Buffer.alloc(32, 8));
     expect(verifyUploadHandle(handle, KEY)).toBeNull();

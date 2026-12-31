@@ -12,6 +12,8 @@
     <string name="camera_flash_auto">Blitz automatisch</string>
     <string name="camera_unavailable">Auf diesem Gerät ist keine Kamera verfügbar.</string>
     <string name="camera_save_failed">Das Foto konnte nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="camera_photo_not_added">Das Foto konnte dem Formular nicht hinzugefügt werden. Bitte nimm es erneut auf.</string>
+    <string name="camera_photo_not_added_gallery">Das Foto konnte dem Formular nicht hinzugefügt werden. Eine Kopie ist in der Galerie deines Telefons.</string>
     <string name="camera_photo_description">Foto %1$d</string>
     <string name="barcode_permission_body">Erlauben Sie die Kamera, um für diese Frage einen Barcode zu scannen.</string>
     <string name="barcode_hint">Richten Sie die Kamera auf den Code. Er wird automatisch gelesen.</string>
@@ -24,8 +26,34 @@
     <string name="audio_recording">Aufnahme: %1$d s</string>
     <string name="audio_unavailable">Das Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
     <string name="audio_save_failed">Die Aufnahme konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
+
+    <string name="audio_not_added">Die Aufnahme konnte nicht hinzugefügt werden. Bitte nehmen Sie sie erneut auf.</string>
     <string name="camera_photo_count">Fotos: %1$d</string>
     <string name="camera_saved">Gespeichert</string>
     <string name="camera_stamp_no_fix">Noch kein Standort</string>
     <string name="camera_limit_reached">Diese Frage ist voll. Lösche ein Foto, um ein weiteres aufzunehmen.</string>
+    <string name="audio_limit_reached">Diese Frage ist voll. Löschen Sie eine Aufnahme, um eine weitere aufzunehmen.</string>
+    <string name="video_permission_body">Erlauben Sie der Kamera, ein Video für dieses Formular aufzunehmen.</string>
+    <string name="video_permission_allow">Kamera erlauben</string>
+    <string name="video_no_sound">Das Mikrofon ist nicht erlaubt, das Video hat daher keinen Ton.</string>
+    <string name="video_ready">Bereit zur Aufnahme. Bis zu %1$d Sekunden.</string>
+    <string name="video_recording">Aufnahme: %1$d von %2$d s</string>
+    <string name="video_record">Aufnehmen</string>
+    <string name="video_stop">Stopp</string>
+    <string name="video_play">Abspielen</string>
+    <string name="video_close">Schließen</string>
+    <string name="video_no_space">Auf diesem Telefon ist nicht genug Speicherplatz für ein Video frei. Schaffen Sie Platz und versuchen Sie es erneut.</string>
+    <string name="video_unavailable">Die Kamera ist auf diesem Gerät für Video nicht verfügbar.</string>
+    <string name="video_save_failed">Das Video konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
+    <string name="video_not_added">Das Video konnte nicht hinzugefügt werden. Bitte nehmen Sie es erneut auf.</string>
+    <string name="video_over_limit">Diese Frage enthält bereits mehr Videos als erlaubt. Entfernen Sie eines, bevor Sie ein weiteres aufnehmen.</string>
+    <string name="video_too_big">Das Video ist größer als erlaubt (%1$s) und wurde nicht behalten.</string>
+    <string name="video_retake">Erneut aufnehmen</string>
+    <string name="video_retake_title">Das frühere Video ersetzen?</string>
+    <string name="video_retake_body">Das frühere Video wird gelöscht, sobald das neue gespeichert ist.</string>
+    <string name="video_delete_title">Dieses Video löschen?</string>
+    <string name="video_delete_body">Es wird aus diesem Datensatz entfernt.</string>
+    <string name="video_keep">Behalten</string>
+    <string name="video_length">%1$d s</string>
+    <string name="video_full_stored">In diesem Datensatz ist bereits ein Video gespeichert. Entfernen Sie es zuerst, um ein weiteres aufzunehmen.</string>
 </resources>

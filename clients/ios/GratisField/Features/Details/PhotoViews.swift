@@ -145,6 +145,13 @@ enum PhotoPaging {
         let next = page + delta
         return next >= 0 && next < count && count > 1 ? next : nil
     }
+
+    /// The page to show for a list of `count` pictures: the one asked for if it is still there, else the nearest that is
+    /// (the last one after the last picture was deleted, 0 for an empty list). The pager's selection goes through this on
+    /// every pass, so it never names a picture that has just been removed (the iOS 27 SDK may crash on that).
+    static func clamped(page: Int, count: Int) -> Int {
+        min(max(page, 0), max(count - 1, 0))
+    }
 }
 
 /// The larger view: swipe between the pictures, double-tap to zoom, Close to leave.
@@ -164,7 +171,12 @@ struct PhotoViewer: View {
         self.service = service
         self.onClose = onClose
         self.onDelete = onDelete
-        _page = State(initialValue: min(max(start, 0), max(photos.count - 1, 0)))
+        _page = State(initialValue: PhotoPaging.clamped(page: start, count: photos.count))
+    }
+
+    /// The pager's selection: always a picture that exists.
+    private var shownPage: Binding<Int> {
+        Binding(get: { PhotoPaging.clamped(page: page, count: photos.count) }, set: { page = $0 })
     }
 
     @ViewBuilder
@@ -187,13 +199,17 @@ struct PhotoViewer: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            TabView(selection: $page) {
-                ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                    ZoomablePhoto(photo: photo, service: service, onZoom: { if page == index { zoomed = $0 } }).tag(index)
+            // The selection is clamped on the way in, so in the pass where a picture has just been deleted it already
+            // names one that exists; waiting for `onChange` below left one pass pointing past the end of the list.
+            if !photos.isEmpty {
+                TabView(selection: shownPage) {
+                    ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                        ZoomablePhoto(photo: photo, service: service, onZoom: { if page == index { zoomed = $0 } }).tag(index)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
             // Arrows beside the swipe, so moving on is easy to find and works for anyone who cannot swipe.
             if photos.count > 1 && !zoomed {
                 HStack {
@@ -233,7 +249,7 @@ struct PhotoViewer: View {
         // A container, so the buttons inside keep their own identifiers instead of taking this one.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feature.photo.viewer")
-        .onChange(of: photos.count) { count in page = min(page, max(count - 1, 0)) }
+        .onChange(of: photos.count) { count in page = PhotoPaging.clamped(page: page, count: count) }
     }
 }
 

@@ -37,8 +37,6 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("insp")?.minEntries, 1)
         XCTAssertEqual(model.find("insp")?.addLabel, "Add one")
         XCTAssertEqual(model.find("pic")?.kind, .photo, "a photo in an entry is answered: its files are keyed to the entry's own id")
-        let editing = FormModelParser.parse(obj(formText), filesInRepeats: false)
-        XCTAssertEqual(editing.find("pic")?.kind, .unsupported, "editing a record that may hold entry files leaves them to the web")
         XCTAssertEqual(model.find("photos")?.maxCount, 3)
         XCTAssertEqual(model.find("pl")?.kind, .unsupported, "a pick list not resolved yet stays a web row")
         XCTAssertEqual(model.find("odd")?.kind, .unsupported)
@@ -71,6 +69,64 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(model.find("n")?.kind, .nps)
         XCTAssertEqual(model.find("n")?.caption, "How likely?")
         XCTAssertEqual(model.find("m")?.kind, .unsupported)
+    }
+
+    func testARankingWithChoicesIsAnsweredOnThePhoneAndKeepsItsCap() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"r","type":"ranking","label":"R","maxRanked":2,"choices":[{"value":"a","label":"A"},{"value":"b","label":"B"},{"value":"c","label":"C"}]},
+          {"id":"p","type":"ranking","label":"P","pickListId":"pl","choices":[]}]}
+        """))
+        XCTAssertEqual(model.find("r")?.kind, .ranking)
+        XCTAssertEqual(model.find("r")?.maxRanked, 2)
+        XCTAssertEqual(model.find("p")?.kind, .unsupported, "a pick list that is not on the phone stays a web row")
+    }
+
+    func testAnImageChoiceKeepsEachChoicesPictureAndItsBoundsAndAnImageDisplayItsPictureAndCaption() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[
+          {"id":"c","type":"image-choice","label":"Pick","multi":true,"minSelected":1,"maxSelected":2,"choices":[
+            {"value":"a","label":"Oak","imageUrl":"https://x.example/oak.jpg","alt":"An oak"},{"value":"b","label":"Elm"}]},
+          {"id":"d","type":"image-display","label":"Look","imageUrl":"/uploads/map.png","alt":"A map","caption":"North is up"},
+          {"id":"e","type":"image-choice","label":"None","choices":[]}]}
+        """))
+        let c = model.find("c")
+        XCTAssertEqual(c?.kind, .imageChoice)
+        XCTAssertEqual(c?.multi, true)
+        XCTAssertEqual(c?.minSelected, 1)
+        XCTAssertEqual(c?.maxSelected, 2)
+        XCTAssertEqual(c?.choices[0].imageUrl, "https://x.example/oak.jpg")
+        XCTAssertEqual(c?.choices[0].alt, "An oak")
+        XCTAssertNil(c?.choices[1].imageUrl)
+        let d = model.find("d")
+        XCTAssertEqual(d?.kind, .imageDisplay)
+        XCTAssertEqual(d?.imageUrl, "/uploads/map.png")
+        XCTAssertEqual(d?.alt, "A map")
+        XCTAssertEqual(d?.caption, "North is up")
+        XCTAssertEqual(model.find("e")?.kind, .imageChoice, "an image choice has no pick list to wait for")
+        XCTAssertEqual(model.find("e")?.multi, false)
+    }
+
+    func testAnImageHotspotKeepsItsPictureAndPointLimit() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[{"id":"h","type":"image-hotspot","label":"Spot","imageUrl":"/uploads/plan.png","alt":"A plan","maxPoints":3}]}
+        """))
+        let h = model.find("h")
+        XCTAssertEqual(h?.kind, .imageHotspot)
+        XCTAssertEqual(h?.imageUrl, "/uploads/plan.png")
+        XCTAssertEqual(h?.alt, "A plan")
+        XCTAssertEqual(h?.maxPoints, 3)
+    }
+
+    func testASketchKeepsItsShapeAndBackgroundPicture() {
+        let model = FormModelParser.parse(obj("""
+        {"title":"T","questions":[{"id":"s","type":"sketch","label":"Plan","aspectRatio":1.5,"backgroundImageUrl":"https://x/p.png"},
+                                  {"id":"t","type":"sketch","label":"Plain"}]}
+        """))
+        XCTAssertEqual(model.find("s")?.kind, .sketch)
+        XCTAssertEqual(model.find("s")?.aspectRatio, 1.5)
+        XCTAssertEqual(model.find("s")?.backgroundImageUrl, "https://x/p.png")
+        XCTAssertNil(model.find("t")?.aspectRatio)
     }
 
     func testConsentNameAndAddressAreAnsweredOnThePhoneAndKeepTheirWords() {
@@ -207,6 +263,36 @@ final class FormsTests: XCTestCase {
         XCTAssertNil(properties["photos"])
     }
 
+    func testAFileOnThePhoneInAnEntryIsNamedByAPlaceholderWhereThePersonLeftIt() async throws {
+        let s = try session()
+        var snap = try await s.open([:])
+        snap = try await s.set(snap, path: "kind", value: .string("b"))
+        snap = try await s.addEntry(snap, groupPath: "insp")
+        snap = try await s.set(snap, path: "insp[0].note", value: .string("n"))
+        snap = try await s.set(snap, path: "insp[0].pic", value: AnswerCodec.fromBlobIds(["b1"]))
+        guard case .valid(_, let properties, let blobs) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(blobs, ["insp[0].pic": ["b1"]])
+        guard case .array(let list)? = properties["insp"], case .object(let entry) = list[0] else { return XCTFail("the entry is there") }
+        XCTAssertEqual(entry["pic"], .array([PendingFiles.placeholder("b1")]))
+        XCTAssertFalse(JSONValue.object(properties).jsonString.contains("_eid"))
+    }
+
+    func testAPlaceholderInAWaitingWriteOpensAsAFileOnThePhoneAndIsKeptWhenSavedAgain() async throws {
+        let s = try session()
+        let waiting = obj(#"{"kind":"b","insp":[{"note":"n","pic":[{"pendingFile":"f1"}]}]}"#)
+        let snap = try await s.open(waiting)
+        XCTAssertEqual(s.entryBlobIds(snap.response, groupPath: "insp", index: 0), ["f1"])
+        guard case .valid(_, let properties, _) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(properties["insp"], waiting["insp"])
+    }
+
+    func testFilesARulesPassDroppedAreKept() async throws {
+        let s = try session()
+        let from = obj(#"{"insp":[{"note":"n","pic":[{"pendingFile":"f1"}]}]}"#)
+        let rebuilt = obj(#"{"insp":[{"note":"n"}]}"#)
+        XCTAssertEqual(s.keepEntryFiles(from: from, to: rebuilt), from)
+    }
+
     func testRemovingAnEntryDropsTheTypedTextOfTheGroup() async throws {
         let s = try session()
         var snap = try await s.open([:])
@@ -235,5 +321,95 @@ extension FormsTests {
         let walked = await FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine)).engineGate(requiredVersion: nil)
         let needs = await FieldEngineFormEngine(engine: engine).requirement(form: obj(formText)) ?? Int.max
         XCTAssertEqual(walked != nil, needs > have)
+    }
+
+    // MARK: paths and areas
+
+    private var shapeForm: String { """
+    {"schemaVersion":1,"id":"s","title":"T","questions":[
+      {"id":"area","type":"geoshape","label":"Area","required":true},
+      {"id":"walk","type":"geotrace","label":"Walk"},
+      {"id":"zone","type":"area-buffer","label":"Zone"}]}
+    """ }
+
+    private func polygon(_ corners: [(Double, Double)]) -> JSONValue {
+        let ring = (corners + [corners[0]]).map { JSONValue.array([.number($0.0), .number($0.1)]) }
+        return .object(["type": .string("Polygon"), "coordinates": .array([.array(ring)])])
+    }
+
+    func testAPathAndAnAreaAreQuestionsThePhoneCanAnswer() {
+        let model = FormModelParser.parse(obj(shapeForm))
+        XCTAssertEqual(model.find("area")?.kind, .geoshape)
+        XCTAssertEqual(model.find("walk")?.kind, .geotrace)
+    }
+
+    func testAPickedFeatureLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let schema = obj("""
+        {"schemaVersion":1,"id":"p","title":"T","questions":[{"id":"asset","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}
+        """)
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
+        func pick(_ id: Double) -> JSONValue { .object(["featureId": .number(id)]) }
+        let issues = [ValidationIssue(path: "asset", message: "Pick a feature on the map.")]
+        session.stored = ["asset": pick(7)]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(7)]), [])
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["asset": pick(8)]), issues)
+    }
+
+    func testAnAreaBufferQuestionHasItsOwnKindAndReadsItsDistanceRules() {
+        let model = FormModelParser.parse(obj("""
+        {"schemaVersion":1,"id":"b","title":"T","questions":[
+          {"id":"z","type":"area-buffer","label":"Zone","defaultDistanceMeters":250,"maxDistanceMeters":2000,"lockDistance":true}]}
+        """))
+        let q = model.find("z")
+        XCTAssertEqual(q?.kind, .areaBuffer)
+        XCTAssertEqual(q?.defaultDistanceMeters, 250)
+        XCTAssertEqual(q?.maxDistanceMeters, 2000)
+        XCTAssertEqual(q?.lockDistance, true)
+    }
+
+    func testARouteQuestionHasItsOwnKindAndReadsItsStopAndModeRules() {
+        let model = FormModelParser.parse(obj("""
+        {"schemaVersion":1,"id":"r","title":"T","questions":[
+          {"id":"r","type":"route","label":"Trip","minWaypoints":3,"maxWaypoints":6,"profile":"walking","profiles":["walking","auto"]}]}
+        """))
+        let q = model.find("r")
+        XCTAssertEqual(q?.kind, .route)
+        XCTAssertEqual(q?.minWaypoints, 3)
+        XCTAssertEqual(q?.maxWaypoints, 6)
+        XCTAssertEqual(q?.routeProfile, "walking")
+        XCTAssertEqual(q?.routeProfiles, ["walking", "auto"])
+    }
+
+    func testAnAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))
+        func zone(_ meters: Double) -> JSONValue {
+            .object(["input": .object(["type": .string("Point"), "coordinates": .array([.number(1), .number(2)])]), "distanceMeters": .number(meters)])
+        }
+        let issues = [ValidationIssue(path: "zone", message: "The buffer distance can be at most 500 meters.")]
+        session.stored = ["zone": zone(900)]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["zone": zone(900)]), [])
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: ["zone": zone(800)]), issues)
+    }
+
+    func testAPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let session = FormSession(schema: obj(shapeForm), engine: FieldEngineFormEngine(engine: engine))
+        let bowTie = polygon([(0, 0), (1, 1), (1, 0), (0, 1)])
+        let response: JSONObject = ["area": bowTie, "walk": .string("x")]
+        let issues = [ValidationIssue(path: "area", message: "The outline crosses itself."), ValidationIssue(path: "walk", message: "other")]
+        // A new record has nothing stored: every message stays.
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), issues)
+        session.stored = ["area": bowTie]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), [issues[1]])
+        // A different area is held to the rules, and so is a missing one.
+        session.stored = ["area": polygon([(0, 0), (2, 2), (2, 0), (0, 2)])]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: response), issues)
+        session.stored = ["area": bowTie]
+        XCTAssertEqual(session.withoutUnchangedShapes(issues, response: [:]), issues)
+        // A required error stays even when the value equals the stored one.
+        let required = [ValidationIssue(path: "area", message: "This field is required.")]
+        XCTAssertEqual(session.withoutUnchangedShapes(required, response: response), required)
     }
 }

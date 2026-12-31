@@ -44,7 +44,11 @@ function build(pages: unknown[][], opts: { conflictOnce?: string[] } = {}) {
     },
   };
   const svc = Object.create(DataLayerFeaturesService.prototype) as DataLayerFeaturesService;
-  Object.assign(svc, { dataLayer, cacheRefresh: { notifySourceWrite: async () => undefined } });
+  Object.assign(svc, {
+    dataLayer,
+    prisma: { $queryRaw: async () => [] },
+    cacheRefresh: { notifySourceWrite: async () => undefined },
+  });
   return { svc, written };
 }
 

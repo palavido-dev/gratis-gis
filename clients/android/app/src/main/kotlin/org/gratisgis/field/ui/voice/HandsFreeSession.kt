@@ -5,14 +5,22 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +52,7 @@ import org.gratisgis.field.feature.forms.voice.SpeechStatus
 import org.gratisgis.field.feature.forms.voice.VoiceCommand
 import org.gratisgis.field.feature.forms.voice.VoiceKeepAliveHost
 import org.gratisgis.field.feature.forms.voice.VoiceMic
+import org.gratisgis.field.feature.forms.voice.isProblem
 import org.gratisgis.field.feature.forms.voice.VoiceParser
 import org.gratisgis.field.feature.forms.voice.VoiceResult
 import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
@@ -163,11 +172,15 @@ class HandsFreeState(val mic: VoiceMic) {
   /** A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only. */
   var dropping by mutableStateOf(false)
 
+  /** The capture has placed a point and is handing it to its form: what was said after "point" is now that form's. */
+  fun pointHandedToForm() = mic.carried.handedToForm(byVoice = on && dropping)
+
   fun begin(chosen: CaptureTemplate) {
     template = chosen
     awaitingPick = false
     mic.paused = false
     mic.carry = null
+    mic.resetSavedPoints()
     on = true
   }
 
@@ -200,8 +213,11 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   val parser = remember { VoiceParser(VoiceVocabulary(emptyList())) }
 
   // The microphone is allowed first: Android refuses a microphone service for an app without it.
+  // The notification the microphone service shows needs its own permission (Android 13 and up): asked once,
+  // here, and listening starts whatever the answer.
+  val askNotice = rememberVoiceNoticeAsk()
   fun startListening() {
-    state.mic.start()
+    askNotice { startWhenStillOn({ state.on }) { state.mic.start() } }
   }
   // The service runs while the session is listening: it goes when listening stops by itself (no signal, no
   // speech pack, no permission) and comes back when it restarts.
@@ -259,14 +275,10 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
 
   fun dropPoint() {
     val t = state.template ?: return
-    if (!state.visible) {
+    // A point cannot be taken now: it is refused out loud, never dropped or doubled in silence.
+    pointRefusal(visible = state.visible, busy = ui.busy, dropping = state.dropping)?.let { (spoken, line) ->
       state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "the screen is off, open the app, then say it again", "Screen is off"))
-      return
-    }
-    if (ui.busy) {
-      state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "one moment, then say it again", "Busy, say it again"))
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, spoken, line))
       return
     }
     state.dropping = true
@@ -288,6 +300,8 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     val handler: (org.gratisgis.field.feature.forms.voice.Heard) -> Unit = { heard ->
       val split = heard.alternatives.map { parser.parseSplit(it, stopAtPoint = true) }
         .firstOrNull { sp -> sp.commands.any { it !is VoiceCommand.Unrecognized } }
+      // Not a command: shown for a moment so the person sees what the phone heard (a misheard "point"), never kept.
+      if (split == null) state.mic.showNotCommand(heard.alternatives.firstOrNull())
       for (c in split?.commands.orEmpty()) {
         when {
           c == VoiceCommand.Resume -> {
@@ -384,33 +398,45 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
   // Its form is up: the point has been handed on.
-  LaunchedEffect(formOpen) { if (formOpen) state.dropping = false }
+  LaunchedEffect(formOpen) {
+    if (formOpen) state.dropping = false else state.mic.carried.formClosed()
+  }
+  // The point never reached a form: the person cancelled it, or the layer had nothing to open. Judged from the capture's own
+  // state, so no path has to remember to clear it. A short wait lets a form that is just being handed the point appear first.
+  LaunchedEffect(ui.phase, ui.busy, ui.averaging != null, formOpen, state.dropping) {
+    if (!state.dropping) return@LaunchedEffect
+    if (!pointIsOver(ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle, ui.busy, ui.averaging != null, formOpen)) return@LaunchedEffect
+    kotlinx.coroutines.delay(600)
+    state.dropping = false
+    state.mic.carry = null
+  }
   // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
   LaunchedEffect(ui.phase) {
     if (state.awaitingPick && ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle) state.awaitingPick = false
   }
 }
 
-/** The strip on the map while a session is on: what to say, whether it is listening, and the way out. */
+/**
+ * The strip on the map while a session is on: one status (a dot and the words), what is being said as it is said,
+ * the last result, and the way out. Hidden while a point's form is up, because the form has the same strip.
+ */
 @Composable
-fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
-  if (!state.on) return
+fun HandsFreeBar(state: HandsFreeState, hidden: Boolean = false, modifier: Modifier = Modifier) {
+  if (!state.on || hidden) return
+  val status = state.mic.status
+  val dot = if (status == SpeechStatus.Hearing) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
   Surface(
     color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     shape = MaterialTheme.shapes.medium,
-    modifier = modifier.fillMaxWidth().testTag("voice.points.bar"),
+    modifier = Modifier.fillMaxWidth().testTag("voice.points.bar"),
   ) {
-    Row(
-      Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
-    ) {
-      Column(Modifier.weight(1f)) {
-        Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodyMedium)
-        val status = state.mic.status
-        if (status != null) {
-          Text(
+    Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        if (status != null) Box(Modifier.size(12.dp).background(dot, CircleShape))
+        Text(
+          if (status != null) {
             stringResource(
               when (status) {
                 SpeechStatus.Listening -> FormsR.string.voice_status_listening
@@ -421,18 +447,66 @@ fun HandsFreeBar(state: HandsFreeState, modifier: Modifier = Modifier) {
                 SpeechStatus.NoLanguagePack -> FormsR.string.voice_status_no_language
                 SpeechStatus.NeedsSignal -> FormsR.string.voice_status_needs_signal
               },
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("voice.points.status"),
-          )
-        }
-        state.mic.lines.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            )
+          } else {
+            ""
+          },
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier
+            .weight(1f)
+            .testTag("voice.points.status")
+            // Only a problem that ends listening is announced by itself; "Listening" and "Hearing you" change on every
+            // phrase, and a screen reader speaking them would be heard by the microphone.
+            .semantics { if (status?.isProblem() == true) liveRegion = LiveRegionMode.Polite },
+        )
+        // A filled button, so it reads as pressable in bright sun and never looks disabled.
+        Button(
+          onClick = state::end,
+          modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
+        ) { Text(stringResource(R.string.voice_points_stop)) }
       }
-      OutlinedButton(
-        onClick = state::end,
-        modifier = Modifier.heightIn(min = Spacing.touchTarget).testTag("voice.points.stop"),
-      ) { Text(stringResource(R.string.voice_points_stop)) }
+      // What is being said right now, or a phrase that was not a command: on screen only, and gone in moments.
+      val partial = state.mic.partial
+      val notCommand = state.mic.notCommand
+      val last = state.mic.lines.firstOrNull()
+      Surface(
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8)) {
+          if (partial != null || notCommand != null) {
+            Text(
+              stringResource(if (partial != null) FormsR.string.voice_you_said else FormsR.string.voice_not_command),
+              style = MaterialTheme.typography.labelSmall,
+            )
+            Text("\u201C${partial ?: notCommand}\u201D", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("voice.points.heard"))
+            if (partial == null) Text(stringResource(R.string.voice_say_point_again), style = MaterialTheme.typography.bodySmall)
+          } else if (last != null) {
+            Text(last, style = MaterialTheme.typography.bodyMedium)
+          } else {
+            Text(stringResource(R.string.voice_points_on), style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      }
     }
+  }
+  // After a save: which point of this session it was, whether it was saved by voice or by the button.
+  state.mic.savedNotice?.let { n ->
+    Surface(
+      color = MaterialTheme.colorScheme.tertiaryContainer,
+      contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+      shape = MaterialTheme.shapes.medium,
+      modifier = Modifier.fillMaxWidth().testTag("voice.points.saved"),
+    ) {
+      Text(
+        stringResource(R.string.voice_saved_point, n),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+      )
+    }
+  }
   }
 }
 
@@ -465,3 +539,22 @@ fun HandsFreeProblemDialog(state: HandsFreeState) {
     },
   )
 }
+
+/**
+ * What a spoken "point" is answered with when it cannot be taken now, as (spoken, shown), or null when it can. A point
+ * said while the last one is still being placed or its form is still opening would replace it or place a second one;
+ * it is refused out loud instead. The iPhone says the same words.
+ */
+internal fun pointRefusal(visible: Boolean, busy: Boolean, dropping: Boolean): Pair<String, String>? = when {
+  !visible -> "the screen is off, open the app, then say it again" to "Screen is off"
+  busy -> "one moment, then say it again" to "Busy, say it again"
+  dropping -> "the last point is not finished, say it again" to "Last point not finished"
+  else -> null
+}
+
+/**
+ * Whether a point that was started is over without a form: the capture is idle (nothing placing, averaging or being
+ * checked) and no form is up. A form that is on its way keeps the capture busy or already open, so it never counts.
+ */
+internal fun pointIsOver(captureIdle: Boolean, busy: Boolean, averaging: Boolean, formOpen: Boolean): Boolean =
+  captureIdle && !busy && !averaging && !formOpen

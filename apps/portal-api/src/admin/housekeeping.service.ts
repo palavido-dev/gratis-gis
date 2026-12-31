@@ -250,7 +250,7 @@ export class HousekeepingService {
         this.countStaleItems(orgId),
         this.countStaleUsers(orgId),
         this.prisma.item.count({ where: { orgId, deletedAt: null } }),
-        this.prisma.user.count({ where: { orgId, deletedAt: null } }),
+        this.prisma.user.count({ where: { orgId, deletedAt: null, kind: 'person' } }),
         this.countExpiringShares(orgId, HousekeepingService.DEFAULT_EXPIRY_WINDOW_DAYS),
         this.countExpiringUsers(orgId, HousekeepingService.DEFAULT_EXPIRY_WINDOW_DAYS),
         this.danglingReferences(orgId),
@@ -552,6 +552,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // Same as the scheduled pass: an account already disabled or
         // gone from Keycloak is not a candidate. Listing them kept the
         // rows (and the count) on screen after "Disable sign-in", and
@@ -1090,6 +1092,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // See staleUsers: disabled and removed accounts are done.
         deletedAt: null,
         disabledAt: null,
@@ -1206,6 +1210,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // Same as the scheduled pass: an account already disabled or
         // gone from Keycloak is not a candidate. Listing them kept the
         // rows (and the count) on screen after "Disable sign-in", and
@@ -1242,6 +1248,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // See staleUsers: disabled and removed accounts are done.
         deletedAt: null,
         disabledAt: null,
@@ -1364,9 +1372,13 @@ export class HousekeepingService {
   private async readReferencedStorageKeys(): Promise<Set<string>> {
     const referenced = new Set<string>();
 
-    const [attachments, icons, storageRefs, offlinePackages] =
+    const [attachments, trashed, icons, storageRefs, offlinePackages] =
       await Promise.all([
         this.prisma.featureAttachment.findMany({
+          select: { storageKey: true },
+        }),
+        // Files a move removed wait here for 7 days; their objects are not orphans yet.
+        this.prisma.featureAttachmentTrash.findMany({
           select: { storageKey: true },
         }),
         this.prisma.mapIconUpload.findMany({ select: { storageKey: true } }),
@@ -1380,6 +1392,7 @@ export class HousekeepingService {
         }),
       ]);
     for (const a of attachments) referenced.add(a.storageKey);
+    for (const t of trashed) referenced.add(t.storageKey);
     for (const i of icons) referenced.add(i.storageKey);
     for (const r of storageRefs) {
       if (r.storageRef) referenced.add(r.storageRef);

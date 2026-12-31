@@ -4,6 +4,9 @@
   "displayName": "Portal",
   "displayNameHtml": "<span>Portal</span>",
   "loginTheme": "portal",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "de", "es", "fr", "pt-BR"],
+  "defaultLocale": "en",
   "registrationAllowed": false,
   "resetPasswordAllowed": true,
   "editUsernameAllowed": false,
@@ -21,7 +24,8 @@
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
   "attributes": {
-    "frontendUrl": "http://localhost:8080"
+    "frontendUrl": "http://localhost:8080",
+    "gratisSignInLanguages": "offered"
   },
   "clients": [
     {
@@ -96,6 +100,21 @@
             "jsonType.label": "String",
             "multivalued": "true"
           }
+        },
+        {
+          "name": "idp_groups_overage",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups_overage",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
         }
       ]
     },
@@ -130,7 +149,8 @@
         "gratisgis://auth-callback"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
       },
       "protocolMappers": [
         {
@@ -187,6 +207,21 @@
             "claim.name": "idp_groups",
             "jsonType.label": "String",
             "multivalued": "true"
+          }
+        },
+        {
+          "name": "idp_groups_overage",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups_overage",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false"
           }
         }
       ]
@@ -258,6 +293,21 @@
             "claim.name": "idp_groups",
             "jsonType.label": "String",
             "multivalued": "true"
+          }
+        },
+        {
+          "name": "idp_groups_overage",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups_overage",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false"
           }
         }
       ]
@@ -331,6 +381,21 @@
             "claim.name": "idp_groups",
             "jsonType.label": "String",
             "multivalued": "true"
+          }
+        },
+        {
+          "name": "idp_groups_overage",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups_overage",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups_overage",
+            "jsonType.label": "String",
+            "multivalued": "false"
           }
         }
       ]

@@ -2,6 +2,10 @@
 package org.gratisgis.field
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
@@ -30,6 +34,14 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     handleRedirect(intent)
+    // A different person signed in over the first person's open screens: start again so none of their screens or view models carry on.
+    lifecycleScope.launch {
+      repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+        viewModel.state.first { it.restartForNewPerson }
+        finish()
+        startActivity(Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+      }
+    }
     setContent {
       val app = application as FieldApplication
       val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
@@ -74,7 +86,9 @@ class MainActivity : ComponentActivity() {
   private fun handleRedirect(intent: Intent?) {
     val data = intent?.data ?: return
     if (data.scheme == "gratisgis" && data.host == "auth-callback") {
-      viewModel.completeSignIn(data.toString())
+      // The server's sign-out page returns here with no code, no state and no error: go on to the sign-in page.
+      val bare = data.getQueryParameter("code") == null && data.getQueryParameter("error") == null && data.getQueryParameter("state") == null
+      if (!(bare && viewModel.continueAfterBrowserSignOut())) viewModel.completeSignIn(data.toString())
       intent.data = null
     } else if (data.scheme == "gratisgis" && data.host == "open") {
       // A collection link or QR code from the portal's landing page (#1815).

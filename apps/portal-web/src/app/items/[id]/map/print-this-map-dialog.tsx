@@ -36,6 +36,55 @@ interface Props {
   onClose: () => void;
   /** UUID of the map the author triggered the print from. */
   mapId: string;
+  /** The person may create items, so "Start a new layout" is offered. */
+  canCreate?: boolean;
+}
+
+interface IncompleteReport {
+  names: string[];
+  count: number;
+  unfinished: boolean;
+}
+
+/**
+ * Reads the render's completeness headers. Any one of them means the
+ * print may be incomplete, and a list that cannot be read is still a
+ * warning (never a clean result).
+ */
+function readIncomplete(headers: Headers): IncompleteReport | null {
+  const rawCount = headers.get('x-print-incomplete-count');
+  const unfinished = headers.get('x-print-incomplete-unfinished') === '1';
+  const rawNames = headers.get('x-print-incomplete-layers');
+  if (rawCount === null && !unfinished && rawNames === null) return null;
+  let names: string[] = [];
+  try {
+    const parsed: unknown = rawNames ? JSON.parse(decodeURIComponent(rawNames)) : [];
+    if (Array.isArray(parsed)) {
+      names = parsed.filter((x): x is string => typeof x === 'string');
+    }
+  } catch {
+    names = [];
+  }
+  const n = Number(rawCount);
+  const count = Number.isFinite(n) && n >= 0 ? n : names.length;
+  return { names, count: Math.max(count, names.length), unfinished };
+}
+
+/** Names of the layers the print leaves off because of their zoom range, from the render's headers. */
+export function readOutOfRange(headers: Headers): { names: string[]; count: number } | null {
+  const rawCount = headers.get('x-print-out-of-range-count');
+  const rawNames = headers.get('x-print-out-of-range-layers');
+  if (rawCount === null && rawNames === null) return null;
+  let names: string[] = [];
+  try {
+    const parsed: unknown = rawNames ? JSON.parse(decodeURIComponent(rawNames)) : [];
+    if (Array.isArray(parsed)) names = parsed.filter((x): x is string => typeof x === 'string');
+  } catch {
+    names = [];
+  }
+  const n = Number(rawCount);
+  const count = Number.isFinite(n) && n >= 0 ? n : names.length;
+  return { names, count: Math.max(count, names.length) };
 }
 
 type Step =
@@ -46,9 +95,15 @@ type Step =
       title: string;
       blobUrl: string | null;
       rendering: boolean;
+      /** Null when complete. Otherwise what the render reported: the
+       *  names it could fit, how many layers failed in all, and whether
+       *  a map was captured before it finished. */
+      incomplete: IncompleteReport | null;
+      /** Layers left off the sheet because the map hides them at its scale; null when none. */
+      outOfRange: { names: string[]; count: number } | null;
     };
 
-export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
+export function PrintThisMapDialog({ open, onClose, mapId, canCreate = false }: Props) {
   const t = useT();
   const locale = useLocale();
   const [templates, setTemplates] = useState<PrintTemplateSummary[]>([]);
@@ -141,6 +196,8 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         title,
         blobUrl: null,
         rendering: true,
+        incomplete: null,
+        outOfRange: null,
       });
       try {
         const res = await fetch('/api/portal/print/render', {
@@ -163,6 +220,8 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         }
         const blob = await res.blob();
         if (ctl.signal.aborted) return;
+        const incomplete = readIncomplete(res.headers);
+        const outOfRange = readOutOfRange(res.headers);
         const url = URL.createObjectURL(blob);
         setStep({
           kind: 'preview',
@@ -170,6 +229,8 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
           title,
           blobUrl: url,
           rendering: false,
+          incomplete,
+          outOfRange,
         });
       } catch (e) {
         if (ctl.signal.aborted) return;
@@ -181,6 +242,17 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
     },
     [mapId, cancelRender, locale],
   );
+
+  function incompleteText(r: IncompleteReport): string {
+    if (r.names.length === 0) return t('print.incompleteGeneric');
+    if (r.count > r.names.length) {
+      return t('print.incompleteMore', {
+        layers: r.names.join(', '),
+        count: r.count - r.names.length,
+      });
+    }
+    return t('print.incompleteNotice', { layers: r.names.join(', ') });
+  }
 
   function downloadPreview() {
     if (step.kind !== 'preview' || !step.blobUrl) return;
@@ -246,22 +318,6 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
         {step.kind === 'pick' ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="min-w-0 flex-1 overflow-y-auto px-4 py-3">
-              <section className="mb-4">
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                  {t('print.startSection')}
-                </h3>
-                <Link
-                  href={`/items/new?type=print_template&map=${encodeURIComponent(mapId)}`}
-                  className="flex items-center gap-2 rounded border border-border bg-surface-1 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
-                >
-                  <Plus className="h-4 w-4 text-muted" />
-                  {t('print.startAction')}
-                </Link>
-                <p className="mt-1 text-2xs text-muted">
-                  {t('print.startHint')}
-                </p>
-              </section>
-
               <section>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
                   {t('print.pickSection')}
@@ -274,7 +330,7 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                   </p>
                 ) : templates.length === 0 ? (
                   <p className="text-xs text-muted">
-                    {t('print.pickEmpty')}
+                    {canCreate ? t('print.pickEmpty') : t('print.pickEmptyNoCreate')}
                   </p>
                 ) : (
                   <ul className="space-y-1">
@@ -313,6 +369,23 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                   </ul>
                 )}
               </section>
+              {canCreate ? (
+              <section className="mt-4">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t('print.startSection')}
+                </h3>
+                <Link
+                  href={`/items/new?type=print_template&map=${encodeURIComponent(mapId)}`}
+                  className="flex items-center gap-2 rounded border border-border bg-surface-1 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
+                >
+                  <Plus className="h-4 w-4 text-muted" />
+                  {t('print.startAction')}
+                </Link>
+                <p className="mt-1 text-2xs text-muted">
+                  {t('print.startHint')}
+                </p>
+              </section>
+              ) : null}
             </div>
 
             <aside className="hidden w-48 shrink-0 border-l border-border bg-surface-0/60 p-3 sm:block">
@@ -354,6 +427,33 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                 />
               )}
             </div>
+            {step.incomplete && !step.rendering ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 border-t border-warn/30 bg-warn/10 px-4 py-2 text-xs text-warn"
+              >
+                <span className="min-w-0 flex-1">
+                  {incompleteText(step.incomplete)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void renderPreview(step.templateId, step.title)}
+                  className="inline-flex h-7 items-center rounded-md border border-warn/40 bg-surface-1 px-2 text-xs text-ink-1 hover:bg-surface-2"
+                >
+                  {t('print.retry')}
+                </button>
+              </div>
+            ) : null}
+            {step.outOfRange && !step.rendering ? (
+              <p className="border-t border-border bg-surface-2 px-4 py-2 text-xs text-ink-2">
+                {step.outOfRange.count > step.outOfRange.names.length
+                  ? t('print.outOfRangeMore', {
+                      layers: step.outOfRange.names.join(', '),
+                      count: step.outOfRange.count - step.outOfRange.names.length,
+                    })
+                  : t('print.outOfRangeNotice', { layers: step.outOfRange.names.join(', ') })}
+              </p>
+            ) : null}
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
               <button
                 type="button"
@@ -369,7 +469,9 @@ export function PrintThisMapDialog({ open, onClose, mapId }: Props) {
                 className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
               >
                 <Download className="h-4 w-4" />
-                {t('print.downloadPdf')}
+                {step.incomplete
+                  ? t('print.downloadIncompletePdf')
+                  : t('print.downloadPdf')}
               </button>
             </div>
           </div>

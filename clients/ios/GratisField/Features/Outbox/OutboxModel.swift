@@ -70,6 +70,12 @@ struct OutboxReason: Equatable {
     }
 }
 
+struct SendWithoutAsk: Identifiable, Equatable {
+    let row: OutboxRow
+    let questions: [String]
+    var id: String { row.id }
+}
+
 struct OutboxRow: Identifiable, Equatable {
     let id: String
     let collectionId: String
@@ -93,6 +99,9 @@ struct OutboxRow: Identifiable, Equatable {
     var server: ServerVersion?
 
     /// A conflict needs Re-apply, not a blind resend.
+    /// Fails because a file it names is not on the phone: it can be sent without that file.
+    var missingFile = false
+
     var canReapply: Bool { conflict }
     var canRetry: Bool { !conflict && (status == .failed || status == .needsYou) }
 }
@@ -139,6 +148,8 @@ final class OutboxViewModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var notice: OutboxNotice?
     @Published private(set) var armedDiscard: String?
+    /// "Send without the missing file" was tapped: which questions lose their file, until the person confirms.
+    @Published var askSendWithout: SendWithoutAsk?
     /// True when something has waited a good while, so the screen offers to save it to a file.
     @Published private(set) var offerRescue = false
     /// The saved copies, ready for the share sheet. The screen clears it when the sheet closes.
@@ -218,11 +229,31 @@ final class OutboxViewModel: ObservableObject {
         return .values(describe(parsed))
     }
 
+    /// A file taken for an entry of a repeating group whose place in the record is gone (the person kept the other version after
+    /// a conflict, or the entry left the record some other way). It is never sent and never deleted on its own.
+    nonisolated static func isStranded(_ b: BlobRecord) -> Bool {
+        BlobStates.isStranded(state: b.state, failureJson: b.failureJson)
+    }
+
+    /// Save a copy of a stranded file off the phone (the share sheet) before the person decides about it. The file stays where it is.
+    func keepCopy(_ photo: BlobRecord) async {
+        notice = nil
+        guard let source = blobs?.url(photo.id), FileManager.default.fileExists(atPath: source.path) else { return }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-keep", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let copy = dir.appendingPathComponent(photo.fileName.isEmpty ? source.lastPathComponent : photo.fileName)
+            try FileManager.default.copyItem(at: source, to: copy)
+            rescueFiles = [copy]
+        } catch { notice = .problem(error.localizedDescription) }
+    }
+
     func load() async {
         guard let account = await scope() else { rows = []; refusedPhotos = []; photosWaiting = 0; photosOnDevice = 0; offerRescue = false; return }
         photosOnDevice = ((try? await db.blobs(scope: account)) ?? []).count
         let formBlobs = ((try? await db.blobs(scope: account)) ?? []).filter { $0.fieldKey != nil }
-        refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected }
+        refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected || Self.isStranded($0) }
         photosWaiting = formBlobs.filter { [BlobStates.pending, BlobStates.uploading, BlobStates.failed].contains($0.state) }.count
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
@@ -244,6 +275,7 @@ final class OutboxViewModel: ObservableObject {
             var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            row.missingFile = MissingFile.isMissing(r.failureJson)
             let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
             if r.syncStatus == "rejected", r.conflictCurrentJson != nil {
                 row.conflict = true
@@ -280,13 +312,14 @@ final class OutboxViewModel: ObservableObject {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let ids = Array(Set(rows.map(\.collectionId) + blobRows.map(\.collectionId))).sorted()
             var made: [URL] = []
+            var usedNames = Set<String>()
             for id in ids {
-                let title = (try await db.collection(id: id))?.title ?? id
+                let title = RescueFile.title(for: (try await db.collection(id: id))?.title)
                 let input = RescueFile.Input(collectionId: id, title: title, userId: account.userId, exportedAt: now,
                                              rows: rows.filter { $0.collectionId == id }, blobs: blobRows.filter { $0.collectionId == id })
                 var name = RescueFile.fileName(title: title, userId: account.userId, exportedAt: now)
                 if ids.count > 1 { name = String(name.dropLast(4)) + "-" + String(id.prefix(6)) + ".zip" }
-                let url = dir.appendingPathComponent(name)
+                let url = dir.appendingPathComponent(RescueFile.uniqueName(name, used: &usedNames))
                 try RescueFile.write(input, to: url) { self.blobs?.url($0) ?? dir.appendingPathComponent($0) }
                 made.append(url)
             }
@@ -319,6 +352,25 @@ final class OutboxViewModel: ObservableObject {
         await load()
     }
 
+    /// A write that names a file this phone no longer has: take that file out of it and send the rest.
+    func askSendWithoutMissing(_ row: OutboxRow) async {
+        armedDiscard = nil
+        notice = nil
+        guard let account = await scope(),
+              let record = ((try? await db.queuedRows(collectionId: row.collectionId)) ?? []).first(where: { $0.id == row.id && account.ownsQueueRow($0) }) else { return }
+        let lost = await MissingFile.lostQuestions(db: db, row: record, scope: account)
+        askSendWithout = SendWithoutAsk(row: row, questions: lost)
+    }
+
+    func sendWithoutMissing(_ row: OutboxRow) async {
+        askSendWithout = nil
+        armedDiscard = nil
+        notice = nil
+        guard let account = await scope(),
+              let record = ((try? await db.queuedRows(collectionId: row.collectionId)) ?? []).first(where: { $0.id == row.id && account.ownsQueueRow($0) }) else { return }
+        if await MissingFile.sendWithout(db: db, row: record, scope: account) { await retry(row) } else { await load() }
+    }
+
     /// Discard asks twice: the first tap arms the row, the second throws it away. Only a refused row goes.
     func discardTapped(_ row: OutboxRow) async {
         if armedDiscard != row.id {
@@ -330,7 +382,13 @@ final class OutboxViewModel: ObservableObject {
         do {
             if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
                 // The files that were waiting to go with the record go too.
-                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+                // Held files belong to an unfinished edit of the record, never to the write that was thrown away: an update
+                // leaves them; a refused insert takes the record, and the edit kept for it, with it.
+                let account = await scope()
+                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId,
+                                       keepingEntryFiles: true, keepingHeld: gone.op != "insert", forgettingEditOf: gone.op == "insert" ? account : nil)
+                // A file only that write named has no place left: set it aside now, with no network.
+                if let account = await scope() { await EntryFileSweep.local(db: db, blobs: blobs, collectionId: gone.collectionId, scope: account) }
             }
         } catch { notice = .problem(error.localizedDescription) }
         await load()

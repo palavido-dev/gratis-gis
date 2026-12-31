@@ -123,7 +123,8 @@ function makePrisma(fields: unknown[] | null) {
     updatedAt = new Date(updatedAt.getTime() + 1);
     return { count: 1 };
   });
-  return { item: { findFirst, findMany, updateMany } };
+  // No form is linked to the layer, so no map answer rules apply.
+  return { item: { findFirst, findMany, updateMany }, $queryRaw: jest.fn(async () => []) };
 }
 
 function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFormPhotos: jest.Mock }) {
@@ -177,6 +178,10 @@ function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFo
     writeFeatureDelete,
     writeFeaturesCreateIdempotent,
     commitLayerSync,
+    // The conflict guard asks whether the head is the client's base, or only route lines the portal filled in came after.
+    headIsOrOnlyRouteFillsSince: jest.fn(
+      async (_itemId: string, _layerId: string, _entity: string, base: string, head: unknown) => head === base,
+    ),
   };
   const cacheRefresh = {
     notifySourceWrite: jest.fn(() => Promise.resolve()),

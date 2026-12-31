@@ -36,6 +36,8 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">Le portail a refusé cette modification.</string>
     <string name="outbox_reason_unexpected">L\'application n\'a pas pu envoyer cette modification : %1$s</string>
+    <string name="outbox_reason_sketch_too_large">Cette modification contient un dessin trop volumineux pour ce téléphone. Elle n\'a pas été envoyée, l\'image du portail est donc intacte. Abandonnez cette modification et changez cet enregistrement sur le web.</string>
+    <string name="outbox_reason_live_unreadable">La version actuelle de cet enregistrement sur le portail n\'a pas pu être lue, donc l\'enregistrement n\'a pas été modifié. Réessayez.</string>
     <string name="outbox_pass_timed_out">L\'envoi a pris trop de temps et a été arrêté. Il va réessayer.</string>
     <string name="outbox_reason_other">Le portail a donné une raison que cette version de l\'application ne sait pas afficher (%1$s).</string>
     <string name="outbox_your_edit">Votre modification</string>
@@ -75,4 +77,15 @@
     <string name="outbox_rescue_link">Enregistrer dans un fichier</string>
     <string name="outbox_rescue_save">Enregistrer</string>
     <string name="outbox_rescue_cancel">Pas maintenant</string>
+    <string name="outbox_focus_note">Les enregistrements et photos de la collection d\'où vous venez sont en premier.</string>
+    <string name="outbox_photo_unplaced">Ce fichier n’a plus de place dans son enregistrement, il n’a donc pas été envoyé : %1$s dans %2$s %3$s. Gardez une copie hors du téléphone, puis supprimez-le.</string>
+    <string name="outbox_keep_copy">Garder une copie</string>
+    <string name="outbox_send_without">Envoyer sans le fichier manquant</string>
+    <string name="outbox_send_without_note">Ces questions perdent leur fichier : %1$s. Le reste de l\'enregistrement est envoyé.</string>
+    <string name="outbox_send_without_go">Envoyer</string>
+    <string name="outbox_filed_elsewhere">Du travail non envoyé (%1$d) reste classé sous l\'ancienne adresse %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">L\'envoyer ici</string>
+    <string name="outbox_other_version">Une autre version de %1$d modifications non terminées est conservée de l\'ancienne adresse %2$s.</string>
+    <string name="outbox_other_version_switch">Passer à cette version</string>
+    <string name="outbox_other_version_open">Terminez ou fermez d\'abord la modification ouverte de cet enregistrement, puis changez.</string>
 </resources>

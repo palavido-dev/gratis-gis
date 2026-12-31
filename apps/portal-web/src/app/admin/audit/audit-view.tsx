@@ -60,7 +60,7 @@ export function AuditView() {
       <p className="mt-2 max-w-2xl text-sm text-ink-1">{t('adminAudit.intro')}</p>
       <button
         type="button"
-        className="mt-4 rounded-md bg-accent px-3 py-2 text-sm text-white disabled:opacity-60"
+        className="mt-4 rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-60"
         onClick={() => void load()}
         disabled={loading}
       >

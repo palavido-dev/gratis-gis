@@ -109,6 +109,7 @@ describe('form mirror repair re-registers photos after the presign grant expires
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'sub-1' }]),
       formSubmission: {
+        updateMany: jest.fn(async () => ({ count: 1 })),
         findFirst: jest.fn(async () => ({
           id: 'sub-1',
           formId: 'form-1',
@@ -137,6 +138,8 @@ describe('form mirror repair re-registers photos after the presign grant expires
       },
       // Grant expired and pruned: nothing on file for anyone.
       storageUploadGrant: { findMany: jest.fn(async () => []) },
+      $executeRaw: jest.fn(async () => 1),
+      $transaction: jest.fn(async function (this: unknown, fn: (tx: unknown) => unknown) { return fn(this); }),
       featureAttachment: {
         findFirst: jest.fn(async () => null),
         create: jest.fn(async (a: unknown) => {

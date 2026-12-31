@@ -86,6 +86,7 @@ import { ThumbnailDesigner } from '@/components/thumbnail-designer';
 import { parseApiError } from '@/lib/api-error';
 import { formatBytes } from '@/lib/format-bytes';
 import { presignErrorText, presignUpload } from '@/lib/presign-upload';
+import { formFirstCollectionData } from './data-collection-form-data';
 import type { ThumbnailDesign } from '@gratis-gis/shared-types';
 import {
   describeArcgisService,
@@ -103,6 +104,10 @@ import {
 } from '@/lib/service-probe';
 import { DataCollectionBuilder } from './data-collection-builder';
 import { DataCollectionTargetsBuilder } from './data-collection-targets-builder';
+import {
+  DataCollectionFormPicker,
+  type ChosenCollectionForm,
+} from './data-collection-form-picker';
 import { PostgisConnectionBuilder } from './postgis-connection-builder';
 import { BasemapConfigSection } from '../_components/basemap-config-section';
 import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
@@ -503,6 +508,15 @@ export function NewItemWizard({
           setCustomMapOptions(
             rows.map((r) => ({ id: r.id, title: r.title })),
           );
+          // Arriving from a map's Create app: suggest a name from it.
+          const hinted = customMapHint
+            ? rows.find((r) => r.id === customMapHint)
+            : undefined;
+          if (hinted && !userEditedTitleRef.current) {
+            setTitle((cur) =>
+              cur.trim() ? cur : t('newItem.suggestedAppName', { title: hinted.title }),
+            );
+          }
         }
       } catch {
         if (!cancelled) setCustomMapOptions([]);
@@ -532,6 +546,8 @@ export function NewItemWizard({
   >(new Set());
   const arcgisAbortRef = useRef<AbortController | null>(null);
   const userEditedTitleRef = useRef(false);
+  // The title last filled in from a chosen form, so a second pick can replace it.
+  const suggestedFormTitleRef = useRef<string | null>(null);
   const userEditedDescRef = useRef(false);
 
   // Credential bootstrap (#74). When the anonymous probe gets a
@@ -595,12 +611,17 @@ export function NewItemWizard({
   // bindings, offline config) is purely additive on the detail page.
   // Field Maps Slice 1 (#141).
   const [dataCollectionMapId, setDataCollectionMapId] = useState<string | null>(
-    null,
+    searchParams?.get('map') ?? null,
   );
   // Map-first (pick a map) or form-first (pick tables and layers).
+  // Starts on a form unless the person arrived with a map in hand.
   const [dataCollectionMode, setDataCollectionMode] = useState<'map' | 'form'>(
-    'map',
+    searchParams?.get('map') ? 'map' : 'form',
   );
+  // Form-first: the form chosen by name, or (no custom form) layers and tables.
+  const [dataCollectionForm, setDataCollectionForm] =
+    useState<ChosenCollectionForm | null>(null);
+  const [dataCollectionUseLayers, setDataCollectionUseLayers] = useState(false);
   const [dataCollectionTargets, setDataCollectionTargets] = useState<
     DataCollectionTarget[]
   >([]);
@@ -1392,7 +1413,17 @@ export function NewItemWizard({
       // falls through to schema-derived forms (Field Maps default)
       // and online-only mode until an author opts in on the detail
       // page.
-      if (dataCollectionMode === 'form') {
+      if (dataCollectionMode === 'form' && !dataCollectionUseLayers) {
+        // Started from a form: collect into the form's own Submissions
+        // table and bind the form to it, so collectors get this form
+        // and not one generated from the table's fields.
+        if (!dataCollectionForm) {
+          setError(t('dataCollectionForm.pickForm'));
+          return;
+        }
+        const dc: DataCollectionData = formFirstCollectionData(dataCollectionForm);
+        data = dc;
+      } else if (dataCollectionMode === 'form') {
         if (dataCollectionTargets.length === 0) {
           setError('Pick at least one table or layer for this data collection.');
           return;
@@ -1710,12 +1741,16 @@ export function NewItemWizard({
       // arcgis_service no longer needs #configure-arcgis because we baked
       // the probed config into dataJson above.
       const anchor = type === 'data_layer' ? '#add-data' : '';
+      // A new app opens straight in the builder: the name and the
+      // starting template are already chosen, so the detail page
+      // would only be a stop on the way.
+      const query = type === 'custom' ? '?view=configure' : '';
       // From inside a folder, land back on the parent so the new
       // item is visible in its contents.
       const targetUrl =
-        parentFolderId && !parentError
+        parentFolderId && !parentError && type !== 'custom'
           ? `/items/${parentFolderId}`
-          : `/items/${saved.id}${anchor}`;
+          : `/items/${saved.id}${query}${anchor}`;
 
       const problems: string[] = [];
       const omitted = Array.isArray(saved.omittedItemIds)
@@ -1870,34 +1905,8 @@ export function NewItemWizard({
   const typeIconTileClass =
     typeGroup?.iconTileClass ?? 'bg-accent/10 text-accent';
 
-  return (
-    <div className="space-y-8">
-      {/* Selected-type header with back link. Keeps the user oriented
-          without forcing a full page nav. */}
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <span
-            className={`flex h-9 w-9 items-center justify-center rounded-md ${typeIconTileClass}`}
-          >
-            <TypeIcon className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
-              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
-            </p>
-            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={backToPicker}
-          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t('newItem.changeType')}
-        </button>
-      </div>
-
+  const importerEl = (
+    <>
       {/* #190: identity fields first. Naming is what people reach for
           on create; thumbnail / template / type-specific builders
           come after so the form reads "I'm creating a <thing> called
@@ -1915,7 +1924,11 @@ export function NewItemWizard({
           if (ts && ts.length > 0) setTagsText(ts.join(', '));
         }}
       />
+    </>
+  );
 
+  const titleEl = (
+    <>
       <section className="space-y-4">
         <div>
           <label
@@ -1938,101 +1951,12 @@ export function NewItemWizard({
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="description"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.descriptionLabel')}
-          </label>
-          <textarea
-            id="description"
-            value={description}
-            onChange={(e) => {
-              userEditedDescRef.current = true;
-              setDescription(e.target.value);
-            }}
-            placeholder={t('newItem.descriptionPlaceholder')}
-            maxLength={5000}
-            rows={4}
-            className="w-full rounded-md border border-border bg-surface-1 px-3 py-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="tags"
-            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
-          >
-            {t('newItem.tagsLabel')}
-          </label>
-          <input
-            id="tags"
-            type="text"
-            value={tagsText}
-            onChange={(e) => setTagsText(e.target.value)}
-            placeholder={t('newItem.tagsPlaceholder')}
-            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
-          />
-          <p className="mt-1 text-xs text-muted">
-            {t('newItem.tagsHint')}
-          </p>
-        </div>
       </section>
+    </>
+  );
 
-      <section>
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
-          {t('newItem.visibilityLabel')}
-        </label>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup">
-          {ACCESS_OPTIONS.map(({ value, labelKey, descKey, Icon }) => {
-            const selected = access === value;
-            const label = t(labelKey);
-            const desc = t(descKey);
-            return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setAccess(value)}
-                className={`flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors ${
-                  selected
-                    ? 'border-accent bg-accent/5 ring-2 ring-accent/30'
-                    : 'border-border bg-surface-1 hover:bg-surface-2'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Icon
-                    className={`h-4 w-4 ${selected ? 'text-accent' : 'text-muted'}`}
-                  />
-                  <span className="text-sm font-medium text-ink-1">
-                    {label}
-                  </span>
-                </div>
-                <span className="text-xs text-muted">{desc}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          You can change this later and add explicit shares from the item
-          detail page.
-        </p>
-      </section>
-
-      <section>
-        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
-          Thumbnail
-        </label>
-        <ThumbnailDesigner
-          type={resolvedTypeForThumbnail}
-          title={title}
-          value={thumbnailDesign}
-          onChange={setThumbnailDesign}
-        />
-      </section>
-
+  const templateEl = (
+    <>
       {/* Custom Web App template gallery. After identity so the author
           names the app before picking a starting template. Templates
           are pre-configured CustomAppData instances (theme, containers,
@@ -2111,7 +2035,11 @@ export function NewItemWizard({
           </p>
         </section>
       ) : null}
+    </>
+  );
 
+  const mapEl = (
+    <>
       {/* #34: the map offer. The map is the thing every dashboard
           widget scopes to, so choosing one belongs on the create
           form rather than being discovered later in the designer.
@@ -2191,6 +2119,274 @@ export function NewItemWizard({
           ) : null}
         </section>
       ) : null}
+    </>
+  );
+
+  const detailsEl = (
+    <>
+      <section className="space-y-4">
+        <div>
+          <label
+            htmlFor="description"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.descriptionLabel')}
+          </label>
+          <textarea
+            id="description"
+            value={description}
+            onChange={(e) => {
+              userEditedDescRef.current = true;
+              setDescription(e.target.value);
+            }}
+            placeholder={t('newItem.descriptionPlaceholder')}
+            maxLength={5000}
+            rows={4}
+            className="w-full rounded-md border border-border bg-surface-1 px-3 py-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="tags"
+            className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted"
+          >
+            {t('newItem.tagsLabel')}
+          </label>
+          <input
+            id="tags"
+            type="text"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+            placeholder={t('newItem.tagsPlaceholder')}
+            className="h-10 w-full rounded-md border border-border bg-surface-1 px-3 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+          />
+          <p className="mt-1 text-xs text-muted">
+            {t('newItem.tagsHint')}
+          </p>
+        </div>
+      </section>
+    </>
+  );
+
+  const visibilityEl = (
+    <>
+      <section>
+        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
+          {t('newItem.visibilityLabel')}
+        </label>
+        <div className="grid grid-cols-3 gap-2" role="radiogroup">
+          {ACCESS_OPTIONS.map(({ value, labelKey, descKey, Icon }) => {
+            const selected = access === value;
+            const label = t(labelKey);
+            const desc = t(descKey);
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => setAccess(value)}
+                className={`flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors ${
+                  selected
+                    ? 'border-accent bg-accent/5 ring-2 ring-accent/30'
+                    : 'border-border bg-surface-1 hover:bg-surface-2'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon
+                    className={`h-4 w-4 ${selected ? 'text-accent' : 'text-muted'}`}
+                  />
+                  <span className="text-sm font-medium text-ink-1">
+                    {label}
+                  </span>
+                </div>
+                <span className="text-xs text-muted">{desc}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          You can change this later and add explicit shares from the item
+          detail page.
+        </p>
+      </section>
+    </>
+  );
+
+  const thumbnailEl = (
+    <>
+      <section>
+        <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted">
+          Thumbnail
+        </label>
+        <ThumbnailDesigner
+          type={resolvedTypeForThumbnail}
+          title={title}
+          value={thumbnailDesign}
+          onChange={setThumbnailDesign}
+        />
+      </section>
+    </>
+  );
+
+  const collectionStartEl = (
+    type === 'data_collection' ? (
+        <>
+          <fieldset className="space-y-2 rounded-md border border-border bg-surface-1 p-4">
+            <legend className="px-1 text-sm font-semibold">
+              {t('dataCollectionMode.label')}
+            </legend>
+            {(['form', 'map'] as const).map((m) => (
+              <label
+                key={m}
+                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
+                  dataCollectionMode === m
+                    ? 'border-accent bg-accent/10'
+                    : 'border-border bg-surface-0'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="data-collection-mode"
+                  checked={dataCollectionMode === m}
+                  onChange={() => setDataCollectionMode(m)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-ink-0">
+                    {t(m === 'map' ? 'dataCollectionMode.map' : 'dataCollectionMode.form')}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t(
+                      m === 'map'
+                        ? 'dataCollectionMode.mapHelp'
+                        : 'dataCollectionMode.formHelp',
+                    )}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {dataCollectionMode === 'map' ? (
+            <DataCollectionBuilder
+              value={dataCollectionMapId}
+              onChange={setDataCollectionMapId}
+            />
+          ) : dataCollectionUseLayers ? (
+            <DataCollectionTargetsBuilder
+              value={dataCollectionTargets}
+              onChange={setDataCollectionTargets}
+            />
+          ) : (
+            <DataCollectionFormPicker
+              value={dataCollectionForm}
+              onChange={(f) => {
+                setDataCollectionForm(f);
+                if (
+                  f &&
+                  !userEditedTitleRef.current &&
+                  (!title.trim() || title === suggestedFormTitleRef.current)
+                ) {
+                  setTitle(f.title);
+                  suggestedFormTitleRef.current = f.title;
+                }
+              }}
+              onUseLayers={() => setDataCollectionUseLayers(true)}
+            />
+          )}
+          {dataCollectionMode === 'form' && dataCollectionUseLayers ? (
+            <p className="text-xs text-muted">
+              <button
+                type="button"
+                onClick={() => setDataCollectionUseLayers(false)}
+                className="text-accent hover:underline"
+              >
+                {t('dataCollectionForm.backToForms')}
+              </button>
+            </p>
+          ) : null}
+        </>
+      ) : null
+  );
+
+  // The order people decide things in. A custom app: the map it is built
+  // on, the starting template, its name, who sees it. Everything optional
+  // (metadata import, description, tags, thumbnail) waits behind one
+  // closed line. The other types keep the plain form.
+  const identityLayout =
+    type === 'data_collection' ? (
+      <>
+        {collectionStartEl}
+        {titleEl}
+        {visibilityEl}
+        <details className="group rounded-md border border-border bg-surface-1">
+          <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink-1">
+            {t('newItem.optionalDetails')}
+          </summary>
+          <div className="space-y-6 px-3 pb-4 pt-2">
+            {importerEl}
+            {detailsEl}
+            {thumbnailEl}
+          </div>
+        </details>
+      </>
+    ) : type === 'custom' ? (
+      <>
+        {mapEl}
+        {templateEl}
+        {titleEl}
+        {visibilityEl}
+        <details className="group rounded-md border border-border bg-surface-1">
+          <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink-1">
+            {t('newItem.optionalDetails')}
+          </summary>
+          <div className="space-y-6 px-3 pb-4 pt-2">
+            {importerEl}
+            {detailsEl}
+            {thumbnailEl}
+          </div>
+        </details>
+      </>
+    ) : (
+      <>
+        {importerEl}
+        {titleEl}
+        {detailsEl}
+        {visibilityEl}
+        {thumbnailEl}
+      </>
+    );
+
+  return (
+    <div className="space-y-8">
+      {/* Selected-type header with back link. Keeps the user oriented
+          without forcing a full page nav. */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${typeIconTileClass}`}
+          >
+            <TypeIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <p className="text-2xs font-medium uppercase tracking-wide text-muted">
+              {t('newItem.detailsEyebrow', { type: pickedTypeLabel })}
+            </p>
+            <p className="text-sm text-ink-0">{pickedTypeDesc}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={backToPicker}
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border bg-surface-1 px-2 text-xs text-muted hover:bg-surface-2 hover:text-ink-1"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+          {t('newItem.changeType')}
+        </button>
+      </div>
+
+      {identityLayout}
 
       {/* Type-specific builder / probe / etc. goes at the end of the
           form, closest to the Create button, so the user's last
@@ -2244,56 +2440,6 @@ export function NewItemWizard({
         />
       ) : null}
 
-      {type === 'data_collection' ? (
-        <>
-          <fieldset className="space-y-2 rounded-md border border-border bg-surface-1 p-4">
-            <legend className="px-1 text-sm font-semibold">
-              {t('dataCollectionMode.label')}
-            </legend>
-            {(['map', 'form'] as const).map((m) => (
-              <label
-                key={m}
-                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
-                  dataCollectionMode === m
-                    ? 'border-accent bg-accent/10'
-                    : 'border-border bg-surface-0'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="data-collection-mode"
-                  checked={dataCollectionMode === m}
-                  onChange={() => setDataCollectionMode(m)}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-ink-0">
-                    {t(m === 'map' ? 'dataCollectionMode.map' : 'dataCollectionMode.form')}
-                  </span>
-                  <span className="block text-xs text-muted">
-                    {t(
-                      m === 'map'
-                        ? 'dataCollectionMode.mapHelp'
-                        : 'dataCollectionMode.formHelp',
-                    )}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {dataCollectionMode === 'map' ? (
-            <DataCollectionBuilder
-              value={dataCollectionMapId}
-              onChange={setDataCollectionMapId}
-            />
-          ) : (
-            <DataCollectionTargetsBuilder
-              value={dataCollectionTargets}
-              onChange={setDataCollectionTargets}
-            />
-          )}
-        </>
-      ) : null}
 
       {type === 'postgis_connection' ? (
         <PostgisConnectionBuilder
@@ -2368,7 +2514,7 @@ export function NewItemWizard({
                   setIngestNavTarget(null);
                   startTransition(() => router.push(target));
                 }}
-                className="inline-flex h-7 items-center gap-1 rounded bg-danger px-2.5 text-xs font-medium text-white hover:opacity-90"
+                className="inline-flex h-7 items-center gap-1 rounded bg-danger px-2.5 text-xs font-medium text-danger-foreground hover:opacity-90"
               >
                 Continue to item
               </button>
@@ -2404,7 +2550,11 @@ export function NewItemWizard({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            Create item
+            {type === 'custom'
+              ? t('newItem.createAndOpenBuilder')
+              : type === 'data_collection'
+                ? t('dataCollectionForm.createCollection')
+                : 'Create item'}
           </button>
         ) : null}
       </div>

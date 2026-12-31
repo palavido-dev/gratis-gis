@@ -5,141 +5,116 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import java.util.UUID
 
 /**
- * An id for every entry of a repeating group while the record is on the phone, so a file taken for an entry
- * stays with that entry when an earlier entry is removed (a position would then name another entry).
+ * A stable id for each entry of a repeating group while a record is on the phone. An entry's place in its list changes
+ * when another entry is removed, so a recording that finishes later names its entry by id and finds it again.
  *
- * The id is the entry's `_eid` value. A file's key names the entry by it: `visits[~3f9a].photo`, where an
- * answer path names it by position: `visits[1].photo`. The key becomes a position again only when the record
- * is sent, and every `_eid` is removed before anything leaves the phone.
+ * The ids are NOT part of the response. They sit beside it, in the snapshot, and are written next to the answers only
+ * where the phone keeps them (a draft row under [KEY], a kept edit under its own `entryIds`), so no answer, check,
+ * calculation, comparison or send ever sees them. Keys are group paths with the indices of the groups outside them,
+ * for example `visits` and `visits[1].parts`, and each value lists the ids of that group's entries in order.
  */
 object EntryIds {
-  const val KEY = "_eid"
+  /** Where a draft row keeps them, beside the answers. Leading underscore: never an answer. */
+  const val KEY = "_entryIds"
 
-  private val KEY_STEP = Regex("""^([^\[\].]+)(?:\[(~[^\]]+|\d+)])?$""")
+  /** Where a draft row keeps the lineage token of its ids (see [newLineage]). */
+  const val LINEAGE_KEY = "_entryIdsLineage"
 
-  fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+  fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(12)
 
-  private fun idOf(entry: JsonObject): String? = (entry[KEY] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+  /**
+   * A token for one family of ids. A form that opens with no usable stored ids makes its own ids and a new token; ids read
+   * from storage bring their token with them. A recording keeps the token it started under, so it can tell whether the
+   * ids of the form it ends in are the ones it knew: only then can "its id is not there" mean the entry was removed.
+   */
+  fun newLineage(): String = newId()
 
-  /** [response] with an id on every entry of every repeating group in [questions] that has none. */
-  fun assign(response: JsonObject, questions: List<FormQuestion>): JsonObject {
-    var out = response
-    for (q in questions) {
-      when (q.kind) {
-        QuestionKind.REPEAT -> {
-          val list = out[q.id] as? JsonArray ?: continue
-          val entries = list.map { el ->
-            val entry = el as? JsonObject ?: return@map el
-            val withId = if (idOf(entry) == null) JsonObject(entry + (KEY to JsonPrimitive(newId()))) else entry
-            assign(withId, q.children)
+  /** The ids of an answers object stamped by [stamp]; empty when there are none or they cannot be read. */
+  fun read(response: JsonObject): Map<String, List<String>> = fromJson(response[KEY])
+
+  /** The lineage token stamped beside the ids, or null. */
+  fun readLineage(response: JsonObject): String? = lineageOf(response[LINEAGE_KEY])
+
+  fun lineageOf(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+
+  fun strip(response: JsonObject): JsonObject =
+    if (KEY in response || LINEAGE_KEY in response) JsonObject(response - KEY - LINEAGE_KEY) else response
+
+  fun stamp(response: JsonObject, ids: Map<String, List<String>>, lineage: String = ""): JsonObject =
+    if (ids.isEmpty()) {
+      strip(response)
+    } else {
+      val out = LinkedHashMap<String, JsonElement>(strip(response))
+      out[KEY] = toJson(ids)
+      if (lineage.isNotEmpty()) out[LINEAGE_KEY] = JsonPrimitive(lineage)
+      JsonObject(out)
+    }
+
+  fun toJson(ids: Map<String, List<String>>): JsonObject =
+    JsonObject(ids.filterValues { it.isNotEmpty() }.mapValues { (_, v) -> JsonArray(v.map { JsonPrimitive(it) }) })
+
+  /** Lenient: anything that is not an object of lists of text is read as no ids. */
+  fun fromJson(e: JsonElement?): Map<String, List<String>> {
+    val o = e as? JsonObject ?: return emptyMap()
+    val out = LinkedHashMap<String, List<String>>()
+    for ((group, list) in o) {
+      val items = (list as? JsonArray) ?: continue
+      out[group] = items.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }
+    }
+    return out
+  }
+
+  /**
+   * [existing] made to fit a list of [size] entries: an id that is text and not repeated stays where it is, and a
+   * missing, empty or repeated one is replaced by a new id. Never reorders.
+   */
+  fun fit(existing: List<String>?, size: Int): List<String> {
+    val seen = HashSet<String>()
+    val out = ArrayList<String>(size)
+    for (i in 0 until size) {
+      val id = existing?.getOrNull(i)
+      out += if (!id.isNullOrEmpty() && seen.add(id)) id else freshIn(seen)
+    }
+    return out
+  }
+
+  private fun freshIn(seen: MutableSet<String>): String {
+    while (true) {
+      val id = newId()
+      if (seen.add(id)) return id
+    }
+  }
+
+  /** [ids] after entry [index] of the group at [groupPath] was removed: its id goes, and groups inside later entries shift down. */
+  fun afterRemove(ids: Map<String, List<String>>, groupPath: String, index: Int): Map<String, List<String>> {
+    val out = LinkedHashMap<String, List<String>>()
+    val inner = "$groupPath["
+    for ((key, list) in ids) {
+      when {
+        key == groupPath -> out[key] = list.filterIndexed { i, _ -> i != index }
+        key.startsWith(inner) -> {
+          val close = key.indexOf(']', inner.length)
+          val at = key.substring(inner.length, if (close < 0) key.length else close).toIntOrNull()
+          when {
+            at == null || close < 0 -> out[key] = list
+            at == index -> Unit
+            at > index -> out[inner + (at - 1) + key.substring(close)] = list
+            else -> out[key] = list
           }
-          out = JsonObject(out + (q.id to JsonArray(entries)))
         }
-        // The children of a plain group are answered at the same level.
-        QuestionKind.GROUP -> out = assign(out, q.children)
-        else -> Unit
+        else -> out[key] = list
       }
     }
     return out
   }
 
-  /** `a[1].b` to `a[~id].b` using the entries of [response]; null when an entry on the way has no id. */
-  fun keyFor(response: JsonObject, path: String): String? {
-    val parts = path.split('.')
-    var node: JsonObject = response
-    val out = ArrayList<String>()
-    for ((i, part) in parts.withIndex()) {
-      val m = KEY_STEP.matchEntire(part) ?: return null
-      val id = m.groupValues[1]
-      val at = m.groupValues[2]
-      if (at.isEmpty()) {
-        if (i != parts.lastIndex) return null
-        out += id
-        continue
-      }
-      if (at.startsWith("~")) return null
-      val entry = (node[id] as? JsonArray)?.getOrNull(at.toInt()) as? JsonObject ?: return null
-      val eid = idOf(entry) ?: return null
-      out += "$id[~$eid]"
-      node = entry
-    }
-    return out.joinToString(".")
-  }
+  /** The id of entry [index] of the group at [groupPath], or null. */
+  fun idAt(ids: Map<String, List<String>>, groupPath: String, index: Int): String? = ids[groupPath]?.getOrNull(index)?.takeIf { it.isNotEmpty() }
 
-  /** `a[~id].b` to `a[1].b` using the entries of [response]; null when no entry carries the id. */
-  fun pathFor(response: JsonObject, key: String): String? {
-    val parts = key.split('.')
-    var node: JsonObject = response
-    val out = ArrayList<String>()
-    for ((i, part) in parts.withIndex()) {
-      val m = KEY_STEP.matchEntire(part) ?: return null
-      val id = m.groupValues[1]
-      val at = m.groupValues[2]
-      if (at.isEmpty()) {
-        if (i != parts.lastIndex) return null
-        out += id
-        continue
-      }
-      val list = node[id] as? JsonArray ?: return null
-      val index = if (at.startsWith("~")) {
-        list.indexOfFirst { (it as? JsonObject)?.let(::idOf) == at.substring(1) }.takeIf { it >= 0 } ?: return null
-      } else {
-        at.toInt()
-      }
-      out += "$id[$index]"
-      node = list.getOrNull(index) as? JsonObject ?: return null
-    }
-    return out.joinToString(".")
-  }
-
-  /** True when [key] names an entry by id (as opposed to a plain question id or a position). */
-  fun isEntryKey(key: String): Boolean = key.contains("[~")
-
-  /** Every entry id found in [root], at any depth. */
-  fun all(root: JsonElement): Set<String> = when (root) {
-    is JsonObject -> root.entries.flatMap { (k, v) -> if (k == KEY && v is JsonPrimitive && v.isString) setOf(v.content) else all(v) }.toSet()
-    is JsonArray -> root.flatMap { all(it) }.toSet()
-    else -> emptySet()
-  }
-
-  /** The entry ids a file key names (`visits[~3f9a].photo` gives `3f9a`). */
-  fun idsInKey(key: String): List<String> = Regex("\\[~([^\\]]+)]").findAll(key).map { it.groupValues[1] }.toList()
-
-  /** [root] with every `_eid` taken out, at any depth. */
-  fun strip(root: JsonObject): JsonObject = stripValue(root) as JsonObject
-
-  private fun stripValue(v: JsonElement): JsonElement = when (v) {
-    is JsonObject -> JsonObject(v.filterKeys { it != KEY }.mapValues { stripValue(it.value) })
-    is JsonArray -> JsonArray(v.map(::stripValue))
-    else -> v
-  }
-
-  /**
-   * [to] with the `_eid` of each entry copied from the entry at the same position in [from]. For a result
-   * that was rebuilt without them (the engine's pruning keeps only what it knows).
-   */
-  fun carry(from: JsonObject, to: JsonObject): JsonObject =
-    JsonObject(
-      to.mapValues { (key, value) ->
-        val before = from[key]
-        when {
-          value is JsonArray && before is JsonArray -> JsonArray(
-            value.mapIndexed { i, el ->
-              val old = before.getOrNull(i) as? JsonObject
-              val now = el as? JsonObject
-              if (old == null || now == null) el else {
-                val merged = carry(old, now)
-                val eid = old[KEY]
-                if (eid != null && merged[KEY] == null) JsonObject(merged + (KEY to eid)) else merged
-              }
-            },
-          )
-          value is JsonObject && before is JsonObject -> carry(before, value)
-          else -> value
-        }
-      },
-    )
+  /** Where the entry with [id] is in the group at [groupPath] now, or null when it is not there. */
+  fun indexOf(ids: Map<String, List<String>>, groupPath: String, id: String): Int? =
+    ids[groupPath]?.indexOf(id)?.takeIf { it >= 0 }
 }

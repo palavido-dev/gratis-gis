@@ -14,10 +14,12 @@ struct FormScreen: View {
     /// Replaces "Submit" on the last page (an edit's "Save changes").
     var submitLabel: String?
     /// Set where the form keeps a draft: a quiet "Save draft" under the main action, as on Android.
-    var onSaveDraft: (() async -> Void)?
+    var onSaveDraft: (() -> Void)?
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
+    /// Set by a host whose edit is kept when the screen is left: told before Back's confirmed discard closes the screen.
+    var onDiscardEdit: (() -> Void)?
     /// A hands-free session's microphone, and what to do after "point" has saved this record.
     var voiceSession: VoiceMic?
     var onNextPoint: (() -> Void)?
@@ -28,7 +30,15 @@ struct FormScreen: View {
 
     @State private var confirmingDiscard = false
     @StateObject private var voice = VoiceInput()
+    /// The one owner of the camera, the drawing screen, the recorders and the other screens that open over this form.
+    @StateObject private var presenter = FormPresenter()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// With the keyboard up there is little room left, and the question being typed into must keep it: what only
+    /// informs folds away until the keyboard goes, and on a phone on its side so does the Back and Next row.
+    @StateObject private var keyboard = KeyboardWatcher()
+    private var squeezed: Bool { keyboard.up }
+    private var tight: Bool { keyboard.up && verticalSizeClass == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +48,7 @@ struct FormScreen: View {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
-                if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
+                if squeezed && !voice.mic.active { EmptyView() } else if voice.supported { VoiceBar(mic: voice.mic, notice: stopShown, compact: squeezed) { voice.toggle() } } else { VoiceStoppedLine(mic: voice.mic, notice: stopShown) }
                 content
                 footer
             } else if let message = controller.blocked ?? controller.failure {
@@ -54,7 +64,10 @@ struct FormScreen: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear { attachVoice() }
+        .environment(\.formPresenter, presenter)
+        .formPresentations(presenter)
+        .onAppear { presenter.snapshot = { [weak controller] in controller?.snapshot ?? FormSnapshot() }; attachVoice() }
+        .onChange(of: controller.snapshot) { _ in presenter.formChanged() }
         .onChange(of: controller.ready) { _ in attachVoice() }
         .onChange(of: scenePhase) { phase in
             voice.mic.appVisible = phase == .active
@@ -71,7 +84,7 @@ struct FormScreen: View {
             titleVisibility: .visible
         ) {
             Button(String(localized: onDiscard == nil ? "form_discard" : "form_discard_confirm"), role: .destructive) {
-                if let onDiscard { onDiscard() } else { onClose() }
+                if let onDiscard { onDiscard() } else { onDiscardEdit?(); onClose() }
             }
             Button(String(localized: onDiscard == nil ? "edit_discard_keep" : "form_discard_keep"), role: .cancel) {}
         } message: {
@@ -85,12 +98,12 @@ struct FormScreen: View {
         VStack(spacing: 0) {
             HStack(spacing: Spacing.s8) {
                 Button(action: back) {
-                    Text("form_back").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    Text("form_close").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
                         .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(1)
-                    if paged, controller.ready {
+                    if paged, controller.ready, !squeezed {
                         Text(verbatim: String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count)
                              + " \u{00B7} " + String(localized: "form_draft_saved"))
                             .font(FieldFont.caption).foregroundStyle(Contour.muted)
@@ -118,7 +131,38 @@ struct FormScreen: View {
     private var pageIndex: Int { controller.currentIndex }
     private var isLastPage: Bool { pageIndex >= pages.count - 1 }
 
+    /// What voice shows on the questions: listening, the one just set, and the next one waiting for an answer.
+    private var voiceHints: VoiceHints {
+        guard controller.ready, voice.listening else { return .none }
+        return VoiceHints(on: true, lit: voice.lit,
+                          next: VoiceHints.firstUnanswered(visibleQuestions, snapshot: controller.snapshot, voiceIds: voice.voiceIds))
+    }
+
+    private static func ids(_ q: FormQuestion) -> [String] { [q.id] + q.children.flatMap(ids) }
+
+    /// A value just spoken into a question on another page: go to that page so it can be shown.
+    private func showSpotlightPage(_ path: String?) {
+        guard paged, let path else { return }
+        let id = String(path.prefix { $0 != "[" && $0 != "." })
+        if let on = pages.firstIndex(where: { shown in shown.page.questions.contains { Self.ids($0).contains(id) } }), on != pageIndex {
+            controller.pageKey = pages[on].position
+        }
+    }
+
     private var content: some View {
+        ScrollViewReader { proxy in
+            scroller
+                .environment(\.voiceHints, voiceHints)
+                .onChange(of: voice.lit) { path in
+                    showSpotlightPage(path)
+                    // Not while the person types: the keyboard is up and they are on a question of their own.
+                    guard let path, !keyboard.up else { return }
+                    withAnimation { proxy.scrollTo(path, anchor: .center) }
+                }
+        }
+    }
+
+    private var scroller: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s16) {
                 if paged, pages.indices.contains(pageIndex) {
@@ -127,6 +171,7 @@ struct FormScreen: View {
                         .foregroundStyle(Contour.ink)
                 }
                 if pageIndex == 0, !blockedNames.isEmpty { webBlockedNote }
+                if pageIndex == 0, !host.pickMissing.isEmpty { pickMissingNote }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
@@ -147,6 +192,14 @@ struct FormScreen: View {
             .accessibilityIdentifier("form.web_blocked")
     }
 
+    private var pickMissingNote: some View {
+        Text(String(format: String(localized: "form_pick_missing"), host.pickMissing.joined(separator: ", ")))
+            .font(FieldFont.secondary)
+            .foregroundStyle(Contour.danger)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("form.pick_missing")
+    }
+
     private var visibleQuestions: [FormQuestion] {
         if paged, pages.indices.contains(pageIndex) { return pages[pageIndex].page.questions }
         return controller.model.questions
@@ -156,16 +209,19 @@ struct FormScreen: View {
     /// Submit, 56 pt tall (Android).
     private var footer: some View {
         VStack(spacing: 0) {
+            if !tight {
             // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
-            if isLastPage, !blockedNames.isEmpty { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
+            if isLastPage, !blockedNames.isEmpty, !squeezed { webBlockedNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
+            if isLastPage, !host.pickMissing.isEmpty, !squeezed { pickMissingNote.padding(.horizontal, Spacing.s24).padding(.top, Spacing.s8).readableWidth() }
             footerRow
-            if let onSaveDraft {
+            if let onSaveDraft, !squeezed {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
-                Button(String(localized: "form_save_draft")) { Task { await onSaveDraft() } }
+                Button(String(localized: "form_save_draft")) { onSaveDraft() }
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .padding(.horizontal, Spacing.s24).padding(.bottom, Spacing.s8)
                     .disabled(controller.submitting)
                     .accessibilityIdentifier("form.save_draft")
+            }
             }
         }
     }

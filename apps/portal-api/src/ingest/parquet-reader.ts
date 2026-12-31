@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { CollectBudget } from './collect-limits.js';
+import { FlattenTally, flattenGeoJson } from '../common/flatten-2d.js';
 
 /**
  * GeoParquet reader built on DuckDB (@duckdb/node-api).
@@ -579,6 +580,7 @@ export async function streamParquetFromPath(
   layerName: string;
   sourceSrs: string | null;
   total: number;
+  warning?: string | null;
 }> {
   const batchSize = Math.max(1, opts.batchSize ?? 5000);
   const tableMode = opts.isTable === true;
@@ -611,6 +613,7 @@ export async function streamParquetFromPath(
       properties: Record<string, unknown>;
     }> = [];
     let processed = 0;
+    const tally = new FlattenTally();
     for (;;) {
       const chunk = await result.fetchChunk();
       if (!chunk || chunk.rowCount === 0) break;
@@ -624,11 +627,14 @@ export async function streamParquetFromPath(
           if (!column) continue;
           properties[column.name] = duckValueToJson(row[i + 1] ?? null, duckdb);
         }
-        batch.push({
-          geometry:
-            typeof geoJsonText === 'string' ? JSON.parse(geoJsonText) : null,
-          properties,
-        });
+        // Layer tables hold flat shapes: cut any height here and say so.
+        let geometry: unknown = null;
+        if (typeof geoJsonText === 'string') {
+          const flat = flattenGeoJson(JSON.parse(geoJsonText) as unknown);
+          geometry = flat.geometry;
+          if (flat.hadHeight) tally.zFlattened += 1;
+        }
+        batch.push({ geometry, properties });
         if (batch.length >= batchSize) {
           await onBatch(batch, { processed, total });
           batch = [];
@@ -645,6 +651,7 @@ export async function streamParquetFromPath(
       layerName,
       sourceSrs: source.sourceSrs,
       total,
+      warning: tally.warning(),
     };
   });
 }

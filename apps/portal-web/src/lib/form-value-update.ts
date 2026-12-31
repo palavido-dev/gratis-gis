@@ -60,6 +60,41 @@ export function updateGroupAnswer(
 }
 
 /**
+ * The values a ranking answer holds, in order, each once. A value that is no longer one of the question's choices is
+ * kept: the engine refuses the whole answer for it, so the person has to see it to take it out.
+ */
+export function rankedValues(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== 'string' || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return out;
+}
+
+interface RankingChoices {
+  choices?: ReadonlyArray<{ value: string }> | undefined;
+  pickListId?: string | undefined;
+}
+
+/**
+ * Whether a ranking question's choices are known. A question that names a pick list and has no choices yet is still
+ * waiting for the list (it loads after the form opens, or not at all when it was never cached offline), so nothing can
+ * be said about its values. A question with no pick list and no choices has none left: every value is a removed one.
+ */
+export function rankingChoicesKnown(q: RankingChoices): boolean {
+  return (q.choices?.length ?? 0) > 0 || !q.pickListId;
+}
+
+/** True only when the choices are known and [value] is not among them. */
+export function isRemovedRankedValue(q: RankingChoices, value: string): boolean {
+  return rankingChoicesKnown(q) && !(q.choices ?? []).some((c) => c.value === value);
+}
+
+/**
  * Move one ranked item onto another's place. Dropping on an item means
  * taking its place, so dragging down by one or to the end works; the
  * old rule inserted before the target, which made both impossible.

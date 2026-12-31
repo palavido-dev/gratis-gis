@@ -63,6 +63,63 @@ Choice lists can be inline (defined per question) or reference
 a **Pick list** item (preferred for reusable vocabularies; see
 **Pick list**).
 
+## Scales and ratings
+
+- **Rating**. A row of stars, hearts or thumbs. You choose the
+ shape and how many (**Max stars**). The answer is the number
+ picked.
+- **Likert**. A row of numbered points (5 by default, 7 is common)
+ with a word at each end, and optionally one in the middle, such
+ as "Strongly disagree" and "Strongly agree".
+- **NPS (0-10)**. A 0 to 10 scale for "How likely are you to
+ recommend us?" type questions, with a caption you write.
+- **Slider**. Drag between a minimum and a maximum, in steps you
+ choose. The designer can show the chosen number beside the
+ slider. On a phone it reads **Slide to answer** until it is
+ touched, so an untouched slider is not mistaken for an answer.
+
+All four are stored as a number, and they work on the web and in
+the Android and iPhone apps.
+
+## Name and address
+
+- **Full name**. One box for each part of a name: prefix, first
+ name, middle name, last name and suffix. In the designer, under
+ **Components**, choose which parts to show and which are required.
+ Parts left empty are not stored.
+- **Address**. One box for each part: street address, apartment or
+ suite, city, state or region, postal code and country. The same
+ **Components** choice applies.
+
+These work on the web and in the Android and iPhone apps.
+
+## Consent
+
+- **Acknowledge**. Shows a block of text you write (the **Body**)
+ and a box to tick, worded by the **Agree label** (the default is
+ "I have read and agree."). When someone ticks it, the form
+ stores that it was ticked and when. The phone apps also keep the
+ exact words that were on screen at that moment. Make the question
+ required if the form cannot go on without it.
+
+It works on the web and in the Android and iPhone apps. The phone
+shows the whole text, never a cut-off version.
+
+## Grids and ranking
+
+- **Matrix (single)**, **Matrix (multi)**, **Matrix (dropdown)** and
+ **Matrix (rating)**. A grid with a statement on each row. Single
+ picks one column per row, multi picks several, dropdown gives
+ each column its own list of choices, and rating gives each row a
+ number.
+- **Ranking**. The responder puts a list of choices in order. On the
+ web they drag, or use the arrows. On the phones they use the arrows
+ (up, down and remove), and tap a choice in the Available list to add
+ it at the end. The answer is the ranked choices, best first.
+
+Ranking works on the web and in both phone apps. Grids work on the
+web only for now (see the table at the end of this page).
+
 ## Spatial
 
 - **Location** (`geopoint`). Compatible with `point` geometry.
@@ -75,8 +132,11 @@ a **Pick list** item (preferred for reusable vocabularies; see
    and latitude and longitude boxes appear instead.
  - **GPS**: the GPS button only, no map.
  - **Manual**: latitude and longitude boxes.
-- **Draw line / polygon**. A map with line/polygon draw tools.
- Compatible with `line` / `polygon` geometry.
+- **Path, Area, Area (buffer), Route and Pick a feature**. These
+ appear in the designer's palette marked **soon**, because nothing
+ can answer them yet, on the web or on a phone. To collect lines
+ and polygons today, use the map's own drawing tools in the field
+ app or the portal rather than a form question.
 
 ## File and media
 
@@ -84,7 +144,7 @@ a **Pick list** item (preferred for reusable vocabularies; see
  attachment.
 - **Audio**. Microphone capture or upload.
 - **Video**. Camera capture or upload. Often size-capped per
- org settings.
+ org settings. The phone apps record a clip with the camera (no gallery pick), up to the length the form allows and never over 25 MB.
 - **Signature**. Touch-pad signature capture. Stored as a PNG
  attachment: uploaded as soon as you stop signing when there is a
  connection, otherwise when the response syncs.
@@ -99,6 +159,30 @@ a **Pick list** item (preferred for reusable vocabularies; see
  use: a "completed_at" timestamp set to `now()` on submit.
 - **Barcode**. Camera-based barcode/QR scanner. Compatible with
  text fields.
+
+## Which question types work where
+
+Every question type is meant to work on the web and in both phone
+apps. Today a few do not:
+
+| Question type | Web | Android and iPhone |
+|---|---|---|
+| Everything on this page not listed below | yes | yes |
+| Matrix (all four kinds) | yes | yes |
+| Photo, signature, audio or file question inside a repeating group | yes | not yet |
+| Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
+
+Image choice, image, image hotspot and sketch work on the web and in both phone apps. On a phone a sketch is drawn on a screen of its own: **Done** saves it, and Back asks before throwing away strokes you have not saved. A sketch over a photo is saved as a JPEG (a PNG of a photo is far too large for a phone to keep); a drawing on a plain page stays a PNG. If a drawing is too detailed to keep on the phone, it stays open so you can simplify it, and a record can hold only so many drawings at once. A phone
+shows a picture it has fetched once with no connection, but only for a
+picture the form gets at an `https` address (or one kept on the portal
+or typed in as a `data:` picture). A picture at an `http` address shows
+as **Picture not available** on a phone, and an image choice can still
+be answered by its label. An image hotspot needs its picture to place a point, so on a phone with no connection and no copy of the picture it says so and cannot be answered until the picture is there (downloading the collection keeps it).
+
+On a phone, a question it cannot answer says **Fill this question on
+the web**. If that question is required, the form cannot be sent from
+the phone. When you design a form that people will fill in on phones,
+keep required questions to the types that work there.
 
 ## See also
 

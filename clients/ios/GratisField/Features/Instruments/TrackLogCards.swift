@@ -25,12 +25,13 @@ struct TrackLogCard: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text("loc_track_title").font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                    Text("loc_track_subtitle").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    Text(log.hasOwner || log.recording != nil ? "loc_track_subtitle" : "loc_track_need_signin").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
                 Spacer()
                 Toggle("loc_track_title", isOn: Binding(get: { log.recording != nil }, set: { $0 ? log.start() : log.stop() }))
                     .labelsHidden()
                     .tint(Contour.accent)
+                    .disabled(!log.hasOwner && log.recording == nil)
                     .accessibilityIdentifier("instruments.track_switch")
             }
             if let progress = log.recording {

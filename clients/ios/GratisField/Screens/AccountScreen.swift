@@ -11,6 +11,9 @@ struct AccountScreen: View {
     @State private var confirmSignOut = false
     /// Edits of this account still on the phone, for the sign-out words and the hint above the button.
     @State private var unsentEdits = 0
+    @State private var unfinishedDrafts = 0
+    /// Edits left unfinished on a record, counted with the drafts.
+    @State private var unfinishedEdits = 0
     @State private var switchTarget: SavedPortal?
     @State private var gpsText = ""
     @State private var gpsInvalid = false
@@ -93,17 +96,19 @@ struct AccountScreen: View {
                 Toggle(isOn: $settings.snapToFeatures) { labelWithHint("account_snap", "account_snap_hint") }
                     .accessibilityIdentifier("account.snap")
                 Toggle(isOn: $settings.keepScreenOn) { labelWithHint("account_keep_awake", "account_keep_awake_hint") }
-                Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
-                    .onChange(of: settings.saveToGallery) { on in
-                        // Ask for add-only access now, not in the middle of a survey. Refused: the switch goes back off.
-                        if on { Task { if await GalleryCopy.requestAccess() == false { settings.saveToGallery = false; galleryRefused = true } } }
-                    }
-                    .alert(String(localized: "account_save_gallery"), isPresented: $galleryRefused) {
-                        Button(String(localized: "capture_settings_open")) {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                if model.galleryCopyAllowed {
+                    Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
+                        .onChange(of: settings.saveToGallery) { on in
+                            // Ask for add-only access now, not in the middle of a survey. Refused: the switch goes back off.
+                            if on { Task { if await GalleryCopy.requestAccess() == false { settings.saveToGallery = false; galleryRefused = true } } }
                         }
-                        Button(String(localized: "camera_done"), role: .cancel) {}
-                    }
+                        .alert(String(localized: "account_save_gallery"), isPresented: $galleryRefused) {
+                            Button(String(localized: "capture_settings_open")) {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            }
+                            Button(String(localized: "camera_done"), role: .cancel) {}
+                        }
+                }
                 Picker(selection: $settings.sendMinutes) {
                     ForEach(SendPolicy.choices, id: \.self) { choice in
                         Text(Self.sendLabel(choice)).tag(choice)
@@ -280,6 +285,12 @@ struct AccountScreen: View {
             }
         }
         .task { for await total in await model.unsentTotalStream() { unsentEdits = total } }
+        .task {
+            // Edits left unfinished on a record are unsent work too and count with the drafts.
+            guard let scope = await model.accountScope() else { return }
+            for await n in model.database.observeEditDraftCount(prefix: EditDraft.prefix(scope: scope)) { unfinishedEdits = n }
+        }
+        .task { for await counts in await model.draftCountsStream() { unfinishedDrafts = counts.values.reduce(0, +) } }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
                 Task {
@@ -289,7 +300,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) {}
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts + unfinishedEdits))
         }
         .confirmationDialog("signout_title", isPresented: Binding(get: { switchTarget != nil }, set: { if !$0 { switchTarget = nil } }), titleVisibility: .visible) {
             Button("account_sign_out", role: .destructive) {
@@ -303,7 +314,7 @@ struct AccountScreen: View {
             }
             Button("dialog_cancel", role: .cancel) { switchTarget = nil }
         } message: {
-            Text(verbatim: SignOutCopy.body(unsent: unsentEdits))
+            Text(verbatim: SignOutCopy.body(unsent: unsentEdits, drafts: unfinishedDrafts + unfinishedEdits))
         }
         .sheet(isPresented: Binding(get: { !diagnosticsFiles.isEmpty }, set: { if !$0 { diagnosticsFiles = [] } })) {
             ShareSheet(items: diagnosticsFiles)

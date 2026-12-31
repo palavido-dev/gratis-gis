@@ -1,0 +1,19 @@
+{
+  "_about": "Shared cases for the feature name rule (packages/form-schema/src/feature-name.ts). The web, the Android app and the iPhone app each run every case and must give the expected name (null for none). Add a case here when the rule changes.",
+  "cases": [
+    { "why": "a field called name wins over the layer order", "fields": ["asset_type", "id", "name"], "properties": { "id": "A-1", "asset_type": "Valve", "name": "Main valve" }, "expected": "Main valve" },
+    { "why": "name keys are matched ignoring case", "fields": ["id", "Site_Name"], "properties": { "id": "A-1", "Site_Name": "North yard" }, "expected": "North yard" },
+    { "why": "a blank name falls through to the next text in layer order", "fields": ["name", "asset_type"], "properties": { "name": "   ", "asset_type": "Valve" }, "expected": "Valve" },
+    { "why": "the layer's field order decides, not the order of the stored keys", "fields": ["asset_type", "id"], "properties": { "id": "A-1", "asset_type": "Valve" }, "expected": "Valve" },
+    { "why": "the other order gives the other answer", "fields": ["id", "asset_type"], "properties": { "id": "A-1", "asset_type": "Valve" }, "expected": "A-1" },
+    { "why": "a value outside the field list follows by name", "fields": [], "properties": { "zeta": "Z", "alpha": "A" }, "expected": "A" },
+    { "why": "numbers and yes/no values do not name a feature", "fields": ["n", "ok"], "properties": { "n": 7, "ok": true }, "expected": null },
+    { "why": "system keys never name a feature", "fields": ["_global_id", "_note"], "properties": { "_global_id": "abc", "_note": "x" }, "expected": null },
+    { "why": "a GUID does not name a feature", "fields": ["g", "t"], "properties": { "g": "123e4567-e89b-12d3-a456-426614174000", "t": "Tank" }, "expected": "Tank" },
+    { "why": "a date or a time does not name a feature", "fields": ["d", "t", "u"], "properties": { "d": "2026-01-01", "t": "2026-01-01T10:30:00Z", "u": "Pump" }, "expected": "Pump" },
+    { "why": "empty and null values are skipped", "fields": ["a", "b", "c"], "properties": { "a": "", "b": null, "c": " Pump 4 " }, "expected": "Pump 4" },
+    { "why": "more than 60 characters are cut to 57 and three dots", "fields": ["a"], "properties": { "a": "0123456789012345678901234567890123456789012345678901234567890123456789" }, "expected": "012345678901234567890123456789012345678901234567890123456..." },
+    { "why": "exactly 60 characters are kept whole", "fields": ["a"], "properties": { "a": "012345678901234567890123456789012345678901234567890123456789" }, "expected": "012345678901234567890123456789012345678901234567890123456789" },
+    { "why": "no properties at all", "fields": [], "properties": {}, "expected": null }
+  ]
+}

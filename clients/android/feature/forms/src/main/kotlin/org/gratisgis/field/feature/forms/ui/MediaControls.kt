@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -139,6 +140,7 @@ internal fun BlobQuestion(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
+            if (info != null && info.mimeType.startsWith("video/")) VideoStill(info.filePath)
             Text(
               info?.let { "${it.name} (${sizeText(it.sizeBytes)})" } ?: b.take(8),
               style = MaterialTheme.typography.bodyMedium,
@@ -601,4 +603,146 @@ internal fun StoredFiles(path: String, names: List<String>, enabled: Boolean, on
       }
     }
   }
+}
+
+/** A clip's first frame and length, read once from its file (the form's tile for a video). */
+@Composable
+internal fun VideoStill(path: String) {
+  val facts by androidx.compose.runtime.produceState<Pair<android.graphics.Bitmap?, Long?>?>(null, path) {
+    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val r = android.media.MediaMetadataRetriever()
+      try {
+        r.setDataSource(path)
+        val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        r.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160) to ms
+      } catch (t: Throwable) {
+        null to null
+      } finally {
+        try { r.release() } catch (t: Throwable) {}
+      }
+    }
+  }
+  val (frame, ms) = facts ?: (null to null)
+  frame?.let {
+    androidx.compose.foundation.Image(
+      it.asImageBitmap(), contentDescription = null,
+      modifier = Modifier.heightIn(max = 48.dp).padding(end = 8.dp).testTag("form.video.still"),
+    )
+  }
+  ms?.let { Text(stringResource(R.string.form_video_length, ((it + 500) / 1000).toInt().coerceAtLeast(1)), modifier = Modifier.padding(end = 8.dp).testTag("form.video.length")) }
+}
+
+/**
+ * A path or an area: what has been drawn ("12 points, 124 m"), and a button that opens the map to draw or change it. An
+ * answer this phone cannot give back whole (a shape with a hole, or a path where an area is asked) is only shown, as it is.
+ */
+@Composable
+internal fun ShapeQuestion(
+  q: org.gratisgis.field.feature.forms.model.FormQuestion,
+  path: String,
+  label: String,
+  value: kotlinx.serialization.json.JsonElement?,
+  enabled: Boolean,
+  summary: String?,
+  draftKept: Boolean,
+  onDraw: (() -> Unit)?,
+  onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
+) {
+  val area = q.type == "geoshape"
+  val buffer = q.type == "area-buffer"
+  val route = q.type == "route"
+  val has = value != null && value !is kotlinx.serialization.json.JsonNull
+  Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(
+      when {
+        has && summary != null -> summary
+        has -> stringResource(R.string.form_shape_unreadable)
+        else -> stringResource(if (route) R.string.form_route_none else if (buffer) R.string.form_buffer_none else if (area) R.string.form_area_none else R.string.form_path_none)
+      },
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("form.shape.summary.$path"),
+    )
+    if (onDraw != null && enabled) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onDraw, modifier = Modifier.heightIn(min = 48.dp).testTag("form.shape.draw.$path")) {
+          Text(
+            stringResource(
+              when {
+                draftKept -> R.string.form_shape_continue
+                has && route -> R.string.form_route_change
+                route -> R.string.form_route_draw
+                has && buffer -> R.string.form_buffer_change
+                has && area -> R.string.form_area_change
+                has -> R.string.form_path_change
+                buffer -> R.string.form_buffer_draw
+                area -> R.string.form_area_draw
+                else -> R.string.form_path_draw
+              },
+            ),
+          )
+        }
+        if (has) {
+          TextButton(onClick = { onChange(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.shape.clear.$path")) {
+            Text(stringResource(R.string.form_shape_clear))
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A pick-a-feature question: the name of the feature chosen (looked up with this person's own access, so a feature they
+ * cannot read, or one that was deleted, reads as not available), a button that opens the list, and Clear. Only the
+ * reference is saved. Same layout on iOS.
+ */
+@Composable
+internal fun PickQuestion(
+  q: org.gratisgis.field.feature.forms.model.FormQuestion,
+  path: String,
+  label: String,
+  value: kotlinx.serialization.json.JsonElement?,
+  enabled: Boolean,
+  describe: suspend (org.gratisgis.field.feature.forms.model.FormQuestion, kotlinx.serialization.json.JsonElement?) -> String?,
+  onChoose: (() -> Unit)?,
+  onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
+) {
+  val has = value != null && value !is kotlinx.serialization.json.JsonNull
+  // The name arrives after the lookup: null while it is being read is shown as "..." and never as "not available".
+  val name by androidx.compose.runtime.produceState<PickName>(PickName.Loading, value) {
+    this.value = if (!has) PickName.None else describe(q, value)?.let { PickName.Named(it) } ?: PickName.Gone
+  }
+  Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(
+      when (val n = name) {
+        PickName.None -> stringResource(R.string.form_pick_none)
+        PickName.Loading -> "\u2026"
+        PickName.Gone -> stringResource(R.string.form_pick_gone)
+        is PickName.Named -> n.text
+      },
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("form.pick.summary.$path"),
+    )
+    if (onChoose != null && enabled) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onChoose, modifier = Modifier.heightIn(min = 48.dp).testTag("form.pick.choose.$path")) {
+          Text(stringResource(if (has) R.string.form_pick_change else R.string.form_pick_choose))
+        }
+        if (has) {
+          TextButton(onClick = { onChange(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.pick.clear.$path")) {
+            Text(stringResource(R.string.form_shape_clear))
+          }
+        }
+      }
+    }
+  }
+}
+
+private sealed interface PickName {
+  data object None : PickName
+  data object Loading : PickName
+  data object Gone : PickName
+  data class Named(val text: String) : PickName
 }

@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { hostRoutingOn } from '@/lib/tenant-host';
 import { BrandingForm } from './branding-form';
+import { LegacyOrgAnchors } from './legacy-org-anchors';
 
 export interface BrandingConfig {
   id: string;
@@ -54,11 +55,6 @@ export default async function AdminBrandingPage() {
     );
   }
 
-  // The org's basemaps, for the "default basemap for new maps" choice.
-  const basemaps = await apiFetch<Array<{ id: string; title: string; access?: string; orgId?: string }>>(
-    '/api/items?type=basemap',
-  ).catch(() => []);
-
   return (
     <div className="w-full max-w-4xl pb-10 pt-4">
       <header className="mb-6 flex items-center gap-3">
@@ -75,13 +71,10 @@ export default async function AdminBrandingPage() {
         </div>
       </header>
 
+      <LegacyOrgAnchors />
       <BrandingForm
         initial={config}
         showSearchIndexing={hostRoutingOn()}
-        basemaps={basemaps
-          .filter((b) => b.access === 'org' || b.access === 'public')
-          .filter((b) => !b.orgId || !me.orgId || b.orgId === me.orgId)
-          .map((b) => ({ id: b.id, title: b.title }))}
       />
     </div>
   );

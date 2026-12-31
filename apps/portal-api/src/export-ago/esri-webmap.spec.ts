@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ExportAgoMessage } from '@gratis-gis/shared-types';
 import { buildWebMap, definitionExpression, nextBelow, rendererFor, zoomToScale, type SentLayer } from './esri-webmap.js';
 
 const FIELDS: SentLayer['fields'] = [
@@ -10,9 +11,9 @@ const FIELDS: SentLayer['fields'] = [
 
 type Clause = { field?: string; op?: string; value?: unknown };
 const expr = (clauses: Clause[], combinator: string = 'all', fields = FIELDS) => {
-  const notes: string[] = [];
+  const notes: ExportAgoMessage[] = [];
   const out = definitionExpression({ combinator, clauses }, fields, notes, 'L');
-  return { out, notes };
+  return { out, notes: notes.map((n) => n.text) };
 };
 
 describe('definition expressions', () => {
@@ -119,9 +120,9 @@ describe('class breaks', () => {
     renderer,
   });
   const build = (renderer: Record<string, unknown>, fields = FIELDS) => {
-    const notes: string[] = [];
+    const notes: ExportAgoMessage[] = [];
     const out = rendererFor(layer(renderer), 'polygon', fields, notes, 'L') as Record<string, any>;
-    return { out, notes };
+    return { out, notes: notes.map((n) => n.text) };
   };
 
   it('makes one class per colour, with each edge value in the upper class', () => {
@@ -182,7 +183,7 @@ describe('web map addresses', () => {
     const layer = (r.webMap.operationalLayers as Array<{ url: string }>)[0]!;
     expect(layer.url).toBe('https://x.example/arcgis/rest/services/S/FeatureServer/3');
     expect(JSON.stringify(r.webMap)).not.toContain('abc123');
-    expect(r.notes.join(' ')).toMatch(/credential was taken out of the layer's web address/);
+    expect(r.notes.map((n) => n.text).join(' ')).toMatch(/credential was taken out of the layer's web address/);
   });
 
   it('takes a user and password out too', () => {
@@ -193,7 +194,7 @@ describe('web map addresses', () => {
   it('leaves a clean address as written', () => {
     const r = buildWebMap({ mapTitle: 'M', data: rest('https://x.example/arcgis/rest/services/S/FeatureServer/'), ctx: ctx(null) });
     expect((r.webMap.operationalLayers as Array<{ url: string }>)[0]!.url).toBe('https://x.example/arcgis/rest/services/S/FeatureServer/3');
-    expect(r.notes.join(' ')).not.toMatch(/credential/);
+    expect(r.notes.map((n) => n.text).join(' ')).not.toMatch(/credential/);
   });
 
   it.each(['apikey', 'api_key', 'access_token', 'token', 'key'])('takes a basemap %s out of the tile address and keeps the tile template', (name) => {
@@ -205,7 +206,7 @@ describe('web map addresses', () => {
     const base = (r.webMap.baseMap as { baseMapLayers: Array<{ templateUrl: string }> }).baseMapLayers[0]!;
     expect(base.templateUrl).toBe('https://t.example/{level}/{col}/{row}.png?v=2');
     expect(JSON.stringify(r.webMap)).not.toContain('SECRET');
-    expect(r.notes.join(' ')).toMatch(/credential was taken out of the basemap/);
+    expect(r.notes.map((n) => n.text).join(' ')).toMatch(/credential was taken out of the basemap/);
   });
 
   it('leaves the basemap out, with a note, when it uses this install\'s own key', () => {
@@ -218,7 +219,7 @@ describe('web map addresses', () => {
     expect(layers).toHaveLength(1);
     expect(layers[0]!.layerType).toBe('ArcGISTiledMapServiceLayer');
     expect(layers[0]!.url).toMatch(/^https:\/\/services\.arcgisonline\.com\//);
-    expect(r.notes.join(' ')).toMatch(/uses this install's own key/);
+    expect(r.notes.map((n) => n.text).join(' ')).toMatch(/uses this install's own key/);
   });
 
   it('says when the map\'s own basemap was replaced by another', () => {
@@ -227,7 +228,7 @@ describe('web map addresses', () => {
       data: { layers: [] },
       ctx: ctx({ title: 'OpenStreetMap', tileUrl: 'https://t.example/{z}/{x}/{y}.png', attribution: null, fallback: true }),
     });
-    expect(r.notes.join(' ')).toMatch(/not one of this organization's basemaps, so "OpenStreetMap" is used/);
+    expect(r.notes.map((n) => n.text).join(' ')).toMatch(/not one of this organization's basemaps, so "OpenStreetMap" is used/);
   });
 
   it('puts the camera in web mercator metres as an extent at the scale for the zoom', () => {
@@ -285,6 +286,6 @@ describe('a layer sent before its field names were kept', () => {
     expect(layer.popupInfo).toBeUndefined();
     expect(layer.layerDefinition.definitionExpression).toBeUndefined();
     expect(layer.layerDefinition.drawingInfo.renderer.type).toBe('simple');
-    expect(r.notes.filter((n) => /sent before its field names were kept/.test(n))).toHaveLength(1);
+    expect(r.notes.filter((n) => /sent before its field names were kept/.test(n.text))).toHaveLength(1);
   });
 });

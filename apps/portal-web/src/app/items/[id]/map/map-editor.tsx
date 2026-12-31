@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { isStaleItemSave, useGuardedItemPatch } from '@/lib/item-version';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -48,6 +49,7 @@ import {
   DEFAULT_LAYER_STYLE,
   DEFAULT_MAP,
 } from '@gratis-gis/shared-types';
+import { shouldZoomToFirstLayer } from './auto-zoom';
 import { makeEmptyGroupLayer, uniqueGroupTitle } from './group-factory';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { MapCanvas, type MapCanvasHandle } from './map-canvas';
@@ -286,6 +288,7 @@ export function MapEditor({
 }: Props) {
   const patchItem = useGuardedItemPatch(itemId, updatedAt);
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   // Hydrate older persisted maps. Each bump in the schema lands a new
   // migrator here; the goal is that any v2.x map still opens cleanly.
   const seed = useMemo<MapData>(() => {
@@ -321,7 +324,7 @@ export function MapEditor({
       // Preserve prior picked-fields state; never discard authored content.
       const popupRaw = l.popup ?? {};
       const mode =
-        popupRaw.mode === 'picked' || popupRaw.mode === 'template'
+        popupRaw.mode === 'picked' || popupRaw.mode === 'template' || popupRaw.mode === 'panel'
           ? popupRaw.mode
           : Array.isArray(popupRaw.fields) && popupRaw.fields.length > 0
             ? 'picked'
@@ -811,6 +814,8 @@ export function MapEditor({
       }),
     });
     if (!res.ok) return;
+    // The layer may be a collection or form with imported logic that does nothing yet.
+    void logicGuard.noticeAbout([bitemId]);
     // Mark the pair as granted so the gap badge disappears.
     setItemAccess((prev) => withGrant(prev, bitemId, principal));
   }
@@ -1594,6 +1599,27 @@ export function MapEditor({
     }> | null
   >(null);
   const demLayersLoading = useRef(false);
+  // The data collections that use this map, so the layer panel can ask before an edit that crews would feel.
+  const [collectionUse, setCollectionUse] = useState<{
+    count: number;
+    collections: Array<{ id: string; title: string }>;
+  } | null>(null);
+  useEffect(() => {
+    if (scratch || !canEdit) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/portal/items/${encodeURIComponent(itemId)}/collection-use`);
+        if (r.ok && live) setCollectionUse(await r.json());
+      } catch {
+        // Without the answer the editor simply does not ask.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [itemId, scratch, canEdit]);
+
   const loadDemLayers = useCallback(() => {
     if (demLayers !== null || demLayersLoading.current) return;
     demLayersLoading.current = true;
@@ -1728,7 +1754,77 @@ export function MapEditor({
     markDirty();
   }
 
+  /**
+   * A brand-new map has nowhere to look at: the camera sits on the
+   * default view, so the first layer added draws off screen. Zoom to
+   * that first layer, once, only while the map is untouched (no
+   * layers yet, no default-extent boundary, the camera still on the
+   * default view, nobody has panned). A map that already has layers,
+   * a saved view or a boundary keeps its camera, and so does every
+   * later layer. The toast offers Undo.
+   */
+  const autoZoomDone = useRef(false);
+  const userMovedCamera = useRef(false);
+  const openedWithLayers = useRef(map.layers.length > 0);
+  function zoomToFirstLayerOnce(added: MapLayer[]) {
+    if (
+      !canEdit ||
+      !shouldZoomToFirstLayer({
+        alreadyDone: autoZoomDone.current,
+        userMoved: userMovedCamera.current,
+        openedWithLayers: openedWithLayers.current,
+        // The live camera, not the map state: a search result or a
+        // zoom-to moves the view without touching the state, and a
+        // view the person just chose must not be zoomed away from.
+        map: {
+          ...mapRefForProfile.current,
+          ...(canvasRef.current?.getCamera() ?? {}),
+        },
+      })
+    ) {
+      return;
+    }
+    const target = added.find((l) => layerExtentUrl(l.source, l.filter));
+    if (!target) return;
+    const url = layerExtentUrl(target.source, target.filter);
+    if (!url) return;
+    const previous = canvasRef.current?.getCamera() ?? null;
+    void fetchLayerExtent(url).then((bbox) => {
+      // Only a zoom that really happened uses up the one chance: an
+      // empty layer or a failed lookup leaves it for the next layer.
+      if (!bbox || userMovedCamera.current || autoZoomDone.current) return;
+      // A search or zoom-to made while the lookup ran moved the view
+      // without a pan: read the live camera again and leave it alone.
+      if (
+        !shouldZoomToFirstLayer({
+          alreadyDone: false,
+          userMoved: false,
+          openedWithLayers: openedWithLayers.current,
+          map: {
+            ...mapRefForProfile.current,
+            ...(canvasRef.current?.getCamera() ?? {}),
+          },
+        })
+      ) {
+        return;
+      }
+      autoZoomDone.current = true;
+      canvasRef.current?.zoomTo(bbox);
+      toast(t('mapEditor.zoomedToFirstLayer', { title: target.title }), {
+        action: previous
+          ? {
+              label: t('mapEditor.zoomedToFirstLayerUndo'),
+              onClick: () => canvasRef.current?.jumpToCamera(previous),
+            }
+          : undefined,
+      });
+    }).catch(() => {
+      /* a failed lookup leaves the camera and the chance as they were */
+    });
+  }
+
   function addLayer(layer: MapLayer) {
+    zoomToFirstLayerOnce([layer]);
     setMap((m) => ({ ...m, layers: [layer, ...m.layers] }));
     markDirty();
     void maybeAutoTerrain([layer]);
@@ -1760,12 +1856,14 @@ export function MapEditor({
           return;
         }
         if (layers && layers.length > 0) {
+          zoomToFirstLayerOnce(layers);
           setMap((m) => ({ ...m, layers: [...layers, ...m.layers] }));
           markDirty();
           void maybeAutoTerrain(layers);
           // Zoom to the added content when it stamped a coverage box
-          // (imagery, point clouds); feature layers keep the map's
-          // camera and load by viewport.
+          // (imagery, point clouds). Feature layers keep the map's
+          // camera, except the first layer on an untouched map
+          // (zoomToFirstLayerOnce above).
           const first = layers.find(
             (l) =>
               (l.source.kind === 'tile' || l.source.kind === 'point-cloud') &&
@@ -1814,6 +1912,7 @@ export function MapEditor({
   // state so Save view captures whatever the user is currently looking at.
   const onCameraChange = useCallback(
     (next: Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>) => {
+      userMovedCamera.current = true;
       setMap((m) => ({ ...m, ...next }));
       if (canEdit) markDirty();
     },
@@ -2180,7 +2279,7 @@ export function MapEditor({
       {canvasTogglePill}
       {/* #189: Create app from this map — next to Save. Hidden in
           scratch mode (no durable map id to bind). */}
-      {!scratch ? (
+      {!scratch && canCreate ? (
         <a
           href={`/items/new?type=custom&map=${itemId}`}
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
@@ -2241,6 +2340,7 @@ export function MapEditor({
         setTableOpen(true);
       }}
       onUseLayerElevation={useLayerElevation}
+      collectionUse={collectionUse}
       {...(canEdit
         ? {
             terrain: {
@@ -2648,6 +2748,7 @@ export function MapEditor({
                 open={printOpen}
                 onClose={() => setPrintOpen(false)}
                 mapId={itemId}
+                canCreate={canCreate}
               />
               {mapBooksEnabled && mapBookOpen ? (
                 <MapBookDialog

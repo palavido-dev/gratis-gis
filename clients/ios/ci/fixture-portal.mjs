@@ -9,6 +9,7 @@
 //
 // Test hooks, for the XCUITest runner (not part of the portal):
 //   GET  /__fixture/requests   every portal request so far, as JSON
+//   A POST hook may carry &callid=<id>; a call whose id was already applied answers {} and changes nothing.
 //   POST /__fixture/reset      clear that log
 //   POST /__fixture/fail?path=<fragment>&status=500&times=1   refuse the next matching requests
 //   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
@@ -34,6 +35,8 @@ const IDS = {
   form: '00000000-0000-4000-8000-0000000000f1',
 };
 const LAYER_KEYS = ['points', 'lines', 'polygons'];
+// A related table (visits to a sample point): added to the data layer here, not in the fixtures shared with Android.
+const TABLE_KEY = 'visits';
 const issuer = `${base}/auth/realms/gratis-gis`;
 
 const text = (name) => readFileSync(join(fixtures, name), 'utf8').replaceAll('{{BASE}}', base);
@@ -41,11 +44,17 @@ const bytes = (name) => readFileSync(join(fixtures, name));
 
 let log = [];
 let failures = [];
+// Ids of the hook calls already applied (see /__fixture below), newest last, capped.
+const seenCalls = new Set();
 let attachments = 0;
 // How many files the one record already holds for its document question (/__fixture/set?storedfiles=<n>).
 let storedFiles = 0;
 // Whether the form carries a slider question (/__fixture/set?slider=1). The iPhone tests alone ask for it.
 let withSlider = false;
+// Whether the form carries an image hotspot question with an inline picture (/__fixture/set?hotspot=1). The iPhone tests alone ask for it.
+let withHotspot = false;
+// Whether the form carries a sketch question (/__fixture/set?sketch=1). The iPhone tests alone ask for it.
+let withSketch = false;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
 const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
@@ -203,7 +212,26 @@ function itemsRoute(req, res, url, body, parts) {
       // A document question, only for the tests that take a stored file off a record (it lengthens every form).
       if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
+      if (withHotspot) form.data.questions.push({ id: 'spot', type: 'image-hotspot', label: 'Spot', imageUrl: `data:image/png;base64,${PHOTO_PNG.toString('base64')}`, maxPoints: 3 });
+      // Text questions after the picture keep the form long enough to scroll on an iPad too, so the swipe tests can run there.
+      if (withHotspot) for (let n = 1; n <= 8; n++) form.data.questions.push({ id: `spotnote${n}`, type: 'text', label: `Spot note ${n}` });
+      if (withSketch) form.data.questions.push({ id: 'plan', type: 'sketch', label: 'Plan' });
       return ok(res, JSON.stringify(form));
+    }
+    if (id === IDS.dataLayer) {
+      // The shared data layer has no related table; the iOS tests add one (Visits, many to one Sample points), so a
+      // sample point's details offer "Add visit" and the related-record flow can be driven in the simulator.
+      const layer = JSON.parse(text(files[id]));
+      layer.data.layers.push({
+        id: TABLE_KEY, label: 'Visits', name: TABLE_KEY, recordName: 'Visit',
+        fields: [
+          { name: 'point_id', type: 'string', label: 'Point', nullable: true },
+          { name: 'note', type: 'string', label: 'Note', nullable: true },
+        ],
+        parentFkColumn: 'point_id', parentLayerId: 'points', onParentDelete: 'delete',
+        editingEnabled: true, attachmentsEnabled: false, editingPolicy: 'all-rows', featureCount: 0,
+      });
+      return ok(res, JSON.stringify(layer));
     }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
   }
@@ -213,7 +241,12 @@ function itemsRoute(req, res, url, body, parts) {
     return res.end(bytes('basemap.pmtiles'));
   }
   if (id === IDS.dataLayer && second === 'layers' && parts.length >= 4) {
-    if (!LAYER_KEYS.includes(key)) return refuse(res, 404, `No layer ${key}`);
+    if (!LAYER_KEYS.includes(key) && key !== TABLE_KEY) return refuse(res, 404, `No layer ${key}`);
+    // The related table has no shape and no records: every read of it is an empty collection.
+    const empty = JSON.stringify({ type: 'FeatureCollection', features: [] });
+    if (key === TABLE_KEY && method === 'GET' && (tail.join('/') === 'geojson' || tail.join('/') === 'features')) return ok(res, empty);
+    if (key === TABLE_KEY && method === 'GET' && tail[0] === 'tile') { res.writeHead(200, { 'content-type': 'application/vnd.mapbox-vector-tile' }); return res.end(Buffer.alloc(0)); }
+    if (key === TABLE_KEY && method === 'GET' && tail.join('/') === 'delta') return ok(res, text('layer-delta.json'));
     if (method === 'GET' && tail.join('/') === 'geojson') return ok(res, text(`layer-${key}-geojson.json`));
     if (method === 'GET' && tail[0] === 'tile' && tail.length === 4) {
       const [z, x, yMvt] = [Number(tail[1]), Number(tail[2]), Number(tail[3].replace('.mvt', ''))];
@@ -282,13 +315,21 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     const url = new URL(req.url, base);
     const body = Buffer.concat(chunks).toString('utf8');
     if (url.pathname.startsWith('/__fixture/')) {
+      // The test runner tries a hook again when it got no answer, with the same callid. A try that did arrive
+      // the first time must not be applied twice (a "fail" rule would refuse twice as many requests).
+      const callId = url.searchParams.get('callid');
+      if (callId && req.method === 'POST') {
+        if (seenCalls.has(callId)) return ok(res, '{}');
+        seenCalls.add(callId);
+        if (seenCalls.size > 500) seenCalls.delete(seenCalls.values().next().value);
+      }
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; withSketch = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; withSketch = url.searchParams.get('sketch') === '1' ? true : url.searchParams.get('sketch') === '0' ? false : withSketch; return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };
@@ -301,6 +342,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
 });
 server.on('tlsClientError', (err, socket) => console.log(`${stamp()} TLS handshake failed from ${plain(socket.remoteAddress)}: ${plain(err.code ?? err.message)}`));
 server.on('secureConnection', (socket) => console.log(`${stamp()} connection from ${plain(socket.remoteAddress)}`));
+// The test runner reuses one connection for its hook calls, a minute or more apart in a long test. Node closes an idle
+// connection after 5 s by default, so the next call could land on a connection the server had just dropped and fail
+// mid handshake. Keep them open for the length of a test run.
+server.keepAliveTimeout = 120_000;
+server.headersTimeout = 125_000;
+
 // No host: Node listens on both IPv6 and IPv4. The simulator tries ::1 first for localhost, and an IPv4-only
 // listener made that attempt time out on a busy runner (a flaky sign-in).
 server.listen(port, () => console.log(`fixture portal on ${base}`));

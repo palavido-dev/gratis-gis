@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
+import { FeaturePanel, type FeaturePanelTarget } from './feature-panel';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   forwardRef,
@@ -25,13 +27,13 @@ import {
   timeBinsColorExpression,
 } from '@/lib/map-layer-expressions';
 import {
+  buildPanelModel,
   ZOOM_MAX,
   ZOOM_MIN,
   dashArrayFor,
   effectiveLayerScale,
   encodeTileExpressions,
   EXPRESSION_FIELD_PREFIX,
-  formatFieldNumber,
   sanitizeAttributionHtml,
   sanitizePopupHtml,
   scaledStyleExpression,
@@ -374,6 +376,10 @@ export interface MapCanvasHandle {
   getCamera: () =>
     | Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>
     | null;
+  /** Put the camera back to a view captured with getCamera. */
+  jumpToCamera: (
+    camera: Pick<MapData, 'center' | 'zoom' | 'bearing' | 'pitch'>,
+  ) => void;
   /**
    * Force a refetch of one MapLayer's GeoJSON source. Used by
    * editing surfaces (the field-mode runtime, the editor) after a
@@ -455,6 +461,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   attributionPositionRef.current = attributionPosition;
   const hoveredRef = useRef<{ sourceId: string; featureId: string | number } | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  // The feature panel (popup layout `panel`): docked beside the map instead of a floating popup.
+  const [panelTarget, setPanelTarget] = useState<(FeaturePanelTarget & { lngLat: [number, number] }) | null>(null);
   // Hover popup (#74 follow-up). Separate from popupRef so a
   // hover preview doesn't fight with a pinned click popup. The
   // hover popup renders tile-side properties only (no per-cursor-
@@ -571,6 +579,14 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           bearing: m.getBearing(),
           pitch: m.getPitch(),
         };
+      },
+      jumpToCamera: (camera) => {
+        mapRef.current?.jumpTo({
+          center: camera.center,
+          zoom: camera.zoom,
+          bearing: camera.bearing,
+          pitch: camera.pitch,
+        });
       },
       zoomTo: (bbox) => {
         const m = mapRef.current;
@@ -1855,6 +1871,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       if (suppressPopup || !hit) {
         popupRef.current?.remove();
         popupRef.current = null;
+        setPanelTarget(null);
         return;
       }
       // Honour server-computed permissions when present: viewers
@@ -1863,6 +1880,27 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       if (!layer || !layer.popup.enabled) return;
       if (layer.effective && layer.effective.query === false) return;
       popupRef.current?.remove();
+      // Popup layout `panel`: open the docked feature panel instead of a floating popup.
+      if (
+        layer.popup.mode === 'panel' &&
+        layer.source.kind === 'data-layer' &&
+        !layer.id.startsWith('editor-target:')
+      ) {
+        const panelFeatureId =
+          (hit.id as string | number | undefined) ??
+          (hit.properties as Record<string, unknown> | undefined)?._global_id;
+        if (typeof panelFeatureId === 'string' || typeof panelFeatureId === 'number') {
+          popupRef.current = null;
+          setPanelTarget({
+            layer,
+            featureId: String(panelFeatureId),
+            fallbackProps: (hit.properties as Record<string, unknown>) ?? {},
+            lngLat: [e.lngLat.lng, e.lngLat.lat],
+          });
+          return;
+        }
+      }
+      setPanelTarget(null);
 
       // #115 P12: data-layer features now render from MVT, so the
       // tile only carries `_global_id`. Render the popup with a
@@ -2285,11 +2323,40 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       : false;
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full" data-feature-panel-open={panelTarget ? 'true' : undefined}>
       <div
         ref={containerRef}
         className="h-full w-full overflow-hidden rounded-lg border border-border shadow-card"
       />
+      {panelTarget ? (
+        <FeaturePanel
+          target={panelTarget}
+          canEdit={
+            !!popupEditLayerIds?.has(panelTarget.layer.id) &&
+            panelTarget.layer.source.kind === 'data-layer' &&
+            !!panelTarget.layer.source.layerKey
+          }
+          onEdit={() => {
+            const target = panelTarget;
+            setPanelTarget(null);
+            onPopupEdit?.({ layerId: target.layer.id, featureId: target.featureId });
+          }}
+          onZoom={() => {
+            const m = mapRef.current;
+            if (m) {
+              // The panel covers the left 350px (plus its margin) on a desktop and the lower 72% on a phone, so the
+              // feature is centered in what is left.
+              const desktop = window.matchMedia('(min-width: 768px)').matches;
+              // An offset moves the target for this one move only; padding would stay on the camera after the panel closes.
+              const offset: [number, number] = desktop
+                ? [362 / 2, 0]
+                : [0, -Math.round(m.getContainer().clientHeight * 0.72) / 2];
+              m.easeTo({ center: panelTarget.lngLat, zoom: Math.max(m.getZoom(), 17), offset });
+            }
+          }}
+          onClose={() => setPanelTarget(null)}
+        />
+      ) : null}
       {tilesCapped ? (
         <div
           role="status"
@@ -2494,7 +2561,7 @@ function layerIconsLoading(
   layerIconName: string | null | undefined,
 ): boolean {
   if (iconLoading(m, layerIconName)) return true;
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind !== 'unique-values') return false;
   return r.categories.some((c) => iconLoading(m, c.iconName));
 }
@@ -3683,7 +3750,8 @@ function syncOverlays(
     };
 
     const op = layer.opacity;
-    const s = layer.style;
+    const s = layerStyleOrDefault(layer);
+    const rend = layerRendererOrDefault(layer);
     const hover = layer.interactions.hoverHighlight;
     // Effective scale is the leaf's own MapLayerScale intersected
     // with every group ancestor's (#69). A group with minZoom 8 will
@@ -3765,7 +3833,7 @@ function syncOverlays(
       buildPerClass: (st: import('@gratis-gis/shared-types').MapLayerStyle) => unknown,
     ): unknown {
       const classes = layer.scaledSymbology ?? [];
-      if (classes.length === 0) return buildPerClass(layer.style);
+      if (classes.length === 0) return buildPerClass(s);
       // Same sort + transition logic as scaledStyleExpression, but
       // applied to the buildPerClass output instead of a single
       // picked value.
@@ -3782,12 +3850,12 @@ function syncOverlays(
           const nextEntry = sorted[i + 1];
           const nextStart = nextEntry?.c.minZoom ?? -1;
           if (nextStart !== c.maxZoom) {
-            transitions.push({ zoom: c.maxZoom, value: buildPerClass(layer.style) });
+            transitions.push({ zoom: c.maxZoom, value: buildPerClass(s) });
           }
         }
       }
-      if (transitions.length === 0) return buildPerClass(layer.style);
-      let defaultValue: unknown = buildPerClass(layer.style);
+      if (transitions.length === 0) return buildPerClass(s);
+      let defaultValue: unknown = buildPerClass(s);
       let stops = transitions;
       if (stops[0]!.zoom <= 0) {
         defaultValue = stops[0]!.value;
@@ -4049,8 +4117,8 @@ function syncOverlays(
     // whole layer.
     const rasterInLayer =
       isRasterIconRef(s.point.iconName) ||
-      (layer.renderer.kind === 'unique-values' &&
-        layer.renderer.categories.some((c) => isRasterIconRef(c.iconName)));
+      (rend.kind === 'unique-values' &&
+        rend.categories.some((c) => isRasterIconRef(c.iconName)));
     const tint = s.point.iconTint !== false && !rasterInLayer; // default true
     const sdfId = wantsIcon ? iconSdfImageId(s.point.iconName) : '';
     const plainId = wantsIcon ? iconImageId(s.point.iconName) : '';
@@ -4547,7 +4615,7 @@ function rendererColor(
   fallback: string | unknown[],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind === 'simple') return fallback;
 
   if (r.kind === 'unique-values') {
@@ -4628,7 +4696,7 @@ function markerIconImage(
     }
   };
   void layerIconName;
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   const base = make(layerPlainId, tintColor);
   if (!base) return null;
   if (r.kind === 'simple') return base;
@@ -4672,7 +4740,7 @@ function rendererIconImage(
   imageIdFor: (iconName: string) => string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const r = layer.renderer;
+  const r = layerRendererOrDefault(layer);
   if (r.kind !== 'unique-values') return fallbackImageId;
   if (r.categories.length === 0 || !r.field) return fallbackImageId;
   const anyOverride = r.categories.some(
@@ -4814,6 +4882,41 @@ export function renderPopupHtml(
   // path filters out underscore-prefixed properties (system metadata
   // like _created_by, _edited_at) so they don't pollute the body --
   // the dedicated metadata footer renders them explicitly.
+  // Popup layout `panel`: the small hover preview shows the title and the key facts only.
+  // The click opens the docked panel instead (see FeaturePanel).
+  if (layer.popup.mode === 'panel') {
+    const fields = Object.entries(fieldInfo ?? {}).map(([name, f]) => ({
+      name,
+      type: f.type,
+      label: f.label,
+      nullable: true,
+      ...(f.display ? { display: f.display } : {}),
+    }));
+    // The panel model needs the viewer's time zone. A browser that gives none (or throws) gets the
+    // layer's name alone, which is still a working hover.
+    let model: ReturnType<typeof buildPanelModel> | null = null;
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (timeZone) {
+        // `props` already carries pick-list labels in place of stored codes.
+        model = buildPanelModel({
+          popup: layer.popup,
+          fields,
+          props,
+          layerTitle: layer.title || layer.id,
+          locale,
+          timeZone,
+        });
+      }
+    } catch {
+      model = null;
+    }
+    if (!model) return `<div class="gg-popup"><div class="gg-popup-title">${escapeHtml(layer.title)}</div></div>`;
+    const facts = model.keyFacts
+      .map((k) => `<div class="gg-popup-row"><dt>${escapeHtml(k.label)}</dt><dd>${escapeHtml(k.value)}</dd></div>`)
+      .join('');
+    return `<div class="gg-popup"><div class="gg-popup-title">${escapeHtml(model.title)}</div>${facts ? `<dl>${facts}</dl>` : ''}</div>`;
+  }
   let body: string;
   if (layer.popup.mode === 'template' && layer.popup.bodyTemplate) {
     body = `<div class="gg-popup-body">${sanitizePopupHtml(

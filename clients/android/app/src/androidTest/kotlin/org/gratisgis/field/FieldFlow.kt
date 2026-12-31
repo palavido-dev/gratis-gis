@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -47,7 +50,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
     var attempt = 0
     while (true) {
       try {
-        compose.waitForIdle()
+        compose.fieldSettle()
         return
       } catch (e: RuntimeException) {
         val racing = generateSequence<Throwable>(e) { it.cause }
@@ -59,14 +62,49 @@ class FieldFlow(private val compose: ComposeTestRule) {
     }
   }
 
+  /**
+   * Move Compose's clock on while waiting. A `delay` in app code runs on that clock, and when the map is idle and
+   * Compose has no frame to draw the clock does not move, so the delay never fires and the test waits on a
+   * screen that is itself waiting (#1785, first seen as the in-view list read stalling at its 120 ms wait).
+   * The step is skipped, and logged once, when the wait runs on the main thread, because the clock cannot be moved
+   * from there. It is otherwise taken with no catch, so anything it throws, such as a crash in code the step ran,
+   * goes straight up to the test.
+   */
+  private fun stepClock() {
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+      if (!loggedMainThreadSkip) {
+        loggedMainThreadSkip = true
+        android.util.Log.w("FieldFlow", "waiting on the main thread, so the clock is not stepped")
+      }
+      return
+    }
+    compose.mainClock.advanceTimeBy(CLOCK_STEP_MS)
+  }
+
+  private var loggedMainThreadSkip = false
+
   fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
       settle()
       if (condition()) return
+      stepClock()
       Thread.sleep(250)
     }
-    throw AssertionError("Timed out waiting for $what")
+    throw AssertionError("Timed out waiting for $what${tagsOnScreen()}")
+  }
+
+  /**
+   * What is on screen when a wait runs out: the test tags of every node, so a repeat of a rare failure shows whether
+   * the test was still on the form or somewhere else. Whatever goes wrong while collecting them is swallowed and
+   * left out, so this can never replace or hide the timeout itself.
+   */
+  private fun tagsOnScreen(): String = try {
+    val tags = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag)).fetchSemanticsNodes()
+      .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.distinct().sorted()
+    if (tags.isEmpty()) " (no tagged nodes on screen)" else " (tags on screen: ${tags.joinToString(", ")})"
+  } catch (e: Exception) {
+    ""
   }
 
   fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
@@ -83,7 +121,10 @@ class FieldFlow(private val compose: ComposeTestRule) {
    */
   fun tap(tag: String) {
     waitFor(what = "tag $tag enabled") { isEnabledNow(tag) }
-    compose.onNodeWithTag(tag).performClick()
+    // The collection page is taller than the screen: bring the control into view first (a no-op where nothing scrolls).
+    val node = compose.onNodeWithTag(tag)
+    runCatching { node.performScrollTo() }
+    node.performClick()
     settle()
   }
 
@@ -93,7 +134,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
    * the draft's form is open.
    */
   fun openDraft(what: String, timeoutMs: Long = 60_000, effect: () -> Boolean) {
-    tapUntil("collection.draft", what, timeoutMs) { effect() || hasTag("draft.continue") }
+    tapUntil("collection.draft", what, timeoutMs, scroll = true) { effect() || hasTag("draft.continue") }
     if (!effect()) tapUntil("draft.continue", what, timeoutMs, effect = effect)
   }
 
@@ -121,7 +162,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
         Thread.sleep(250)
       }
     }
-    throw AssertionError("Timed out waiting for $what")
+    throw AssertionError("Timed out waiting for $what${tagsOnScreen()}")
   }
 
   /**
@@ -252,6 +293,9 @@ class FieldFlow(private val compose: ComposeTestRule) {
   }
 
   companion object {
+    /** How far each wait step moves Compose's clock (see stepClock). */
+    private const val CLOCK_STEP_MS = 250L
+
     /** A form with a photo question, as PhotoCaptureTest uses. */
     /** A form with no photo question: the record's own Photos section is the only way to add one. */
     val NO_PHOTO_FORM = """

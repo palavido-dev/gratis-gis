@@ -3,7 +3,7 @@
 //
 // Every portal page frames only itself (`frame-src 'self' blob:`), so
 // an Embed widget pointing at another site showed an empty box. An
-// admin now keeps an allow-list of embed sites (Admin > Security), and
+// admin now keeps an allow-list of embed sites (Admin > Addresses), and
 // app runtime pages, and only those, add it to frame-src. The
 // middleware sets this header; next.config leaves these paths out
 // (PAGE_CSP_SOURCE) so its header cannot override it.

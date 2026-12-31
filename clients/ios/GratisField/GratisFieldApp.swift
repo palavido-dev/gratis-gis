@@ -19,6 +19,15 @@ struct GratisFieldApp: App {
         BackgroundSend.register(model: live)
     }
 
+    /// The page screenshot test pins the scheme; a normal launch (and every Release build) uses the setting.
+    private static func scheme(_ chosen: ColorScheme?) -> ColorScheme? {
+        #if DEBUG
+        return UITestSeam.collectionPageScheme ?? chosen
+        #else
+        return chosen
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -27,7 +36,7 @@ struct GratisFieldApp: App {
                 .environmentObject(model)
                 .environmentObject(list)
                 .task { await model.restore() }
-                .preferredColorScheme(settings.theme.colorScheme)
+                .preferredColorScheme(Self.scheme(settings.theme.colorScheme))
                 .tint(Contour.accent)
         }
     }
@@ -44,6 +53,15 @@ struct RootView: View {
     @EnvironmentObject private var list: CollectionsViewModel
 
     var body: some View {
+        #if DEBUG
+        // The UI test gallery draws one page of the collection screen from plain values, with no portal (see CollectionPageGallery).
+        if let key = UITestSeam.collectionPageKey { CollectionPageGallery(key: key) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         Group {
             if let problem = model.storageError {
                 StorageErrorView(problem: problem)
@@ -53,8 +71,14 @@ struct RootView: View {
                 SignInScreen()
             } else {
                 stack
+                    // Another person signing in over open screens starts them afresh: none of the first person's state carries on.
+                    .id(model.signedInSubject)
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
+                    .overlay(alignment: .bottom) { NoticeBar() }
             }
+        }
+        .alert(model.lateNotice ?? "", isPresented: Binding(get: { model.lateNotice != nil }, set: { if !$0 { model.lateNotice = nil } })) {
+            Button(String(localized: "camera_done"), role: .cancel) {}
         }
         // A collection link or QR code (#1815), from the camera app, Safari or a message.
         .onOpenURL { url in
@@ -69,7 +93,22 @@ struct RootView: View {
             }
         }
         // Back online: a changed portal setting arrives now, not only at the next sign-in.
-        .onChange(of: net.online) { online in if online { Task { await model.refreshFieldPolicy() } } }
+        .onChange(of: net.online) { online in
+            if online {
+                Task { await model.refreshFieldPolicy() }
+                // A look that found no connection is made again.
+                if model.isSignedIn { Task { await model.lookForMovedWork() } }
+            }
+        }
+        // Work made on another address of this portal. Nothing moves until the person says so, and the question names both addresses.
+        .alert("address_move_title", isPresented: Binding(get: { model.addressOffer != nil }, set: { _ in })) {
+            Button("address_move_send") { if let offer = model.addressOffer { Task { await model.moveWorkHere(offer) } } }
+            Button("address_move_keep", role: .cancel) { if let offer = model.addressOffer { Task { await model.keepWorkWhereItIs(offer) } } }
+        } message: {
+            if let offer = model.addressOffer {
+                Text(verbatim: String(format: String(localized: "address_move_body"), offer.items, offer.from, offer.to))
+            }
+        }
         // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
         // (it comes back on each return), and nothing is deleted whichever way it ends.
         .sheet(isPresented: Binding(get: { model.pendingSwitch.map { !$0.dismissed } ?? false }, set: { if !$0 { model.dismissSwitchNotice() } })) {
@@ -102,6 +141,7 @@ struct RootView: View {
                     switch destination {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
+                    case .collectionOutbox(let id): OutboxScreen(model: model.makeOutboxViewModel(), focusCollectionId: id)
                     case .collection(let id, let showDrafts): CollectionScreen(collectionId: id, opensDrafts: showDrafts)
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })
@@ -109,6 +149,7 @@ struct RootView: View {
                     case .tap(let id):
                         if let tap = model.makeTapModel(collectionId: id, settings: settings) {
                             TapScreen(model: tap, location: model.location, title: String(localized: "tap_open"))
+                                .task(id: model.syncGeneration) { await tap.recheck() }
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")

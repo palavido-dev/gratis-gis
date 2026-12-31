@@ -97,6 +97,8 @@ export function V3StructureSection({
   const [error, setError] = useState<string | null>(null);
   const [renameReport, setRenameReport] = useState<RenameReferences | null>(null);
   const [renameUnchecked, setRenameUnchecked] = useState(false);
+  // Rules the server saved but could not pin to one table (#1659); shown after a save.
+  const [ruleWarnings, setRuleWarnings] = useState<string[]>([]); // names of rule sources the server could not match
   const [, startTransition] = useTransition();
   // Saved attachment counts per layer, so switching attachments off
   // on a layer that has some can say plainly that they are kept.
@@ -190,6 +192,15 @@ export function V3StructureSection({
         return;
       }
       markSaved();
+      const saved = (await res.json().catch(() => null)) as { ruleWarnings?: unknown } | null;
+      setRuleWarnings(
+        Array.isArray(saved?.ruleWarnings)
+          ? (saved!.ruleWarnings as unknown[]).flatMap((w) => {
+              const x = w as { code?: unknown; name?: unknown } | null;
+              return x && x.code === 'rule-source-unmatched' && typeof x.name === 'string' ? [x.name] : [];
+            })
+          : [],
+      );
       const liveIds = new Set(data.layers.map((layer) => layer.id));
       const livePending = pendingImports
         .map((entry) => ({
@@ -295,6 +306,13 @@ export function V3StructureSection({
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
+      ) : null}
+      {ruleWarnings.length > 0 ? (
+        <div role="status" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
+          {ruleWarnings.map((name) => (
+            <p key={name}>{t('v3Editor.ruleSourceUnmatched', { name })}</p>
+          ))}
+        </div>
       ) : null}
 
       {canEdit && pendingImports.length > 0 ? (

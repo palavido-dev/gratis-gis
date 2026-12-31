@@ -509,6 +509,9 @@ async function forwardInner(
   // notification (#229). Same allowlist pattern as x-editor-id.
   const dataCollectionId = req.headers.get('x-data-collection-id');
   if (dataCollectionId) headers['x-data-collection-id'] = dataCollectionId;
+  // The browser field app marks a replay of a record it queued offline (see OFFLINE_REPLAY_HEADER in
+  // offline-sync.ts); portal-api reads it to accept such a record for a pick list built from existing values.
+  if (req.headers.get('x-gratis-offline-replay') === '1') headers['x-gratis-offline-replay'] = '1';
   // Forward X-Forwarded-For so portal-api can see the real client
   // IP (Caddy puts it on the incoming request; without this hop
   // portal-api would see portal-web's container IP, which is
@@ -682,6 +685,19 @@ async function forwardInner(
   // browser can page without an envelope around the JSON array.
   const totalCount = upstream.headers.get('x-total-count');
   if (totalCount) outHeaders.set('x-total-count', totalCount);
+  // The print render reports layers it could not draw in these, next
+  // to the PDF bytes, so the dialog can warn before download. Without
+  // forwarding them the warning never reaches the browser.
+  for (const name of [
+    'x-print-incomplete-count',
+    'x-print-incomplete-unfinished',
+    'x-print-incomplete-layers',
+    'x-print-out-of-range-count',
+    'x-print-out-of-range-layers',
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value) outHeaders.set(name, value);
+  }
   // Cursor-paged lists (comment threads) say where the next page
   // starts here, for the same reason.
   const nextCursor = upstream.headers.get('x-next-cursor');

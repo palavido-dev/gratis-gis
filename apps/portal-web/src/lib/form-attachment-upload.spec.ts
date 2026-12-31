@@ -5,6 +5,7 @@ import {
   AttachmentRefusedError,
   QUEUED_UPLOAD_REUSE_MS,
   isRetryableUploadError,
+  permanentUploadRefusal,
   uploadPendingAttachmentsInResponse,
   uploadQueuedAttachments,
 } from './form-attachment-upload';
@@ -156,5 +157,15 @@ describe('isRetryableUploadError', () => {
     expect(isRetryableUploadError(new PresignUploadError('busy', 503))).toBe(true);
     expect(isRetryableUploadError(new PresignUploadError('slow down', 429))).toBe(true);
     expect(isRetryableUploadError(new TypeError('Failed to fetch'))).toBe(true);
+  });
+});
+
+describe('permanentUploadRefusal', () => {
+  it('names a file storage refuses for good, and leaves a transient failure alone', () => {
+    expect(permanentUploadRefusal(new AttachmentRefusedError('File is 90 MB; limit is 25 MB.'))).toBe(
+      'A file was refused: File is 90 MB; limit is 25 MB.',
+    );
+    expect(permanentUploadRefusal(new TypeError('Failed to fetch'))).toBeNull();
+    expect(permanentUploadRefusal(new Error('Upload failed: HTTP 503'))).toBeNull();
   });
 });

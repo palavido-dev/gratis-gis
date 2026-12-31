@@ -8,6 +8,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -97,12 +98,15 @@ export class RealtimeController {
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,
     @Body() dto: TicketDto,
+    @Req() req: { providerChecked?: boolean },
   ) {
     assertUuid(mapId);
     return this.realtime.mintTicket(
       user,
       mapId,
       dto.connectionId,
+      // A bearer token went through the provider check; a key or other credential did not.
+      req.providerChecked === true,
     );
   }
 

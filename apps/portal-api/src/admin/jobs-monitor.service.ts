@@ -93,10 +93,18 @@ export class JobsMonitorService {
   private async cancelImport(user: AuthUser, id: string): Promise<JobRow> {
     // One conditional write: a job that finishes between a read and
     // the write cannot be flipped back to cancelled.
-    const flipped = await this.prisma.importJob.updateMany({
-      where: { id, orgId: user.orgId, status: { in: ['queued', 'running'] } },
+    // A running import only gets a cancel request; the worker sets cancelled once it has really stopped.
+    const queued = await this.prisma.importJob.updateMany({
+      where: { id, orgId: user.orgId, status: 'queued' },
       data: { status: 'cancelled', finishedAt: new Date() },
     });
+    const asked = queued.count
+      ? { count: 0 }
+      : await this.prisma.importJob.updateMany({
+          where: { id, orgId: user.orgId, status: 'running', copyCommittedAt: null, cancelRequestedAt: null },
+          data: { cancelRequestedAt: new Date() },
+        });
+    const flipped = { count: queued.count + asked.count };
     const updated = await this.prisma.importJob.findFirst({ where: { id } });
     if (!updated || updated.orgId !== user.orgId) {
       throw new NotFoundException('Import job not found.');

@@ -486,6 +486,48 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
     }
   }
 
+  // The stored featureCount is stamped by the importer and a nightly
+  // pass, so it drifts after edits and submissions. The data table
+  // below counts live rows, so this heading asks for the same live
+  // count and only falls back to the stored one while it loads or if
+  // the request fails.
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [liveFailed, setLiveFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/layers/${encodeURIComponent(layer.id)}/aggregate?agg=count`,
+          { headers: { accept: 'application/json' } },
+        );
+        if (!res.ok) {
+          if (!cancelled) setLiveFailed(true);
+          return;
+        }
+        const body = (await res.json()) as {
+          groups?: Array<{ values?: Record<string, number> }>;
+        };
+        const value = body.groups?.[0]?.values?.count;
+        if (!cancelled && typeof value === 'number') setLiveCount(value);
+      } catch {
+        if (!cancelled) setLiveFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [itemId, layer.id]);
+  // Nothing is shown until the live count answers: the stored number
+  // is the whole layer's, which is wrong for someone limited to their
+  // own rows or an area. It is only a fallback if the request fails.
+  const shownCount = liveCount ?? (liveFailed ? layer.featureCount : undefined);
+  // The import choice (Append or Replace) is about whether the layer
+  // holds rows at all, not about how many this person may see. A
+  // scoped editor with none of their own must still be offered Append,
+  // so Replace is never the only way to add to other people's rows.
+  const layerHasRows = Math.max(layer.featureCount ?? 0, liveCount ?? 0) > 0;
+
   return (
     <li className="px-3 py-2.5">
       <div className="flex items-center gap-3">
@@ -499,11 +541,11 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
             </span>
             {' · '}
             <span className="font-mono">{layer.name}</span>
-            {typeof layer.featureCount === 'number' ? (
+            {typeof shownCount === 'number' ? (
               <>
                 {' · '}
-                {fmt.number(layer.featureCount)} feature
-                {layer.featureCount === 1 ? '' : 's'}
+                {fmt.number(shownCount)} feature
+                {shownCount === 1 ? '' : 's'}
               </>
             ) : null}
           </p>
@@ -567,7 +609,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
               }}
             />
             <ImportButtonCluster
-              hasFeatures={(layer.featureCount ?? 0) > 0}
+              hasFeatures={layerHasRows}
               busy={busy !== null}
               onPickFile={(mode) => {
                 pendingModeRef.current = mode;
@@ -616,7 +658,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              className="inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-white hover:opacity-90"
+              className="inline-flex items-center rounded border border-border bg-accent px-2 py-1 text-2xs font-medium text-accent-foreground hover:opacity-90"
               onClick={() => void confirmSourcePick()}
             >
               {t('layerDataPanel.sourceLayerConfirm')}
@@ -674,7 +716,7 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
             layerId={layer.id}
             geometryType={layer.geometryType}
             bbox={layer.bbox}
-            featureCount={layer.featureCount}
+            featureCount={shownCount}
           />
         </div>
       ) : null}

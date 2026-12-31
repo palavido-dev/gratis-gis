@@ -9,6 +9,7 @@ import type { IncomingMessage } from 'node:http';
 import type { WebSocket } from 'ws';
 
 import {
+  DRAWINGS_WS_MAX_FRAGMENTS,
   DRAWINGS_WS_MAX_PAYLOAD_BYTES,
   isDrawingsFrameWithinBudget,
 } from './drawings-collab-frame.js';
@@ -43,6 +44,7 @@ interface SocketState {
 @WebSocketGateway({
   path: '/api/realtime/drawings-ws',
   maxPayload: DRAWINGS_WS_MAX_PAYLOAD_BYTES,
+  maxFragments: DRAWINGS_WS_MAX_FRAGMENTS,
 })
 export class DrawingsCollabGateway
   implements OnGatewayConnection, OnGatewayDisconnect
@@ -75,7 +77,7 @@ export class DrawingsCollabGateway
     }
     let rec;
     try {
-      rec = this.collab.consumeTicket(ticket, mapId, drawingSetId);
+      rec = await this.collab.consumeTicket(ticket, mapId, drawingSetId);
       if (!(await this.addressOk(req, rec.user.orgSlug))) throw new Error('Unauthorized');
     } catch (err) {
       this.close(client, err instanceof Error ? err.message : 'Unauthorized');

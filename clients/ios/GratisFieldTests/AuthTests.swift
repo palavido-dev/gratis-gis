@@ -18,9 +18,9 @@ final class AuthTests: XCTestCase {
         return "\(header).\(payload).sig"
     }
 
-    private func tokenReply(access: String? = nil, refresh: String? = "refresh-1", expiresIn: Int = 300) -> StubURLProtocol.Reply {
+    private func tokenReply(access: String? = nil, refresh: String? = "refresh-1", expiresIn: Int = 300, subject: String = "u1", name: String = "matt") -> StubURLProtocol.Reply {
         var body: [String: Any] = [
-            "access_token": access ?? jwt(["iss": issuer, "sub": "u1", "preferred_username": "matt"]),
+            "access_token": access ?? jwt(["iss": issuer, "sub": subject, "preferred_username": name]),
             "expires_in": expiresIn, "token_type": "Bearer",
         ]
         if let refresh { body["refresh_token"] = refresh }
@@ -70,7 +70,13 @@ final class AuthTests: XCTestCase {
         let pending = try XCTUnwrap(store.loadPending())
         XCTAssertEqual(q["code_challenge"], Pkce.challenge(for: pending.verifier))
 
+        final class Saw: @unchecked Sendable { var subject: String?; var hadTokens = true }
+        let saw = Saw()
+        await auth.setBeforeSignIn { subject in saw.subject = subject; saw.hadTokens = store.load() != nil }
         let set = try await auth.completeSignIn(redirect: redirect(state: stateOf(url)))
+        // The hook runs with the new person's id, before their tokens are stored.
+        XCTAssertEqual(saw.subject, set.subject)
+        XCTAssertFalse(saw.hadTokens)
         XCTAssertEqual(set.username, "matt")
         XCTAssertNil(store.loadPending(), "the pending record is cleared")
         XCTAssertEqual(store.load(), set)
@@ -80,6 +86,50 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(exchange.body.contains("code=the-code"))
         XCTAssertTrue(exchange.body.contains("code_verifier=\(pending.verifier)"))
         XCTAssertTrue(exchange.body.contains("redirect_uri=gratisgis%3A%2F%2Fauth-callback"))
+        // A first sign-in asks for no new password; one after a sign-out does, once.
+        XCTAssertNil(q["prompt"])
+        await auth.signOut(endAtServer: false)
+        let again = try await auth.beginSignIn(config: config)
+        XCTAssertEqual(AuthSession.queryParameters(of: again)["prompt"], "login")
+        _ = try await auth.completeSignIn(redirect: redirect(state: stateOf(again)))
+        let later = try await auth.beginSignIn(config: config)
+        XCTAssertNil(AuthSession.queryParameters(of: later)["prompt"])
+    }
+
+    func testAPortalThatRequiresItsProviderSendsTheHintAndAnOlderOneDoesNot() async throws {
+        let auth = AuthSession(store: InMemoryTokenStore(), session: standardSession { _ in self.tokenReply() })
+        let config = try await auth.discover(issuer: issuer)
+        let hinted = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config, providerHint: "entra"))
+        XCTAssertEqual(hinted["kc_idp_hint"], "entra")
+        XCTAssertEqual(hinted["code_challenge_method"], "S256")
+        XCTAssertEqual(hinted["scope"], "openid offline_access")
+        // The emergency local sign-in, an older portal and a blank alias all open the page as before.
+        for hint in [nil, "  ", ""] as [String?] {
+            let q = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config, providerHint: hint))
+            XCTAssertNil(q["kc_idp_hint"])
+        }
+        let plain = AuthSession.queryParameters(of: try await auth.beginSignIn(config: config))
+        XCTAssertNil(plain["kc_idp_hint"])
+    }
+
+    func testThePortalInfoReadsTheProviderRequirementAndAnOlderPortalHasNone() throws {
+        func info(_ auth: String) throws -> PortalInfo {
+            let json = #"{"name":"P","version":"1","api":{"baseUrl":"https://p/api"},"auth":{\#(auth)}}"#
+            return try JSONDecoder().decode(PortalInfo.self, from: Data(json.utf8))
+        }
+        XCTAssertNil(try info(#""type":"oidc","issuer":"https://p/realms/r""#).auth.providerOnly)
+        XCTAssertNil(try info(#""type":"oidc","issuer":"https://p/realms/r","providerOnly":null"#).auth.providerOnly)
+        XCTAssertEqual(try info(#""type":"oidc","issuer":"https://p/realms/r","providerOnly":"entra""#).auth.providerOnly, "entra")
+    }
+
+    func testThePortalsProviderRefusalGetsPlainWordsAndOtherRefusalsDoNot() {
+        let text = "This organization requires signing in through its identity provider. Sign out and sign in again with it."
+        XCTAssertTrue(ProviderOnly.isRefusal(status: 401, message: text))
+        XCTAssertFalse(ProviderOnly.isRefusal(status: 401, message: "Invalid token."))
+        XCTAssertFalse(ProviderOnly.isRefusal(status: 403, message: text))
+        let provider = AppModel.friendly(PortalError.auth(status: 401, message: text, code: nil))
+        let expired = AppModel.friendly(PortalError.auth(status: 401, message: "Invalid token.", code: nil))
+        XCTAssertNotEqual(provider, expired)
     }
 
     func testRefusedRedirectsThrowAndClearThePendingRecord() async throws {
@@ -148,12 +198,27 @@ final class AuthTests: XCTestCase {
         XCTAssertFalse(SignInTrust.sameOrigin(issuer, "https://auth.example.org:8443/x"))
     }
 
-    func testPlainHttpIsOnlyForThisMachineOrTheLocalNetwork() {
+    func testPlainHttpIsRefusedExceptToATestServerInADebugBuild() {
         XCTAssertTrue(SignInTrust.isAllowedAddress("https://portal.example.org"))
-        XCTAssertTrue(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
-        XCTAssertTrue(SignInTrust.isAllowedAddress("http://localhost:8080"))
         XCTAssertFalse(SignInTrust.isAllowedAddress("http://portal.example.org"))
         XCTAssertFalse(SignInTrust.isAllowedAddress("http://10.example.org"))
+        #if DEBUG
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://localhost:8080"))
+        #else
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://localhost:8080"))
+        #endif
+    }
+
+    func testAPortalFromALinkThePhoneHasNeverSignedInToAsksOnceEvenOnItsOwnHost() {
+        let own = "https://demo.example.org/realms/x"
+        let api = "https://demo.example.org/api"
+        let portal = "https://demo.example.org"
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api, trusted: nil, fromLink: true))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api, trusted: nil, fromLink: false))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: own, apiBaseUrl: api,
+                                                trusted: SignInTrust.fingerprint(issuer: own, apiBaseUrl: api), fromLink: true))
     }
 
     func testALookAlikeHostIsShownInAscii() {
@@ -192,6 +257,182 @@ final class AuthTests: XCTestCase {
         await model.confirmSignIn()
         XCTAssertEqual(asked, 1, "Continue must not ask the portal again")
         XCTAssertTrue(model.isSignedIn, model.error ?? "")
+    }
+
+    private final class WatchMem: RevocationStore { var sighting: Sighting? }
+    private final class TestClock { var now = Date() }
+
+    @MainActor
+    private func signedInModel(revocation: RevocationWatch? = nil) async throws -> (AppModel, AccountScope, AuthSession) {
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply() }
+            return .init(status: 404)
+        }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session, revocation: revocation)
+        let model = AppModel(auth: auth, web: FakeWeb(),
+                             defaults: UserDefaults(suiteName: "test.\(UUID().uuidString)")!, session: session)
+        model.setPortalUrl("https://portal.example.org")
+        await model.signIn()
+        await model.confirmSignIn()
+        let found = await model.accountScope()
+        let scope = try XCTUnwrap(found)
+        // AppModel.init sets the revocation handler inside a Task: let it run before a refusal is noted.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        return (model, scope, auth)
+    }
+
+    @MainActor
+    private func waitUntil(_ what: String, timeout: TimeInterval = 5, _ condition: () async -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if await condition() { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    /// A download holds its collection's lock while it calls the portal, and that call can be the second refusal that
+    /// ends the account. The revocation must return at once (the clear goes on apart from it), or the call, the clear and
+    /// the sign-out after it would wait on each other forever. Once the lock is released, the clear finishes: the
+    /// collection and the marker are gone.
+    @MainActor
+    func testARevocationSeenDuringALockedDownloadDoesNotWaitForItAndFinishesAfterwards() async throws {
+        let (model, scope, _) = try await signedInModel()
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("c1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        let returned = expectation(description: "accountRevoked returned while the lock is held")
+        Task { await model.accountRevoked(); returned.fulfill() }
+        await fulfillment(of: [returned], timeout: 2)
+        XCTAssertFalse(ClearingMarker.loadAll(model.defaults).isEmpty, "the marker is saved before the clear")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await waitUntil("the collection to be cleared") { (try? await model.database.collection(id: "c1")) == nil }
+        await waitUntil("the marker to go") { ClearingMarker.loadAll(model.defaults).isEmpty }
+    }
+
+    /// The real path: two refusals naming the account, noted by the session while a download holds the collection's lock.
+    /// The second must return, the person must be signed out, and the clear must finish once the download lets go.
+    @MainActor
+    func testTwoRefusalsDuringALockedDownloadSignTheAccountOutAndTheClearFinishes() async throws {
+        let clock = TestClock()
+        let watch = RevocationWatch(store: WatchMem(), clock: { clock.now })
+        let (model, scope, auth) = try await signedInModel(revocation: watch)
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("c1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        await auth.noteResponse(status: 401, code: "account_disabled")
+        clock.now = clock.now.addingTimeInterval(11 * 60)
+        let second = expectation(description: "the second refusal returns while the lock is held")
+        Task { await auth.noteResponse(status: 401, code: "account_disabled"); second.fulfill() }
+        await fulfillment(of: [second], timeout: 2)
+        let tokens = await auth.currentTokens
+        XCTAssertNil(tokens, "the person is signed out")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await waitUntil("the collection to be cleared") { (try? await model.database.collection(id: "c1")) == nil }
+        await waitUntil("the marker to go") { ClearingMarker.loadAll(model.defaults).isEmpty }
+    }
+
+    /// Account A's clear is waiting on a download when account B is revoked too: B's marker is added to A's, not written
+    /// over it, and both accounts end up cleared.
+    @MainActor
+    func testASecondAccountRevokedWhileTheFirstClearWaitsIsClearedToo() async throws {
+        let (model, scope, _) = try await signedInModel()
+        let other = AccountScope(userId: "other-user", portal: scope.portal)
+        for (id, owner) in [("a1", scope.userId), ("b1", other.userId)] {
+            try await model.database.upsert(CollectionRecord(id: id, title: id, mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                             ownerUserId: owner, portal: scope.portal))
+        }
+        let held = expectation(description: "download holds the lock")
+        let release = AsyncStream<Void>.makeStream()
+        let download = Task { try await model.collectionLocks.withLock("a1") { held.fulfill(); for await _ in release.stream { break } } }
+        await fulfillment(of: [held], timeout: 5)
+
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(model.defaults), a), model.defaults)
+        let first = Task { await model.resumeClearing() }
+        await waitUntil("the first clear to be running") { model.clearRunning }
+        // B is revoked now: its marker is added, and its own resume stops at the one-clear-at-a-time guard.
+        let b = ClearingMarker(userId: other.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll(ClearingMarker.adding(ClearingMarker.loadAll(model.defaults), b), model.defaults)
+        await model.resumeClearing()
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults).count, 2, "both accounts are still to clear")
+
+        release.continuation.yield()
+        _ = try await download.value
+        await first.value
+        let aGone = (try? await model.database.collection(id: "a1")) == nil
+        let bGone = (try? await model.database.collection(id: "b1")) == nil
+        XCTAssertTrue(aGone && bGone, "both accounts' collections are cleared")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
+    }
+
+    /// The collections cannot be read: nothing is cleared, and the marker must stay so the next start tries again.
+    @MainActor
+    func testAClearThatCannotReadTheCollectionsKeepsItsMarkerAndFinishesAtTheNextStart() async throws {
+        let (model, scope, _) = try await signedInModel()
+        try await model.database.upsert(CollectionRecord(id: "c1", title: "c1", mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                         ownerUserId: scope.userId, portal: scope.portal))
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll([a], model.defaults)
+        try await model.database.queue.write { try $0.execute(sql: "ALTER TABLE collection RENAME TO collection_away") }
+        await model.resumeClearing()
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults), [a], "the marker stays when the clear could not run")
+
+        try await model.database.queue.write { try $0.execute(sql: "ALTER TABLE collection_away RENAME TO collection") }
+        await model.resumeClearing()
+        let gone = (try? await model.database.collection(id: "c1")) == nil
+        XCTAssertTrue(gone, "the next start clears it")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
+    }
+
+    /// An account whose clear always fails must not hold up the account behind it. It is tried once per start, keeps its
+    /// marker, and is cleared at a later start.
+    @MainActor
+    func testAnAccountWhoseClearFailsDoesNotBlockTheNextOne() async throws {
+        let (model, scope, _) = try await signedInModel()
+        let other = AccountScope(userId: "other-user", portal: scope.portal)
+        for (id, owner) in [("a1", scope.userId), ("b1", other.userId)] {
+            try await model.database.upsert(CollectionRecord(id: id, title: id, mapId: "m", dataJson: "{}", downloadedAt: "2026-12-25T10:00:00Z",
+                                                             ownerUserId: owner, portal: scope.portal))
+            try await model.database.insertFeatures([FeatureRecord(collectionId: id, dataLayerId: "dl", layerKey: "points", globalId: "g1",
+                                                                   featureJson: "{}", cachedAt: "2026-12-25T10:00:00Z")])
+        }
+        // Deleting a1's records fails, as a database error would.
+        try await model.database.queue.write {
+            try $0.execute(sql: "CREATE TRIGGER block_a1 BEFORE DELETE ON feature WHEN old.collectionId = 'a1' BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+        }
+        let a = ClearingMarker(userId: scope.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        let b = ClearingMarker(userId: other.userId, portal: scope.portal, portalHost: "p", since: Date(), clearUnsent: false)
+        ClearingMarker.saveAll([a, b], model.defaults)
+        await model.resumeClearing()
+        let bGone = (try? await model.database.collection(id: "b1")) == nil
+        let aLeft = (try? await model.database.collection(id: "a1")) != nil
+        XCTAssertTrue(bGone, "the second account is cleared although the first failed")
+        XCTAssertTrue(aLeft, "the first account's data is still there")
+        XCTAssertEqual(ClearingMarker.loadAll(model.defaults), [a], "only the failed account keeps its marker")
+
+        try await model.database.queue.write { try $0.execute(sql: "DROP TRIGGER block_a1") }
+        await model.resumeClearing()
+        let aGone = (try? await model.database.collection(id: "a1")) == nil
+        XCTAssertTrue(aGone, "the next start clears it")
+        XCTAssertTrue(ClearingMarker.loadAll(model.defaults).isEmpty)
     }
 
     func testDiscoveryErrorsAreNotCached() async throws {
@@ -286,7 +527,7 @@ final class AuthTests: XCTestCase {
         let refresh = Task { await auth.accessToken() }
         // Wait until the token request is in flight, then sign out underneath it.
         _ = await Task.detached { hit.wait(timeout: .now() + 10) }.value
-        await auth.signOut()
+        await auth.signOut(endAtServer: false)
         gate.signal()
         _ = await refresh.value
         XCTAssertNil(store.load(), "the late refresh must not write the old session back")
@@ -424,6 +665,55 @@ final class AuthTests: XCTestCase {
         XCTAssertTrue(model.isSignedIn, model.error ?? "")
     }
 
+    /// The session is found dead with the screens open (nobody signed out), then somebody signs in at the banner.
+    @MainActor
+    private func afterADeadSession(thenSignInAs subject: String) async throws -> AppModel {
+        var who = ("u1", "matt")
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply(subject: who.0, name: who.1) }
+            return .init(status: 404)
+        }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        let model = AppModel(auth: auth, web: FakeWeb(), defaults: UserDefaults(suiteName: "test.\(UUID().uuidString)")!, session: session)
+        await model.restore()
+        model.setPortalUrl("https://portal.example.org")
+        await model.signIn()
+        await model.confirmSignIn()
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
+        LayerVisibility.clearAll()
+        CameraMemory.clearAll()
+        LayerVisibility.save("c1", id: "roads", on: false, defaultOn: true)
+        CameraMemory.save("c1", CameraMemory.View(lat: 1, lon: 2, zoom: 3, bearing: 0))
+        // The sign-in server refuses the session: the phone forgets it and the listener follows (no explicit sign-out).
+        await auth.signOut(endAtServer: false)
+        await waitUntil("the session to read as ended") { !model.isSignedIn }
+        who = (subject, subject == "u1" ? "matt" : "ana")
+        await model.signIn()
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
+        return model
+    }
+
+    @MainActor
+    func testADifferentPersonSigningInOverADeadSessionStartsWithNothingOfTheFirstPersons() async throws {
+        defer { LayerVisibility.clearAll(); CameraMemory.clearAll() }
+        _ = try await afterADeadSession(thenSignInAs: "u2")
+        XCTAssertTrue(LayerVisibility.saved("c1").isEmpty, "hidden layers are the first person's")
+        XCTAssertNil(CameraMemory.saved("c1"), "so is where their map was looking")
+    }
+
+    @MainActor
+    func testTheSamePersonSigningInAgainKeepsTheirHiddenLayersAndMapPosition() async throws {
+        defer { LayerVisibility.clearAll(); CameraMemory.clearAll() }
+        _ = try await afterADeadSession(thenSignInAs: "u1")
+        XCTAssertEqual(LayerVisibility.saved("c1")["roads"], false)
+        XCTAssertNotNil(CameraMemory.saved("c1"))
+    }
+
     @MainActor
     func testACancelledSheetIsSilentAndAFailureIsShown() async throws {
         let session = StubURLProtocol.makeSession { req in
@@ -468,5 +758,140 @@ final class AuthTests: XCTestCase {
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.serverCertificateUntrusted)), String(localized: "signin_tls_failed"))
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.notConnectedToInternet)), String(localized: "error_no_connection"))
         XCTAssertEqual(AppModel.discoveryFailure(URLError(.appTransportSecurityRequiresSecureConnection)), String(localized: "signin_https_only"))
+    }
+
+    // MARK: ending the sign-in server's session on sign-out
+
+    func testSignOutAsksTheSignInServerToRevokeTheRefreshToken() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") {
+                var doc = self.oidc
+                doc["revocation_endpoint"] = self.issuer + "/protocol/openid-connect/revoke"
+                return .json(doc)
+            }
+            return url.hasSuffix("/revoke") ? .init(status: 200) : .init(status: 404)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        let signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+        XCTAssertNil(store.load())
+        await auth.endSessionTask?.value
+        let revoke = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertTrue(revoke.url.absoluteString.hasSuffix("/revoke"))
+        XCTAssertTrue(revoke.body.contains("token_type_hint=refresh_token"))
+        XCTAssertTrue(revoke.body.contains("client_id=field-app"))
+    }
+
+    func testSignOutWorksWithNoConnection() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let session = StubURLProtocol.makeSession { _ in .init(status: 503) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        let signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+        XCTAssertNil(store.load())
+    }
+
+    private final class Flag: @unchecked Sendable { var up = false }
+
+    private func discoveryWithRevocation() -> [String: Any] {
+        var doc = oidc
+        doc["revocation_endpoint"] = issuer + "/protocol/openid-connect/revoke"
+        return doc
+    }
+
+    func testAnEndThatDidNotGetThroughIsTriedAgainBeforeTheNextSignInPage() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let flag = Flag()
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") {
+                return .json(self.discoveryWithRevocation())
+            }
+            return url.hasSuffix("/revoke") ? .init(status: flag.up ? 200 : 503) : .init(status: 404)
+        }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        await auth.endSessionTask?.value
+        XCTAssertNotNil(store.loadUnfinishedEnd(), "the request did not get through, so the token is kept for the retry")
+        let failed = await auth.prepareSignIn()
+        XCTAssertFalse(failed, "still not ended: the sign-in page opens in a private session")
+        flag.up = true
+        let ended = await auth.prepareSignIn()
+        XCTAssertTrue(ended)
+        XCTAssertNil(store.loadUnfinishedEnd(), "forgotten once the server has taken it")
+    }
+
+    func testOnlyASuccessAnswerEndsTheRetry() async throws {
+        for (status, ended) in [(200, true), (204, true), (400, false), (401, false), (403, false), (503, false)] {
+            let store = InMemoryTokenStore()
+            signedIn(store: store, expiresIn: 300, now: Date())
+            let flag = Flag()
+            let session = StubURLProtocol.makeSession { req in
+                let url = req.url!.absoluteString
+                if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.discoveryWithRevocation()) }
+                return flag.up ? .init(status: status) : .init(status: 503)
+            }
+            let auth = AuthSession(store: store, session: session)
+            await auth.signOut()
+            await auth.endSessionTask?.value
+            flag.up = true
+            let result = await auth.prepareSignIn()
+            XCTAssertEqual(result, ended, "status \(status)")
+            XCTAssertEqual(store.loadUnfinishedEnd() == nil, ended, "status \(status)")
+        }
+    }
+
+    func testAKeptEndWhoseTokenHasExpiredIsForgotten() async throws {
+        let store = InMemoryTokenStore()
+        store.saveUnfinishedEnd(UnfinishedEnd(issuer: issuer, refreshToken: jwt(["exp": 1_000])))
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session, clock: { Date(timeIntervalSince1970: 5_000_000) })
+        let ready = await auth.prepareSignIn()
+        XCTAssertTrue(ready)
+        XCTAssertNil(store.loadUnfinishedEnd())
+    }
+
+    func testASignOutWithNothingToEndItWithStillOpensThePageInAPrivateSession() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, refresh: nil, now: Date())
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.signOut()
+        let ready = await auth.prepareSignIn()
+        XCTAssertFalse(ready, "the browser may still hold the sign-in")
+    }
+
+    func testAProviderSignInThatEndedSignsOutAndKeepsEverythingElse() async throws {
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: Date())
+        let told = Flag()
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session)
+        await auth.setProviderSignInEndedHandler { told.up = true }
+        let current = await auth.currentTokens?.accessToken
+        await auth.noteResponse(status: 401, code: "some_other_code", token: current)
+        await auth.noteResponse(status: 403, code: AuthSession.providerSignInRequired, token: current)
+        let stillIn = await auth.isSignedIn
+        XCTAssertTrue(stillIn, "another code or status changes nothing")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: "an-older-access-token")
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired)
+        let stillInAfterOld = await auth.isSignedIn
+        XCTAssertTrue(stillInAfterOld, "an answer to a request sent with another token is not about this session")
+        XCTAssertFalse(told.up)
+        await auth.noteResponse(status: 401, code: AuthSession.providerSignInRequired, token: current)
+        let signedIn = await auth.isSignedIn
+        XCTAssertFalse(signedIn)
+        XCTAssertNil(store.load())
+        XCTAssertNil(store.loadUnfinishedEnd(), "the portal ended the session already: nothing to end at the sign-in server")
+        XCTAssertTrue(told.up)
     }
 }

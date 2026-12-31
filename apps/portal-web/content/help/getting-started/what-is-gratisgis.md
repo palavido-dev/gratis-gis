@@ -30,8 +30,9 @@ ingests it into PostGIS, and you can:
 - **Style it on a map**. Symbology, labels, filters, popups.
 - **Share it**. To specific users, to your whole organization, or
  publicly with a link.
-- **Edit it from the field**. The field PWA works offline, syncs
- back when it sees the network.
+- **Edit it from the field**. The native iPhone and Android field apps
+ work offline and sync back when they see the network. A browser
+ version is the fallback.
 - **Collect new features through forms**. The form designer
  produces a layer-backed survey; submissions land as real features
  in your layer.
@@ -58,6 +59,11 @@ Small to medium organizations who:
  portal prices.
 - Need to keep data on-premise for compliance or sovereignty reasons.
 - Want to extend the system themselves (it's AGPL-3.0).
+
+## Reading release history
+
+The release history has a single main landmark for screen-reader
+navigation, both when signed in and when signed out.
 
 ## Where things live
 

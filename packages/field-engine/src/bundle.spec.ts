@@ -201,6 +201,7 @@ const cases: Array<[string, unknown]> = [
   ['form.validate', { form, response: { kind: 'a', count: -1, insp: [{}] } }],
   ['form.state', { form, response: { kind: 'b', insp: [{ note: 'x' }, {}] } }],
   ['form.applyCalculations', { form, response: { kind: 'a', count: 4 } }],
+  ['form.clearNarrowed', { form, before: { kind: 'a' }, after: { kind: 'b' } }],
   ['form.pruneHidden', { form, response: { kind: 'b', count: 4, insp: [{ note: 'x' }] } }],
   [
     'form.fromLayer',
@@ -532,6 +533,52 @@ describe('conformance cases through the bundle', () => {
         message: e.message,
       })),
     ).toEqual(c.expected.violations);
+  });
+});
+
+/**
+ * The narrowed-choice-list cases (`form-schema/conformance/filter-cases`)
+ * through the bundle: the allowed choices per filtered question and what a
+ * change clears. Only this Node test runs them so far: the Android emulator
+ * and iPhone engine tests still read `cases` and `feature-cases` only, and
+ * each phone slice must add `filter-cases` (and the iOS project resources).
+ */
+describe('filter conformance cases through the bundle', () => {
+  const casesDir = join(pkgDir, '..', 'form-schema', 'conformance', 'filter-cases');
+  const files = readdirSync(casesDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort();
+
+  it('finds the cases', () => {
+    expect(files.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it.each(files)('%s', (file) => {
+    const c = JSON.parse(readFileSync(join(casesDir, file), 'utf8')) as {
+      form: unknown;
+      response: unknown;
+      change?: { before: unknown; after: unknown };
+      expected: { state: Record<string, unknown>; cleared?: unknown };
+    };
+    const state = viaBundle('form.state', { form: c.form, response: c.response });
+    if (!state.ok) throw new Error(`${file}: the engine returned an error`);
+    const got: Record<string, unknown> = {};
+    for (const q of (state.result as {
+      questions: Array<{ path: string; allowedChoices?: number[]; waitingOnEarlier?: boolean; outsideList?: string[] }>;
+    }).questions) {
+      if (!q.allowedChoices) continue;
+      got[q.path] = {
+        allowed: q.allowedChoices,
+        waiting: q.waitingOnEarlier === true,
+        ...(q.outsideList ? { outside: q.outsideList } : {}),
+      };
+    }
+    expect(got).toEqual(c.expected.state);
+    if (c.change) {
+      const cleared = viaBundle('form.clearNarrowed', { form: c.form, before: c.change.before, after: c.change.after });
+      if (!cleared.ok) throw new Error(`${file}: the engine returned an error`);
+      expect(cleared.result).toEqual(c.expected.cleared);
+    }
   });
 });
 

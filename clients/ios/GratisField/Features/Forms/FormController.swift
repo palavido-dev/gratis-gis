@@ -41,20 +41,29 @@ final class FormController: ObservableObject {
 
     var model: FormModel { session.model }
 
+    /// Lists arrived after the form opened and the session took their choices: show them and let the engine run again.
+    func choicesChanged() {
+        objectWillChange.send()
+        recalculate()
+    }
+
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
-    func open(_ initial: JSONObject, requiredEngineVersion: Int? = nil) async {
+    func open(_ initial: JSONObject, entryIds: [String: [String]] = [:], lineage: String? = nil, requiredEngineVersion: Int? = nil) async {
         if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
             blocked = message
             return
         }
         do {
-            snapshot = try await session.open(initial)
+            snapshot = try await session.open(initial, entryIds: entryIds, lineage: lineage)
             statesAtOpen = snapshot.states
             ready = true
         } catch {
             failure = "\(error)"
         }
     }
+
+    /// The answers were kept from an earlier, unsaved edit: they count as changed, so they are kept again as they change.
+    func markTouched() { touched = true }
 
     /// Store one answer (nil clears it). `raw` is the text as typed, when there is one.
     func answer(_ path: String, _ value: JSONValue?, raw: String? = nil) {
@@ -68,19 +77,24 @@ final class FormController: ObservableObject {
     /// first, because the engine checks its size and type when it validates.
     func setBlobs(_ path: String, ids: [String], facts: [String: BlobFacts]) {
         for (id, f) in facts { session.blobFacts[id] = f }
-        answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: snapshot.response[path], ids: ids))
+        let current = ResponsePath.get(snapshot.response, path)
+        // A signature drawn again replaces the one the record holds; any other file question keeps what is stored.
+        let replaces = !ids.isEmpty && path.contains("[") && session.model.find(String(path.split(separator: ".").last ?? ""))?.kind == .signature
+        answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: replaces ? nil : current, ids: ids))
     }
 
     /// Take the `index`th file the record already holds off a file question's answer. It leaves the record when the edit is
     /// saved; the files added in this edit stay.
     func removeStored(_ path: String, at index: Int) {
         removedStored.insert(path)
-        answer(path, AnswerCodec.removingStored(snapshot.response[path], at: index))
+        answer(path, AnswerCodec.removingStored(ResponsePath.get(snapshot.response, path), at: index))
     }
 
     func addEntry(_ groupPath: String) {
         touched = true
-        snapshot.response = session.withEntryIds(ResponsePath.addEntry(snapshot.response, groupPath))
+        snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)
+        // The new entry's id is made at once, so a recording started before the engine answers already names it.
+        snapshot.entryIds = session.entryIds(for: snapshot.response, given: snapshot.entryIds)
         recalculate()
     }
 
@@ -93,6 +107,8 @@ final class FormController: ObservableObject {
         let gone = session.entryBlobIds(snapshot.response, groupPath: groupPath, index: index)
         if !gone.isEmpty { onFilesDropped?(gone) }
         snapshot.response = ResponsePath.removeEntry(snapshot.response, groupPath, index)
+        // The entry's id goes with it, and the ids of groups inside the entries after it move down with them.
+        snapshot.entryIds = EntryIds.afterRemove(snapshot.entryIds, groupPath: groupPath, index: index)
         snapshot.raw = snapshot.raw.filter { !$0.key.hasPrefix("\(groupPath)[") }
         recalculate()
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import type { SupportedLocale } from '@/lib/i18n/locales';
+import { mapAnswerText } from '@/lib/map-answer-text';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -442,7 +444,7 @@ export function V3FeatureBrowser({
               </tr>
             </thead>
             <tbody>
-              {features.map((f) => {
+              {features.map((f, rowIndex) => {
                 const isEditing = editingId === f.id;
                 return (
                   <tr key={f.id} className="border-t border-border">
@@ -450,7 +452,7 @@ export function V3FeatureBrowser({
                       className="px-2 py-1 font-mono text-2xs text-muted"
                       title={f.id}
                     >
-                      {f._meta?.gid ?? f.id.slice(0, 6)}
+                      {f._meta?.gid ?? rowIndex + 1}
                     </td>
                     {columnKeys.map((k) => {
                       const field = fieldByName.get(k);
@@ -1086,7 +1088,7 @@ function BundleExportModal({
             type="button"
             disabled={running}
             onClick={onRun}
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
           >
             {running ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1214,7 +1216,7 @@ function FieldEditor({
 function formatCellValue(v: unknown, locale?: string): string {
   if (v === null || v === undefined) return '-';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale as SupportedLocale | undefined) ?? JSON.stringify(v);
   const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   const s = String(v);

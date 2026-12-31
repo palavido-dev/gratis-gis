@@ -32,6 +32,10 @@ private struct CollectionContent: View {
     @State private var showDrafts = false
     @State private var preparing = false
     @State private var startError: String?
+    /// A tapped draft whose collection is no longer on the phone: say why, and offer the download. The draft stays.
+    @State private var draftIssue: DraftIssue?
+    /// The draft picked in the drafts sheet, opened when the sheet is gone.
+    @State private var draftToResume: String?
     /// Remove from device: the first question, then (only when unsent work would be lost) a sharper second one.
     @State private var removeAsk: RemovalPreview?
     @State private var removeFinal = false
@@ -45,60 +49,8 @@ private struct CollectionContent: View {
 
     var body: some View {
         let item = list.collection(id: collectionId)
-        let formFirst = item?.entry == .form
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s16) {
-                if let item {
-                    Text(verbatim: item.title).font(FieldFont.headline).foregroundStyle(Contour.ink)
-                }
-                if formFirst { startSection(hasMap: item?.hasMap ?? false) }
-                Text("offline_data_title").font(FieldFont.title).foregroundStyle(Contour.ink)
-                Text(summary).font(FieldFont.body).foregroundStyle(Contour.muted)
-                if download.running {
-                    HStack(spacing: Spacing.s12) {
-                        ProgressView()
-                        Text(progressText).font(FieldFont.secondary).foregroundStyle(Contour.ink)
-                    }
-                    Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                } else {
-                    Button {
-                        // A collection with a map is saved through the "Download this area" sheet: the records and the
-                        // basemaps chosen there come down together. The sheet needs the map, so it opens there.
-                        if !isDownloaded, (item?.hasMap ?? false), connectivity.online {
-                            router.push(.map(collectionId: collectionId, openDownload: true))
-                            return
-                        }
-                        Task {
-                            await download.start()
-                            await list.refreshLocal()
-                        }
-                    } label: {
-                        Text(isDownloaded ? "offline_data_update" : "offline_data_download")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    if !isDownloaded {
-                        Text("offline_data_download_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                    } else {
-                        Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                    }
-                }
-                if item?.hasMap ?? true {
-                    Button { router.push(.offlineAreas(collectionId: collectionId)) } label: {
-                        Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
-                    }
-                    .buttonStyle(.bordered)
-                }
-                if let item, item.downloaded, item.tapButtonCount > 0 {
-                    Button { router.push(.tap(collectionId: collectionId)) } label: {
-                        Label { Text("tap_open") } icon: { Image(systemName: "hand.tap") }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("collection.open_tap")
-                }
-                Button { router.push(.submissions(collectionId: collectionId)) } label: {
-                    Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
-                }
-                .buttonStyle(.bordered)
+            CollectionPageView(state: pageState(item), actions: pageActions(item)) {
                 if let removeError { Banner(verbatim: removeError, tone: .danger, icon: FieldIcons.alertTriangle) }
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
@@ -112,31 +64,21 @@ private struct CollectionContent: View {
                         }
                     }
                 }
-                if isDownloaded && !download.running {
-                    // Quiet and apart, in the danger colour: it deletes the copy (and any work not yet sent), so it is
-                    // not next to the buttons a wet thumb reaches for.
-                    Button(role: .destructive) { askRemove() } label: {
-                        Text("collection_remove").frame(maxWidth: .infinity, minHeight: 56)
-                    }
-                    .disabled(removeBusy)
-                    .padding(.top, Spacing.s16)
-                    .accessibilityIdentifier("collection.remove")
-                }
             }
             .padding(Spacing.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Contour.surface0)
-        .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
+        .fieldScreen(title: "")
         .task { await download.loadLocal() }
-        .task(id: formFirst) { if formFirst { await loadStart() } }
+        .task { await loadStart() }
         .task {
             guard opensDrafts else { return }
             await loadStart()
             if !drafts.isEmpty { showDrafts = true }
         }
         .onChange(of: download.running) { running in
-            if !running && formFirst { Task { await loadStart() } }
+            if !running { Task { await loadStart() } }
         }
         .alert(Text(removeFinal ? "collection_remove_final_title" : "collection_remove_title"), isPresented: removeShown, presenting: removeAsk) { p in
             if let net = removeNetwork, !removeFinal {
@@ -163,12 +105,33 @@ private struct CollectionContent: View {
                 }
             }
         }
-        .sheet(isPresented: $showDrafts, onDismiss: { Task { await loadStart() } }) {
+        .alert(Text(draftIssue == .layerGone ? "draft_layer_gone_title" : "draft_needs_download_title"),
+               isPresented: Binding(get: { draftIssue != nil }, set: { if !$0 { draftIssue = nil } })) {
+            // Offline there is nothing to offer but the reason, and a removed layer does not come back by downloading; the draft stays.
+            if draftIssue == .needsDownload, connectivity.online { Button("draft_needs_download_action") { pageActions(list.collection(id: collectionId)).download() } }
+            Button("dialog_cancel", role: .cancel) {}
+        } message: {
+            if draftIssue == .layerGone { Text("draft_layer_gone_body") }
+            else if connectivity.online { Text("draft_needs_download_body") } else { Text("draft_needs_download_offline") }
+        }
+        .sheet(isPresented: $showDrafts, onDismiss: {
+            Task { await loadStart() }
+            if let id = draftToResume, let support {
+                draftToResume = nil
+                Task {
+                    do { form = try await support.resumeDraft(id) }
+                    catch is DraftNeedsDownload { draftIssue = .needsDownload }
+                    catch is DraftLayerGone { draftIssue = .layerGone }
+                    catch { startError = AppModel.describe(error) }
+                }
+            }
+        }) {
             if let support {
                 DraftsSheet(drafts: drafts,
                             open: { draft in
+                                // Opened once the sheet has finished leaving: an alert asked for while it animates away can be dropped.
+                                draftToResume = draft.id
                                 showDrafts = false
-                                Task { form = try? await support.resumeDraft(draft.id) }
                             },
                             discard: { id in Task { await support.discardDraft(id); await loadStart() } })
                     .presentationDetents([.medium, .large])
@@ -176,74 +139,65 @@ private struct CollectionContent: View {
         }
     }
 
-    // MARK: Start screen (form-first collections)
+    // MARK: Page
 
-    /// New survey, then the records waiting to send and the drafts. The map is one tap away when the collection has one.
-    @ViewBuilder
-    private func startSection(hasMap: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s12) {
-            if !info.targets.isEmpty {
-                ForEach(info.targets, id: \.targetId) { layer in
-                    Button { openNew(layer) } label: {
-                        Group {
-                            if info.targets.count == 1 { Text("collection_new_survey") }
-                            else { Text(verbatim: String(format: String(localized: "collection_new_named"), layer.label)) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("collection.new_record")
-                }
-            } else {
-                // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
-                Button {
-                    Task {
-                        preparing = true
-                        let ok = await app.provision(collectionId: collectionId)
-                        if !ok { startError = String(localized: "collection_open_online_needs_connection") }
-                        preparing = false
-                        await loadStart()
-                        await list.refreshLocal()
-                    }
-                } label: {
-                    Text("collection_start_online").frame(maxWidth: .infinity, minHeight: 56)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(preparing || !connectivity.online)
-                .accessibilityIdentifier("collection.start_online")
-                if !connectivity.online { Text("collection_open_online_needs_connection").font(FieldFont.caption).foregroundStyle(Contour.muted) }
-                if preparing { ProgressView() }
-            }
-            if let startError { Banner(verbatim: startError, tone: .danger, icon: FieldIcons.alertTriangle) }
-            if !drafts.isEmpty {
-                Button { showDrafts = true } label: {
-                    Text(verbatim: String(format: String(localized: "collections_drafts_open"), String(drafts.count))).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("collection.drafts")
-            }
-            if !info.waiting.isEmpty {
-                Text("collection_waiting_title").font(FieldFont.title).foregroundStyle(Contour.ink)
-                ForEach(info.waiting) { row in
-                    Button { router.push(.outbox) } label: {
-                        Text(verbatim: String(format: String(localized: "collection_queued_row"),
-                                              row.layerLabel ?? String(localized: "collection_draft_unknown_layer"),
-                                              Self.statusText(row.status), Self.display(row.queuedAt)))
-                            .font(FieldFont.secondary).foregroundStyle(Contour.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
-                            .background(Contour.surface1, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            if hasMap {
-                Button { router.push(.map(collectionId: collectionId)) } label: {
-                    Text("collection_open_map").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(!(list.collection(id: collectionId)?.downloaded ?? false) && !connectivity.online)
+    private func pageState(_ item: CollectionSummary?) -> CollectionPageState {
+        var st = CollectionPageState()
+        st.title = item?.title ?? ""
+        st.description = item?.description
+        st.online = connectivity.online
+        st.formFirst = item?.entry == .form
+        st.hasMap = item?.hasMap ?? true
+        st.downloaded = isDownloaded
+        st.running = download.running
+        st.preparing = preparing
+        st.hasLayers = info.hasLayers
+        st.canAdd = info.canAdd
+        st.targetLabels = info.targets.map(\.label)
+        st.toSend = info.waiting.count
+        st.needYou = info.waiting.filter { $0.status == .failed || $0.status == .needsYou }.count
+        st.drafts = drafts.count
+        st.refusedPhotos = info.refusedPhotos
+        st.tapMode = (item?.downloaded ?? false) && (item?.tapButtonCount ?? 0) > 0
+        st.phoneDetail = download.running ? progressText : isDownloaded ? summary : String(localized: "collection_not_downloaded")
+        st.startError = startError
+        st.removeBusy = removeBusy
+        return st
+    }
+
+    private func pageActions(_ item: CollectionSummary?) -> CollectionPageActions {
+        var a = CollectionPageActions()
+        a.newRecord = { index in if info.targets.indices.contains(index) { openNew(info.targets[index]) } }
+        a.startOnline = {
+            Task {
+                preparing = true
+                let ok = await app.provision(collectionId: collectionId)
+                if !ok { startError = String(localized: "collection_open_online_needs_connection") }
+                preparing = false
+                await loadStart()
+                await list.refreshLocal()
             }
         }
+        a.openMap = { router.push(.map(collectionId: collectionId)) }
+        a.openOutbox = { router.push(.collectionOutbox(collectionId: collectionId)) }
+        a.showDrafts = { showDrafts = true }
+        a.openSubmissions = { router.push(.submissions(collectionId: collectionId)) }
+        a.openOfflineAreas = { router.push(.offlineAreas(collectionId: collectionId)) }
+        a.openTap = { router.push(.tap(collectionId: collectionId)) }
+        a.download = {
+            // A collection with a map is saved through the "Download this area" sheet: the records and the
+            // basemaps chosen there come down together. The sheet needs the map, so it opens there.
+            if !isDownloaded, (item?.hasMap ?? false), connectivity.online {
+                router.push(.map(collectionId: collectionId, openDownload: true))
+                return
+            }
+            Task {
+                await download.start()
+                await list.refreshLocal()
+            }
+        }
+        a.remove = { askRemove() }
+        return a
     }
 
     private var removeShown: Binding<Bool> {
@@ -277,8 +231,13 @@ private struct CollectionContent: View {
         removeBusy = true
         Task {
             do {
-                if try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork) == false {
-                    removeError = String(localized: "collection_remove_sending")
+                switch try await app.removeCollection(collectionId: collectionId, alsoNetwork: alsoNetwork, confirmed: preview) {
+                case .sending: removeError = String(localized: "collection_remove_sending")
+                case .moreToLose:
+                    // Work was saved while the removal waited for a running download: it was not in what the person agreed to lose.
+                    removeFinal = false
+                    removeAsk = await app.removalPreview(collectionId: collectionId)
+                case .removed: break
                 }
             } catch { removeError = AppModel.describe(error) }
             removeBusy = false
@@ -320,7 +279,7 @@ private struct CollectionContent: View {
 
     private var summary: String {
         guard let local = download.local, let when = local.downloadedAt else { return String(localized: "offline_data_none") }
-        return String(format: String(localized: "offline_data_summary"), local.layers, local.features, Self.display(when))
+        return String(format: String(localized: "collection_downloaded"), Self.display(when), local.layers, local.features)
     }
 
     private var progressText: String {
@@ -332,7 +291,7 @@ private struct CollectionContent: View {
             }
             return String(format: String(localized: "offline_downloading"), p.detail)
         }
-        return String(format: String(localized: "offline_downloading_features"), p.layers, p.features)
+        return String(format: String(localized: "collection_downloading"), p.layers, p.features)
     }
 
     /// The stored ISO stamp as a short date and time in the person's locale.

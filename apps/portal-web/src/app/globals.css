@@ -31,6 +31,7 @@
   --color-success: hsl(var(--success));
   --color-warn: hsl(var(--warn));
   --color-danger: hsl(var(--danger));
+  --color-danger-foreground: hsl(var(--danger-ink));
   --color-info: hsl(var(--info));
   --color-border: hsl(var(--border));
 
@@ -145,14 +146,16 @@
     --surface-2-ink: 216 28% 12%;
     --muted: 215 10% 32%;           /* #49505a, ~7.5:1 on surface-0 */
     --muted-ink: 216 28% 12%;
-    --accent: 177 82% 24%;          /* brand teal #0b6e69; white ink 6.1:1 */
+    --accent: 177 82% 22%;          /* brand teal; white ink 6:1 or better */
     --accent-ink: 0 0% 100%;
-    --success: 158 52% 26%;
-    --warn: 32 78% 32%;
+    --success: 158 52% 24%;
+    --warn: 30 78% 28%;
     --danger: 355 64% 38%;
+    --danger-ink: 0 0% 100%;
     --info: 201 68% 30%;
     --focus-ring: 177 82% 24%;
     --border: 214 12% 82%;
+    --field-border: 214 12% 55%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
     --radius: 0.5rem;
     --brand-chart: 177 82% 24%;     /* brand teal, #0b6e69 */
     --brand-contour: 28 42% 38%;    /* topographic umber */
@@ -175,10 +178,12 @@
     --accent-ink: 216 20% 10%;
     --success: 156 38% 62%;
     --warn: 36 74% 64%;
-    --danger: 356 62% 70%;
+    --danger: 356 62% 75%;
+    --danger-ink: 216 20% 10%;     /* dark ink on solid red buttons */
     --info: 201 64% 68%;
     --focus-ring: 175 49% 66%;
     --border: 216 8% 22%;
+    --field-border: 216 8% 44%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
     --brand-chart: 175 49% 66%;     /* brand teal on dark, #7fd3cc */
     --brand-contour: 32 40% 70%;
     --brand-index: 214 18% 80%;
@@ -191,7 +196,7 @@
      (13/15/17), neutral greys with no blue cast, pure black behind
      dark content, and one saturated accent for everything tappable.
      Dark accent #14b8a6 takes dark ink (8.4:1 on it, 6.9:1 as text on
-     #1c1c1e); light accent #0b7a70 takes white ink (5.2:1). */
+     #1c1c1e); light accent (175 84% 24%, #0a7168) takes white ink (5.9:1). */
   .field-theme {
     --font-sans:
       -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI',
@@ -217,12 +222,13 @@
     --surface-1-ink: 0 0% 0%;
     --surface-2: 240 6% 90%;        /* #e5e5ea */
     --surface-2-ink: 0 0% 0%;
-    --muted: 240 3% 44%;            /* 5.1:1 on white */
+    --muted: 240 3% 40%;            /* 5.7:1 on white, 4.7:1 on surface-2 */
     --muted-ink: 0 0% 0%;
-    --accent: 175 84% 26%;
+    --accent: 175 84% 21%;          /* 4.6:1 on surface-2 */
     --accent-ink: 0 0% 100%;
-    --focus-ring: 175 84% 26%;
+    --focus-ring: 175 84% 24%;
     --border: 240 3% 78%;           /* #c6c6c8 */
+    --field-border: 240 3% 52%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
   }
 
   .dark.field-theme {
@@ -234,10 +240,11 @@
     --surface-2-ink: 0 0% 100%;
     --muted: 240 4% 60%;            /* #8e8e93-ish, 5.8:1 on #1c1c1e */
     --muted-ink: 0 0% 100%;
-    --accent: 173 80% 40%;          /* #14b8a6 */
+    --accent: 173 80% 43%;          /* #14b8a6 */
     --accent-ink: 0 0% 0%;
     --focus-ring: 173 80% 40%;
     --border: 240 2% 23%;           /* #38383a */
+    --field-border: 240 2% 48%;   /* edge of a text field, 3:1 on every surface (WCAG 1.4.11, #1550) */
   }
 
   .field-theme body {
@@ -304,6 +311,11 @@
 .gg-popup {
   font: 500 13px/1.4 ui-sans-serif, system-ui, sans-serif;
   color: hsl(var(--surface-1-ink));
+}
+.gg-popup a {
+  /* The page reset makes links look like plain text; in a popup they must look like links. */
+  color: hsl(var(--accent));
+  text-decoration: underline;
 }
 .gg-popup-title {
   font-weight: 600;
@@ -640,6 +652,44 @@
   }
 }
 
+/* Printable voice card (data collection > Print voice card). The page sets `print-voice-card` on <body> while
+   the print dialog is open: the app's sidebar, header and the card page's own controls are hidden and the card
+   flows across pages, one card per sheet. Portrait is asked for by name, so the map runtime's landscape rule
+   above keeps applying to its own printing. Letter and A4 both fit; margins are small on purpose. */
+@page voice-card {
+  size: portrait;
+  margin: 10mm;
+}
+@media print {
+  body.print-voice-card header,
+  body.print-voice-card aside,
+  body.print-voice-card nav,
+  body.print-voice-card [data-print-hide] {
+    display: none !important;
+  }
+  body.print-voice-card,
+  body.print-voice-card main {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.print-voice-card div {
+    background: transparent !important;
+    min-height: 0 !important;
+  }
+  body.print-voice-card {
+    page: voice-card;
+  }
+  body.print-voice-card .voice-card {
+    margin: 0 !important;
+    break-after: page;
+    break-inside: auto;
+  }
+  body.print-voice-card .voice-card:last-child {
+    break-after: auto;
+  }
+}
+
 /* Phone layout for a custom app / dashboard. The authoring grid is
    192 columns and stays that way on a wide screen. Below the md
    breakpoint the same widgets reflow from the --m-* variables the
@@ -749,6 +799,16 @@
 .recharts-default-tooltip .recharts-tooltip-label {
   color: hsl(var(--surface-1-ink)) !important;
 }
+/* Each row of the tooltip is painted in the series colour (an inline style),
+   so a bar in a mid-tone fill read about 3.4:1 on the dark card. The row text
+   takes the card's ink; the colour swatch of the series is the legend for it. */
+.recharts-default-tooltip .recharts-tooltip-item,
+.recharts-default-tooltip .recharts-tooltip-item-name,
+.recharts-default-tooltip .recharts-tooltip-item-separator,
+.recharts-default-tooltip .recharts-tooltip-item-value,
+.recharts-default-tooltip .recharts-tooltip-item-unit {
+  color: hsl(var(--surface-1-ink)) !important;
+}
 
 /* Chart axes: Recharts paints tick numbers and axis titles in a fixed grey
    (#666), about 3:1 on a dark card, and its grid in a fixed light grey
@@ -760,4 +820,24 @@
 }
 .recharts-cartesian-grid line {
   stroke: hsl(var(--border));
+}
+
+/* Text fields, selects and text areas draw their edge with the page's soft divider colour (border-border),
+   which is only about 1.5:1 against the surface. The edge is what tells a person where the field is, so
+   while it is not focused it takes the darker field edge (3:1). Focus keeps its own accent edge, and a
+   disabled field is exempt. Unlayered on purpose: it must win over the utility classes. (#1550) */
+:is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']),
+    select,
+    textarea
+  ).border-border:not(:focus, :focus-visible, :disabled) {
+  border-color: hsl(var(--field-border));
+}
+
+/* The feature panel covers the lower left of the map on a desktop (350px wide plus its 12px margin), so the scale
+   controls that sit there move to its right while it is open. */
+@media (min-width: 768px) {
+  [data-feature-panel-open='true'] .maplibregl-ctrl-bottom-left {
+    margin-left: 362px;
+  }
 }

@@ -46,7 +46,7 @@ cd /opt/gratis-gis
 ./infra/upgrade.sh --check      # look first, change nothing
 ```
 
-The script wants about 20 GB of free disk for building, on top of its safety copy. If there is less it offers to clear Docker's build cache, and otherwise stops before changing anything.
+Before it changes anything the script works out how much disk the new version needs: the unpacked size of the new images (their download sizes are read from the registry, times five with Docker's containerd image store and times four otherwise), any other image that changes, such as Keycloak, the database image if it is rebuilt here, and a 2 GB margin, plus the safety copy. It never wants less than 20 GB for the images, which is also the figure when the sizes cannot be read (it then says so) and when you build on the server with `GG_BUILD_ON_BOX=1`. It prints what it found, for the safety copy and for the images. If there is less free, it offers to clear Docker's build cache, and otherwise stops before changing anything. It never deletes images, volumes or data by itself; if the disk is full it tells you what to clear (`docker system df` shows what takes the space).
 
 An install from before this script existed (every 1.7 install) can fetch it:
 `curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
@@ -165,6 +165,28 @@ Most releases need nothing beyond `deploy.sh`. The exceptions:
 **From v1.7 to v2.0.** See [upgrades/1.7-to-2.0.md](./upgrades/1.7-to-2.0.md):
 backup, the Postgres restart, new settings and how to
 turn on travel time.
+
+**Keycloak's own account page is switched off for users.** `deploy.sh`
+(and a NAS on its next start) now takes the `manage-account` role off
+the realm's default role and `manage-account-links` off that role, once,
+using the Keycloak master admin. This lets the portal's Keycloak account
+stay narrow (it is not given `manage-clients`) and closes the one way a
+password session could link a provider identity to its own account.
+People no longer open Keycloak's account console. Anyone who signs in
+with a portal password now changes their password and sets up an
+authenticator app from the portal's own Profile page ("Change password"
+and "Set up an authenticator app", shown only to password sign-ins; the
+change-password page also offers to sign out other devices). "Forgot
+password" still works where the install can send mail; without mail, an
+admin sends the update-password action from Admin > Users. The account
+console's list of a person's own sessions is not replaced. The same step adds the `idp_alias` and `idp_groups` claims to the portal,
+field-app, Esri and QGIS clients, so Admin > Sign-in can save a group to
+role mapping and turn on "Require your identity provider" without a 403.
+Nothing to do by hand. If `deploy.sh` could not run it, `infra/doctor.sh`
+says which part is missing and prints the command, and the Admin page
+names `./infra/deploy.sh` instead of showing a bare 403. A person who
+holds either role directly (not through the default role) is listed by
+the step so an admin can remove it.
 
 **Form photos on the map path get attachment rows (#1135).** Photos
 taken in a form on the map used to live only inside the feature's
@@ -303,6 +325,15 @@ saved or changed since the upgrade, and all of them after a key
 rotation, reads as missing and has to be entered again. A restored
 backup from before the upgrade brings back the old format, so it is not
 affected.
+
+**Service accounts.** Rolling back to a release before service accounts
+(added in the release after 2.7.3) removes them: the older release does
+not know they have no Keycloak login, so its next Keycloak sync marks
+them as removed. Their keys stop working with them. After you roll
+forward again, Admin, Service accounts lists them under "Removed by an
+older version" with a Restore button. Keys that were revoked before the
+rollback stay revoked; a restore from a backup can bring back keys that
+were revoked after it, so revoke those again.
 
 When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the

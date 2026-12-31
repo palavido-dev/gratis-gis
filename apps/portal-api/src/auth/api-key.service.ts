@@ -172,16 +172,18 @@ export class ApiKeyService {
    */
   async create(
     user: AuthUser,
-    input: { name: string; readOnly?: boolean; expiresInDays?: number | null },
+    input: { name: string; readOnly?: boolean; expiresInDays?: number | null; createdById?: string },
+    db: Pick<PrismaService, 'apiKey'> = this.prisma,
   ): Promise<ApiKeySummary & { token: string }> {
     const minted = mintApiKey();
     const expiresAt =
       typeof input.expiresInDays === 'number' && input.expiresInDays > 0
         ? new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000)
         : null;
-    const row = await this.prisma.apiKey.create({
+    const row = await db.apiKey.create({
       data: {
         userId: user.id,
+        ...(input.createdById !== undefined ? { createdById: input.createdById } : {}),
         name: input.name.trim(),
         tokenHash: minted.tokenHash,
         prefix: minted.prefix,

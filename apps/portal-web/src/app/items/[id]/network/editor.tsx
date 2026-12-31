@@ -224,7 +224,7 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
           type="button"
           onClick={() => void save()}
           disabled={!ready || saving}
-          className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {t('network.setup.save')}

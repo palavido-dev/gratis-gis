@@ -132,7 +132,11 @@ gg_disk_check() {
     ok=1
   fi
   if [[ "$ok" -eq 0 ]]; then
-    echo "Disk space is fine: $((free_backup / 1024)) MB free for the copy, about $((need_backup / 1024)) MB needed."
+    if [[ "$(gg_device_of "$backup_dir")" == "$(gg_device_of "$docker_root")" ]]; then
+      echo "Disk space is fine: $((free_backup / 1024)) MB free, about $((need_backup / 1024)) MB needed for the safety copy and the new images together."
+    else
+      echo "Disk space is fine: $((free_backup / 1024)) MB free for the safety copy (about $((need_backup / 1024)) MB needed), $((free_docker / 1024)) MB free for the new images (about $((need_docker / 1024)) MB needed)."
+    fi
   fi
   return "$ok"
 }

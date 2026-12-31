@@ -53,17 +53,24 @@ permissions:
   contents: read
   packages: write
 
-# One group per commit and kind of publish: the edge publish
-# (workflow_run, or a manual run on main) and the release tag publish
-# (tag push, or a manual run on a tag). GitHub keeps one pending run
-# per group and cancels the older pending one, so with a single group
-# a later workflow_run on the same commit silently cancelled a queued
-# tag run, and :vX.Y.Z and :latest were never pushed. The two kinds
-# still must not push side by side (on v1.3.0 GitHub then never
-# created script-runner), so the gate makes the newer run wait for the
-# older one (infra/publish-gate.sh).
+# Two kinds of publish. The release tag publish (tag push, or a manual
+# run on a tag) keeps one group per commit and is never replaced: GitHub
+# keeps one pending run per group and cancels the older pending one, so
+# a shared group once silently cancelled a queued tag run and :vX.Y.Z
+# and :latest were never pushed.
+# The edge publish (workflow_run, a manual run or the weekly run on
+# main) shares one group for all of main. A run already building
+# finishes; a newer one waiting behind it replaces the older waiting
+# one, because edge only ever follows the tip of main, so building
+# every old commit in turn only keeps the runners busy. The tip's own
+# run is never replaced by an older one. The cost: a main commit that
+# was replaced before it published gets no :sha-<12> image. A manual run
+# on a release/* branch is refused by the gate and not supported here.
+# The two kinds still must not push side by side (on v1.3.0 GitHub then
+# never created script-runner), so the gate makes the newer run wait
+# for the older one (infra/publish-gate.sh).
 concurrency:
-  group: publish-images-${{ github.event.workflow_run.head_sha || github.sha }}-${{ startsWith(github.ref, 'refs/tags/') && 'tag' || 'edge' }}
+  group: ${{ startsWith(github.ref, 'refs/tags/') && format('publish-images-{0}-tag', github.sha) || 'publish-images-edge-main' }}
   cancel-in-progress: false
 
 jobs:

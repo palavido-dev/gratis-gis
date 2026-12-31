@@ -31,6 +31,7 @@
  * forms that use nothing new.
  */
 
+import { UNCAPTURABLE_QUESTION_TYPES } from './index';
 import type {
   BuiltinName,
   Expression,
@@ -82,8 +83,47 @@ import type {
  *      it though the layer does not declare it. Every app passes it
  *      whenever the layer has a parent link. A v8 engine fails closed on
  *      such a rule ("could not be checked"), so the app gates on it.
+ *  10: a required map question is enforced (path and area left the
+ *      UNCAPTURABLE set; the rest follow). A v9 engine skips a required
+ *      path or area, so the form is accepted on the device and then
+ *      refused by the server. Only forms with a required map question
+ *      are stamped (`required-map-capture`). The stricter shape checks
+ *      (`map-answers.ts`) need no registration: an older engine never
+ *      produces these answers.
+ *  11: a required area buffer is enforced (it left the UNCAPTURABLE set
+ *      once both phones could place one). A v10 engine skips a required
+ *      buffer, so the form is accepted on the device and then refused by
+ *      the server. Only forms with a required area buffer are stamped 11;
+ *      the restamp pass runs again at this version.
+ *  12: a required pick a feature is enforced (it left the UNCAPTURABLE
+ *      set once both phones could choose one). A v11 engine skips a
+ *      required pick, so the form is accepted on the device and then
+ *      refused by the server. Only forms with a required pick a feature
+ *      are stamped 12; the restamp pass runs again at this version.
+ *  13: a required route is enforced (it left the UNCAPTURABLE set once
+ *      the web and both phones could plan one, and the set is now empty).
+ *      A v12 engine skips a required route, so the form is accepted on the
+ *      device and then refused by the server. Only forms with a required
+ *      route are stamped 13; the restamp pass runs again at this version.
+ *
+ * Not yet a number: a question's `choiceFilter` narrows its choices from an
+ * earlier answer. `evaluateFormState` reports the allowed choices, but until
+ * web, Android and iPhone all render them, a form that uses a filter is
+ * stamped CHOICE_FILTER_ENGINE_VERSION (a fixed number no real engine reaches), so every client refuses
+ * it with the update message instead of offering the whole list. The slice
+ * that makes the last client honour the filter takes the next real number.
  */
-export const ENGINE_VERSION = 9;
+export const ENGINE_VERSION = 13;
+
+/**
+ * The stamp of a form that uses a `choiceFilter`, until every client shows
+ * narrowed lists. A fixed number, not ENGINE_VERSION + 1: the stamp is saved,
+ * and a computed one would read as a real engine the day ENGINE_VERSION
+ * reaches it, opening filtered forms on clients that still show every choice.
+ * The slice that makes the last client honour filters replaces this with the
+ * next real number (and restamps).
+ */
+export const CHOICE_FILTER_ENGINE_VERSION = 1000;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -98,7 +138,32 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'depends-on-hidden': 3,
   /** A repeating group with `repeat.min` above zero. */
   'repeat-minimum': 4,
+  /** A path, area, area buffer, pick a feature or route question with `required` set, once its type can be captured. */
+  'required-map-capture': 10,
 } as const;
+
+/**
+ * The version that enforces a required map question (path, area, area buffer, pick a feature, route). It is in the table
+ * above as `'required-map-capture'`: path and area left `UNCAPTURABLE_QUESTION_TYPES` with it. A type still in the set is
+ * never asked for by the engine, so the walker rule below stamps nothing for it until it leaves.
+ *
+ * The rule, once live: a form with a required map question at any depth (groups and repeats too) needs this version, so
+ * only those forms are refused by an older app ("update the app"). A form whose map questions are optional is untouched:
+ * an old app leaves them empty and the server accepts the record. The stricter shape checks (`map-answers.ts`) need no
+ * registration, since an older engine never produces these answers.
+ */
+export const REQUIRED_MAP_CAPTURE_ENGINE_VERSION = 10;
+
+/** The version each map type needs once it is capturable: a type switched on later gets its own, so forms are restamped. */
+export const REQUIRED_MAP_CAPTURE_BY_TYPE: Readonly<Record<string, number>> = {
+  geotrace: 10,
+  geoshape: 10,
+  'area-buffer': 11,
+  'pick-feature': 12,
+  route: 13,
+};
+
+const MAP_QUESTION_TYPES: ReadonlySet<string> = new Set(['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature']);
 
 export type ExpressionOp = Expression['op'];
 
@@ -348,6 +413,18 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
     );
     if (type === 'signature' && q.required !== undefined && q.required !== false) {
       need(BEHAVIOUR_ENGINE_VERSION['required-signature'], 'behaviour:required-signature');
+    }
+    if (
+      MAP_QUESTION_TYPES.has(type) &&
+      !UNCAPTURABLE_QUESTION_TYPES.has(type as QuestionType) &&
+      q.required !== undefined &&
+      q.required !== false
+    ) {
+      need(REQUIRED_MAP_CAPTURE_BY_TYPE[type] ?? ENGINE_VERSION, 'behaviour:required-map-capture');
+    }
+    if ((q as { choiceFilter?: unknown }).choiceFilter !== undefined) {
+      // Not yet honoured by every client: newer than any engine (see the history note above).
+      need(CHOICE_FILTER_ENGINE_VERSION, 'behaviour:choice-filter');
     }
     const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
     if (typeof repeatMin === 'number' && repeatMin > 0) {

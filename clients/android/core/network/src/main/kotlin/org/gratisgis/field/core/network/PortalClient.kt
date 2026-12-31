@@ -18,6 +18,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
+import io.ktor.client.request.HttpSendPipeline
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -30,10 +31,12 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.util.cio.readChannel
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.pipeline.PipelinePhase
 import io.ktor.utils.io.readAvailable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -81,6 +84,21 @@ class PortalClient(
         }
       },
     )
+    // The last step before the network, on every hop. `ApiHostOnly` above sees only the first request; a redirect, or a
+    // 401 challenge answered with a fresh token, builds a new request that it never sees. Whatever led here, a request to
+    // anything but the API leaves with no token and is marked so Auth does not answer its challenge either.
+    install(
+      createClientPlugin("ForeignHostNoToken") {
+        val phase = PipelinePhase("ForeignHostNoToken")
+        client.sendPipeline.insertPhaseBefore(HttpSendPipeline.Engine, phase)
+        client.sendPipeline.intercept(phase) {
+          if (!isApiUrl(apiBaseUrl, context.url.build())) {
+            context.headers.remove(HttpHeaders.Authorization)
+            context.attributes.put(AuthCircuitBreaker, Unit)
+          }
+        }
+      },
+    )
     install(Auth) {
       bearer {
         loadTokens { tokens.accessToken()?.let { BearerTokens(it, "") } }
@@ -99,7 +117,8 @@ class PortalClient(
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
           val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
           if (apiAnswer) {
-            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+            val sent = response.call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content, sent)
           }
           throw PortalError.forStatus(
             status = response.status.value,
@@ -248,6 +267,22 @@ class PortalClient(
     null
   }
 
+  /**
+   * [getFieldAccess] for a decision: tells apart an answer, the portal saying this account may not see the collection (or
+   * that it does not exist there), and no answer at all (no connection, a server fault, an expired session).
+   */
+  suspend fun checkFieldAccess(collectionId: String): FieldAccessCheck = try {
+    FieldAccessCheck.Answered(http.get("items/${collectionId.encodeURLPathPart()}/field-access").body<JsonObject>().toString())
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (e: PortalError.NotFound) {
+    FieldAccessCheck.Refused
+  } catch (e: PortalError.Auth) {
+    if (e.status == 403) FieldAccessCheck.Refused else FieldAccessCheck.NoAnswer
+  } catch (t: Throwable) {
+    FieldAccessCheck.NoAnswer
+  }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/${id.encodeURLPathPart()}").body()
 
@@ -369,12 +404,15 @@ class PortalClient(
     /** Only changes inside this box, `[west, south, east, north]`;
      *  used for a layer whose cache is limited to the offline areas. */
     bbox: List<Double>? = null,
+    /** Also ask for the access fingerprint (see [LayerDeltaResponse.accessFingerprint]). */
+    access: Boolean = false,
   ): LayerDeltaResponse =
     http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/delta") {
       parameter("since", since)
       if (bbox != null) parameter("bbox", bbox.joinToString(","))
       if (after != null) parameter("after", after)
       if (limit != null) parameter("limit", limit)
+      if (access) parameter("access", "fingerprint")
     }.body()
 
   /**
@@ -489,6 +527,49 @@ class PortalClient(
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("entity", entity)
     }.bodyAsText()
+
+  /**
+   * [getFeaturesByEntity] for a caller that must not act on a guess: the body only when the portal answered 2xx with a JSON
+   * object, null for anything else (a 401, a 5xx, a proxy's error page) and when the phone cannot reach it at all.
+   */
+  suspend fun getFeaturesByEntityChecked(dataLayerId: String, layerKey: String, entity: String, dataCollectionId: String? = null): String? {
+    val response = try {
+      http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features") {
+        if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+        parameter("entity", entity)
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      return null
+    }
+    if (!response.status.value.let { it in 200..299 }) return null
+    val text = response.bodyAsText()
+    return text.takeIf { runCatching { Json.parseToJsonElement(it) is JsonObject }.getOrDefault(false) }
+  }
+
+  /**
+   * `GET .../features-search` (for a [query]) or `.../features-page` (with none) of one sublayer, as text: at most [limit]
+   * features the caller's own scope lets them read. A search answers `results` (with `id`, `properties`, `point`); a page
+   * answers `features` (with `id`, `properties`; no places).
+   */
+  suspend fun searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int, bbox: String? = null): String {
+    val base = "items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}"
+    return if (query.isBlank()) {
+      http.get("$base/features-page") {
+        parameter("limit", limit)
+        // A page carries no places unless asked: one point each is enough to say which is nearest.
+        parameter("geometry", "centroid")
+        // Only the features around the person, so a first list can be nearest first.
+        if (bbox != null) parameter("bbox", bbox)
+      }.bodyAsText()
+    } else {
+      http.get("$base/features-search") {
+        parameter("q", query.trim())
+        parameter("limit", limit)
+      }.bodyAsText()
+    }
+  }
 
   /**
    * `GET .../features-search?exact=1`: the features of one sublayer whose [fields] (its barcode questions)
@@ -644,6 +725,18 @@ class PortalClient(
   }
 
   /**
+   * Like [putPresigned], but the body is read from [file] as it is sent, a block at a time, so a clip of 25 MB is never
+   * held in memory whole. The size is the file's size now, and is what the URL was signed for.
+   */
+  suspend fun putPresignedFile(uploadUrl: String, file: java.io.File, contentType: String, onBytes: (() -> Unit)? = null) {
+    http.put(uploadUrl) {
+      timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+      setBody(FileBody(file, ContentType.parse(contentType)))
+      if (onBytes != null) onUpload { _, _ -> onBytes() }
+    }
+  }
+
+  /**
    * `POST .../features/{globalId}/attachments`: register an object that
    * is already in storage. The feature has to exist on the server.
    */
@@ -691,12 +784,26 @@ class PortalClient(
    */
   suspend fun getBytes(url: String, maxBytes: Long = 30L * 1024 * 1024): ByteArray {
     val target = portalUrl(apiBaseUrl, url) ?: throw PortalError.Validation(400, "Not an address on this portal.")
-    val response = http.get(target)
-    val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-    if (declared != null && declared > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
-    val bytes: ByteArray = response.body()
-    if (bytes.size > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
-    return bytes
+    val tooBig = PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
+    // Read as it arrives and stop at the cap, so a body with no length never sits whole in memory.
+    return http.prepareGet(target).execute { response ->
+      val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+      if (declared != null && declared > maxBytes) throw tooBig
+      val out = java.io.ByteArrayOutputStream()
+      val channel = response.bodyAsChannel()
+      val buffer = ByteArray(32 * 1024)
+      while (true) {
+        val n = channel.readAvailable(buffer, 0, buffer.size)
+        if (n < 0) break
+        if (n == 0) {
+          if (channel.isClosedForRead) break
+          continue
+        }
+        out.write(buffer, 0, n)
+        if (out.size() > maxBytes) throw tooBig
+      }
+      out.toByteArray()
+    }
   }
 
   /**
@@ -842,3 +949,21 @@ class PortalClient(
 
 /** What `rule-lists` answers: layer key to (name to pick list item id or null), and the org's time zone when it sent one. */
 data class RuleListsAnswer(val lists: Map<String, Map<String, String?>>, val timeZone: String?)
+
+/** A file sent as a request body, read as it goes out. */
+private class FileBody(private val file: java.io.File, override val contentType: ContentType) :
+  io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+  override val contentLength: Long = file.length()
+  override fun readFrom(): io.ktor.utils.io.ByteReadChannel = file.readChannel()
+}
+
+/** What [PortalClient.checkFieldAccess] found. */
+sealed interface FieldAccessCheck {
+  data class Answered(val json: String) : FieldAccessCheck
+
+  /** The portal answered that this account has no access to the collection, or that it is not there. */
+  data object Refused : FieldAccessCheck
+
+  /** Nothing usable came back, so nothing is known. */
+  data object NoAnswer : FieldAccessCheck
+}

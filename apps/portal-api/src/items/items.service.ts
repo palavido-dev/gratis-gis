@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { clearMapRulesCache } from '../data-layer/map-answer-write.js';
+import { withMapDefaultsForReader } from './map-defaults.js';
+import { endRepeatForMentions, endRepeatOnExposure } from '../data-layer/move-repeat-db.js';
 import { collectionWriteGrant } from '../data-layer/collection-grant.js';
 import { isFormSubmissionsTable } from '../data-layer/form-submissions-table.js';
 import { resolveOpenData } from './open-data.js';
@@ -17,6 +20,7 @@ import {
   ITEM_TYPES,
   defaultThumbnailDesign,
   findUnsafeMapColors,
+  mapPanelIssues,
   safeNavigationUrl,
   COLLECTION_ENTRIES,
   GPS_ACCURACY_MAX_M,
@@ -53,10 +57,23 @@ import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
+import { withoutRulePins } from '../data-layer/layer-rule-pins.js';
+import { savePins } from '../data-layer/layer-rule-pins-save.js';
+import {
+  assertNoReservedQuestionIds,
+  assertValidChoiceFilters,
+  nextRetiredIds,
+  nextRetiredTypes,
+  assertRetiredIdsKeepType,
+  RETIRED_TYPES_KEY,
+  RETIRED_IDS_KEY,
+  withoutRetiredIds,
+} from '../forms/submission-orphans.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
 import { pickDefaultBasemap } from './default-basemap.js';
+import { collectionsUsingMap } from './collection-use.js';
 import { mapDataForCopy, mapDataWithoutReferences } from './map-copy.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { effectiveCapabilities, hasCapability } from '../auth/capabilities.js';
@@ -84,6 +101,7 @@ import {
 import { ItemBboxRefreshService } from './item-bbox-refresh.service.js';
 import {
   carryLayerSyncVersionsFrom,
+  dropServerOwnedLayerKeys,
   carryMapDrawingsFrom,
   lockItemRow,
   withLockedItem,
@@ -213,6 +231,7 @@ import {
   withoutReferences,
   type ReferenceSource,
 } from './item-references.js';
+import { hasOpenMove, MOVE_SHARE_MESSAGE } from './move-share-guard.js';
 import {
   bareUrlBasesFromEnv,
   orgOwner,
@@ -239,10 +258,15 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import {
+  CollectorSettingsConfirmRequired,
+  confirmedCollectorLayers,
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
   stampCollectorMapLayers,
+  stampCollectorMapLayersOnSave,
 } from '../data-layer/collection-provenance.js';
+import { normalizeLayerForms } from '../data-layer/collection-layer-forms.js';
+import { stampEditableSetBy } from '../data-layer/map-editable-stamp.js';
 import {
   layerDataHasRules,
   withoutRulesSetBy,
@@ -709,6 +733,8 @@ export interface ClientWriteOptions {
   /** Internal: reference ids the caller has just found readable
    *  (Save as), so create() does not look them up again. */
   checkedReferenceIds?: readonly string[];
+  /** Told about a rule source that could not be pinned to one table, so the save response can show it (#1659). */
+  onRuleWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void;
 }
 
 /**
@@ -892,6 +918,10 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       throw new BadRequestException(
         `Invalid color value at ${bad.join(', ')}.`,
       );
+    }
+    const issues = mapPanelIssues(data);
+    if (issues.length > 0) {
+      throw new BadRequestException(`Invalid feature panel settings: ${issues.slice(0, 5).join('; ')}.`);
     }
   }
 }
@@ -1726,7 +1756,13 @@ export class ItemsService {
     return {
       ...r,
       data: redactItemData(r.type, r.data, {
+        itemTitle: (r as { title?: string }).title,
         canEdit,
+        canConfigure: this.sharing.canConfigure(
+          user,
+          r as unknown as Item,
+          r.shares ?? [],
+        ),
         readsAllFeatures: (policy) =>
           this.sharing.readsAllFeatures(
             user,
@@ -1889,9 +1925,11 @@ export class ItemsService {
     id: string,
     opts: { includeTrashed?: boolean } = {},
   ) {
-    return this.stripShareRoster(
-      user,
-      this.redactRow(user, await this.get(user, id, opts)),
+    return withMapDefaultsForReader(
+      this.stripShareRoster(
+        user,
+        this.redactRow(user, await this.get(user, id, opts)),
+      ),
     );
   }
 
@@ -2049,6 +2087,7 @@ export class ItemsService {
     // here, so this one check covers them all.
     if (input.access !== undefined && input.access !== 'private') {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: input.type, data: input.data });
     }
     // An install that serves many orgs keeps every data layer in the
     // shared observation table (version 3), never in a per-item table.
@@ -2065,6 +2104,10 @@ export class ItemsService {
     if (checkedData !== input.data) {
       input = { ...input, data: checkedData as Prisma.InputJsonValue };
     }
+    // A new data layer starts without the fields only the server may set.
+    if (input.type === 'data_layer') {
+      input = { ...input, data: dropServerOwnedLayerKeys(input.data) as Prisma.InputJsonValue };
+    }
 
     // For map items, resolve the empty-string basemap sentinel from
     // DEFAULT_MAP to the org's default seeded basemap (OpenStreetMap,
@@ -2078,6 +2121,10 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+    // Record who ticked each layer's "Editable in field deployments" switch.
+    if (input.type === 'map') {
+      resolvedData = stampEditableSetBy(null, resolvedData, user.id) as Prisma.InputJsonValue;
+    }
 
     // A new data collection starts with the default collector access
     // (add and edit everyone's records). One that already exists has no
@@ -2089,9 +2136,14 @@ export class ItemsService {
       !Array.isArray(resolvedData) &&
       !('collectorAccess' in resolvedData)
     ) {
+      // A collection that uses a map lends nothing by default: people edit a layer through their own
+      // access, and the owner chooses to lend. A form-first collection keeps the default.
+      const hasMap =
+        typeof (resolvedData as { mapId?: unknown }).mapId === 'string' &&
+        (resolvedData as { mapId: string }).mapId.length > 0;
       resolvedData = {
         ...(resolvedData as Record<string, Prisma.InputJsonValue>),
-        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+        collectorAccess: hasMap ? { actions: 'none', rows: 'all' } : { ...DEFAULT_COLLECTOR_ACCESS },
       } as Prisma.InputJsonValue;
     }
 
@@ -2137,7 +2189,10 @@ export class ItemsService {
           && formData.linkedLayerId.length > 0;
       // Check the form itself before anything is created for it, so a
       // bad pattern does not leave an orphan submissions layer behind.
+      assertNoReservedQuestionIds(formData);
+      assertValidChoiceFilters(formData);
       const formChecked = stampFormEngineVersion(formData as Prisma.InputJsonValue);
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(formChecked);
       assertFormNotifyLimits(formChecked);
       if (alreadyLinked) {
@@ -2163,7 +2218,10 @@ export class ItemsService {
       // Same server-state rule as the link above: the engine version
       // a form needs is derived from its content on every write and
       // never taken from the client.
-      resolvedData = stampFormEngineVersion(resolvedData) as Prisma.InputJsonValue;
+      resolvedData = stampFormEngineVersion(
+        withoutRetiredIds(resolvedData),
+      ) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(resolvedData);
       assertFormNotifyLimits(resolvedData);
     }
@@ -2225,13 +2283,14 @@ export class ItemsService {
           user,
           true,
         );
-        resolvedData = withoutRulesSetBy(resolvedData) as Prisma.InputJsonValue;
+        resolvedData = withoutRulePins(withoutRulesSetBy(resolvedData)) as Prisma.InputJsonValue;
         if (layerDataHasRules(resolvedData)) {
           resolvedData = stampRulesSetBy({
             editorId: user.id,
             prevData: null,
             nextData: resolvedData,
           }) as Prisma.InputJsonValue;
+          resolvedData = (await this.stampPins(user, user.id, null, resolvedData)) as Prisma.InputJsonValue;
         }
       }
       if (input.type === 'service') {
@@ -2266,6 +2325,7 @@ export class ItemsService {
       // saving), pass it through unchanged.
       const thumbnailDesign =
         input.thumbnailDesign ?? defaultThumbnailDesign(input.type);
+      await endRepeatForMentions(this.prisma, user.orgId, input.id ?? null, resolvedData);
       row = await this.prisma.item.create({
         data: {
           ...(input.id ? { id: input.id } : {}),
@@ -3256,6 +3316,8 @@ export class ItemsService {
       where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
     });
     if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    // A layer in an open move is for its owner and the org admins only, on this fallback path too.
+    if (hasOpenMove(layer.data)) return null;
     const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
     if (data?.version !== 3) return null;
     const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));
@@ -3495,7 +3557,42 @@ export class ItemsService {
       typeof mapId === 'string' && mapId.length > 0
         ? await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { data: true } })
         : null;
-    return stampCollectorMapLayers(data, map ? map.data : null);
+    return normalizeLayerForms(stampCollectorMapLayers(data, map ? map.data : null), map ? map.data : null);
+  }
+
+  /** Record which table each rule source resolved to (#1659); see `savePins`. */
+  private async stampPins(
+    user: AuthUser,
+    ownerId: string | null,
+    prevData: unknown,
+    nextData: unknown,
+    onWarning?: (warning: { code: 'rule-source-unmatched'; name: string }) => void,
+  ): Promise<unknown> {
+    const owner = ownerId && this.authSync ? await this.authSync.principalForUserId(ownerId) : null;
+    const saver =
+      !owner || !this.authSync ? null : ownerId === user.id ? owner : await this.authSync.principalForUserId(user.id);
+    return savePins({
+      deps: {
+        findItems: (where: Prisma.ItemWhereInput, take: number) =>
+          this.prisma.item.findMany({
+            where,
+            select: { id: true, title: true, type: true, data: true, deletedAt: true },
+            orderBy: [{ updatedAt: 'desc' as const }, { id: 'asc' as const }],
+            take,
+          }),
+        visibleWhere: (o: AuthUser) => this.sharing.visibleWhere(o),
+        itemIdsWithSublayerLabel: (orgId: string, labels: readonly string[]) =>
+          itemIdsWithSublayerLabel(this.prisma, orgId, labels),
+      },
+      owner,
+      saver,
+      prevData,
+      nextData,
+      warn: (name) => {
+        this.log.warn(`layer rules: "${name}" could not be matched to exactly one table both the layer's owner and the person saving can read, so the rule is not pinned`);
+        onWarning?.({ code: 'rule-source-unmatched', name });
+      },
+    });
   }
 
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser, creating = false): Promise<void> {
@@ -3727,6 +3824,15 @@ export class ItemsService {
       input.access !== 'private'
     ) {
       assertCanShare(user);
+      await this.assertNoOpenMove({ type: item.type, data: input.data ?? item.data });
+    }
+    // A map, app or collection that others can already open must not gain a layer that is being moved.
+    if (
+      input.data !== undefined &&
+      item.type !== 'data_layer' &&
+      (item.access !== 'private' || ((item as { shares?: unknown[] }).shares?.length ?? 0) > 0)
+    ) {
+      await this.assertNoOpenMove({ type: item.type, data: input.data });
     }
 
     // Form-paired data_layer access invariant.  A form's "submissions"
@@ -3900,13 +4006,37 @@ export class ItemsService {
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_collection') {
-      nextData = stampCollectorAccessProvenance({
+      const confirmedLayers = confirmedCollectorLayers(input.data);
+      try {
+        nextData = stampCollectorAccessProvenance({
+          ownerId: item.ownerId,
+          editorId: user.id,
+          prevData: item.data ?? {},
+          nextData: input.data,
+        }) as Prisma.InputJsonValue;
+      } catch (e) {
+        if (e instanceof CollectorSettingsConfirmRequired) {
+          throw new ConflictException({ code: 'collector_settings_confirm', message: e.message });
+        }
+        throw e;
+      }
+      // Someone other than the owner who saves without changing the access, the targets or the map
+      // choice keeps the layers the owner approved; layers new on the map wait for the owner's save.
+      const mapId = (nextData as { mapId?: unknown } | null)?.mapId;
+      const mapRow =
+        typeof mapId === 'string' && mapId.length > 0
+          ? await this.prisma.item.findFirst({ where: { id: mapId, orgId: item.orgId }, select: { data: true } })
+          : null;
+      nextData = stampCollectorMapLayersOnSave({
         ownerId: item.ownerId,
         editorId: user.id,
         prevData: item.data ?? {},
-        nextData: input.data,
+        nextData,
+        mapData: mapRow ? mapRow.data : null,
+        confirmedLayers,
       }) as Prisma.InputJsonValue;
-      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
+      // The form each layer collects with: shape-checked, and entries for layers no longer used are dropped.
+      nextData = normalizeLayerForms(nextData, mapRow ? mapRow.data : null) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({
@@ -3914,6 +4044,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData,
       }) as Prisma.InputJsonValue;
+      nextData = (await this.stampPins(user, item.ownerId, item.data ?? {}, nextData, opts.onRuleWarning)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(
@@ -3977,10 +4108,19 @@ export class ItemsService {
           merged.linkedLayerKey = prevData.linkedLayerKey;
         }
       }
+      assertNoReservedQuestionIds(merged);
+      assertValidChoiceFilters(merged);
+      assertRetiredIdsKeepType(prevData, merged);
+      // Question ids the form used to have, so a response still queued
+      // on a device is kept when its question was removed. Server
+      // state: a client-supplied value is replaced.
+      merged[RETIRED_IDS_KEY] = nextRetiredIds(prevData, merged);
+      merged[RETIRED_TYPES_KEY] = nextRetiredTypes(prevData, merged);
       // And the engine version the form needs, recomputed from what
       // is being saved so a native client never trusts a stale or
       // client-supplied value.
       nextData = stampFormEngineVersion(merged) as Prisma.InputJsonValue;
+      clearMapRulesCache(); // a saved form can add or drop a map question
       assertFormPatternsCompile(nextData);
       assertFormNotifyLimits(nextData);
     }
@@ -4124,6 +4264,10 @@ export class ItemsService {
     // write. Only a `data` write is rebuilt on a stale read: the other
     // columns are set outright and do not depend on what was read.
     const readMs = new Date(item.updatedAt).getTime();
+    // Just before the write, after every other check: a save that is refused ends no flag. A layer whose sharing
+    // changes, or an item whose data names layers, ends their repeat flag for good.
+    if (changesSharing) await endRepeatOnExposure(this.prisma, id);
+    if (input.data !== undefined) await endRepeatForMentions(this.prisma, item.orgId, id, input.data);
     const updated = await this.prisma.$transaction(async (tx) => {
       const locked = await lockItemRow(tx, id);
       if (!locked) throw new NotFoundException('Item not found');
@@ -4138,6 +4282,16 @@ export class ItemsService {
         }
         if (nextData !== undefined) throw new StaleItemRead();
       }
+      // Widening access on a layer is checked against the stored state under the lock: a copy may have
+      // started since the row was read, and a public layer in an open move would be served anonymously.
+      if (
+        item.type === 'data_layer' &&
+        input.access !== undefined &&
+        input.access !== 'private' &&
+        hasOpenMove(locked.data)
+      ) {
+        throw new ConflictException(MOVE_SHARE_MESSAGE);
+      }
       if (item.type === 'data_layer' && nextData !== undefined) {
         nextData = carryLayerSyncVersionsFrom(locked.data, nextData);
       }
@@ -4146,6 +4300,8 @@ export class ItemsService {
       // the browser never sees) instead of the browser's copy.
       if (item.type === 'map' && nextData !== undefined) {
         nextData = carryMapDrawingsFrom(locked.data, nextData);
+        // Layers newly marked editable are credited to this person; the others keep what the stored map says.
+        nextData = stampEditableSetBy(locked.data, nextData, user.id) as Prisma.InputJsonValue;
       }
       return writeItem(tx);
     });
@@ -5429,6 +5585,12 @@ export class ItemsService {
         'Only the current owner or an org admin can reassign ownership',
       );
     }
+    // A layer in an open move must not change hands: the new owner would get a half-made copy.
+    if (item.type === 'data_layer' && hasOpenMove(item.data)) {
+      throw new ConflictException(
+        'This layer is being moved to GratisGIS. Switch the move, or release it, before changing the owner.',
+      );
+    }
     if (input.newOwnerId === item.ownerId) {
       return item; // no-op: already owned by the target user
     }
@@ -5480,6 +5642,7 @@ export class ItemsService {
   ) {
     const id = item.id;
     const prevOwnerId = item.ownerId;
+    if (input.keepPreviousOwnerAccess) await endRepeatOnExposure(this.prisma, id);
 
     // Transaction: update ownership + optionally add a share for the
     // previous owner, in one round-trip. The share is skipped when
@@ -5608,12 +5771,32 @@ export class ItemsService {
     return { reassigned };
   }
 
+  /**
+   * Refuse to share an item that is, or opens, a layer in an open move to GratisGIS (see move-share-guard).
+   * A map, app or collection counts when it refers to such a layer, because opening it opens the layer.
+   */
+  async assertNoOpenMove(item: { type: string; data: unknown }): Promise<void> {
+    if (item.type === 'data_layer') {
+      if (hasOpenMove(item.data)) throw new ConflictException(MOVE_SHARE_MESSAGE);
+      return;
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const refs = referencedItemIds({ type: item.type as ItemType, data: item.data } as never).filter((r) => uuid.test(r));
+    if (refs.length === 0) return;
+    const layers = await this.prisma.item.findMany({
+      where: { id: { in: refs }, type: 'data_layer', deletedAt: null },
+      select: { data: true },
+    });
+    if (layers.some((l) => hasOpenMove(l.data))) throw new ConflictException(MOVE_SHARE_MESSAGE);
+  }
+
   async share(user: AuthUser, id: string, input: ShareItemInput) {
     const item = await this.get(user, id);
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can change sharing');
     }
     assertCanShare(user);
+    await this.assertNoOpenMove(item);
     if (
       input.permission === 'edit' &&
       !itemTypeTakesEditShare(item.type)
@@ -5693,6 +5876,8 @@ export class ItemsService {
     // one) so we only notify on first creation. An author tweaking
     // a permission or expiry on an existing share shouldn't spam
     // the recipient with another email.
+    // Shared for good as far as a repeat copy is concerned: undoing the share later does not undo this.
+    await endRepeatOnExposure(this.prisma, id);
     const existing = await this.prisma.itemShare.findFirst({
       where: {
         itemId: id,
@@ -6444,6 +6629,15 @@ export class ItemsService {
    * swap for an `item_dependency` table maintained by the same
    * extractor on item write.
    */
+  /** The data collections that use this map (see collection-use.ts). */
+  async collectionsUsingMap(user: AuthUser, mapId: string) {
+    // Only someone who can edit the map asks: the count is for the editor's warning.
+    await this.assertCanEdit(user, mapId);
+    const map = await this.get(user, mapId);
+    if (map.type !== 'map') return { count: 0, collections: [] };
+    return collectionsUsingMap(this.prisma, this.sharing.visibleWhere(user), user.orgId, mapId);
+  }
+
   async listDependents(
     user: AuthUser,
     id: string,

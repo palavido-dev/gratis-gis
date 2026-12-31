@@ -9,8 +9,33 @@ struct OutboxScreen: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
     @State private var askRescue = false
+    @State private var versionOpen = 0
+    /// Opened from a collection's page: its records and photos are listed first.
+    var focusCollectionId: String?
 
-    init(model: OutboxViewModel) { _model = StateObject(wrappedValue: model) }
+    init(model: OutboxViewModel, focusCollectionId: String? = nil) {
+        _model = StateObject(wrappedValue: model)
+        self.focusCollectionId = focusCollectionId
+    }
+
+    /// Stable: this collection's items first, the rest in their own order.
+    /// The rows come grouped by status. Within each group this collection's go first, so another collection's failed
+    /// record never ends up below this one's waiting ones.
+    private func focusedByStatus(_ rows: [OutboxRow]) -> [OutboxRow] {
+        guard focusCollectionId != nil else { return rows }
+        var out: [OutboxRow] = []
+        var run: [OutboxRow] = []
+        for row in rows {
+            if let last = run.last, last.status != row.status { out += focused(run, { $0.collectionId }); run = [] }
+            run.append(row)
+        }
+        return out + focused(run, { $0.collectionId })
+    }
+
+    private func focused<T>(_ items: [T], _ collection: (T) -> String) -> [T] {
+        guard let focusCollectionId else { return items }
+        return items.filter { collection($0) == focusCollectionId } + items.filter { collection($0) != focusCollectionId }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,11 +51,16 @@ struct OutboxScreen: View {
                 .overlay(alignment: .bottom) { if model.offerRescue { rescueLink.padding(Spacing.gutter) } }
             } else {
                 header
+                if let focusCollectionId, model.rows.contains(where: { $0.collectionId != focusCollectionId }) || model.refusedPhotos.contains(where: { $0.collectionId != focusCollectionId }) {
+                    Text("outbox_focus_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+                        .accessibilityIdentifier("outbox.focus_note")
+                }
                 List {
-                    ForEach(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    ForEach(focusedByStatus(model.rows)) { row in rowView(row).listRowBackground(Contour.surface1) }
                     if !model.refusedPhotos.isEmpty {
                         Section(String(localized: "outbox_photos_refused")) {
-                            ForEach(model.refusedPhotos, id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }
+                            ForEach(focused(model.refusedPhotos, { $0.collectionId }), id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }
                         }
                     }
                 }
@@ -49,6 +79,10 @@ struct OutboxScreen: View {
             Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
             Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
         } message: { Text("outbox_rescue_note") }
+        .alert(String(localized: "outbox_send_without"), isPresented: Binding(get: { model.askSendWithout != nil }, set: { if !$0 { model.askSendWithout = nil } }), presenting: model.askSendWithout) { ask in
+            Button(String(localized: "outbox_send_without_go")) { Task { await model.sendWithoutMissing(ask.row) } }
+            Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
+        } message: { ask in Text(String(format: String(localized: "outbox_send_without_note"), ask.questions.joined(separator: ", "))) }
         .sheet(item: Binding(get: { model.reapply }, set: { if $0 == nil { model.dismissReapply() } })) { prompt in
             ReapplySheet(prompt: prompt, message: reapplyMessage(prompt.plan), versions: versions(prompt.row),
                          confirm: { Task { await model.confirmReapply() } }, cancel: { model.dismissReapply() })
@@ -88,7 +122,38 @@ struct OutboxScreen: View {
             Text(verbatim: summarySentence).font(FieldFont.body).foregroundStyle(Contour.ink)
                 .accessibilityIdentifier("outbox.summary")
             counts
+            // Work the person left under an earlier address stays where it is; this says so, quietly, with a way to send it here.
+            if let waiting = app.addressWaiting {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_filed_elsewhere"), waiting.items,
+                                          URL(string: waiting.from)?.host ?? waiting.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.filed_elsewhere")
+                    Spacer()
+                    Button("outbox_filed_elsewhere_review") { Task { await app.lookForMovedWork(includeKept: true) } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.filed_elsewhere_review")
+                }
+            }
+            // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which to open.
+            if let other = app.addressOtherVersion {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_other_version"), other.records,
+                                          URL(string: other.from)?.host ?? other.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.other_version")
+                    Spacer()
+                    Button("outbox_other_version_switch") { Task { versionOpen = await app.switchToOtherVersion() } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.other_version_switch")
+                }
+                if versionOpen > 0 {
+                    Text("outbox_other_version_open").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .accessibilityIdentifier("outbox.other_version_open")
+                }
+            }
         }
+        .task { await app.refreshAddressWaiting() }
         .padding(.horizontal, Spacing.s12).padding(.top, Spacing.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -132,6 +197,11 @@ struct OutboxScreen: View {
                             .accessibilityIdentifier("outbox.reapply.\(row.id)")
                     }
                     if row.canRetry { Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered) }
+                    if row.missingFile {
+                        Button(String(localized: "outbox_send_without")) { Task { await model.askSendWithoutMissing(row) } }
+                            .buttonStyle(.bordered).disabled(model.busy)
+                            .accessibilityIdentifier("outbox.sendWithout.\(row.id)")
+                    }
                     if row.status == .needsYou {
                         Button(model.armedDiscard == row.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                                role: .destructive) { Task { await model.discardTapped(row) } }
@@ -179,11 +249,22 @@ struct OutboxScreen: View {
     private func photoView(_ photo: BlobRecord) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: photo.fileName).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-            if let reason = OutboxReason(json: photo.failureJson) {
+            let stranded = OutboxViewModel.isStranded(photo)
+            if stranded {
+                // Which question and record it was taken for, as far as the phone knows them.
+                let question = String((photo.fieldKey ?? "").split(separator: ".").last ?? "")
+                Text(verbatim: String(format: String(localized: "outbox_photo_unplaced"), question, photo.layerKey, String(photo.globalId.prefix(8))))
+                    .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            } else if let reason = OutboxReason(json: photo.failureJson) {
                 Text(verbatim: reason.text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             HStack(spacing: Spacing.s12) {
-                Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                // A stranded file cannot be sent again: it has no place left to go.
+                if stranded {
+                    Button(String(localized: "outbox_keep_copy")) { Task { await model.keepCopy(photo) } }.buttonStyle(.bordered)
+                } else {
+                    Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                }
                 Button(model.armedPhoto == photo.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                        role: .destructive) { Task { await model.discardPhotoTapped(photo) } }
                     .buttonStyle(.borderless)

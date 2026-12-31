@@ -82,6 +82,7 @@ interface JobWire {
     scaleDriftPercent?: number;
     skipped?: Record<string, number>;
     failedLayers?: string[];
+    outOfRangeLayers?: string[];
     incompletePages?: number[];
     outside?: number;
     noBasemap?: boolean;
@@ -1154,7 +1155,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 type="button"
                 onClick={() => void create()}
                 disabled={busy || !plan}
-                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 {t('mapBook.createBook')}
@@ -1174,7 +1175,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     }
                   })();
                 }}
-                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {t('mapBook.next')}
@@ -1329,6 +1330,7 @@ function PlanLine(props: {
     atBends?: number;
     shortLines?: number;
     basemapSwap?: { from: string; to: string };
+    outOfRangeLayers?: string[];
   };
   const skipped = w.skipped ? Object.values(w.skipped).reduce((a, b) => a + b, 0) : 0;
   return (
@@ -1354,6 +1356,11 @@ function PlanLine(props: {
       ) : null}
       {w.basemapSwap ? (
         <p className="text-xs text-muted">{t('mapBook.noteBasemapSwap', w.basemapSwap)}</p>
+      ) : null}
+      {w.outOfRangeLayers?.length ? (
+        <p className="text-xs text-amber-700">
+          {t('mapBook.noteOutOfRange', { layers: w.outOfRangeLayers.join(', ') })}
+        </p>
       ) : null}
       {w.scaleDriftPercent ? (
         <p className="text-xs text-muted">{t('mapBook.drift', { percent: w.scaleDriftPercent })}</p>
@@ -1478,6 +1485,8 @@ function JobPanel(props: {
   if (w.basemapSwap) notes.push(t('mapBook.noteBasemapSwap', w.basemapSwap));
   if (w.failedLayers?.length)
     notes.push(t('mapBook.noteFailedLayers', { layers: w.failedLayers.join(', ') }));
+  if (w.outOfRangeLayers?.length)
+    notes.push(t('mapBook.noteOutOfRange', { layers: w.outOfRangeLayers.join(', ') }));
   if (w.incompletePages?.length)
     notes.push(t('mapBook.noteIncomplete', { pages: w.incompletePages.join(', ') }));
   if (w.outside) notes.push(t('mapBook.noteOutside', { count: w.outside }));
@@ -1516,7 +1525,7 @@ function JobPanel(props: {
           <button
             type="button"
             onClick={props.onDownload}
-            className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white"
+            className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-accent-foreground"
           >
             <Download className="h-4 w-4" />
             {t('mapBook.download')}

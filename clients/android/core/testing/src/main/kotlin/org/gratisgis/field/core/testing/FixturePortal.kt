@@ -51,7 +51,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     val dataCollectionId: String? = null,
   )
 
-  private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int)
+  private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int, val code: String? = null, val html: Boolean = false)
   private class Conflict(val globalId: String, val currentJson: String, var remaining: Int)
 
   private val log = CopyOnWriteArrayList<Recorded>()
@@ -72,9 +72,28 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   @Volatile
   var formFirstCollection: Boolean = false
 
+  /** Pick list items the portal serves, by item id: the `data` JSON of each. Cleared by [reset]. */
+  val pickLists: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+
+  /**
+   * What a layer's whole read answers, by layer key and `cursor` (null on the first page): the page's GeoJSON, or null for the
+   * fixture's own. It may throw to cut the read off. Cleared by [reset].
+   */
+  @Volatile var geojsonOverride: ((layerKey: String, cursor: String?) -> String?)? = null
+
+  /**
+   * What a layer's change read answers, by layer key, `since` and whether the request asked for the access fingerprint
+   * (`access=fingerprint`): the whole body, or null for the fixture's own. `since=0` with a limit of 1 is the head read. Cleared by [reset].
+   */
+  @Volatile var deltaOverride: ((layerKey: String, since: Long, access: Boolean) -> String?)? = null
+
   /** While true every request fails like a dead connection (airplane mode). */
   @Volatile
   var networkDown: Boolean = false
+
+  /** Who the token endpoint says signed in: a test sets another subject to sign in as a different person. */
+  @Volatile
+  var tokenSubject: String = FixtureTokens.SUBJECT
 
   /** The Keycloak realm URL the portal-info document advertises. */
   val issuer: String get() = "$baseUrl/auth/realms/gratis-gis"
@@ -109,7 +128,11 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     liveFeatures.clear()
     onEntityLookup = null
     networkDown = false
+    tokenSubject = FixtureTokens.SUBJECT
     formFirstCollection = false
+    pickLists.clear()
+    geojsonOverride = null
+    deltaOverride = null
   }
 
   /**
@@ -131,8 +154,8 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   }
 
   /** Make the next [times] requests whose path contains [pathContains] answer [status]. */
-  fun failNext(pathContains: String, status: Int, times: Int = 1, method: String? = null) {
-    failures += Failure(method, pathContains, status, times)
+  fun failNext(pathContains: String, status: Int, times: Int = 1, method: String? = null, code: String? = null, html: Boolean = false) {
+    failures += Failure(method, pathContains, status, times, code, html)
   }
 
   /** Requests whose path contains [fragment], in the order they arrived. */
@@ -166,7 +189,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     }
     if (failure != null) {
       failure.remaining -= 1
-      return refuse(failure.status, "fixture refused with ${failure.status}")
+      // A proxy's own error page is not JSON and carries no code; the portal's refusals carry one.
+      if (failure.html) return respond("<html><body>Forbidden</body></html>", HttpStatusCode.fromValue(failure.status), headersOf(HttpHeaders.ContentType, "text/html"))
+      return refuse(failure.status, "fixture refused with ${failure.status}", failure.code)
     }
     return route(request, method, path)
   }
@@ -205,7 +230,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
         Ids.FORM -> ok(resource("item-form.json"))
         Ids.FORM_COLLECTION -> ok(resource("item-formfirst-collection.json"))
         Ids.FORM_DATA_LAYER -> ok(resource("item-formfirst-datalayer.json"))
-        else -> refuse(404, "No item $id")
+        else -> pickLists[id]?.let { ok("""{"id":"$id","title":"Pick list","type":"pick_list","data":$it}""") } ?: refuse(404, "No item $id")
       }
     }
     if (method == "GET" && parts.size == 2 && parts[1] == "offline-areas" && id == Ids.COLLECTION) {
@@ -220,9 +245,14 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       if (key !in keys) return refuse(404, "No layer $key")
       val tail = parts.drop(3)
       if (method == "GET" && tail == listOf("geojson")) {
+        geojsonOverride?.invoke(key, request.url.parameters["cursor"])?.let { return ok(it) }
         return ok(if (id == Ids.DATA_LAYER) resource("layer-$key-geojson.json") else """{"type":"FeatureCollection","features":[]}""")
       }
-      if (method == "GET" && tail == listOf("delta")) return ok(resource("layer-delta.json"))
+      if (method == "GET" && tail == listOf("delta")) {
+        val since = request.url.parameters["since"]?.toLongOrNull() ?: 0L
+        deltaOverride?.invoke(key, since, request.url.parameters["access"] == "fingerprint")?.let { return ok(it) }
+        return ok(resource("layer-delta.json"))
+      }
       if (method == "POST" && tail == listOf("features")) return ok(insertResponse(request))
       if (method == "GET" && tail == listOf("features")) {
         request.url.parameters["entity"]?.let { onEntityLookup?.invoke(it) }
@@ -259,7 +289,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   }
 
   private fun tokenResponse(): String =
-    """{"access_token":"${FixtureTokens.accessToken(issuer)}","refresh_token":"fixture-refresh-token","expires_in":300,"token_type":"Bearer","scope":"openid offline_access"}"""
+    """{"access_token":"${FixtureTokens.accessToken(issuer, subject = tokenSubject)}","refresh_token":"fixture-refresh-token","expires_in":300,"token_type":"Bearer","scope":"openid offline_access"}"""
 
   private fun presign(): String {
     val n = synchronized(this) { ++uploads }
@@ -280,9 +310,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   private fun MockRequestHandleScope.ok(body: String): HttpResponseData =
     respond(body.replace("{{BASE}}", baseUrl), HttpStatusCode.OK, jsonHeaders)
 
-  private fun MockRequestHandleScope.refuse(status: Int, message: String): HttpResponseData =
+  private fun MockRequestHandleScope.refuse(status: Int, message: String, code: String? = null): HttpResponseData =
     respond(
-      """{"statusCode":$status,"message":"$message"}""",
+      """{"statusCode":$status,"message":"$message"${if (code != null) ",\"code\":\"$code\"" else ""}}""",
       HttpStatusCode.fromValue(status),
       jsonHeaders,
     )

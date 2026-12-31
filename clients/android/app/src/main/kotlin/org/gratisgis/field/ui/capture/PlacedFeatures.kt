@@ -43,6 +43,8 @@ data class PendingPlacement(
   val scanned: String? = null,
   /** A class tapped in the Collect list: the styling field and the value the form starts with. */
   val preset: ClassPreset? = null,
+  /** Opened from a saved draft: the draft must be there to open (see FormCaptureViewModel's resumeDraft). */
+  val resuming: Boolean = false,
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
@@ -63,6 +65,7 @@ data class PendingPlacement(
     )
     put("fix", fix?.toEngineJson() ?: JsonNull)
     put("openId", openId)
+    if (resuming) put("resuming", true)
     parentId?.let { put("parentId", it) }
     parentTitle?.let { put("parentTitle", it) }
     scanned?.let { put("scanned", it) }
@@ -99,6 +102,7 @@ data class PendingPlacement(
         layerKey = d.layerKey!!,
         geometry = Json.parseToJsonElement(d.geometryJson!!).jsonObject,
         fix = d.gpsFixJson?.let { GpsFix.fromEngineJson(Json.parseToJsonElement(it).jsonObject) },
+        resuming = true,
       )
     }.getOrNull()
 
@@ -114,6 +118,7 @@ data class PendingPlacement(
           ?: JsonObject(emptyMap()),
         fix = (o["fix"] as? JsonObject)?.let(GpsFix::fromEngineJson),
         openId = o["openId"]!!.jsonPrimitive.content,
+        resuming = (o["resuming"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true",
         parentId = (o["parentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
         parentTitle = (o["parentTitle"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
         scanned = (o["scanned"] as? kotlinx.serialization.json.JsonPrimitive)?.content,

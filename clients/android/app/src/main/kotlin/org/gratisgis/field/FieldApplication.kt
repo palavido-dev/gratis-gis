@@ -81,6 +81,13 @@ class FieldApplication : Application() {
   /** Downloads started from the offline areas screen; they carry on when the screen closes. */
   val offlineJobs: OfflineJobs = OfflineJobs(appScope)
 
+  /**
+   * The move of pick lists from their old shared keys to each person's own: every read of a pick list waits for it. True
+   * when it succeeded; after a failure a read falls back to the shared copy for a collection its person owns.
+   */
+  @Volatile
+  var pickListsMigrated: kotlinx.coroutines.Deferred<Boolean> = kotlinx.coroutines.CompletableDeferred(true)
+
   /** What the offline areas and account screens need from the app. */
   val offlineEnvironment: OfflineEnvironment by lazy { AppOfflineEnvironment(this) }
 
@@ -154,6 +161,7 @@ class FieldApplication : Application() {
       override val location: LocationSource get() = this@FieldApplication.locationSource
       override val receiver: ExternalGnssSource get() = gnssReceiver
       override val tracks: TrackDao get() = db.tracks()
+      override fun trackOwner() = accountScope()?.let { org.gratisgis.field.device.gnss.TrackOwner(it.userId, it.portal) }
     }
   }
 
@@ -183,6 +191,12 @@ class FieldApplication : Application() {
   var portal: PortalClient? = null
     private set
 
+  /** A search index of a big layer is megabytes: it is let go only when the app is in the background and memory is low (taking a photo or leaving a screen keeps it), and read again when next needed. */
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
+  }
+
   override fun onCreate() {
     super.onCreate()
     org.gratisgis.field.feature.offline.DownloadKeepAliveHost.jobs = offlineJobs
@@ -205,8 +219,12 @@ class FieldApplication : Application() {
       KeystoreTokenStore(this),
       revocation = if (managed.clearsOnRevoke) org.gratisgis.field.feature.auth.RevocationWatch(settings.revocationStore) else null,
       onRevoked = ::onAccountRevoked,
+      onEndSessionProblem = { android.util.Log.w("FieldApplication", "could not end the sign-in server session: $it") },
+      onProviderSignInEnded = { providerSignInEnded.value = true },
     )
     db = FieldDatabase.open(this)
+    // Pick lists saved under one key for everyone who used the phone go to the people who downloaded their collections.
+    pickListsMigrated = appScope.async { org.gratisgis.field.feature.sync.PickListRefs.migrate(db) }
     startTrackLog()
     applyFieldPolicy()
     watchFieldPolicy()
@@ -214,6 +232,7 @@ class FieldApplication : Application() {
     watchHeldWork(managed)
     // Held photos of an edit the system killed, with no draft to lead back to them (#1367).
     appScope.launch { runCatching { blobStore.sweepOrphanedHeld(java.time.Instant.now().minus(java.time.Duration.ofDays(7))) } }
+    appScope.launch { runCatching { blobStore.sweepUnfinishedRecordings(java.time.Instant.now().minus(java.time.Duration.ofHours(1))) } }
   }
 
   /**
@@ -224,12 +243,29 @@ class FieldApplication : Application() {
   private fun startTrackLog() {
     TrackLogHost.environment = object : TrackLogEnvironment {
       override val location: LocationSource get() = this@FieldApplication.locationSource
+      override fun hasOwner() = accountScope() != null
+      override fun ownerId() = accountScope()?.userId
       override fun storeFor(): TrackStore {
         val scope = accountScope()
         return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
       }
     }
     appScope.launch { Tracks.closeInterrupted(db.tracks()) }
+    // Records from the web with a picture too big for the phone's row window are made readable again.
+    // Once per install and version, and only marked done after it finished, so a kill partway picks up again next launch.
+    appScope.launch {
+      val settings = getSharedPreferences("gratisgis.field.repairs", MODE_PRIVATE)
+      if (!settings.getBoolean(OVERSIZED_ROWS_REPAIRED, false)) {
+        val complete = runCatching { org.gratisgis.field.feature.sync.OversizedRows.repair(db).complete }.getOrDefault(false)
+        // A row that can never be read must not make every launch scan the table: after a few launches it counts as dealt with.
+        val tried = settings.getInt(OVERSIZED_ROWS_TRIES, 0) + 1
+        if (complete || tried >= org.gratisgis.field.feature.sync.OversizedRows.TRIES) {
+          settings.edit().putBoolean(OVERSIZED_ROWS_REPAIRED, true).apply()
+        } else {
+          settings.edit().putInt(OVERSIZED_ROWS_TRIES, tried).apply()
+        }
+      }
+    }
   }
 
   private val _fieldPolicy = kotlinx.coroutines.flow.MutableStateFlow(FieldPolicy.DEFAULT)
@@ -261,6 +297,14 @@ class FieldApplication : Application() {
     applyFieldPolicy()
   }
 
+  /** The portal's version is read again with its policy: an upgraded or downgraded portal is noticed without a sign-in. */
+  private fun rememberPortalVersion(fresh: PortalInfo) {
+    val stored = settings.portalInfoJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() } ?: return
+    val updated = stored.withVersionOf(fresh)
+    if (updated != stored) settings.portalInfoJson = Json.encodeToString(PortalInfo.serializer(), updated)
+  }
+
   /**
    * Asks the portal again whenever the phone comes online, so a changed setting arrives on the next refresh and not only
    * at the next sign-in. A portal that cannot be reached changes nothing: the last known policy stays. A portal that
@@ -270,6 +314,7 @@ class FieldApplication : Application() {
     appScope.launch {
       val url = settings.portalUrl
       val info = runCatching { discover(url) }.getOrNull() ?: return@launch
+      rememberPortalVersion(info)
       rememberFieldPolicy(info)
     }
   }
@@ -350,7 +395,7 @@ class FieldApplication : Application() {
   /** The held account whose rescue file is being saved, so the Outbox can find its work with nobody signed in. */
   @Volatile var heldRescueScope: AccountScope? = null
 
-  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore) }
+  private val revokeClear by lazy { org.gratisgis.field.feature.offline.RevokeClear(db, blobStore, pictures.keeper) }
   private val clearMutex = kotlinx.coroutines.sync.Mutex()
 
   /**
@@ -362,25 +407,56 @@ class FieldApplication : Application() {
     val scope = accountScope() ?: return
     val cfg = managedConfig()
     val host = runCatching { java.net.URI(settings.portalUrl).host }.getOrNull() ?: settings.portalUrl
-    settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker(
-      scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent,
-    ).encode()
+    // Added to the accounts still to clear, not written over them: another account's clear may be waiting on a download.
+    val marker = org.gratisgis.field.feature.offline.ClearingMarker(scope.userId, scope.portal, host, System.currentTimeMillis(), cfg.clearsUnsent)
+    changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.add(it, marker) }
     appScope.launch { resumeClearing() }
+  }
+
+  private val markerLock = Any()
+
+  /** Read, change and write the list of accounts to clear as one step, so two writers cannot lose each other's change. */
+  private fun changeMarkers(change: (List<org.gratisgis.field.feature.offline.ClearingMarker>) -> List<org.gratisgis.field.feature.offline.ClearingMarker>) {
+    synchronized(markerLock) {
+      settings.clearingJson = org.gratisgis.field.feature.offline.ClearingMarker.encodeAll(change(org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson)))
+    }
   }
 
   /** Runs a clear that the marker says is under way. Safe to run again: collections already cleared are simply gone. */
   private suspend fun resumeClearing() { clearMutex.withLock {
-    val marker = org.gratisgis.field.feature.offline.ClearingMarker.decode(settings.clearingJson) ?: return@withLock
-    val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
-    clearSessionCaches()
-    org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
-    org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
-    org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
-    var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
-    if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
-    saveHeld(list)
-    // The held record is saved before the marker goes, so a kill in between only repeats the clear.
-    settings.clearingJson = null
+    // Every account still to clear, one after the other; one added while a clear ran is found by the next pass. Each is tried
+    // once per start: one whose clear keeps failing must not hold up the accounts behind it.
+    val tried = mutableListOf<org.gratisgis.field.feature.offline.ClearingMarker>()
+    while (true) {
+      val marker = org.gratisgis.field.feature.offline.ClearingMarker.decodeAll(settings.clearingJson).firstOrNull { it !in tried } ?: break
+      tried += marker
+      try {
+        // A kept edit still queued must land first, so the clearing deletes it and cannot be followed by a write.
+        org.gratisgis.field.ui.details.EditDrafts.settle()
+        // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+        if (org.gratisgis.field.device.gnss.TrackOwnership.endsForClear(TrackLogHost.recordingOwner, marker.scope.userId)) runCatching { TrackLogHost.stopAndWait(this@FieldApplication) }
+        val held = revokeClear.clearSynced(marker.scope, marker.portalHost, marker.clearUnsent, marker.sinceMs)
+        clearSessionCaches()
+        // Saved utility network copies are downloaded data of the account too.
+        networks.removeAllFor(marker.scope.userId, marker.scope.portal)
+        // Paths and areas drawn or walked for the account are its data too.
+        org.gratisgis.field.ui.formcapture.ShapeDraftFile.removeOwned(File(filesDir, "shape-drafts"), "${marker.scope.userId}@${marker.scope.portal}")
+        org.gratisgis.field.ui.home.CollectionPreviews(filesDir).clear()
+        org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(this@FieldApplication).clearAll()
+        org.gratisgis.field.feature.map.PrefsCameraMemory(this@FieldApplication).clearAll()
+        var list = org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, marker.scope)
+        if (held != null) list = org.gratisgis.field.feature.offline.HeldWork.replace(list, held)
+        saveHeld(list)
+        // The held record is saved before the marker goes, so a kill in between only repeats the clear. Only this marker goes.
+        changeMarkers { org.gratisgis.field.feature.offline.ClearingMarker.drop(it, marker) }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // appScope has no exception handler, so a database error here would end the app at every start. The marker stays,
+        // the app opens, and the clear is tried again at the next start.
+        android.util.Log.w("FieldApplication", "clearing a removed account failed; it is tried again at the next start", e)
+      }
+    }
   } }
 
   private fun saveHeld(list: List<org.gratisgis.field.feature.offline.HeldWork>) {
@@ -409,6 +485,7 @@ class FieldApplication : Application() {
   suspend fun finishHeld(held: org.gratisgis.field.feature.offline.HeldWork) { clearMutex.withLock {
     if (held.clearUnsent) {
       // A collection that is being sent right now is kept, and so is the record, until the next launch tries again.
+      org.gratisgis.field.ui.details.EditDrafts.settle()
       if (revokeClear.clearHeld(held)) saveHeld(org.gratisgis.field.feature.offline.HeldWork.without(heldWork.value, held.scope))
     } else {
       saveHeld(org.gratisgis.field.feature.offline.HeldWork.replace(heldWork.value, held.copy(dismissed = true)))
@@ -427,6 +504,24 @@ class FieldApplication : Application() {
     override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
     override suspend fun onDiscarded(row: QueueEntity) {
       for (hook in discardHooks) hook(row)
+      // A file only that write named has no place left: set it aside now, with no network.
+      accountScope()?.let { runCatching { org.gratisgis.field.feature.sync.EntryFileSweep.local(db, blobStore, row.collectionId, it) } }
+    }
+    override suspend fun filedUnderAnotherAddress(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val waiting = org.gratisgis.field.feature.sync.AddressMove.waiting(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(waiting.from.substringAfter("://").substringBefore('/'), waiting.items)
+    }
+    override suspend fun reviewFiledUnderAnotherAddress() = lookForMovedWork(includeKept = true)
+    override suspend fun otherVersionKept(): org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress? {
+      val scope = this@FieldApplication.accountScope() ?: return null
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return null
+      return org.gratisgis.field.feature.outbox.FiledUnderAnotherAddress(other.from.substringAfter("://").substringBefore('/'), other.records)
+    }
+    override suspend fun switchToOtherVersion(): Int {
+      val scope = this@FieldApplication.accountScope() ?: return 0
+      val other = org.gratisgis.field.feature.sync.AddressMove.otherVersions(db, scope) ?: return 0
+      return org.gratisgis.field.feature.sync.AddressMove.switchVersions(db, scope, other.from, org.gratisgis.field.ui.details.EditDrafts.openKeys()).open
     }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
@@ -456,7 +551,10 @@ class FieldApplication : Application() {
    * without knowing about the worker.
    */
   private fun startBackgroundSync() {
-    DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    DrainHost.environment = DrainEnvironment {
+      if (!backgroundDrainEnabled) return@DrainEnvironment null
+      drainContext()
+    }
     // Photos are deleted with the insert that was thrown away from the Outbox.
     discardHooks += { row ->
       if (row.op == "insert") {
@@ -485,9 +583,42 @@ class FieldApplication : Application() {
     appScope.launch {
       auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
     }
+    // A recording belongs to the person who started it. A session that ends by itself does not stop it (the person may be
+    // walking a line); someone else signing in does, and the track is saved under the person who made it.
+    // The stop also runs inside the sign-in itself, before the new tokens are stored, so no position of the new person
+    // lands in the old track in between.
+    // A walk of a path or area follows the same rule: an expired session lets it go on, someone else signing in ends it.
+    auth.beforeSignIn = { subject ->
+      runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+      runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
+    }
+    appScope.launch {
+      auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect { subject ->
+        runCatching { TrackLogHost.stopIfNotFor(this@FieldApplication, subject) }
+        runCatching { org.gratisgis.field.feature.capture.ShapeWalker.stopIfNotFor(subject) }
+      }
+    }
+    // Look for work filed under another address each time someone is signed in and the phone is online (so a look that
+    // found no connection is made again).
+    appScope.launch {
+      kotlinx.coroutines.flow.combine(auth.tokens.map { it?.subject }.distinctUntilChanged(), connectivity.online) { subject, online -> subject to online }
+        .distinctUntilChanged()
+        .collect { (subject, online) ->
+          // A question belongs to the person it was asked of: any change of who is signed in, even straight from one person
+          // to another, takes it away, and the new person is looked at on their own.
+          if (addressOffer.value?.userId != subject) addressOffer.value = null
+          if (subject != null && online) runCatching { lookForMovedWork() }
+        }
+    }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
-    appScope.launch { runCatching { reconcileDrafts() } }
+    appScope.launch {
+      try {
+        runCatching { reconcileDrafts() }
+      } finally {
+        draftsReconciled.complete(Unit)
+      }
+    }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
@@ -517,6 +648,9 @@ class FieldApplication : Application() {
     }
   }
 
+  /** Completes once the start-up clean-up of drafts has run (whether or not it found any); background sends wait for it. */
+  private val draftsReconciled = kotlinx.coroutines.CompletableDeferred<Unit>()
+
   /** Delete drafts whose record is already queued as an insert (the app was killed between the two steps of a submit). */
   suspend fun reconcileDrafts() {
     for (d in db.drafts().all()) {
@@ -542,6 +676,9 @@ class FieldApplication : Application() {
    * no portal is known.
    */
   suspend fun drainContext(): DrainContext? {
+    // Every send starts here (the background one, the Outbox's Sync now, a moved record): one that finishes before the
+    // start-up clean-up has looked would leave a draft of an already sent record behind.
+    kotlinx.coroutines.withTimeoutOrNull(DRAFT_RECONCILE_WAIT_MS) { draftsReconciled.await() }
     val client = connectFromCache() ?: return null
     val scope = accountScope() ?: return null
     return DrainContext(db, engine.await(), client, scope, blobStore) { accountScope() == it }
@@ -556,8 +693,90 @@ class FieldApplication : Application() {
     return connect(info)
   }
 
+  /**
+   * The pictures of image questions: kept per account under `filesDir/form-pictures`, read with a client that carries no
+   * credentials unless the address is under the portal's own API (then the signed-in client reads it).
+   */
+  val pictures: org.gratisgis.field.pictures.FormPictures by lazy {
+    val fetcher = org.gratisgis.field.core.network.PictureFetcher()
+    org.gratisgis.field.pictures.FormPictures(
+      org.gratisgis.field.pictures.PictureCache(
+        root = File(filesDir, "form-pictures"),
+        account = { accountScope()?.let { org.gratisgis.field.feature.sync.PictureAccount.key(it.userId, it.portal) } },
+        apiBaseUrl = { portal?.apiBaseUrl },
+        signedIn = { url, max ->
+          try {
+            portal?.getBytes(url, max)
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            null
+          }
+        },
+        plain = { url, max -> fetcher.fetch(url, max) },
+      ),
+    )
+  }
+
+  /**
+   * Work of this person filed under another address of what may be the same portal, offered once the new address has shown it
+   * knows the collection and lets this account do what the work needs. Nothing moves until the person says so.
+   */
+  val addressOffer = kotlinx.coroutines.flow.MutableStateFlow<org.gratisgis.field.feature.sync.AddressMove.Offer?>(null)
+  private val addressLook = kotlinx.coroutines.sync.Mutex()
+
+  /** Look for unsent work filed under another address. Changes nothing when offline or when nothing passes the new address's check. */
+  suspend fun lookForMovedWork(includeKept: Boolean = false) {
+    if (addressOffer.value != null) return
+    addressLook.withLock {
+      val scope = accountScope() ?: return
+      val client = connectFromCache() ?: return
+      val found = runCatching {
+        org.gratisgis.field.feature.sync.AddressMove.find(db, scope, includeKept) { client.checkFieldAccess(it) }
+      }.getOrNull()
+      // The person may have signed out or switched while the new address was being asked.
+      if (found is org.gratisgis.field.feature.sync.AddressMove.Found.Ask && accountScope() == scope) addressOffer.value = found.offer
+    }
+  }
+
+  suspend fun moveWorkHere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    val scope = accountScope()
+    addressOffer.value = null
+    // The question belongs to the person it was asked of: checked again here, not only when it was made.
+    if (!org.gratisgis.field.feature.sync.AddressMove.isFor(offer, scope) || scope == null) return
+    org.gratisgis.field.feature.sync.AddressMove.apply(db, scope, offer)
+    // What moved can send now.
+    runCatching { drainContext()?.let { org.gratisgis.field.feature.sync.DrainAll.run(it, manual = true) } }
+  }
+
+  suspend fun keepWorkWhereItIs(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    addressOffer.value = null
+    accountScope()?.takeIf { org.gratisgis.field.feature.sync.AddressMove.isFor(offer, it) }
+      ?.let { org.gratisgis.field.feature.sync.AddressMove.keep(db, it, offer.from) }
+  }
+
+  /** The person signed out themselves: a recording of theirs ends and is saved under them. */
+  fun endTrackRecording() {
+    if (TrackLogHost.recording.value != null) runCatching { TrackLogHost.stop(this) }
+  }
+
+  /** Set when the portal said the person's provider sign-in ended and the phone signed them out; the sign-in screen says so once. */
+  val providerSignInEnded = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+  /** The names of features picked from the portal, kept for forms opened offline (see [org.gratisgis.field.feature.capture.PickNames]). */
+  val pickNames: org.gratisgis.field.feature.capture.PickNames by lazy {
+    org.gratisgis.field.feature.capture.PickNames(File(filesDir, "pick-names.json"))
+  }
+
+  /** Whose names those are: the signed-in person on the connected portal, or null with nobody. */
+  fun pickAccount(): String? = accountScope()?.let { "${it.userId}|${it.portal}" }
+
   /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
   fun clearSessionCaches() {
+    pickNames.clear()
+    // The pick list's search indexes are built from this account's copy of a layer.
+    org.gratisgis.field.feature.capture.PickSource.forgetIndexes()
+    pictures.clearAll()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
     org.gratisgis.field.ui.details.AttachedFiles.clear(this)
     File(cacheDir, "diagnostics/rescue").deleteRecursively()
@@ -633,8 +852,9 @@ class FieldApplication : Application() {
 class PortalSettings(context: Context) {
   private val prefs = context.getSharedPreferences("gratisgis.field.settings", Context.MODE_PRIVATE)
 
+  /** The portal this phone signs in to. Blank on a new install: the sign-in screen asks, and offers the public demo by name. */
   var portalUrl: String
-    get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
+    get() = prefs.getString("portalUrl", "") ?: ""
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
   /** Unsent work held after the portal removed accounts (see HeldWork), as a JSON list. */
@@ -801,8 +1021,11 @@ class PortalSettings(context: Context) {
       prefs.edit().putInt("sendMinutes", v).apply()
       _sendMinutes.value = v
     }
-
-  companion object {
-    const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
-  }
 }
+
+/** Set once the launch repair of rows too big for the row window has finished (see OversizedRows); bump the number to run it again. */
+private const val OVERSIZED_ROWS_REPAIRED = "oversized_rows_repaired_v1"
+private const val OVERSIZED_ROWS_TRIES = "oversized_rows_repair_tries_v1"
+
+/** The longest a background send waits for the start-up clean-up of drafts before it goes ahead without it. */
+private const val DRAFT_RECONCILE_WAIT_MS = 15_000L

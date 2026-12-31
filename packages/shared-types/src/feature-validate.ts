@@ -67,6 +67,11 @@ export interface ValidateFeatureResult {
    */
   unknownFields: string[];
   /**
+   * Only with `lenientFromValues`: text values accepted although they are not on their field's list
+   * (a list built from existing values), by field name. The caller flags the record for review.
+   */
+  outsideList?: Record<string, string>;
+  /**
    * The input with every coercion applied. Only meaningful when `ok`.
    * Callers MUST persist this rather than the raw input, or the
    * coercions are computed and thrown away.
@@ -106,6 +111,13 @@ export interface ValidateFeatureOptions {
    * Digits before the point are never touched.
    */
   roundComputed?: readonly string[];
+  /**
+   * The write comes from a field app that may hold an older form copy. For a list built from existing
+   * values (`domain.fromValues`), a text value off the list is accepted and reported in `outsideList`,
+   * and one that matches an entry apart from case or extra spaces takes the entry's spelling. Any other
+   * list keeps the strict rule.
+   */
+  lenientFromValues?: boolean;
 }
 
 /** Whether a field declares both a precision and a scale that [decimalDigits] can enforce. */
@@ -549,6 +561,7 @@ export function validateFeatureProperties(
   }
 
   const violations: FieldViolation[] = [];
+  const outsideList: Record<string, string> = {};
   const value: Record<string, unknown> = { ...input };
   const declared = new Set(fields.map((f) => f.name));
   // Resolved once per call, not once per field per row: see
@@ -624,6 +637,28 @@ export function validateFeatureProperties(
     }
     value[field.name] = coerced.value;
 
+    if (
+      options.lenientFromValues === true &&
+      field.domain?.type === 'coded-value' &&
+      field.domain.fromValues === true &&
+      typeof coerced.value === 'string'
+    ) {
+      const codes = domains.get(field.name)?.codes;
+      if (codes && codes.size > 0 && !codes.has(coerced.value)) {
+        const wanted = looseKey(coerced.value);
+        const entry = field.domain.values.find((v) => looseKey(String(v.code)) === wanted);
+        if (entry) value[field.name] = String(entry.code);
+        else outsideList[field.name] = coerced.value;
+        // Only the list check is relaxed: the length and other storage limits still apply.
+        const storage = checkConstraints(field, value[field.name], null);
+        if (storage) {
+          violations.push(storage);
+          delete outsideList[field.name];
+        }
+        continue;
+      }
+    }
+
     const constraint = checkConstraints(
       field,
       coerced.value,
@@ -636,7 +671,12 @@ export function validateFeatureProperties(
     (k) => !declared.has(k) && !k.startsWith('_') && !RESERVED_FIELD_NAMES.has(k),
   );
 
-  return { ok: violations.length === 0, violations, unknownFields, value };
+  return { ok: violations.length === 0, violations, unknownFields, ...(Object.keys(outsideList).length > 0 ? { outsideList } : {}), value };
+}
+
+/** Text compared without regard to case or extra spaces. */
+function looseKey(v: string): string {
+  return v.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /** One-line summary suitable for a 400 message or a job failure. */

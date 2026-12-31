@@ -62,7 +62,7 @@ internal class FormPhotoFollowUp(
     queuedFeatures: Set<Triple<String, String, String>>,
   ): BlobDrainResult {
     val waiting = db.blobs().forCollection(collectionId).filter {
-      it.fieldKey != null && !EntryFiles.isEntryKey(it.fieldKey!!) && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
+      it.fieldKey != null && !it.fieldKey!!.contains('[') && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
     }
     if (waiting.isEmpty()) return BlobDrainResult()
     var uploaded = 0
@@ -189,7 +189,7 @@ internal class FormPhotoFollowUp(
     uploaded: List<Pair<String, JsonObject>>,
     scope: AccountScope,
   ): Write = try {
-    if (CollectionFieldAccess.load(db, collectionId)?.photosAfterRecord == true) {
+    if (CollectionFieldAccess.load(db, collectionId, scope)?.photosAfterRecord == true) {
       return appendOnPortal(collectionId, dataLayerId, layerKey, globalId, uploaded, scope)
     }
     val text = portal.getFeaturesByEntity(dataLayerId, layerKey, globalId, collectionId)

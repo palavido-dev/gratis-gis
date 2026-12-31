@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,10 +11,11 @@ import {
   Optional,
   Param,
   Post,
+  Query,
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import type { RegisterFeatureAttachmentInput } from '@gratis-gis/shared-types';
 
@@ -36,7 +38,13 @@ import { contentDisposition } from '../common/content-disposition.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { collectionWriteGrant, type CollectionOp, type CollectionWriteGrant } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  layerViewOnlyError,
+  type CollectionOp,
+  type CollectionWriteGrant,
+} from './collection-grant.js';
 import { linkedDataCollection } from './data-collection-link.js';
 import { assertInsideOwnEditWindow } from './own-edit-window.js';
 
@@ -46,6 +54,10 @@ class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
   @IsInt() @Min(0) @Max(FEATURE_ATTACHMENT_MAX_BYTES) sizeBytes!: number;
   @IsString() @MaxLength(1024) storageKey!: string;
   @IsString() @MaxLength(2048) storageUrl!: string;
+  /** A copy job of the caller's on this layer that this file is part of. See FeatureAttachment.copyJobId. */
+  @IsOptional() @IsUUID() copyJobId?: string;
+  /** SHA-256 of the file's bytes, lowercase hex. The uploader's word; it names the file in a move's ledger. */
+  @IsOptional() @Matches(/^[0-9a-f]{64}$/) sha256?: string;
 }
 
 /**
@@ -102,6 +114,19 @@ export class DataLayerAttachmentsController {
       );
   }
 
+  /** A write that names a collection whose map shows the layer as view only is refused for everyone. */
+  private async assertNotViewOnly(
+    user: AuthUser,
+    itemId: string,
+    layerId: string,
+    dataCollectionId: string | undefined,
+  ): Promise<void> {
+    if (!dataCollectionId) return;
+    if (await collectionLayerViewOnly({ prisma: this.prisma, items: this.items }, user, dataCollectionId, itemId, layerId)) {
+      throw layerViewOnlyError();
+    }
+  }
+
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
@@ -131,6 +156,7 @@ export class DataLayerAttachmentsController {
     @Body() dto: RegisterAttachmentDto,
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
+    await this.assertNotViewOnly(user, itemId, layerId, dataCollectionId);
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,
@@ -148,6 +174,10 @@ export class DataLayerAttachmentsController {
       dto,
       user.id,
       access,
+      {
+        ...(dto.copyJobId ? { copyJobId: dto.copyJobId } : {}),
+        ...(dto.sha256 ? { sha256: dto.sha256 } : {}),
+      },
     );
   }
 
@@ -233,7 +263,12 @@ export class DataLayerAttachmentsController {
     @Param('fid') featureId: string,
     @Param('attId') attachmentId: string,
     @Headers('x-data-collection-id') dataCollectionId?: string,
+    @Query('copyJobId') copyJobId?: string,
   ) {
+    if (copyJobId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(copyJobId)) {
+      throw new BadRequestException('copyJobId must be a UUID.');
+    }
+    await this.assertNotViewOnly(user, itemId, layerId, dataCollectionId);
     const access = await assertAttachmentAccess(
       this.items,
       this.sharing,
@@ -274,6 +309,9 @@ export class DataLayerAttachmentsController {
         });
       }
     }
-    await this.attachments.remove(itemId, layerId, featureId, attachmentId);
+    await this.attachments.remove(itemId, layerId, featureId, attachmentId, {
+      userId: user.id,
+      ...(copyJobId !== undefined ? { copyJobId } : {}),
+    });
   }
 }
