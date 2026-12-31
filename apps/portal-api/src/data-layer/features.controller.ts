@@ -2,6 +2,7 @@
 import { endRepeatOnPhoneRead } from './move-repeat-db.js';
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   Delete,
@@ -86,6 +87,16 @@ import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
+import {
+  fieldProblem,
+  mergeMapping,
+  PICK_LIST_HARD_LIMIT,
+  PICK_LIST_WARN_AT,
+  pickListValues,
+  planPickList,
+  planProblem,
+  withFieldPickList,
+} from './pick-list-from-values.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import { resolveV3LayerAccess } from './layer-access.js';
@@ -189,6 +200,12 @@ export class CalculateFieldDto {
 export class RenameFieldDto {
   @IsString() from!: string;
   @IsString() to!: string;
+}
+
+export class PickListFromValuesDto {
+  @IsString() field!: string;
+  /** Combine spellings that differ only in case or spaces, rewriting the records that use the others. */
+  @IsOptional() @IsBoolean() merge?: boolean;
 }
 
 class AppendFeaturesBodyDto {
@@ -2607,6 +2624,104 @@ export class DataLayerFeaturesController {
       }
       throw err;
     }
+  }
+
+  /**
+   * What "Convert to pick list" would do to a text field: its different values with counts, spellings that
+   * differ only in case or spaces, and whether a list can be built. Writes nothing.
+   */
+  @Post('features/pick-list-preview')
+  async pickListPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const { plan, truncated } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    return {
+      field: body.field,
+      groups: plan.groups,
+      blankCount: plan.blankCount,
+      filledCount: plan.filledCount,
+      duplicateGroups: plan.duplicateGroups,
+      recordsToMerge: plan.recordsToMerge,
+      entriesUnmerged: plan.entriesUnmerged,
+      entriesMerged: plan.entriesMerged,
+      warnAt: PICK_LIST_WARN_AT,
+      hardLimit: PICK_LIST_HARD_LIMIT,
+      problemUnmerged: planProblem(plan, false, truncated),
+      problemMerged: planProblem(plan, true, truncated),
+    };
+  }
+
+  /**
+   * Turn a text field's existing values into its pick list. With `merge`, spellings that differ only in case
+   * or spaces are first rewritten to one spelling, row by row through the normal update path (history, sync and
+   * restore to a time see each change). The schema change comes last, so a stop partway leaves a layer whose
+   * values are tidier and no list, never a list that existing records break.
+   */
+  @Post('features/convert-to-pick-list')
+  async convertToPickList(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: PickListFromValuesDto,
+  ) {
+    const merge = body.merge === true;
+    const { plan, truncated, item, isTable } = await this.pickListPlanFor(user, itemId, layerId, body.field);
+    const problem = planProblem(plan, merge, truncated);
+    if (problem) throw new BadRequestException(problem);
+    let merged = 0;
+    if (merge && plan.recordsToMerge > 0) {
+      const done = await this.v3.rewriteFieldText({
+        itemId,
+        layerId,
+        field: body.field,
+        mapping: mergeMapping(plan),
+        user,
+        isTable,
+      });
+      merged = done.rewritten;
+    }
+    const values = pickListValues(plan, merge);
+    // Read the item again: the rewrite above is a data change, but another person may have edited the schema.
+    const fresh = await this.items.get(user, itemId);
+    const freshLayer = ((fresh.data as { layers?: Array<{ id?: string; fields?: FeatureField[] }> } | null)?.layers ?? []).find(
+      (l) => l.id === layerId,
+    );
+    const again = freshLayer ? fieldProblem(freshLayer, body.field) : 'This layer no longer exists.';
+    if (again) throw new ConflictException(again);
+    await this.items.update(user, itemId, {
+      data: withFieldPickList(fresh.data ?? item.data, layerId, body.field, values) as Prisma.InputJsonValue,
+    });
+    return { field: body.field, entries: values.length, merged, blankCount: plan.blankCount };
+  }
+
+  /** Shared by the preview and the conversion: who may do it, what the field is, and its values counted. */
+  private async pickListPlanFor(user: AuthUser, itemId: string, layerId: string, field: string) {
+    // The list is part of the layer's field settings: owner, admin or the Manage share.
+    await this.items.assertCanConfigure(user, itemId);
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // Merging rewrites any record, so a write limited to own rows or to an area is not enough.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Making a pick list needs unrestricted edit access to the layer, because it looks at every record.',
+      );
+    }
+    const problem = fieldProblem(layer as unknown as Parameters<typeof fieldProblem>[0], field);
+    if (problem) throw new BadRequestException(problem);
+    const counted = await this.v3.aggregateFeatures(itemId, layerId, {
+      groupBy: [field],
+      aggs: [{ op: 'count', as: 'n' }],
+      limit: 1000,
+    });
+    const plan = planPickList(
+      counted.groups.map((g) => ({
+        value: (g.key[field] ?? null) as string | null,
+        count: Number(g.values.n ?? 0),
+      })) as Array<{ value: string; count: number }>,
+    );
+    return { plan, truncated: counted.truncated, item, isTable };
   }
 
   @GuestAllowed()

@@ -61,6 +61,39 @@ remap existing rows during the save.
 references the entry's code, deletion is blocked until those rows
 are remapped or cleared.
 
+## Make a pick list from the values a field already has
+
+If a text field was filled in freely and you now want it to be a list,
+you do not have to type the entries. Open the layer in a map, open the
+attribute table, **right-click the column header** and choose
+**Convert to pick list**.
+
+You first see a preview and nothing changes yet:
+
+- Every different value in the field, with how many records have it.
+- Values that differ only in capital letters or spaces (for example
+  "Oak", "oak" and " Oak "). Tick **Merge** to give each one a single
+  spelling. This rewrites those records, and the preview says how many.
+  Each change is saved as a normal edit, so the history, sync to
+  phones and **restore to a time** all keep working. If you do not
+  tick it, every spelling stays in the list, so no record becomes
+  invalid.
+- How many records are blank. Blanks stay blank and are never an entry.
+
+A list of more than 50 entries gets a warning, because a long list is
+slow to pick from on a phone. A list of more than 200 entries, or
+values that are sentences, cannot be converted: that field is really
+free text.
+
+Only the layer's owner, an admin, or someone with the **Manage** share
+can do this, and only on a text field that has no list or range yet.
+
+After the conversion the field accepts only values from the list. Forms
+and the field apps show it as a choice. A phone that is holding an
+unsent record, or an offline copy made before the change, with a value
+that is not in the list is asked to correct that value when it syncs.
+Sync the phones first if you can.
+
 ## Sharing
 
 Pick lists are usually broadly shared (Organization or Public) so
