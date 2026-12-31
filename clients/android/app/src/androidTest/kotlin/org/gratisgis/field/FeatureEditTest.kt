@@ -1124,26 +1124,6 @@ class FeatureEditTest {
   }
 
   @Test
-  fun theSameDraftIsNotOpenOnTwoScreensAtOnce() {
-    openMap(twoQuestionForm)
-    val id = aSavedDraft()
-    val first = captureModel(id, resume = true, storeKey = "screen-one")
-    flow.waitFor(what = "the first form to load") { !first.state.value.busy && first.state.value.model != null }
-    val second = captureModel(id, resume = true, storeKey = "screen-two")
-    flow.waitFor(what = "the second form to say it is open elsewhere") { !second.state.value.busy && second.state.value.message != null }
-    assertNull("no second form is drawn", second.state.value.model)
-    assertTrue("it says so: ${second.state.value.message}", second.state.value.message!!.contains("already open"))
-    // The first one still has its answer, and once it is left the draft can be opened again.
-    assertEquals("Stream A", first.state.value.snapshot.response["name"]?.jsonPrimitive?.content)
-    val left = java.util.concurrent.atomic.AtomicBoolean(false)
-    first.leave { left.set(true) }
-    flow.waitFor(what = "the first form to close") { left.get() }
-    val third = captureModel(id, resume = true, storeKey = "screen-three")
-    flow.waitFor(what = "the third form to load") { !third.state.value.busy && third.state.value.model != null }
-    assertEquals("Stream A", third.state.value.snapshot.response["name"]?.jsonPrimitive?.content)
-  }
-
-  @Test
   fun aFormWithNoPlaceThatMeetsARowUnderItsIdGoesOnUnderANewIdAndItsPhotoRecordFollows() {
     openMap(twoQuestionForm)
     val rival = aDraftRow("race-two", """{"name":"Stream A"}""", owner = FixtureTokens.SUBJECT)
@@ -1160,7 +1140,7 @@ class FeatureEditTest {
   }
 
   @Test
-  fun aFormThatHoldsAPhotoDoesNotGoOnUnderANewIdItWritesNothingAndSaysSo() {
+  fun aFormThatHoldsAPhotoDoesNotGoOnUnderANewIdItWritesNothingAndTheCloseAsks() {
     openMap(twoQuestionForm)
     val rival = aDraftRow("race-three", """{"name":"Stream A"}""", owner = FixtureTokens.SUBJECT)
     org.gratisgis.field.ui.formcapture.FormLoadHooks.afterDraftRead = { app.db.drafts().upsert(rival) }
@@ -1180,7 +1160,9 @@ class FeatureEditTest {
       )
     }
     vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Mine"), "Mine")
-    flow.waitFor(what = "the form to say it could not save") { vm.state.value.message?.contains("could not save") == true }
+    // Closing asks instead of closing: the save failed, so what was typed is not dropped.
+    vm.leave { }
+    flow.waitFor(what = "the close to ask") { vm.state.value.leaveFailed }
     assertEquals("the form kept its id", "race-three", vm.state.value.draftId)
     assertEquals("the other row is untouched", rival.responseJson, storedDraft("race-three"))
     assertEquals("and nothing else was written", 1, draftCount())

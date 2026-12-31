@@ -452,11 +452,6 @@ class FormCaptureViewModel(
       if (found != null && draft == null) {
         _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
       }
-      // The same draft is open on one screen only: two forms on it would each write the whole of it, and the last write
-      // would win.
-      if (!OpenDrafts.claim(_state.value.draftId, this)) {
-        error("This draft is already open on another screen. Close that one first. Nothing was changed.")
-      }
       // A resumed draft is put back where it was placed.
       if (draft != null) {
         draft.geometryJson?.let { g -> geometry = runCatching { json.parseToJsonElement(g) }.getOrNull(); _placed.value = geometry }
@@ -1006,15 +1001,10 @@ class FormCaptureViewModel(
       // (This only happens in that race, before anything is attached to the id, such as a held photo.)
       if (!openedFromRow && !wroteOnce && app.db.drafts().get(id) != null) {
         // Anything held under the old id (a photo, a kept drawing) would stay behind with the other row, so then the form
-        // does not go on under a new id: it writes nothing and says so, and the other row is left as it is.
+        // does not go on under a new id: it writes nothing and fails, so a close asks instead of dropping what was typed.
         val held = _state.value.attachments.isNotEmpty() || shapeDrafts.keys.value.isNotEmpty() ||
           app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, id).isNotEmpty()
-        if (held) {
-          _state.update {
-            it.copy(message = "Another draft already uses this record's place, so this form could not save. Close it and open it again. Nothing was written over the other draft.")
-          }
-          return
-        }
+        if (held) error("Another draft already uses this record's place, so this form could not save. Nothing was written over the other draft.")
         val next = UUID.randomUUID().toString()
         // The photo holder's record and the drawings' file follow the new id, so what is added from now on lands on this form.
         val oldRecord = openedRecord
@@ -1025,8 +1015,6 @@ class FormCaptureViewModel(
           openedRecord = key
           openedGeneration = app.photoResults.generation(key)
         }
-        OpenDrafts.release(id, this)
-        OpenDrafts.claim(next, this)
         attachShapeDrafts(next)
         id = next
         _state.update { it.copy(draftId = id) }
@@ -1140,7 +1128,6 @@ class FormCaptureViewModel(
     // Nothing more from this form: stop following the photo holder and
     // leave it clean for the next one.
     closed = true
-    OpenDrafts.release(_state.value.draftId, this)
     photoWatch?.cancel()
     blobWatch?.cancel()
     clearHolder()
@@ -1154,7 +1141,6 @@ class FormCaptureViewModel(
       waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
-      OpenDrafts.release(_state.value.draftId, this)
       shapeWalker.stop()
       shapeDrafts.discard()
       photoWatch?.cancel()
@@ -1294,7 +1280,6 @@ class FormCaptureViewModel(
             }
             submitted = true
             closed = true
-            OpenDrafts.release(_state.value.draftId, this)
             sketchDrafts.clear()
             // A walk still running would put its points back into the drawings that were just cleared.
             shapeWalker.stop()
@@ -1352,7 +1337,6 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
-    OpenDrafts.release(_state.value.draftId, this)
     shapeWalker.stop()
     shapeDrafts.flush()
     parentAnswer?.complete(null)
@@ -1439,21 +1423,6 @@ class FormCaptureViewModel(
       if (!q.repeat) firstBarcodeId(q.children)?.let { return it }
     }
     return null
-  }
-}
-
-/** Which form has a draft open now, so a second screen cannot open the same draft (see [FormCaptureViewModel.load]). */
-object OpenDrafts {
-  private val open = java.util.concurrent.ConcurrentHashMap<String, Any>()
-
-  /** True when [id] is now this owner's, or already was; false when another form has it open. */
-  internal fun claim(id: String, owner: Any): Boolean {
-    val before = open.putIfAbsent(id, owner)
-    return before == null || before === owner
-  }
-
-  internal fun release(id: String, owner: Any) {
-    open.remove(id, owner)
   }
 }
 
