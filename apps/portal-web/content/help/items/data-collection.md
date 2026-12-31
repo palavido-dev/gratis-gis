@@ -188,6 +188,29 @@ Collectors using the Android or iPhone app can fill in forms and drop points by
 voice. Nothing needs setting up: the app listens for your question names and
 pick list entries. See [Voice capture](/help/android/voice-capture).
 
+### Print a voice card
+
+Open the collection and choose **Print voice card**. The card is made for a
+clipboard: the questions of each point layer in order, the choices as bullets,
+the words to say, and the commands in a box at the bottom. It fits one page on
+Letter or A4, in large black type that reads in sun. Use **Print**, or choose
+Save as PDF in the print dialog. A collection with several point layers has one
+card per layer, and you can leave any of them out.
+
+![The voice card page with the card ready to print](/help/items/data-collection-voice-card.png)
+
+The card is built from the same form the phones open, so it only lists what
+voice can fill: pick-one lists, numbers, whole numbers, yes or no, and text.
+Everything else (photos, dates, signatures, several-choice questions) is listed
+at the bottom as "on the screen, not by voice". So are two questions whose names
+the phones would mix up (Cover and Clover), and a list entry with a command word
+or another question's name inside it ("Point Reyes", "Done Ridge"), because
+saying it would start a new point or save the record. Questions the form
+requires are marked, and the commands repeat on every sheet. Say the field
+name first, then the answer, as the examples on the card show. The words are
+English because voice works in English only. When you change the form, print
+the card again.
+
 ## Offline: Download and Refresh
 
 In the field runtime **More** menu (and on the Layers sheet):
