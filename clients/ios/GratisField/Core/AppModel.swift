@@ -70,10 +70,13 @@ final class AppModel: ObservableObject {
     /// Say `text` for a few seconds, and announce it to VoiceOver (a note that only appears is invisible to it).
     func showNotice(_ text: String) {
         notice = text
-        UIAccessibility.post(notification: .announcement, argument: text)
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            // The form is closing as this is called, and the change of focus would cut the announcement off: wait for it.
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return }
+            UIAccessibility.post(notification: .announcement, argument: text)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
             if !Task.isCancelled { self?.notice = nil }
         }
     }
