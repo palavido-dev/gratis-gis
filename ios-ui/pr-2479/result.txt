@@ -1,7 +1,7 @@
-iOS UI tests, 2026-12-31T05:23:06Z, commit 0449e92bf43e76cf8792408bc51b6f40577b89af
+iOS UI tests, 2026-12-31T05:50:37Z, commit 6a384b1edc2ad6151e32797462414c197d2e1f44
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisFieldUITests/SketchRedrawTests.swift:42:39: error: 'location' is only available in iOS 16.4 or newer
+/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisFieldUITests/FieldUITestCase.swift:525:28: error: type 'FixtureHooks' has no member 'stamp'
+/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisFieldUITests/FieldUITestCase.swift:532:67: error: cannot infer contextual base in reference to member 'utf8'
 
 Notes from the tests (a green run can still carry warnings):
 (none)
@@ -13,7 +13,7 @@ Portal requests seen:
 [{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
 Fixture portal log (last 120 lines):
 fixture portal on https://localhost:8443
-05:19:09.666 connection from ::1
-05:19:09.726 GET /api/portal-info 200 8ms from ::1
-05:23:06.622 connection from ::1
-05:23:06.679 GET /__fixture/requests 200 9ms from ::1
+05:46:27.294 connection from ::1
+05:46:27.322 GET /api/portal-info 200 9ms from ::1
+05:50:37.415 connection from ::1
+05:50:37.467 GET /__fixture/requests 200 25ms from ::1
