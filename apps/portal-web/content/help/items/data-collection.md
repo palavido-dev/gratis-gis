@@ -190,7 +190,11 @@ pick list entries. See [Voice capture](/help/android/voice-capture).
 
 ### Print a voice card
 
-Open the collection and choose **Print voice card**. The card is made for a
+Open the collection and choose **Print voice card**, next to **Open in the field**.
+
+![The Print voice card button on a data collection](/help/items/data-collection-voice-card-button.png)
+
+The card page opens. The card is made for a
 clipboard: the questions of each point layer in order, the choices as bullets,
 the words to say, and the commands in a box at the bottom. It fits one page on
 Letter or A4, in large black type that reads in sun. Use **Print**, or choose

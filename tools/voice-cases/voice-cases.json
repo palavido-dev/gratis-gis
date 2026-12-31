@@ -1,0 +1,731 @@
+{
+ "about": "Cases the web card builder and both phones must hear the same way. Run by apps/portal-web/src/lib/voice-shared-cases.spec.ts, the Android SharedVoiceCasesTest and (when added) the iOS SharedVoiceCasesTests. Change a rule on a phone and these say where the copy in apps/portal-web/src/lib/voice-rules.ts must follow. See README.md.",
+ "form": {
+  "title": "Transect",
+  "questions": [
+   {
+    "id": "species",
+    "type": "select-one",
+    "label": "Species",
+    "choices": [
+     {
+      "value": "cobr",
+      "label": "Coyote brush"
+     },
+     {
+      "value": "casa",
+      "label": "California sagebrush"
+     },
+     {
+      "value": "blsa",
+      "label": "Black sage"
+     },
+     {
+      "value": "deer",
+      "label": "Deerweed"
+     },
+     {
+      "value": "bare",
+      "label": "Bare ground"
+     },
+     {
+      "value": "oth",
+      "label": "Other"
+     }
+    ]
+   },
+   {
+    "id": "cover",
+    "type": "number",
+    "label": "Cover",
+    "min": 0,
+    "max": 100
+   },
+   {
+    "id": "height",
+    "type": "number",
+    "label": "Height",
+    "min": 0,
+    "max": 30
+   },
+   {
+    "id": "count",
+    "type": "integer",
+    "label": "Count"
+   },
+   {
+    "id": "condition",
+    "type": "select-one",
+    "label": "Condition",
+    "choices": [
+     {
+      "value": "h",
+      "label": "Healthy"
+     },
+     {
+      "value": "s",
+      "label": "Stressed"
+     },
+     {
+      "value": "d",
+      "label": "Dead"
+     },
+     {
+      "value": "o2",
+      "label": "Other"
+     }
+    ]
+   },
+   {
+    "id": "flowering",
+    "type": "boolean",
+    "label": "Flowering"
+   },
+   {
+    "id": "pid",
+    "type": "integer",
+    "label": "Point ID"
+   },
+   {
+    "id": "rv",
+    "type": "boolean",
+    "label": "Repeat visit"
+   },
+   {
+    "id": "comments",
+    "type": "text",
+    "label": "Comments"
+   },
+   {
+    "id": "area",
+    "type": "number",
+    "label": "Area",
+    "calculate": "cover * height"
+   },
+   {
+    "id": "when",
+    "type": "date",
+    "label": "Date"
+   },
+   {
+    "id": "pics",
+    "type": "photo",
+    "label": "Photos"
+   }
+  ]
+ },
+ "vocabulary": [
+  "species",
+  "cover",
+  "height",
+  "count",
+  "condition",
+  "flowering",
+  "pid",
+  "rv",
+  "comments"
+ ],
+ "numbers": [
+  {
+   "words": [
+    "forty"
+   ],
+   "value": 40
+  },
+  {
+   "words": [
+    "forty",
+    "five"
+   ],
+   "value": 45
+  },
+  {
+   "words": [
+    "four",
+    "five"
+   ],
+   "value": 45
+  },
+  {
+   "words": [
+    "two",
+    "point",
+    "five"
+   ],
+   "value": 2.5
+  },
+  {
+   "words": [
+    "two",
+    "and",
+    "a",
+    "half"
+   ],
+   "value": 2.5
+  },
+  {
+   "words": [
+    "one",
+    "hundred",
+    "fifty"
+   ],
+   "value": 150
+  },
+  {
+   "words": [
+    "one",
+    "hundred",
+    "and",
+    "five"
+   ],
+   "value": 105
+  },
+  {
+   "words": [
+    "one",
+    "hundred",
+    "and",
+    "fifty"
+   ],
+   "value": 150
+  },
+  {
+   "words": [
+    "245"
+   ],
+   "value": 245
+  },
+  {
+   "words": [
+    "forty",
+    "forty"
+   ],
+   "value": null
+  },
+  {
+   "words": [
+    "thirty",
+    "forty"
+   ],
+   "value": null
+  },
+  {
+   "words": [
+    "three",
+    "ten"
+   ],
+   "value": null
+  },
+  {
+   "words": [
+    "twenty",
+    "thirty"
+   ],
+   "value": null
+  },
+  {
+   "words": [
+    "to"
+   ],
+   "value": 2
+  }
+ ],
+ "cases": [
+  {
+   "name": "values",
+   "say": "species coyote brush cover forty flowering yes count 3",
+   "answers": [
+    "species=cobr",
+    "cover=40",
+    "flowering=true",
+    "count=3"
+   ]
+  },
+  {
+   "name": "point",
+   "say": "point",
+   "types": [
+    "newPoint"
+   ]
+  },
+  {
+   "name": "h2.5",
+   "say": "height two point five",
+   "answers": [
+    "height=2.5"
+   ]
+  },
+  {
+   "name": "pc",
+   "say": "point cover forty height two point five",
+   "answers": [
+    "cover=40",
+    "height=2.5"
+   ]
+  },
+  {
+   "name": "snap1",
+   "say": "species covote bush",
+   "answers": [
+    "species=cobr"
+   ]
+  },
+  {
+   "name": "snap2",
+   "say": "species coyote",
+   "answers": [
+    "species=cobr"
+   ]
+  },
+  {
+   "name": "snap3",
+   "say": "species california sage brush",
+   "answers": [
+    "species=casa"
+   ]
+  },
+  {
+   "name": "snap4",
+   "say": "species purple unicorn",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "oor1",
+   "say": "cover one hundred fifty",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "oor2",
+   "say": "count two point five",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "oor3",
+   "say": "height",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "undo",
+   "say": "undo",
+   "types": [
+    "undo"
+   ]
+  },
+  {
+   "name": "scratch",
+   "say": "scratch that",
+   "types": [
+    "undo"
+   ]
+  },
+  {
+   "name": "rb",
+   "say": "read back",
+   "types": [
+    "repeat"
+   ]
+  },
+  {
+   "name": "rr",
+   "say": "reread",
+   "types": [
+    "repeat"
+   ]
+  },
+  {
+   "name": "rib",
+   "say": "read it back",
+   "types": [
+    "repeat"
+   ]
+  },
+  {
+   "name": "done done",
+   "say": "done",
+   "types": [
+    "done"
+   ]
+  },
+  {
+   "name": "done save",
+   "say": "save",
+   "types": [
+    "done"
+   ]
+  },
+  {
+   "name": "done submit",
+   "say": "submit",
+   "types": [
+    "done"
+   ]
+  },
+  {
+   "name": "next",
+   "say": "next",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "bare1",
+   "say": "Coyote brush",
+   "answers": [
+    "species=cobr"
+   ]
+  },
+  {
+   "name": "bare2",
+   "say": "40 height 2.5 count 3 condition healthy flowering yes",
+   "answers": [
+    "cover=40",
+    "height=2.5",
+    "count=3",
+    "condition=h",
+    "flowering=true"
+   ]
+  },
+  {
+   "name": "bare3",
+   "say": "seven",
+   "filled": [
+    "cover"
+   ],
+   "answers": [
+    "height=7"
+   ]
+  },
+  {
+   "name": "bare5",
+   "say": "for",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "plur",
+   "say": "Species Black Sage cover 90 height 10.3 count 245 conditions stressed flowering no",
+   "answers": [
+    "species=blsa",
+    "cover=90",
+    "height=10.3",
+    "count=245",
+    "condition=s",
+    "flowering=false"
+   ]
+  },
+  {
+   "name": "hight",
+   "say": "hight three",
+   "answers": [
+    "height=3"
+   ]
+  },
+  {
+   "name": "swallow1",
+   "say": "count 245 stressed",
+   "answers": [
+    "count=245",
+    "condition=s"
+   ]
+  },
+  {
+   "name": "swallow2",
+   "say": "count 7 blah condition dead",
+   "answers": [
+    "condition=d"
+   ]
+  },
+  {
+   "name": "np1",
+   "say": "twenty",
+   "filled": [
+    "cover"
+   ],
+   "answers": [
+    "height=20"
+   ]
+  },
+  {
+   "name": "np2",
+   "say": "point twenty",
+   "filled": [
+    "cover"
+   ],
+   "answers": [
+    "cover=20"
+   ]
+  },
+  {
+   "name": "mal cover forty forty",
+   "say": "cover forty forty",
+   "rejected": true
+  },
+  {
+   "name": "mal cover thirty forty",
+   "say": "cover thirty forty",
+   "rejected": true
+  },
+  {
+   "name": "mal height three ten",
+   "say": "height three ten",
+   "rejected": true
+  },
+  {
+   "name": "mal count twenty thirty",
+   "say": "count twenty thirty",
+   "rejected": true
+  },
+  {
+   "name": "mal cover forty two three",
+   "say": "cover forty two three",
+   "rejected": true
+  },
+  {
+   "name": "mal count to five",
+   "say": "count to five",
+   "rejected": true
+  },
+  {
+   "name": "c5",
+   "say": "count five",
+   "answers": [
+    "count=5"
+   ]
+  },
+  {
+   "name": "c45",
+   "say": "cover forty five",
+   "answers": [
+    "cover=45"
+   ]
+  },
+  {
+   "name": "c45b",
+   "say": "cover four five",
+   "answers": [
+    "cover=45"
+   ]
+  },
+  {
+   "name": "rj105",
+   "say": "cover one hundred and five",
+   "rejected": true
+  },
+  {
+   "name": "rj150",
+   "say": "cover one hundred and fifty",
+   "rejected": true
+  },
+  {
+   "name": "c105",
+   "say": "count one hundred and five",
+   "answers": [
+    "count=105"
+   ]
+  },
+  {
+   "name": "hp5",
+   "say": "height point five",
+   "answers": [
+    "height=0.5"
+   ]
+  },
+  {
+   "name": "h2p",
+   "say": "height two point",
+   "rejected": true
+  },
+  {
+   "name": "h2p5m",
+   "say": "height two point five meters",
+   "rejected": true
+  },
+  {
+   "name": "u1",
+   "say": "height 30 centimeters",
+   "rejected": true
+  },
+  {
+   "name": "u2",
+   "say": "height three meters",
+   "rejected": true
+  },
+  {
+   "name": "u3",
+   "say": "cover 40 percent",
+   "answers": [
+    "cover=40"
+   ]
+  },
+  {
+   "name": "yn flowering not sure",
+   "say": "flowering not sure",
+   "rejected": true
+  },
+  {
+   "name": "yn flowering no wait yes",
+   "say": "flowering no wait yes",
+   "rejected": true
+  },
+  {
+   "name": "yn flowering maybe",
+   "say": "flowering maybe",
+   "rejected": true
+  },
+  {
+   "name": "yn1",
+   "say": "flowering yes",
+   "answers": [
+    "flowering=true"
+   ]
+  },
+  {
+   "name": "yn2",
+   "say": "flowering not present",
+   "answers": [
+    "flowering=false"
+   ]
+  },
+  {
+   "name": "bw1",
+   "say": "head",
+   "rejected": true
+  },
+  {
+   "name": "bw2",
+   "say": "dad",
+   "rejected": true
+  },
+  {
+   "name": "bw3",
+   "say": "dead",
+   "answers": [
+    "condition=d"
+   ]
+  },
+  {
+   "name": "bw4",
+   "say": "condition deed",
+   "answers": [
+    "condition=d"
+   ]
+  },
+  {
+   "name": "two lists2",
+   "say": "species other",
+   "answers": [
+    "species=oth"
+   ]
+  },
+  {
+   "name": "fn1",
+   "say": "point id seven",
+   "answers": [
+    "pid=7"
+   ]
+  },
+  {
+   "name": "fn2",
+   "say": "repeat visit yes",
+   "answers": [
+    "rv=true"
+   ]
+  },
+  {
+   "name": "fn3",
+   "say": "point",
+   "types": [
+    "newPoint"
+   ]
+  },
+  {
+   "name": "fn4",
+   "say": "repeat",
+   "types": [
+    "repeat"
+   ]
+  },
+  {
+   "name": "summit",
+   "say": "summit",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "cause",
+   "say": "cause",
+   "types": [
+    "unrecognized"
+   ]
+  },
+  {
+   "name": "ft1",
+   "say": "comments weight of the plant",
+   "answers": [
+    "comments=weight of the plant"
+   ]
+  },
+  {
+   "name": "ft2",
+   "say": "comments lots of lichen",
+   "answers": [
+    "comments=lots of lichen"
+   ]
+  },
+  {
+   "name": "comma",
+   "say": "count 2,5",
+   "rejected": true
+  },
+  {
+   "name": "k",
+   "say": "count 1,200",
+   "answers": [
+    "count=1200"
+   ]
+  },
+  {
+   "name": "note takes the rest",
+   "say": "note lots of lichen here",
+   "types": [
+    "note"
+   ],
+   "noteText": "lots of lichen here"
+  },
+  {
+   "name": "note alone",
+   "say": "notes",
+   "types": [
+    "note"
+   ],
+   "noteText": ""
+  },
+  {
+   "name": "bare number is marked as a guess",
+   "say": "40",
+   "answers": [
+    "cover=40"
+   ],
+   "assumed": true
+  },
+  {
+   "name": "a point then a value",
+   "say": "point cover forty height two point five",
+   "types": [
+    "newPoint",
+    "answer",
+    "answer"
+   ]
+  }
+ ]
+}
