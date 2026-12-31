@@ -49,6 +49,7 @@ class FormCaptureTest {
 
   @After
   fun tearDown() {
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = null
     nightMode(false)
     scenario?.close()
     app.useLocationSource(null)
@@ -251,8 +252,8 @@ class FormCaptureTest {
     assertTrue(absent("form.input.name"))
   }
 
-  @Test
-  fun aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated() {
+  /** Type a name, wait until it is stored, and close the activity: what is left is the draft in Room. */
+  private fun startADraftAndCloseTheActivity() {
     openForm(schema())
     type("name", "Stream A")
     compose.waitUntil(60_000) {
@@ -260,18 +261,78 @@ class FormCaptureTest {
         .any { it.responseJson.contains("Stream A") }
     }
     scenario!!.close()
-    // A new activity: the state in memory is gone, Room is not.
+  }
+
+  private fun storedDrafts() = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
+
+  /** A new activity: the state in memory is gone, Room is not. Open the draft from the collection's page, up to its form. */
+  private fun openTheDraftFromTheCollectionPage() {
     openForm(schema(), reinstall = false)
     // The draft is on the collection's page, with the place it was started at.
-    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.single()
+    val draft = storedDrafts().single()
     assertTrue("a draft keeps where it was placed", draft.geometryJson != null)
     waitForTag("collection.draft")
     compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
     // A draft with a place shows its preview first; Continue opens it.
     waitForTag("draft.continue")
     compose.onNodeWithTag("draft.continue").performClick()
+  }
+
+  /**
+   * The form is open on the draft: what Room holds and what the box shows are checked apart, so a failure says which one
+   * lost the answer (a draft emptied in Room, or a box that came up empty over a good draft).
+   */
+  private fun assertTheOpenedDraftHasItsAnswer(round: String) {
     waitForTag("form.input.name")
+    val stored = storedDrafts().single().responseJson
+    assertTrue("$round: the draft in Room lost its answer: $stored", stored.contains("Stream A"))
+    try {
+      compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
+    } catch (e: AssertionError) {
+      val after = storedDrafts().singleOrNull()?.responseJson
+      throw AssertionError("$round: the box is empty over a draft that held the answer (Room before: $stored, now: $after)", e)
+    }
+  }
+
+  @Test
+  fun aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated() {
+    startADraftAndCloseTheActivity()
+    openTheDraftFromTheCollectionPage()
+    assertTheOpenedDraftHasItsAnswer("reopened")
+  }
+
+  /**
+   * A slow phone, forced: the draft's form is open and its saved answers are not read yet. The form shows no question to
+   * type into then, and the draft in Room is untouched; once the read finishes the box has the answer.
+   */
+  @Test
+  fun aDraftOpenedSlowlyShowsItsAnswerAndKeepsItInRoom() {
+    startADraftAndCloseTheActivity()
+    val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.beforeDraftRead = { reached.set(true); gate.await() }
+    openTheDraftFromTheCollectionPage()
+    compose.waitUntil(30_000) { reached.get() }
+    Thread.sleep(1_500)
+    assertTrue("no question to type into while the draft is being read", absent("form.input.name"))
+    assertTrue("the draft in Room is untouched while it is read", storedDrafts().single().responseJson.contains("Stream A"))
+    gate.complete(Unit)
+    assertTheOpenedDraftHasItsAnswer("opened slowly")
+    // And it stays: give any late write time to land, then look again.
+    Thread.sleep(1_500)
+    assertTrue("a late write emptied the draft", storedDrafts().single().responseJson.contains("Stream A"))
     compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
+  }
+
+  /** The same close, reopen and check twenty times over one draft, so a failure that is rare still shows. */
+  @Test
+  fun aDraftSurvivesBeingReopenedTwentyTimes() {
+    startADraftAndCloseTheActivity()
+    for (round in 1..20) {
+      openTheDraftFromTheCollectionPage()
+      assertTheOpenedDraftHasItsAnswer("round $round of 20")
+      scenario!!.close()
+    }
   }
 
   @Test
