@@ -5,7 +5,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.x-blue)](https://www.typescriptlang.org/)
 [![PostgreSQL + PostGIS](https://img.shields.io/badge/PostgreSQL%20%2B%20PostGIS-17%20%2F%203.5-336791?logo=postgresql&logoColor=white)](https://postgis.net/)
 
-A self-hosted GIS portal, field PWA, and QGIS plugin. Built for teams
+A self-hosted GIS portal, native iPhone and Android field apps, and QGIS plugin. Built for teams
 that want their data on their own hardware and want out of ArcGIS Online
 seat licenses. It is not a full ArcGIS Online replacement. Forms, field
 collection and the portal are ready for real work, with no seat fees. The
@@ -25,11 +25,11 @@ The public surface follows [semantic versioning](./docs/VERSIONING.md).
 Releases are moving to a monthly schedule on the second Tuesday of each
 month, starting in January 2027. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
-[changelog](./CHANGELOG.md). The field PWA works on any phone. There is
-also a native iPhone app on the
-[App Store](https://apps.apple.com/app/id6843453653), and a native
-Android app in beta (a Google Play closed test; the APK is on the
+[changelog](./CHANGELOG.md). The field apps are native: GratisGIS Field for iPhone and iPad is on the
+[App Store](https://apps.apple.com/app/id6843453653), and the Android
+app is in beta (a Google Play closed test; the APK is on the
 [releases page](https://github.com/palavido-dev/gratis-gis/releases)).
+A browser version of the field app works on any device as a fallback.
 
 **Try it:** [demo.gratisgis.org](https://demo.gratisgis.org) is a public demo
 (test credentials and a daily reset on the landing page). Same sample
@@ -70,7 +70,7 @@ should start with [docs/STUDENTS.md](./docs/STUDENTS.md).
 gratis-gis/
 ├── apps/
 │   ├── portal-api/        NestJS backend
-│   ├── portal-web/        Next.js portal (field PWA, app builder)
+│   ├── portal-web/        Next.js portal (browser field app, app builder)
 │   └── portal-mcp/        MCP server (read tools, optional write tools)
 ├── clients/
 │   ├── android/           Native Kotlin / Jetpack Compose field app

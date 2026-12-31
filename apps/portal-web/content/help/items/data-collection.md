@@ -22,12 +22,12 @@ related:
 A **data collection** item is a field deployment. Authors bind a
 **map**, mark which layers are editable in the field, optionally
 bind a custom **form** per layer, and optionally prepare offline
-areas. Collectors open the field PWA on a phone or tablet, add and
+areas. Collectors open the native field app on a phone or tablet (or the browser version, as a fallback), add and
 edit features with or without signal, then sync when they are back
 online.
 
 It is **not** Esri Field Maps and **not** Survey123. The portal
-ships its own field PWA and form runtime. Survey-style capture
+ships its own field apps (native iPhone and Android, plus a browser version) and form runtime. Survey-style capture
 without a map still uses a **form** item (and XLSForm import where
 it fits). See **Coming from ArcGIS Online** terminology for the
 honest Field Maps / Survey123 mapping.
@@ -58,7 +58,7 @@ honest Field Maps / Survey123 mapping.
 ## Opening on a phone
 
 On the data collection item page, **Open field-mode runtime** starts
-the PWA on the device you are already using. For handoff from a
+the browser field app on the device you are already using. The native apps are the better choice where you can install them. For handoff from a
 desk:
 
 - Scan the **QR code** on the item page (built from the browser's
