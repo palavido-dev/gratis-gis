@@ -38,6 +38,7 @@
     <string name="form_save_draft">Guardar borrador</string>
     <string name="form_needs_update">Este formulario necesita una versión más reciente de la app de campo (motor de formularios %1$d, esta app tiene %2$d). Actualiza la app para rellenarlo.</string>
     <string name="form_back">Atrás</string>
+    <string name="form_close">Cerrar</string>
     <string name="form_draft_saved">Borrador guardado</string>
     <string name="form_unsupported_title">Responde esta pregunta en la web</string>
     <string name="form_web_required">Esta pregunta es obligatoria, así que este formulario aún no se puede enviar desde el teléfono. Rellénalo en la web.</string>

@@ -980,17 +980,17 @@ class FormCaptureViewModel(
     viewModelScope.launch { runCatching { persist() } }
   }
 
-  /** Write the draft now. */
-  private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()) {
-    if (submitted || closed) return
+  /** Write the draft now. True only when this call left a draft on the phone (a skipped or emptied write is false). */
+  private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()): Boolean {
+    if (submitted || closed) return false
     if (session == null) {
       // The form is still opening: there is nothing in it to save yet. Remember the ask, and make it once it is open.
       if (opening) persistWanted = true
-      return
+      return false
     }
-    val owner = scope ?: return
-    persistLock.withLock {
-      if (closed) return
+    val owner = scope ?: return false
+    return persistLock.withLock {
+      if (closed) return false
       val snap = _state.value.snapshot
       // Files that arrived after the screen was torn down belong to their questions.
       var response = snap.response
@@ -1030,7 +1030,7 @@ class FormCaptureViewModel(
       // neither is not. Held photos count too: the draft is how they are found again.
       if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty() && shapeDrafts.keys.value.isEmpty()) {
         app.db.drafts().delete(id)
-        return
+        return false
       }
       app.db.drafts().upsert(
         DraftEntity(
@@ -1048,6 +1048,7 @@ class FormCaptureViewModel(
         ),
       )
       wroteOnce = true
+      true
     }
   }
 
@@ -1087,8 +1088,9 @@ class FormCaptureViewModel(
         }
         // Under answerLock, like submit(): an answer still in the engine call finishes first, so
         // the draft written on the way out holds the last thing typed.
+        var kept = false
         val saved = try {
-          answerLock.withLock { persist() }
+          kept = answerLock.withLock { persist() }
           true
         } catch (c: kotlinx.coroutines.CancellationException) {
           throw c
@@ -1100,6 +1102,13 @@ class FormCaptureViewModel(
         if (!saved) {
           _state.update { it.copy(leaveFailed = true) }
           return@launch
+        }
+        // A draft that was kept says so where the person lands. A screen reader hears a toast too.
+        if (kept && !submitted) {
+          val ctx = getApplication<Application>()
+          runCatching {
+            android.widget.Toast.makeText(ctx, ctx.getString(org.gratisgis.field.R.string.draft_saved_note), android.widget.Toast.LENGTH_SHORT).show()
+          }
         }
         finishLeave(onDone)
       } finally {

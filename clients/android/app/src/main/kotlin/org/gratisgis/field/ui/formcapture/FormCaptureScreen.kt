@@ -224,7 +224,8 @@ fun FormCaptureScreen(
       message = s.message,
       drainOnly = s.drainOnly,
       onBack = onBack,
-      onSaveDraft = viewModel::saveDraft,
+      // Save draft keeps the draft and closes the form (with "Draft saved"), as Close does.
+      onSaveDraft = onBack,
       onSubmit = { viewModel.submit(onSubmitted) },
       modifier = Modifier.fillMaxSize(),
       blobs = s.blobs,

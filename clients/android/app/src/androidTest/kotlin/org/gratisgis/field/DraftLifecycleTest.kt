@@ -92,6 +92,32 @@ class DraftLifecycleTest {
   private fun db() = app.db.openHelper.writableDatabase
 
   @Test
+  fun saveDraftKeepsTheDraftAndClosesTheForm() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitFor(what = "the draft with the placed place") { drafts().singleOrNull()?.geometryJson != null }
+    flow.tap("form.save_draft")
+    flow.waitFor(what = "Save draft to close the form") { !flow.hasTag("capture.form") }
+    assertEquals(1, drafts().size)
+  }
+
+  @Test
+  fun aFailedSaveDraftKeepsTheFormOpenAndAsks() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitFor(what = "the draft with the placed place") { drafts().singleOrNull()?.geometryJson != null }
+    db().execSQL("CREATE TRIGGER no_draft_writes BEFORE UPDATE ON draft BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    try {
+      flow.tap("form.save_draft")
+      flow.waitForTag("draft.failed.dialog")
+      assertTrue("the form stays open", flow.hasTag("capture.form"))
+      flow.tap("draft.stay")
+    } finally {
+      db().execSQL("DROP TRIGGER IF EXISTS no_draft_writes")
+    }
+  }
+
+  @Test
   fun aFailedDraftWriteKeepsTheFormOpenAndAsksInsteadOfClosingSilently() {
     openMapWithPhotoForm()
     flow.placePointAtCrosshair()

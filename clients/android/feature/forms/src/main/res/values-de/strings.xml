@@ -38,6 +38,7 @@
     <string name="form_save_draft">Entwurf speichern</string>
     <string name="form_needs_update">Dieses Formular benötigt eine neuere Version der Feld-App (Formular-Engine %1$d, diese App hat %2$d). Aktualisieren Sie die App, um es auszufüllen.</string>
     <string name="form_back">Zurück</string>
+    <string name="form_close">Schließen</string>
     <string name="form_draft_saved">Entwurf gespeichert</string>
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
     <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
