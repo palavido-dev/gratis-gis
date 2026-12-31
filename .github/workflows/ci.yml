@@ -1327,6 +1327,9 @@ jobs:
 
       # A cloud thread cannot download Actions artifacts, but it can read a branch. Small JPEGs of the collection page
       # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/shard-<0 or 1>/, replacing the last run's.
+      # A push (main or a release branch) also publishes the Android help page pictures, unchanged and full size,
+      # to help/ beside them, so a retake of the help pictures can be copied from a real build. Pull requests do not:
+      # it is a few MB a run, and a help retake is made from main.
       - name: Publish the collection page pictures to the ci-screenshots branch
         continue-on-error: true
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1340,7 +1343,13 @@ jobs:
           shopt -s nullglob
           ls clients/android/build/emulator-screenshots | head -n 200
           files=(clients/android/build/emulator-screenshots/collection-page-*.png)
-          [ "${#files[@]}" -gt 0 ] || { echo "No collection page pictures in this run."; exit 0; }
+          help_files=()
+          if [ "$EVENT" = push ]; then
+            for n in form-light form-mode-page-1 form-types-light draft-resumed-with-photo form-drift-warning form-repeat-two-entries 1f-form-over-map; do
+              [ -f "clients/android/build/emulator-screenshots/$n.png" ] && help_files+=("clients/android/build/emulator-screenshots/$n.png")
+            done
+          fi
+          [ "${#files[@]}" -gt 0 ] || [ "${#help_files[@]}" -gt 0 ] || { echo "No pictures to publish in this run."; exit 0; }
           if [ "$EVENT" = pull_request ]; then dest="android-emulator/pr-$PR_NUMBER"; else dest="android-emulator/$(echo "$REF_NAME" | tr '/' '-')"; fi
           dest="$dest/shard-$GG_SHARD_INDEX"
           out="$RUNNER_TEMP/shots-out"
@@ -1354,6 +1363,10 @@ jobs:
               python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((800,10000)); im.save(sys.argv[2],quality=60)" "$f" "$o"
             fi
           done
+          if [ "${#help_files[@]}" -gt 0 ]; then
+            mkdir -p "$out/help"
+            cp "${help_files[@]}" "$out/help/"
+          fi
           echo "commit ${GITHUB_SHA} run ${GITHUB_RUN_ID}" > "$out/commit.txt"
           repo="$RUNNER_TEMP/shots-repo"
           rm -rf "$repo"
@@ -1369,7 +1382,7 @@ jobs:
           git -C "$repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
             rm -rf "$repo/$dest"; mkdir -p "$repo/$dest"
-            cp "$out"/* "$repo/$dest/"
+            cp -r "$out"/. "$repo/$dest/"
             git -C "$repo" add -A
             git -C "$repo" commit --quiet -m "Android collection page pictures for $dest" || exit 0
             if git -C "$repo" push --quiet origin ci-screenshots; then echo "Published to ci-screenshots:$dest"; exit 0; fi
