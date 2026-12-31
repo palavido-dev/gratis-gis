@@ -42,12 +42,16 @@ function makeStore(initial: DrawingFeature[]) {
   let version = 1;
   const set = { id: 'set-1', features: initial, updatedAt: 'v1' };
   const saves: Array<{ upsert: string[]; removeIds: string[] }> = [];
+  /** When set, an update waits for it before it changes the store. */
+  const gate: { wait: Promise<void> | null } = { wait: null };
   const drawings = {
     list: jest.fn(async () => [{ ...set, features: [...set.features] }]),
+    setStamp: jest.fn(async () => set.updatedAt),
     requireWritableSet: jest.fn(async () => set),
     update: jest.fn(async (_a: unknown, _m: string, _s: string, patch: {
       featureChanges: FeatureChanges;
     }) => {
+      if (gate.wait) await gate.wait;
       saves.push({
         upsert: patch.featureChanges.upsert.map((f) => f.id),
         removeIds: patch.featureChanges.removeIds,
@@ -69,7 +73,7 @@ function makeStore(initial: DrawingFeature[]) {
     (set.features.find((f) => f.id === id)?.geometry as { coordinates: number[] } | undefined)
       ?.coordinates[0];
   const label = (id: string) => (set.features.find((f) => f.id === id) as { label?: string } | undefined)?.label;
-  return { set, drawings, saves, ids, coord, label, outside };
+  return { set, drawings, saves, gate, ids, coord, label, outside };
 }
 
 function instance(store: ReturnType<typeof makeStore>) {
@@ -116,6 +120,9 @@ function instance(store: ReturnType<typeof makeStore>) {
       (svc as unknown as { snapshotNow: (r: unknown) => Promise<void> }).snapshotNow(room()),
     look: () =>
       (svc as unknown as { syncFromStore: (r: unknown) => Promise<void> }).syncFromStore(room()),
+    /** A look that skips the save queue, to prove it is safe on its own. */
+    lookUnqueued: () =>
+      (svc as unknown as { lookOnce: (r: unknown) => Promise<void> }).lookOnce(room()),
     finish: () =>
       (svc as unknown as { finishRoom: (k: string, r: unknown) => Promise<void> }).finishRoom('map-1:set-1', room()),
     hasRoom: () =>
@@ -394,5 +401,77 @@ describe('two instances, one drawing set', () => {
     release();
     await Promise.all([one, two]);
     expect(order).toEqual(['start first', 'end first', 'start second', 'end second']);
+  });
+  it('a look that starts while the room\'s own save is in flight waits for it and never puts the old copy back', async () => {
+    const store = makeStore([pin('f', 0, 'old')]);
+    const a = instance(store);
+    const b = instance(store);
+    await a.join('ann');
+    await b.join('bob');
+
+    // Ann edits; her save starts but is held before it reaches the store.
+    let release!: () => void;
+    store.gate.wait = new Promise<void>((r) => (release = r));
+    a.edit(a.put('f', 0, 'ann edit'));
+    const saving = a.save();
+    // Bob's room changes the store meanwhile, on another feature.
+    store.gate.wait = null;
+    store.outside({ upsert: [pin('g', 5)], removeIds: [] });
+    // The look runs now, with Ann's save still in flight.
+    const looking = a.look();
+    release();
+    await Promise.all([saving, looking]);
+    expect(store.label('f')).toBe('ann edit');
+    expect(a.label('f')).toBe('ann edit');
+    // The next save does not write an old copy over anything.
+    await a.save();
+    expect(store.label('f')).toBe('ann edit');
+    expect(store.ids()).toEqual(['f', 'g']);
+  });
+
+  it('a room with unsaved edits is not touched by a look; its save takes in the rest', async () => {
+    const store = makeStore([pin('f', 0, 'old'), pin('h', 1)]);
+    const a = instance(store);
+    await a.join('ann');
+    a.edit(a.put('f', 0, 'ann edit'));
+    store.outside({ upsert: [pin('g', 5), pin('h', 9)], removeIds: [] });
+    await a.look();
+    expect(a.label('f')).toBe('ann edit');
+    expect(a.featureIds()).toEqual(['f', 'h']);
+    await a.save();
+    expect(store.label('f')).toBe('ann edit');
+    expect(a.featureIds()).toEqual(['f', 'g', 'h']);
+  });
+
+  it('a look reads the whole set only when the stamp changed', async () => {
+    const store = makeStore([pin('f', 0)]);
+    const a = instance(store);
+    await a.join('ann');
+    store.drawings.list.mockClear();
+    await a.look();
+    await a.look();
+    expect(store.drawings.list).toHaveBeenCalledTimes(0);
+    store.outside({ upsert: [pin('g', 5)], removeIds: [] });
+    await a.look();
+    expect(store.drawings.list).toHaveBeenCalledTimes(1);
+    expect(a.featureIds()).toEqual(['f', 'g']);
+  });
+  it('even a look that overlaps a save in flight does not undo the room\'s edit', async () => {
+    const store = makeStore([pin('f', 0, 'old')]);
+    const a = instance(store);
+    await a.join('ann');
+    let release!: () => void;
+    store.gate.wait = new Promise<void>((r) => (release = r));
+    a.edit(a.put('f', 0, 'ann edit'));
+    const saving = a.save();
+    await new Promise((r) => setTimeout(r, 0));
+    store.outside({ upsert: [pin('g', 5)], removeIds: [] });
+    await a.lookUnqueued();
+    expect(a.label('f')).toBe('ann edit');
+    store.gate.wait = null;
+    release();
+    await saving;
+    await a.save();
+    expect(store.label('f')).toBe('ann edit');
   });
 });

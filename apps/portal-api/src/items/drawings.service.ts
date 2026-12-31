@@ -105,6 +105,24 @@ export class DrawingsService {
     return sets.map((s) => anonymousDrawingSet(publicDrawingSet(s), names));
   }
 
+  /**
+   * The saved-at stamp of one markup set, read without loading the map's
+   * data or its shares. Used only by the live room's periodic look, which
+   * already passed the read check when its people joined. Returns null
+   * when the map or set is gone.
+   */
+  async setStamp(mapId: string, setId: string): Promise<string | null> {
+    const rows = await this.prisma.$queryRaw<Array<{ stamp: string | null }>>`
+      SELECT jsonb_path_query_first(
+               data,
+               '$.drawings[*] ? (@.id == $id).updatedAt',
+               jsonb_build_object('id', ${setId}::text)
+             ) #>> '{}' AS stamp
+        FROM item
+       WHERE id = ${mapId}::uuid AND deleted_at IS NULL AND type = 'map'`;
+    return rows[0]?.stamp ?? null;
+  }
+
   async create(
     author: DrawingsAuthor,
     mapId: string,

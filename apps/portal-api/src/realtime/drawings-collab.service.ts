@@ -111,6 +111,8 @@ interface CollabRoom {
   baseline: Map<string, DrawingFeature>;
   /** Saves of one room run one after the other, in the order asked. */
   saveChain: Promise<void>;
+  /** A periodic look is queued or running. */
+  looking: boolean;
   /** The set's `updatedAt` as of the last save or look at the store. */
   syncedAt: string | null;
   syncTimer: ReturnType<typeof setInterval> | null;
@@ -357,6 +359,7 @@ export class DrawingsCollabService {
       dirty: false,
       baseline,
       saveChain: Promise.resolve(),
+      looking: false,
       syncedAt: set.updatedAt ?? null,
       syncTimer: null,
       finalFailures: 0,
@@ -442,20 +445,52 @@ export class DrawingsCollabService {
 
   /**
    * Take in what the store holds that this room did not have, when this
-   * room has nothing waiting to be saved. One read of the set per look.
+   * room has nothing waiting to be saved. The look runs on the room's save
+   * queue, so it never overlaps a save, and it only touches features the
+   * room has not changed since it last loaded or saved them. It first reads
+   * the set's saved-at stamp alone, and reads the whole set only when that
+   * differs from what this room last saw.
    */
-  private async syncFromStore(room: CollabRoom): Promise<void> {
+  private syncFromStore(room: CollabRoom): Promise<void> {
+    if (room.dirty || room.peers.size === 0 || room.looking) return Promise.resolve();
+    room.looking = true;
+    const run = room.saveChain.then(() => this.lookOnce(room));
+    room.saveChain = run.catch(() => undefined);
+    return run.finally(() => {
+      room.looking = false;
+    });
+  }
+
+  private async lookOnce(room: CollabRoom): Promise<void> {
     if (room.dirty || room.peers.size === 0) return;
-    const peer = [...room.peers.values()][0]!;
+    const peers = [...room.peers.values()];
     try {
-      const sets = await runInTenantContext(tenantContextForCaller(peer.user), () =>
-        this.drawings.list(peer.user, room.mapId),
-      );
-      const set = sets.find((s) => s.id === room.drawingSetId);
-      if (!set || room.dirty) return;
-      if (set.updatedAt && set.updatedAt === room.syncedAt) return;
-      room.syncedAt = set.updatedAt ?? null;
-      this.foldIn(room, featureMapFromDoc(room.doc), set.features);
+      let stamp: string | null | undefined;
+      try {
+        stamp = await this.drawings.setStamp(room.mapId, room.drawingSetId);
+      } catch {
+        stamp = undefined; // no cheap read: fall back to the full read
+      }
+      if (stamp !== undefined && stamp !== null && stamp === room.syncedAt) return;
+      // The first person may have lost read access: try the next.
+      for (const peer of peers) {
+        let sets;
+        try {
+          sets = await runInTenantContext(tenantContextForCaller(peer.user), () =>
+            this.drawings.list(peer.user, room.mapId),
+          );
+        } catch {
+          continue;
+        }
+        const set = sets.find((s) => s.id === room.drawingSetId);
+        if (!set) return;
+        if (set.updatedAt && set.updatedAt === room.syncedAt) return;
+        room.syncedAt = set.updatedAt ?? null;
+        // Features equal to the room's baseline have no local change, so
+        // they are safe to replace; any other keeps the room's version.
+        this.foldIn(room, new Map(room.baseline), set.features, true);
+        return;
+      }
     } catch {
       /* the next look tries again */
     }
@@ -586,6 +621,7 @@ export class DrawingsCollabService {
     room: CollabRoom,
     started: Map<string, DrawingFeature>,
     stored: DrawingFeature[] | null,
+    lookOnly = false,
   ): void {
     if (!stored) return;
     const map = room.doc.getMap<string>('features');
@@ -604,6 +640,9 @@ export class DrawingsCollabService {
           else map.delete(id);
           changed = true;
         }
+        // A look leaves the baseline of a feature with unsaved local
+        // changes alone, so the next save still sends them against it.
+        if (lookOnly && !same(started.get(id), now.get(id))) continue;
         if (theirs) room.baseline.set(id, theirs);
         else room.baseline.delete(id);
       }
