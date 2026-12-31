@@ -60,13 +60,15 @@ final class SketchRedrawTests: FieldUITestCase {
         for n in 1...count {
             if n > 1 {
                 // A tap on the map brings that spot under the cross (a camera move). Let it settle, so the map stands still again.
-                // Every tap is the same 100 points to the right of the cross, so each new vertex lands 100 points from the last
-                // and the map only ever moves one way (about 3 degrees of longitude a step at this zoom, so ten steps stay far
-                // from the antimeridian). Reason: Add vertex snaps to an earlier vertex or edge of the shape within 12 points of the
-                // cross, and a pattern of taps that wandered back put the tenth vertex on the first one on the iPad
-                // (Dec 31 log: "committed at 0,0, snapped to vertex, 9 vertices so far"). Then no new dot is drawn, correctly,
-                // and the pixel check below saw nothing new.
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX + 100, dy: middle)).tap()
+                // Every tap is the same 30 points to the right of the cross (at the cross's own height), so each new vertex lands 30
+                // points from the last and the map only ever moves one way. The test map opens at world zoom on 0,0, so every
+                // vertex is on latitude 0 and the map cannot pan up or down. The scale there is about 47.6 degrees per 100 points
+                // on the iPhone and 27.9 on the iPad, so 9 steps of 30 points are about 129 and 75 degrees: no wrap past the
+                // antimeridian (100 points would wrap, and an edge on the equator would then cover the cross). Reason for all
+                // this: Add vertex snaps to an earlier vertex or edge within 12 points of the cross, and a snapped vertex draws
+                // no new dot. A wandering pattern of taps put the tenth vertex on the first one on the iPad (Dec 31 log:
+                // "committed at 0,0, snapped to vertex, 9 vertices so far"), and the pixel check correctly saw nothing new.
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX + 30, dy: middle)).tap()
                 idle(pause)
             }
             logMarker("vertex \(n): before the tap")
