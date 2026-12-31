@@ -108,8 +108,9 @@ exception ended at v1.0.0.
   restore, seed scripts).
 - The native mobile apps (iPhone on the App Store, Android in beta).
   They are versioned on their own schedule and are not covered by the
-  server version promise. The field PWA is the supported field client;
-  native apps are tracked in [mobile-field-app.md](./mobile-field-app.md).
+  server version promise. The native apps are the main field clients; the
+  browser field app is the fallback, and it is versioned with the portal.
+  Native apps are tracked in [mobile-field-app.md](./mobile-field-app.md).
 - Anything undocumented. If a behavior matters to you and is not
   listed above, open an issue asking for it to be covered; that is
   cheaper for everyone than depending on it silently.

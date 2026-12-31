@@ -5610,7 +5610,7 @@ export const en = {
     skipToMain: 'Skip to main content',
     opensInNewTab: '(opens in a new tab)',
     projectEyebrow: 'Open source GIS portal',
-    projectHeadline: 'A self-hosted portal, a field PWA, and QGIS',
+    projectHeadline: 'A self-hosted portal, native field apps, and QGIS',
     projectBody1:
       'GratisGIS is for teams that want their data on their own hardware and want out of ArcGIS Online seat licenses. It is not a full ArcGIS Online replacement. Forms, field collection and the portal are ready for real work, with no seat fees. The app builder is smaller than Experience Builder, and nothing moves over as is: web maps, layers and Field Maps setups import, XLSForm surveys bring their questions but not their logic, and apps are rebuilt. Built on open components (PostGIS, MapLibre, Keycloak). No license fees; your only cost is the hardware (or cloud bill) you choose to run it on.',
     projectBody2:
@@ -5622,9 +5622,9 @@ export const en = {
     featureQgisTitle: 'First-class QGIS support',
     featureQgisBody:
       "An official plugin in the QGIS plugin repository: browse and search the portal, publish layers and whole projects from the canvas, take a layer to the field, and sync edits back. No plugin? Rasters appear in QGIS's built-in catalog browser and layers open over standard APIs, with an API key for private content.",
-    featureFieldPwaTitle: 'Field-ready PWA',
+    featureFieldPwaTitle: 'Native iPhone and Android field apps',
     featureFieldPwaBody:
-      "A data-collection app that installs to the home screen, works offline, and syncs when you're back online.",
+      "Native iPhone and Android apps for data collection that work offline and sync when you're back online. A browser version covers devices that cannot run them.",
     featureInteropTitle: 'Works with the tools you already use',
     featureInteropBody:
       "OGC API Features, Tiles, Styles, and Records; a STAC catalog; CSW 2.0.2; Schema.org JSON-LD; WMS / WFS service references. WebMap JSON export points at the portal's own layer URLs. Whether ArcGIS Pro, ArcGIS Online, or QGIS open that file depends on the importing tool. Importing a WebMap JSON file keeps FeatureServer URLs as live references; copying hosted features into the portal is a separate stage step.",

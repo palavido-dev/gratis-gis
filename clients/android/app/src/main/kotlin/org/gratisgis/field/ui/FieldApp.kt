@@ -1236,6 +1236,7 @@ private fun MapTab(
               parent = pending.parentId?.let { RelatedParent(it, pending.parentTitle.orEmpty()) },
               scannedCode = pending.scanned,
               classPreset = pending.preset,
+              resumeDraft = pending.resuming,
             )
           }
         },
@@ -1404,6 +1405,8 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, header: Boolean = t
 @Composable
 private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: LayerEntity, pop: () -> Unit, open: (NavKey) -> Unit) {
   val scope = rememberCoroutineScope()
+  // A new record's id is kept in saved state, so after the app was killed the form comes back on the draft it had written.
+  val newRecordId = androidx.compose.runtime.saveable.rememberSaveable(key) { java.util.UUID.randomUUID().toString() }
   val formVm: FormCaptureViewModel = viewModel(
     key = "form-entry:${key.collectionId}:${key.dataLayerId}:${key.layerKey}:${key.draftId}:${key.parentId}",
     factory = viewModelFactory {
@@ -1413,9 +1416,10 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
           collectionId = key.collectionId,
           formId = layer.boundFormItemId,
           layer = layer,
-          existingDraftId = key.draftId,
+          existingDraftId = key.draftId ?: newRecordId,
           geometry = null,
           parent = key.parentId?.let { RelatedParent(it, key.parentTitle.orEmpty()) },
+          resumeDraft = key.draftId != null,
         )
       }
     },

@@ -54,7 +54,7 @@ function landingJsonLd() {
     '@type': 'SoftwareApplication',
     name: 'GratisGIS',
     description:
-      'Self-hosted GIS portal, field PWA, and QGIS plugin. Forms, field collection and the portal are ready for real work. Built on PostGIS, MapLibre, and Next.js.',
+      'Self-hosted GIS portal, native iPhone and Android field apps, and QGIS plugin. Forms, field collection and the portal are ready for real work. Built on PostGIS, MapLibre, and Next.js.',
     url: base,
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'Geographic Information System',

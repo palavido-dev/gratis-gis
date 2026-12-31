@@ -19,7 +19,7 @@ related:
   - coming-from-arcgis-analysis
 ---
 
-GratisGIS is a self-hosted portal, a field PWA, and a QGIS plugin
+GratisGIS is a self-hosted portal, native iPhone and Android field apps, and a QGIS plugin
 for teams that want data custody and want out of ArcGIS Online seat
 licenses. It is not a full ArcGIS Online replacement. Forms, field
 collection and the portal are ready for real work, with no seat
