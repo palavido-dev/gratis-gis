@@ -289,3 +289,17 @@ public class DateZoneTests
         foreach (var z in FixOptions.AllZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
     }
 }
+
+public class DefinitionQueryWordsTests
+{
+    [Fact]
+    public void The_pane_says_hidden_rows_move_too_and_the_query_stays_on_the_layer()
+    {
+        var r = MoveCheck.Evaluate(new LayerFacts { Name = "L", DefinitionQuery = "STATUS = 1", DefinitionQueryRead = true });
+        var f = r.Findings.Single(x => x.Code == "definition-query");
+        Assert.Contains("including the rows the map hides", f.Detail);
+        Assert.Contains("stays on your layer", f.Detail);
+        Assert.Contains("not available in this version", f.Fix);
+        Assert.Contains("hides", IssueAdvice.For(f).WhatItDoes ?? "");
+    }
+}
