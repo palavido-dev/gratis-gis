@@ -522,7 +522,7 @@ enum FixtureHooks {
     /// A line in the run's log (`app.log`, uploaded by CI) so a slow or failed hook call shows next to the test.
     private static func logLine(_ text: String) {
         let url = URL(fileURLWithPath: "\(FieldUITestCase.shotsDir)/app.log")
-        let line = "\(Self.stamp(Date())) ==== \(text)\n"
+        let line = "\(FieldUITestCase.stamp(Date())) ==== \(text)\n"
         try? FileManager.default.createDirectory(atPath: FieldUITestCase.shotsDir, withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
