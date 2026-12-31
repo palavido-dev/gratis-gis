@@ -1,6 +1,6 @@
 # Field sync protocol
 
-How an offline client (the field PWA, the Android app, QGIS or any
+How an offline client (the iPhone and Android apps, the browser field app, QGIS or any
 other) keeps a copy of a data layer current, and how it sends edits
 back without overwriting someone else's. The server side is
 `listDelta` in `apps/portal-api/src/data-layer/features.service.ts`

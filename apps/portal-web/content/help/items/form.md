@@ -55,7 +55,7 @@ after; the field layout is built against the target schema.
 
 ## How submissions flow
 
-1. A respondent opens the form in the portal or the field PWA.
+1. A respondent opens the form in the portal or a field app.
 2. They fill it in and tap **Submit**.
 3. The portal validates against the schema and writes the row.
 4. The submission shows up in the bound layer's feature browser

@@ -5228,7 +5228,7 @@ export const fr: Partial<CatalogShape> = {
     skipToMain: 'Aller au contenu principal',
     opensInNewTab: '(s’ouvre dans un nouvel onglet)',
     projectEyebrow: 'Portail SIG open source',
-    projectHeadline: 'Un portail auto-hébergé, une PWA de terrain et QGIS',
+    projectHeadline: 'Un portail auto-hébergé, des applications de terrain natives et QGIS',
     projectBody1:
       'GratisGIS s\'adresse aux équipes qui veulent leurs données sur leur propre matériel et sortir des licences par siège d\'ArcGIS Online. Ce n\'est pas un remplacement complet d\'ArcGIS Online. Les formulaires, la collecte terrain et le portail sont prêts pour un usage réel, sans frais par siège. Le constructeur d\'applications est plus petit qu\'Experience Builder, et rien ne se transfère tel quel : les cartes web, les couches et les configurations Field Maps s\'importent, les enquêtes XLSForm gardent leurs questions mais pas leur logique, et les applications sont reconstruites. Construit sur des composants ouverts (PostGIS, MapLibre, Keycloak). Pas de frais de licence ; votre seul coût est le matériel (ou la facture cloud) que vous choisissez pour l\'exécuter.',
     projectBody2:
@@ -5240,9 +5240,9 @@ export const fr: Partial<CatalogShape> = {
     featureQgisTitle: 'Support QGIS de premier plan',
     featureQgisBody:
       'Un plugin officiel dans le dépôt QGIS : parcourez et recherchez le portail, publiez des couches et des projets entiers depuis le canevas, emmenez une couche sur le terrain et synchronisez les modifications. Sans plugin ? Les rasters apparaissent dans le navigateur de catalogue intégré de QGIS et les couches s\'ouvrent via des API standard, avec une clé API pour le contenu privé.',
-    featureFieldPwaTitle: 'PWA prête pour le terrain',
+    featureFieldPwaTitle: 'Applications de terrain natives pour iPhone et Android',
     featureFieldPwaBody:
-      'Une application de collecte de données qui s\'installe sur l\'écran d\'accueil, fonctionne hors ligne et se synchronise quand vous êtes de nouveau en ligne.',
+      'Des applications natives pour iPhone et Android qui collectent des données hors ligne et se synchronisent quand vous êtes de nouveau en ligne. Une version dans le navigateur couvre les appareils qui ne peuvent pas les exécuter.',
     featureInteropTitle: 'Fonctionne avec les outils que vous utilisez déjà',
     featureInteropBody:
       'OGC API Features, Tiles, Styles et Records ; un catalogue STAC ; CSW 2.0.2 ; Schema.org JSON-LD ; références de services WMS / WFS. L\'export WebMap JSON pointe vers les URL de couches du portail. Que ArcGIS Pro, ArcGIS Online ou QGIS ouvrent ce fichier dépend de l\'outil d\'import. Importer un WebMap JSON conserve les URL FeatureServer comme références actives ; copier des entités hébergées dans le portail est une étape séparée.',

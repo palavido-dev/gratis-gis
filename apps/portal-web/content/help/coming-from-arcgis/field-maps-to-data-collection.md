@@ -22,9 +22,10 @@ related:
 In ArcGIS Online, a field crew opens a web map in the Field Maps
 app, edits the layers the map allows, and takes areas offline. In
 GratisGIS the same job is a **data collection** item opened in the
-field app. The field app runs in the phone's browser and can be
-added to the home screen, so there is nothing to install from an
-app store.
+field app. Use the native GratisGIS Field app for iPhone and iPad
+(in the App Store) or for Android (in beta). Where a device cannot run
+either, the field app also runs in the phone's browser and can be added
+to the home screen, with nothing to install.
 
 It is not a drop-in for Field Maps, but the ArcGIS Online importer
 brings most of the setup over. See
@@ -117,8 +118,9 @@ to step 5. Otherwise:
 ## What is not here
 
 - No import of Field Maps projects, offline areas or map packages.
-- The browser field app is a web app. Native apps exist for iPhone and
-  iPad (in the App Store) and for Android (in closed testing).
+- The native apps are young: iPhone and iPad (in the App Store) and
+  Android (in closed testing). The browser field app is a web app with
+  fewer features, meant as a fallback.
 - The browser field app cannot connect to an external GNSS receiver;
   it uses the location the phone's browser reports. The iPhone and
   Android apps can take their position from an external receiver, but

@@ -5216,7 +5216,7 @@ export const ptBR: Partial<CatalogShape> = {
     skipToMain: 'Ir para o conteúdo principal',
     opensInNewTab: '(abre em uma nova aba)',
     projectEyebrow: 'Portal GIS de código aberto',
-    projectHeadline: 'Um portal auto-hospedado, um PWA de campo e QGIS',
+    projectHeadline: 'Um portal auto-hospedado, apps nativos de campo e QGIS',
     projectBody1:
       'O GratisGIS é para equipes que querem seus dados no próprio hardware e querem sair das licenças por assento do ArcGIS Online. Não é um substituto completo do ArcGIS Online. Formulários, coleta de campo e o portal estão prontos para uso real, sem taxas por assento. O construtor de aplicativos é menor que o Experience Builder, e nada é migrado como está: mapas web, camadas e configurações do Field Maps são importados, pesquisas XLSForm trazem suas perguntas mas não sua lógica, e os aplicativos são reconstruídos. Construído sobre componentes abertos (PostGIS, MapLibre, Keycloak). Sem taxas de licença; seu único custo é o hardware (ou a fatura na nuvem) que você escolher para executá-lo.',
     projectBody2:
@@ -5228,9 +5228,9 @@ export const ptBR: Partial<CatalogShape> = {
     featureQgisTitle: 'Suporte de primeira classe ao QGIS',
     featureQgisBody:
       'Um plugin oficial no repositório do QGIS: navegue e pesquise o portal, publique camadas e projetos inteiros a partir do canvas, leve uma camada para o campo e sincronize as edições. Sem plugin? Rasteres aparecem no catálogo embutido do QGIS e as camadas abrem por APIs padrão, com uma chave de API para conteúdo privado.',
-    featureFieldPwaTitle: 'PWA pronto para o campo',
+    featureFieldPwaTitle: 'Apps nativos de campo para iPhone e Android',
     featureFieldPwaBody:
-      'Um app de coleta de dados que instala na tela inicial, funciona offline e sincroniza quando você volta a ficar online.',
+      'Apps nativos para iPhone e Android que coletam dados offline e sincronizam quando você volta a ficar online. Uma versão no navegador cobre os dispositivos que não conseguem executá-los.',
     featureInteropTitle: 'Funciona com as ferramentas que você já usa',
     featureInteropBody:
       'OGC API Features, Tiles, Styles e Records; um catálogo STAC; CSW 2.0.2; Schema.org JSON-LD; referências de serviço WMS / WFS. A exportação WebMap JSON aponta para as URLs de camada do próprio portal. Se o ArcGIS Pro, ArcGIS Online ou QGIS abrem esse arquivo depende da ferramenta de importação. Importar um WebMap JSON mantém as URLs FeatureServer como referências ao vivo; copiar feições hospedadas para o portal é uma etapa separada.',
