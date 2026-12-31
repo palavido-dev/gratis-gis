@@ -24,7 +24,7 @@ internal sealed class CatalogViewModel : DockPane
     {
         Session.Changed += () =>
         {
-            NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut));
+            NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(CredentialHint));
             NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
             if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; }
             Recount();
@@ -94,10 +94,14 @@ internal sealed class CatalogViewModel : DockPane
     private string? _next;
     private string? _myId;
 
-    private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); }
+    private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); NotifyPropertyChanged(nameof(CredentialHint)); }
 
     /// <summary>Why "Add to map" is off, in a few words, or empty when it is on.</summary>
     public string AddHint => CatalogHints.Add(IsSignedIn, Busy, Selected is not null, Selected is { Item.IsDataLayer: true });
+
+    /// <summary>Said before the layer is added, so a Pro sign-in box never comes as a surprise: what to type in it.</summary>
+    public string CredentialHint => IsSignedIn && !string.IsNullOrEmpty(Session.Username)
+        ? $"When Pro adds a layer it may ask you to sign in. Type your user name ({Session.Username}) and a personal API key as the password." : "";
 
     // ---- actions ----
     private async Task RunAsync(Func<CancellationToken, Task> work)
@@ -192,7 +196,7 @@ internal sealed class CatalogViewModel : DockPane
             }
         });
         if (trialKey is not null) { Status = $"TRIAL route: added {item.Title} with the user name and key given in code. Note whether Pro showed a sign-in box."; return; }
-        Status = $"Added {item.Title} to the map. If Pro asks you to sign in, use your user name ({Session.Username}) and a personal API key as the password.";
+        Status = $"Added {item.Title} to the map.";
     }
 }
 
