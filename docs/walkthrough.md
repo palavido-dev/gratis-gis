@@ -42,7 +42,7 @@ The terms are different but the mental model maps cleanly:
 | Tile / vector tile service | Basemap (`basemap`) or tile layer (`tile_layer`, a PMTiles / MBTiles / XYZ upload) |
 | Domain (coded value list) | Pick list (`pick_list` item) |
 | Boundary used as filter or extent | Boundary (`geo_boundary` item) |
-| Field Maps | Field PWA and data collection (`data_collection`). Offline install, capture, and sync. Not a Field Maps drop-in. |
+| Field Maps | Field apps (iPhone, Android, browser fallback) and data collection (`data_collection`). Offline install, capture, and sync. Not a Field Maps drop-in. |
 | Survey123 | Form (`form`). Submissions land in a paired data layer. Not a Survey123 drop-in. |
 | Experience Builder | Web app (`web_app`). Widget layout builder, including editor and viewer starters. Not an Experience Builder drop-in. |
 | Dashboard | Web app started from the KPI Dashboard or Operations Board template. There is no dashboard item type to create. |
@@ -131,7 +131,7 @@ Implemented and usable today:
 | **`folder`** | Bucket for grouping items. Has its own shares, description, and optional smart-folder query. | Create → Folder. |
 | **`pick_list`** | Reusable list of code and label values. Data-layer fields can reference one as a domain. | Create → Pick list. |
 | **`geo_boundary`** | Reusable polygon. Used as a default extent on a map, a filter on a layer, or a clip on a share. | Create → Boundary. |
-| **`form`** | A collection form. Submissions land in a paired data layer. The field PWA can run it offline. | Create → Form. |
+| **`form`** | A collection form. Submissions land in a paired data layer. The field apps can run it offline. | Create → Form. |
 | **`data_collection`** | A field deployment: tap features on a map to add or edit them. | Create → Data collection. |
 | **`web_app`** | A widget layout (map, chart, indicator, table, and the rest of the built-in set). Editor, viewer, KPI Dashboard, and Operations Board are starter templates. | Create → Web app, then pick a template or start blank. |
 | **`print_template`** | Paper layout for the Print tool: map frame, legend, title block, scale bar. | Create → Print template. |

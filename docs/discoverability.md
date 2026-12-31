@@ -11,7 +11,7 @@ builder is the widget builder, and dashboards are web-app layouts.
 The QGIS plugin is the companion repo `gratis-gis-qgis`.
 
 ```
-Self-hosted, open source GIS portal: web maps, PostGIS data layers, forms, an app builder with dashboards, an offline field PWA, OGC APIs, and a QGIS plugin. PostGIS + MapLibre + Keycloak on Docker Compose.
+Self-hosted, open source GIS portal: web maps, PostGIS data layers, forms, an app builder with dashboards, native offline iPhone and Android field apps, OGC APIs, and a QGIS plugin. PostGIS + MapLibre + Keycloak on Docker Compose.
 ```
 
 ## GitHub topics (max 20)
