@@ -202,8 +202,11 @@ card per layer, and you can leave any of them out.
 The card is built from the same form the phones open, so it only lists what
 voice can fill: pick-one lists, numbers, whole numbers, yes or no, and text.
 Everything else (photos, dates, signatures, several-choice questions) is listed
-at the bottom as "on the screen, not by voice". A list entry that sounds like a
-command, such as "Done", cannot be said and is named there too. Say the field
+at the bottom as "on the screen, not by voice". So are two questions whose names
+the phones would mix up (Cover and Clover), and a list entry with a command word
+or another question's name inside it ("Point Reyes", "Done Ridge"), because
+saying it would start a new point or save the record. Questions the form
+requires are marked, and the commands repeat on every sheet. Say the field
 name first, then the answer, as the examples on the card show. The words are
 English because voice works in English only. When you change the form, print
 the card again.

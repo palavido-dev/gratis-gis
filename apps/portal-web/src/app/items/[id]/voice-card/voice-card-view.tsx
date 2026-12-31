@@ -105,37 +105,67 @@ export function VoiceCardView({
 
 function CardPage({ card, heading, hidden }: { card: VoiceCard; heading: string; hidden: boolean }) {
   const unsayable = card.fields.flatMap((f) => (f.unsayable.length ? [`${f.label}: ${f.unsayable.join(', ')}`] : []));
+  const starred = card.fields.some((f) => f.numberChoices.length > 0);
+  // A table, so a card that runs onto a second sheet repeats its title above and its commands below on every
+  // sheet: the browser repeats a table's head and foot (Safari repeats only the head).
   return (
     <section
       aria-label={heading}
       className={`voice-card mb-6 border-2 border-black bg-white p-4 text-black ${hidden ? 'opacity-40 print:hidden' : ''}`}
     >
-      <h2 className="mb-1 text-[15px] font-bold uppercase tracking-wide">{heading}</h2>
-      <p className="mb-3 border-b-2 border-black pb-2 text-[15px]">Say the field name, then the answer.</p>
-
-      <Row n={1} name="Point" hint="new point" />
-      {card.fields.map((f, i) => (
-        <FieldRow key={f.id} n={i + 2} f={f} />
-      ))}
-
-      <div className="mt-3 break-inside-avoid border-2 border-black p-3 text-[19px] font-bold leading-snug">
-        <p>UNDO &nbsp; READ BACK</p>
-        <p>DONE (or SAVE / SUBMIT)</p>
-        <p>PAUSE &nbsp; RESUME</p>
-        <p className="mt-1 text-[14px] font-normal">&ldquo;point&rdquo; alone also starts a new point. A short beep means it understood. If the phone speaks, check what it says.</p>
-      </div>
-
-      {card.byTouch.length > 0 ? (
-        <p className="mt-3 text-[14px]">
-          <strong>On the screen, not by voice:</strong> {card.byTouch.join(', ')}.
-        </p>
-      ) : null}
-      {unsayable.length > 0 ? (
-        <p className="mt-1 text-[14px]">
-          <strong>Cannot be said (sound like a command), use the screen:</strong> {unsayable.join('; ')}.
-        </p>
-      ) : null}
-      <p className="mt-2 text-[12px]">English only. Say whole words, one answer at a time or several together.</p>
+      <table className="w-full border-collapse">
+        <thead className="table-header-group">
+          <tr>
+            <td className="pb-2">
+              <h2 className="mb-1 text-[15px] font-bold uppercase tracking-wide">{heading}</h2>
+              <p className="border-b-2 border-black pb-2 text-[15px]">Say the field name, then the answer.</p>
+            </td>
+          </tr>
+        </thead>
+        <tfoot className="table-footer-group">
+          <tr>
+            <td className="pt-3">
+              <div className="break-inside-avoid border-2 border-black p-3 text-[19px] font-bold leading-snug">
+                <p>UNDO &nbsp; READ BACK</p>
+                <p>DONE (or SAVE / SUBMIT)</p>
+                <p>PAUSE &nbsp; RESUME</p>
+                <p className="mt-1 text-[14px] font-normal">
+                  &ldquo;point&rdquo; alone also starts a new point. A short beep means it understood. If the phone speaks, check what it says.
+                </p>
+              </div>
+            </td>
+          </tr>
+        </tfoot>
+        <tbody>
+          <tr>
+            <td>
+              <Row n={1} name="Point" hint="new point" />
+              {card.fields.map((f, i) => (
+                <FieldRow key={f.id} n={i + 2} f={f} />
+              ))}
+              {card.fields.length === 0 ? (
+                <p className="py-2 text-[17px] font-bold">
+                  Nothing on this layer can be filled by voice. Use the screen for its questions.
+                </p>
+              ) : null}
+              {card.byTouch.length > 0 ? (
+                <p className="mt-3 text-[14px]">
+                  <strong>On the screen, not by voice:</strong> {card.byTouch.join(', ')}.
+                </p>
+              ) : null}
+              {unsayable.length > 0 ? (
+                <p className="mt-1 text-[14px]">
+                  <strong>Cannot be said (a command or field name is inside), use the screen:</strong> {unsayable.join('; ')}.
+                </p>
+              ) : null}
+              {starred ? (
+                <p className="mt-1 text-[14px]">* Has a number. If the phone does not take it, pick it on the screen.</p>
+              ) : null}
+              <p className="mt-2 text-[12px]">English only. Say whole words, one answer at a time or several together.</p>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </section>
   );
 }
@@ -153,14 +183,23 @@ function Row({ n, name, hint, children }: { n: number; name: string; hint?: stri
 }
 
 function FieldRow({ n, f }: { n: number; f: VoiceCardField }) {
+  const hint = [
+    f.sayAs ? `say: ${f.sayAs}` : '',
+    f.range,
+    f.required ? 'required' : '',
+    f.sometimes ? 'only when it applies' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
-    <Row n={n} name={f.label} hint={[f.range, f.sometimes ? 'only when it applies' : ''].filter(Boolean).join(', ')}>
+    <Row n={n} name={f.label} hint={hint}>
       {f.kind === 'pick' ? (
         <>
           <ul className="mt-1 columns-2 gap-6 text-[18px] leading-snug">
             {f.choices.map((c) => (
               <li key={c} className="break-inside-avoid">
                 &bull; {c}
+                {f.numberChoices.includes(c) ? ' *' : ''}
               </li>
             ))}
           </ul>
@@ -172,7 +211,7 @@ function FieldRow({ n, f }: { n: number; f: VoiceCardField }) {
         </p>
       ) : f.kind === 'text' ? (
         <p className="text-[17px]">
-          &ldquo;{f.spoken}&rdquo; then talk (ends at the next field name or command)
+          &ldquo;{f.spoken}&rdquo; then talk. Don&rsquo;t say point, done, save or a field name in it.
         </p>
       ) : (
         <p className="text-[18px]">&ldquo;{f.example}&rdquo;</p>
