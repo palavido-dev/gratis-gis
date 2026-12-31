@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Loader2,
   Map as MapIcon,
+  Printer,
   Smartphone,
 } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
@@ -228,6 +229,13 @@ export function DataCollectionDetail({
             <Smartphone className="h-4 w-4" />
             {t(showLink ? 'collectorAccess.hideLink' : 'collectorAccess.getLink')}
           </button>
+          <Link
+            href={`/items/${itemId}/voice-card`}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium hover:bg-surface-2"
+          >
+            <Printer className="h-4 w-4" />
+            {t('collectorAccess.voiceCardButton')}
+          </Link>
         </div>
         {showLink && (
           <div id="collection-link-qr" className="mt-4 space-y-4 border-t border-border pt-4">
