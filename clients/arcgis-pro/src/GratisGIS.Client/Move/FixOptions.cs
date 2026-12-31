@@ -45,12 +45,12 @@ public static class FixOptions
 
     public static bool IsDatumCode(string code) => code is "transformation" or "transformation-no-step" or "reproject-no-step";
 
-    /// <summary>One button per datum step Pro offers. The first is Pro's suggestion, and none is chosen until the person clicks.</summary>
-    public static IReadOnlyList<FixOption> ForDatum(Finding f, IReadOnlyList<string> steps)
+    /// <summary>One button per datum step Pro offers, in Pro's order. None is chosen until the person clicks.</summary>
+    public static IReadOnlyList<FixOption> ForDatum(Finding f, IReadOnlyList<DatumStepFacts> steps)
     {
         if (!IsDatumCode(f.Code) || IssueAdvice.For(f).Kind is not (FixKind.Choice or FixKind.Yes)) return Array.Empty<FixOption>();
-        return steps.Select((t, i) => new FixOption("datum:" + t, $"Use step {i + 1}" + (i == 0 ? " (Pro's first choice)" : ""),
-            "Shapes are converted to WGS 84 with this datum step, and the report records it: " + t + ". " + CopyOnly, true)).ToList();
+        return steps.Select((t, i) => new FixOption("datum:" + t.Identity, "Use " + (string.IsNullOrWhiteSpace(t.Name) ? $"step {i + 1}" : t.Name),
+            "Shapes are converted to WGS 84 with this datum step, and the report records it: " + (string.IsNullOrWhiteSpace(t.Name) ? t.Identity : t.Name + " (" + t.Identity + ")") + ". " + CopyOnly, true)).ToList();
     }
 
     /// <summary>The text on a rename button, so the person sees the new name before clicking.</summary>

@@ -151,8 +151,10 @@ public class DatumOptionsTests
     {
         var c = new LayerChoices();
         var f = F("transformation");
-        var o = FixOptions.ForDatum(f, new[] { "a", "b" });
+        var o = FixOptions.ForDatum(f, new[] { new DatumStepFacts("a", "NAD_X (1)"), new DatumStepFacts("b", null) });
         Assert.Equal(2, o.Count);
+        Assert.Equal("Use NAD_X (1)", o[0].Label);
+        Assert.Equal("Use step 2", o[1].Label);
         Assert.All(o, x => Assert.True(x.NeedsYes));
         Assert.False(c.Settles(f));
         Assert.Null(FixOptions.Apply(f, o[1], c));
@@ -166,11 +168,11 @@ public class DatumOptionsTests
     [Fact]
     public void No_steps_or_another_code_gives_no_buttons()
     {
-        Assert.Empty(FixOptions.ForDatum(F("transformation"), Array.Empty<string>()));
-        Assert.Empty(FixOptions.ForDatum(F("curves"), new[] { "a" }));
+        Assert.Empty(FixOptions.ForDatum(F("transformation"), Array.Empty<DatumStepFacts>()));
+        Assert.Empty(FixOptions.ForDatum(F("curves"), new[] { new DatumStepFacts("a", null) }));
     }
 
     [Fact]
     public void Facts_steps_reach_the_result() =>
-        Assert.Equal(new[] { "x" }, MoveCheck.Evaluate(new LayerFacts { Name = "L", TransformationOptions = new[] { "x" } }).DatumOptions);
+        Assert.Equal("x", MoveCheck.Evaluate(new LayerFacts { Name = "L", TransformationOptions = new[] { new DatumStepFacts("x", null) } }).DatumOptions[0].Identity);
 }

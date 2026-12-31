@@ -24,6 +24,10 @@ public enum FieldKind
 /// <param name="NotANumber">Rows whose double is NaN or infinite (read from the data).</param>
 /// <param name="EmptyText">Rows holding an empty string, counted apart from null.</param>
 /// <param name="OutsideDomain">Rows whose value is not in the field's domain.</param>
+/// <param name="Identity">The text the report records, and the only identity of the step.</param>
+/// <param name="Name">What the person reads, such as "NAD_1983_To_WGS_1984_5 (1515)", or null when Pro's names could not be read.</param>
+public sealed record DatumStepFacts(string Identity, string? Name);
+
 public sealed record FieldFacts(
     string Name, FieldKind Kind, int? Length = null, int? Precision = null, int? Scale = null, string? Domain = null,
     bool FixedWidth = false, bool? TimeZoneKnown = null, long? OverLongText = null, long BigNumbers = 0, long NotANumber = 0,
@@ -93,7 +97,7 @@ public sealed record LayerFacts
     /// <summary>The named transformation Pro will use to reach WGS 84, or null when the system already is WGS 84 or none is set.</summary>
     public string? Transformation { get; init; }
     /// <summary>The datum steps Pro offers from the layer's coordinate system to WGS 84, best first, each as the text the report records. Empty: none were found or they were not read.</summary>
-    public IReadOnlyList<string> TransformationOptions { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<DatumStepFacts> TransformationOptions { get; init; } = Array.Empty<DatumStepFacts>();
     /// <summary>Null: there are no attachments, or they were not looked for (see <see cref="AttachmentsRead"/>).</summary>
     public AttachmentFacts? Attachments { get; init; }
     /// <summary>True once the attachment table was looked for, so a null <see cref="Attachments"/> means none.</summary>
