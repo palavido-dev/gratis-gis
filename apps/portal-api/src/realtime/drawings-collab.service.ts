@@ -6,7 +6,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
 import * as Y from 'yjs';
 import type { DrawingFeature } from '@gratis-gis/shared-types';
 
@@ -14,6 +13,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { DrawingsService } from '../items/drawings.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mintConnectionId } from './connection-id.js';
+import { TICKET_TTL_MS, mintStoredTicket, packUser, takeStoredTicket, unpackUser } from './ticket-store.js';
 import { SharingService } from '../items/sharing.service.js';
 import { DRAWINGS_WS_MAX_UPDATES_PER_SEC } from './drawings-collab-frame.js';
 import { runAsSystem } from '../common/tenant-context.js';
@@ -26,7 +26,6 @@ import { runAsSystem } from '../common/tenant-context.js';
  * Source of truth remains `item.data.drawings`; rooms snapshot back
  * on a debounce and on disconnect. In-memory only (no Redis).
  */
-const TICKET_TTL_MS = 30_000;
 const SNAPSHOT_DEBOUNCE_MS = 1_500;
 const ROOM_IDLE_MS = 60_000;
 /**
@@ -61,7 +60,6 @@ interface CollabTicketRecord {
   drawingSetId: string;
   role: CollabRole;
   connectionId: string;
-  expiresAt: number;
 }
 
 interface Peer {
@@ -102,7 +100,6 @@ function roomKey(mapId: string, drawingSetId: string): string {
 export class DrawingsCollabService {
   private readonly log = new Logger(DrawingsCollabService.name);
   private readonly rooms = new Map<string, CollabRoom>();
-  private readonly tickets = new Map<string, CollabTicketRecord>();
   /**
    * Rooms being loaded. Two first joiners used to load two rooms and
    * the second overwrote the first, leaving the first client in a room
@@ -148,16 +145,13 @@ export class DrawingsCollabService {
       role = 'observer';
     }
 
-    this.pruneTickets();
     const connectionId = mintConnectionId();
-    const ticket = randomBytes(24).toString('base64url');
-    this.tickets.set(ticket, {
-      user,
+    const ticket = await mintStoredTicket(this.prisma, 'collab', {
+      user: packUser(user),
       mapId,
       drawingSetId,
       role,
       connectionId,
-      expiresAt: Date.now() + TICKET_TTL_MS,
     });
     return {
       ticket,
@@ -171,19 +165,23 @@ export class DrawingsCollabService {
     };
   }
 
-  consumeTicket(
+  async consumeTicket(
     ticket: string,
     mapId: string,
     drawingSetId: string,
-  ): CollabTicketRecord {
-    this.pruneTickets();
-    const rec = this.tickets.get(ticket);
-    if (!rec) throw new UnauthorizedException('Invalid or expired ticket');
-    if (rec.mapId !== mapId || rec.drawingSetId !== drawingSetId) {
+  ): Promise<CollabTicketRecord> {
+    const row = (await takeStoredTicket(this.prisma, 'collab', ticket)) as {
+      user: Parameters<typeof unpackUser>[0];
+      mapId: string;
+      drawingSetId: string;
+      role: CollabRole;
+      connectionId: string;
+    } | null;
+    if (!row) throw new UnauthorizedException('Invalid or expired ticket');
+    if (row.mapId !== mapId || row.drawingSetId !== drawingSetId) {
       throw new UnauthorizedException('Ticket map/set mismatch');
     }
-    this.tickets.delete(ticket);
-    return rec;
+    return { ...row, user: unpackUser(row.user) };
   }
 
   async join(
@@ -464,13 +462,6 @@ export class DrawingsCollabService {
     });
     if (!this.sharing.canRead(user, item, shares)) {
       throw new NotFoundException('Map not found');
-    }
-  }
-
-  private pruneTickets(): void {
-    const now = Date.now();
-    for (const [k, v] of this.tickets) {
-      if (v.expiresAt <= now) this.tickets.delete(k);
     }
   }
 

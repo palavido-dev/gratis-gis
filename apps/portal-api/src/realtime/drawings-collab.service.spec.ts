@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { fakeTicketTable } from './ticket-table.fake.js';
 import { ForbiddenException } from '@nestjs/common';
 import * as Y from 'yjs';
 
@@ -23,6 +24,7 @@ describe('DrawingsCollabService', () => {
   function makeSvc(opts?: {
     writable?: boolean;
     set?: { id: string; features: { id: string; kind: string }[] };
+    tickets?: ReturnType<typeof fakeTicketTable>;
   }) {
     const set = opts?.set ?? {
       id: 'set-1',
@@ -47,6 +49,7 @@ describe('DrawingsCollabService', () => {
       update: jest.fn().mockResolvedValue(set),
     };
     const prisma = {
+      realtimeTicket: opts?.tickets ?? fakeTicketTable(),
       item: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'map-1',
@@ -75,15 +78,15 @@ describe('DrawingsCollabService', () => {
     expect(issued.role).toBe('writer');
     expect(issued.wsPath).toContain('drawings-ws');
     expect(issued.wsPath).toContain('set-1');
-    const rec = svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
+    const rec = await svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
     expect(rec.role).toBe('writer');
-    expect(() => svc.consumeTicket(issued.ticket, 'map-1', 'set-1')).toThrow();
+    await expect(svc.consumeTicket(issued.ticket, 'map-1', 'set-1')).rejects.toThrow();
   });
 
   it('gives the connection an id that says nothing about the user', async () => {
     const { svc } = makeSvc({ writable: true });
     const issued = await svc.mintTicket(makeUser({ id: 'user-1-abcdef12' }), 'map-1', 'set-1');
-    const rec = svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
+    const rec = await svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
     expect(rec.connectionId).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(rec.connectionId).not.toContain('user-1');
   });
@@ -97,7 +100,7 @@ describe('DrawingsCollabService', () => {
   it('joins, applies a writer update, and rejects observer updates', async () => {
     const { svc } = makeSvc({ writable: true });
     const writerIssue = await svc.mintTicket(makeUser(), 'map-1', 'set-1');
-    const writerRec = svc.consumeTicket(writerIssue.ticket, 'map-1', 'set-1');
+    const writerRec = await svc.consumeTicket(writerIssue.ticket, 'map-1', 'set-1');
     const writerMsgs: unknown[] = [];
     await svc.join(writerRec, (m) => writerMsgs.push(m));
     expect(writerMsgs[0]).toEqual(
@@ -116,7 +119,7 @@ describe('DrawingsCollabService', () => {
     // a fresh service would create a second room. Instead join with
     // role observer on the first service's ticket API by consuming
     // a hand-built path: mint writer then leave role check to applyUpdate.
-    const obsRec = svc.consumeTicket(obsIssue.ticket, 'map-1', 'set-1');
+    const obsRec = await svc.consumeTicket(obsIssue.ticket, 'map-1', 'set-1');
     // If mint gave writer because requireWritableSet succeeded on this
     // instance, force role for the test:
     const forced = { ...obsRec, role: 'observer' as const };
@@ -152,17 +155,17 @@ describe('DrawingsCollabService', () => {
   it('rejects a ticket for the wrong set', async () => {
     const { svc } = makeSvc();
     const issued = await svc.mintTicket(makeUser(), 'map-1', 'set-1');
-    expect(() => svc.consumeTicket(issued.ticket, 'map-1', 'other')).toThrow();
+    await expect(svc.consumeTicket(issued.ticket, 'map-1', 'other')).rejects.toThrow();
   });
 
   it('saves the last edit as the writer who made it after only an observer is left', async () => {
     const { svc, drawings } = makeSvc({ writable: true });
     const writer = makeUser();
     const wIssue = await svc.mintTicket(writer, 'map-1', 'set-1');
-    const wRec = svc.consumeTicket(wIssue.ticket, 'map-1', 'set-1');
+    const wRec = await svc.consumeTicket(wIssue.ticket, 'map-1', 'set-1');
     await svc.join(wRec, () => undefined);
     const oIssue = await svc.mintTicket(makeUser({ id: 'user-2' }), 'map-1', 'set-1');
-    const oRec = { ...svc.consumeTicket(oIssue.ticket, 'map-1', 'set-1'), role: 'observer' as const };
+    const oRec = { ...(await svc.consumeTicket(oIssue.ticket, 'map-1', 'set-1')), role: 'observer' as const };
     await svc.join(oRec, () => undefined);
 
     const local = new Y.Doc();
@@ -196,7 +199,7 @@ describe('DrawingsCollabService', () => {
   it('does not write when the room closes with no changes', async () => {
     const { svc, drawings } = makeSvc({ writable: true });
     const issued = await svc.mintTicket(makeUser(), 'map-1', 'set-1');
-    const rec = svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
+    const rec = await svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
     await svc.join(rec, () => undefined);
     svc.leave('map-1', 'set-1', rec.connectionId);
     await new Promise((r) => setImmediate(r));
@@ -211,7 +214,7 @@ describe('DrawingsCollabService', () => {
 
   async function joinAs(svc: DrawingsCollabService, user: AuthUser, close?: () => void) {
     const issued = await svc.mintTicket(user, 'map-1', 'set-1');
-    const rec = svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
+    const rec = await svc.consumeTicket(issued.ticket, 'map-1', 'set-1');
     const msgs: Array<{ type?: string; message?: string }> = [];
     await svc.join(rec, (m) => msgs.push(m as never), close);
     return { rec, msgs };
@@ -255,8 +258,8 @@ describe('DrawingsCollabService', () => {
     const b = svc.mintTicket(makeUser({ id: 'user-2' }), 'map-1', 'set-1');
     release();
     const [ia, ib] = await Promise.all([a, b]);
-    const ra = svc.consumeTicket(ia.ticket, 'map-1', 'set-1');
-    const rb = svc.consumeTicket(ib.ticket, 'map-1', 'set-1');
+    const ra = await svc.consumeTicket(ia.ticket, 'map-1', 'set-1');
+    const rb = await svc.consumeTicket(ib.ticket, 'map-1', 'set-1');
     let releaseBoot!: () => void;
     const bootGate = new Promise<void>((r) => (releaseBoot = r));
     drawings.list.mockImplementation(async () => {
@@ -293,5 +296,37 @@ describe('DrawingsCollabService', () => {
       (svc as unknown as { rooms: Map<string, unknown> }).rooms.get('map-1:set-1'),
     );
     expect(msgs.some((m) => m.message === 'Markup changes could not be saved.')).toBe(true);
+  });
+
+  it('accepts a ticket handed out by one instance on another', async () => {
+    const tickets = fakeTicketTable();
+    const a = makeSvc({ writable: true, tickets }).svc;
+    const b = makeSvc({ writable: true, tickets }).svc;
+    const issued = await a.mintTicket(makeUser(), 'map-1', 'set-1');
+    const rec = await b.consumeTicket(issued.ticket, 'map-1', 'set-1');
+    expect(rec.role).toBe('writer');
+    expect(rec.user.id).toBe(makeUser().id);
+    expect(rec.user.capabilities).toBeInstanceOf(Set);
+  });
+
+  it('lets only one of two instances use a ticket when both ask at once', async () => {
+    const tickets = fakeTicketTable();
+    const a = makeSvc({ writable: true, tickets }).svc;
+    const b = makeSvc({ writable: true, tickets }).svc;
+    const issued = await a.mintTicket(makeUser(), 'map-1', 'set-1');
+    const results = await Promise.allSettled([
+      a.consumeTicket(issued.ticket, 'map-1', 'set-1'),
+      b.consumeTicket(issued.ticket, 'map-1', 'set-1'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  });
+
+  it('refuses an expired ticket and keeps no plain ticket in the table', async () => {
+    const tickets = fakeTicketTable();
+    const { svc } = makeSvc({ writable: true, tickets });
+    const issued = await svc.mintTicket(makeUser(), 'map-1', 'set-1');
+    expect([...tickets.rows.keys()]).not.toContain(issued.ticket);
+    for (const row of tickets.rows.values()) row.expiresAt = new Date(Date.now() - 1);
+    await expect(svc.consumeTicket(issued.ticket, 'map-1', 'set-1')).rejects.toThrow();
   });
 });
