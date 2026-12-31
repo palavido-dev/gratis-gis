@@ -206,6 +206,11 @@ class ReplayUnreachable extends ReplayFailure {
 /** The header every offline replay carries; portal-api's JWT strategy reads it. LOCKSTEP with public/sw.js. */
 export const OFFLINE_REPLAY_HEADER = 'x-gratis-offline-replay';
 
+/** True for a path on this site (`/api/portal/...`), false for an absolute URL such as a storage upload. */
+export function isPortalRequest(input: string): boolean {
+  return input.startsWith('/') && !input.startsWith('//');
+}
+
 async function replayFetch(
   input: string,
   init?: RequestInit,
@@ -214,6 +219,9 @@ async function replayFetch(
     // Marks the request as a replay of a record queued offline. A record captured before a field became a
     // pick list can hold a value the list does not have, and the person cannot edit it from the outbox, so
     // the server accepts it (and flags it) for a list built from existing values. See OFFLINE_REPLAY_HEADER.
+    // Only requests to the portal carry it: a direct upload to an external store would have to allow the header
+    // in its CORS rules and may refuse the request otherwise.
+    if (!isPortalRequest(input)) return await fetch(input, init);
     const headers = { ...(init?.headers as Record<string, string> | undefined), [OFFLINE_REPLAY_HEADER]: '1' };
     return await fetch(input, { ...init, headers });
   } catch (err) {

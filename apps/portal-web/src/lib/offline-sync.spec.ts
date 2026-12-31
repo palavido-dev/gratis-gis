@@ -605,6 +605,12 @@ describe('uploadPendingBlobsForFeature', () => {
       { url: PRESIGN_OK.uploadUrl, method: 'PUT' },
       { url: `${FEATURES_PATH}/feature-1/attachments`, method: 'POST' },
     ]);
+    // The replay header goes to the portal only. A direct upload to an external store would need it allowed
+    // in that store's CORS rules, so it carries none.
+    const hdr = (i: number) => (fetchMock.mock.calls[i]![1]?.headers ?? {}) as Record<string, string>;
+    expect(hdr(3)['x-gratis-offline-replay']).toBe('1');
+    expect(hdr(4)['x-gratis-offline-replay']).toBeUndefined();
+    expect(hdr(5)['x-gratis-offline-replay']).toBe('1');
   });
 
   it('declares the file size at presign so the server can sign it', async () => {
