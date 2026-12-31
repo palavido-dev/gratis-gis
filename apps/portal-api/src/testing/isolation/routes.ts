@@ -1091,6 +1091,18 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:id/layers/:layerId/features/rename-field': write({
     body: () => ({ from: 'status', to: 'status_renamed' }),
   }),
+  'POST /api/items/:id/layers/:layerId/features/pick-list-preview': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/convert-to-pick-list': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/pick-list-outside': write({
+    body: () => ({ field: 'status' }),
+  }),
+  'POST /api/items/:id/layers/:layerId/features/fix-pick-list-outside': write({
+    body: () => ({ field: 'status', fixes: [] }),
+  }),
   'POST /api/items/:id/layers/:layerId/features/:fid/attachments': write({
     body: (v) => ({
       fileName: 'b.txt',
