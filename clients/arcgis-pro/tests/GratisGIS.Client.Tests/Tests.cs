@@ -679,6 +679,22 @@ public class RestoreLinkTests
     }
 
     [Fact]
+    public async Task SaysTheLayerIsUnknownWhenThePortalSaysSo()
+    {
+        var (c, _) = Portal("""{"message":"Layer not found"}""", HttpStatusCode.NotFound);
+        var why = await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps");
+        Assert.Equal(RestoreLink.LayerNotFoundMessage("Pumps"), why);
+        Assert.NotEqual(RestoreLink.NotAvailableMessage, why);
+    }
+
+    [Fact]
+    public void The_not_found_text_does_not_claim_a_single_cause()
+    {
+        Assert.Contains("switched on", RestoreLink.NotAvailableMessage);
+        Assert.Contains("cannot see", RestoreLink.NotAvailableMessage);
+    }
+
+    [Fact]
     public async Task SaysTheFeatureIsOffWhenTheAnswerIsNotAvailable()
     {
         var (c, _) = Portal("""{"available":false}""", HttpStatusCode.OK);

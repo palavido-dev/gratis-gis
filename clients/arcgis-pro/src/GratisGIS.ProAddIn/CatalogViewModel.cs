@@ -156,6 +156,13 @@ internal sealed class CatalogViewModel : DockPane
         Recount();
     }
 
+    /// <summary>True when the layer's data can be opened. A layer Pro made without a working sign-in has no feature class.</summary>
+    private static bool CanOpen(FeatureLayer layer)
+    {
+        try { using var fc = layer.GetFeatureClass(); return fc is not null; }
+        catch (Exception) { return false; }
+    }
+
     private async Task AddSelectedAsync(CancellationToken ct)
     {
         var item = Selected!.Item;
@@ -187,12 +194,20 @@ internal sealed class CatalogViewModel : DockPane
                 }
                 return;
             }
+            var created = new List<FeatureLayer>();
             foreach (var layer in layers)
             {
                 // A plain URL: no token in the project file. Pro asks for a sign-in the first time.
                 var url = FeatureServer.LayerUrl(portal, item.Id, item.Title, layer.Number);
                 var name = layers.Count == 1 ? item.Title : $"{item.Title} - {(layer.Name.Length > 0 ? layer.Name : "layer " + layer.Number)}";
-                LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(new Uri(url)) { Name = name }, map);
+                var made = LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(new Uri(url)) { Name = name }, map);
+                created.Add(made);
+                // A cancelled or refused sign-in box leaves a layer in the map that cannot open. Take back everything this add made, so nothing half-added stays to be published.
+                if (!CanOpen(made))
+                {
+                    foreach (var c in created) { try { map.RemoveLayer(c); } catch (Exception) { /* already gone */ } }
+                    throw new PortalException($"Pro could not open \"{name}\", most likely because the sign-in box was cancelled or refused. Nothing was added to the map. Try again and sign in with your user name and a personal API key.");
+                }
             }
         });
         if (trialKey is not null) { Status = $"TRIAL route: added {item.Title} with the user name and key given in code. Note whether Pro showed a sign-in box."; return; }
