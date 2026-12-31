@@ -30,6 +30,8 @@ public sealed class LayerChoices
     public bool CurvesAccepted { get; set; }
     /// <summary>The datum step to WGS 84 for this move, as Pro names it. Never a guess.</summary>
     public string? DatumStep { get; set; }
+    /// <summary>What the person read on the button for <see cref="DatumStep"/> (the step's name, or its place in Pro's list). The report prints this, never the raw identity.</summary>
+    public string? DatumStepName { get; set; }
     /// <summary>Notes the person accepted, by the key of the finding in this look, with the title the report prints. A note is information, so accepting one never makes a layer more ready; it only goes in the report.</summary>
     public Dictionary<string, string> AcceptedNotes { get; } = new();
     public string? ExportFolder { get; set; }
@@ -112,7 +114,7 @@ public sealed class LayerChoices
         if (ZmKeptAsFields) l.Add("Z and M: kept as number fields in the copy (points).");
         if (ZmDropped) l.Add("Z and M: not kept in the copy (lines and polygons).");
         if (CurvesAccepted) l.Add("Curves: cut into straight segments in the copy.");
-        if (!string.IsNullOrWhiteSpace(DatumStep)) l.Add("Datum step to WGS 84: " + DatumStep + ".");
+        if (!string.IsNullOrWhiteSpace(DatumStep)) l.Add("Datum step to WGS 84: " + (string.IsNullOrWhiteSpace(DatumStepName) ? "the step you picked" : DatumStepName) + ".");
         if (!string.IsNullOrWhiteSpace(ExportFolder)) l.Add("Export folder: " + ExportFolder + ".");
         if (SkipOversizeAttachments) l.Add("Attachments over the limit: skipped, and listed in the move report.");
         foreach (var t in AcceptedNotes.Values.Order(StringComparer.Ordinal)) l.Add("Note accepted: " + t + ".");

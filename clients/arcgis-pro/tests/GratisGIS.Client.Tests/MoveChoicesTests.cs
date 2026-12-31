@@ -79,12 +79,12 @@ public class MoveChoicesTests
     [Fact]
     public void The_report_lists_each_choice()
     {
-        var c = new LayerChoices { Rows = RowScope.All, DatumStep = "S" };
+        var c = new LayerChoices { Rows = RowScope.All, DatumStep = "S", DatumStepName = "NAD_X (1)" };
         c.Renames["Type"] = "Type_2";
         c.LeaveOutFields.Add("Blob");
         var lines = c.ReportLines();
         Assert.Contains("Rows: every row of the feature class.", lines);
-        Assert.Contains("Datum step to WGS 84: S.", lines);
+        Assert.Contains("Datum step to WGS 84: NAD_X (1).", lines);
         Assert.Contains("Field Type is named Type_2 in the copy.", lines);
         Assert.Contains("Field Blob is left out of the copy.", lines);
         Assert.Empty(new LayerChoices().ReportLines());

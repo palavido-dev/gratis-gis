@@ -303,3 +303,42 @@ public class DefinitionQueryWordsTests
         Assert.Contains("hides", IssueAdvice.For(f).WhatItDoes ?? "");
     }
 }
+
+public class DatumExtentTests
+{
+    [Fact]
+    public void An_extent_in_another_system_is_never_used_as_it_is()
+    {
+        Assert.Equal(DatumExtentPlan.UseAsIs, DatumExtent.For(2231, 2231));
+        Assert.Equal(DatumExtentPlan.ProjectFirst, DatumExtent.For(2231, 3857));
+        Assert.Equal(DatumExtentPlan.ProjectFirst, DatumExtent.For(26917, 4326));
+        Assert.Equal(DatumExtentPlan.UseAsIs, DatumExtent.For(3857, 102100));
+    }
+
+    [Fact]
+    public void An_extent_or_layer_system_that_is_not_known_leaves_the_extent_out()
+    {
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(2231, null));
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(2231, 0));
+        Assert.Equal(DatumExtentPlan.LeaveOut, DatumExtent.For(null, 2231));
+    }
+}
+
+public class DatumNameTests
+{
+    [Fact]
+    public void The_person_and_the_report_see_the_name_never_the_raw_identity()
+    {
+        const string raw = "(2231 to 4326, {\"srIn\":{\"wkid\":4269}})";
+        var f = new Finding("transformation", Severity.Stop, "t", "d", null);
+        var o = FixOptions.ForDatum(f, new[] { new DatumStepFacts(raw, "NAD_1983_To_WGS_1984_5 (1515)"), new DatumStepFacts(raw + "2", null) });
+        Assert.DoesNotContain("srIn", o[0].WhatItDoes);
+        Assert.DoesNotContain("srIn", o[1].WhatItDoes);
+        Assert.Contains("step 2", o[1].WhatItDoes);
+        var c = new LayerChoices();
+        FixOptions.Apply(f, o[0], c);
+        Assert.Equal(raw, c.DatumStep);
+        Assert.Contains("Datum step to WGS 84: NAD_1983_To_WGS_1984_5 (1515).", c.ReportLines());
+        Assert.DoesNotContain(c.ReportLines(), l => l.Contains("srIn"));
+    }
+}

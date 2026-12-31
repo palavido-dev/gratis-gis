@@ -28,7 +28,9 @@
       </Style.Triggers>
     </Style>
     <DataTemplate x:Key="Move.Option">
-      <Button Content="{Binding Label}" Command="{Binding Command}" Margin="0,0,6,4" />
+      <Button Command="{Binding Command}" Margin="0,0,6,4" AutomationProperties.Name="{Binding Label}">
+        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+      </Button>
     </DataTemplate>
     <DataTemplate x:Key="Move.Issue">
       <StackPanel Margin="0,8,0,0">

@@ -139,7 +139,8 @@ internal static class MoveCheckReader
                 HasM = def.HasM(),
                 SourceWkid = sr is null ? null : (int)sr.Wkid,
                 SourceGeographicWkid = sr is null ? null : DatumRead.GeographicWkid(sr.Wkt),
-                TransformationOptions = ReadDatumOptions(sr, layer),
+                TransformationOptions = ReadDatumOptions(sr, fc),
+                HasCurves = ReadCurves(fc, def, ct),
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 Attachments = attachments,
@@ -189,25 +190,68 @@ internal static class MoveCheckReader
         _ => FieldKind.Other,
     };
 
-    /// <summary>The datum steps Pro finds from the layer's system to WGS 84 for where the layer's data is. Any failure gives none, and the check then offers no picker.</summary>
-    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureLayer layer)
+    /// <summary>
+    /// The datum steps Pro finds from the layer's system to WGS 84 for where the layer's data is. The extent is the feature class's own, in the
+    /// layer's system, because Pro reads it there: an extent in the map's system would rank steps for the wrong place. If the extent comes
+    /// in another system it is projected first, and if that fails it is left out (Pro then ranks for the whole system). Any failure gives
+    /// none, and the check then offers no picker.
+    /// </summary>
+    private static IReadOnlyList<DatumStepFacts> ReadDatumOptions(SpatialReference? sr, FeatureClass fc)
     {
         try
         {
             if (sr is null || sr.Wkid == 0 || sr.Wkid == 4326) return Array.Empty<DatumStepFacts>();
             Envelope? extent = null;
-            try { extent = layer.QueryExtent(); } catch (Exception) { /* without an extent Pro ranks for the whole world, and the list still shows */ }
-            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, 8, false);
+            try
+            {
+                var raw = fc.GetExtent();
+                switch (DatumExtent.For((int)sr.Wkid, raw?.SpatialReference is null ? null : (int)raw.SpatialReference.Wkid))
+                {
+                    case DatumExtentPlan.UseAsIs: extent = raw; break;
+                    case DatumExtentPlan.ProjectFirst: extent = GeometryEngine.Instance.Project(raw, sr) as Envelope; break;
+                }
+                if (extent is not null && (extent.IsEmpty || double.IsNaN(extent.XMin))) extent = null;
+            }
+            catch (Exception) { extent = null; }
+            var found = ProjectionTransformation.FindTransformations(sr, SpatialReferences.WGS84, extent, -1, false);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var list = new List<DatumStepFacts>();
             foreach (var t in found)
             {
                 var id = ProShapeReader.Identify(t);
                 if (!string.IsNullOrWhiteSpace(id) && seen.Add(id)) list.Add(new DatumStepFacts(id, StepName(t)));
+                if (list.Count >= 30) break;
             }
             return list;
         }
         catch (Exception) { return Array.Empty<DatumStepFacts>(); }
+    }
+
+    private const long MaxCurveRows = 500_000;
+
+    /// <summary>
+    /// Whether any shape holds a true curve. Points have none. A scan that reaches the row limit without finding one, or fails, is "not
+    /// checked" (null), never "no curves".
+    /// </summary>
+    private static bool? ReadCurves(FeatureClass fc, FeatureClassDefinition def, CancellationToken ct)
+    {
+        var shape = def.GetShapeType();
+        if (shape is GeometryType.Point or GeometryType.Multipoint) return false;
+        if (shape == GeometryType.Unknown) return null;
+        try
+        {
+            using var cursor = fc.Search(new QueryFilter { SubFields = def.GetShapeField() }, false);
+            long n = 0;
+            while (cursor.MoveNext())
+            {
+                ct.ThrowIfCancellationRequested();
+                using var row = cursor.Current;
+                if (row is Feature feature && feature.GetShape() is { HasCurves: true }) return true;
+                if (++n >= MaxCurveRows) return null;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 
     /// <summary>Pro's own names for the geographic steps, such as "NAD_1983_To_WGS_1984_5 (1515)". Null when they cannot be read.</summary>
