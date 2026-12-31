@@ -129,7 +129,6 @@ internal static class MoveCheckReader
             var (attachments, attachRead, attachFailure) = ReadAttachments(fc);
             if (attachFailure is not null) failures.Add(attachFailure);
             var inTopology = ReadInTopology(fc);
-            var inNetwork = ReadInNetwork(fc);
 
             var sr = def.GetSpatialReference();
             return new LayerFacts
@@ -152,11 +151,10 @@ internal static class MoveCheckReader
                 SubtypeFields = string.IsNullOrEmpty(subtypeField) ? Array.Empty<string>() : new[] { subtypeField },
                 Relationships = relationships,
                 InTopology = inTopology,
-                InNetwork = inNetwork,
                 Attachments = attachments,
                 AttachmentsRead = attachRead,
                 Failures = failures,
-                // Left unset on purpose, so each shows as "not checked": versioning, archive (and the network when the geodatabase holds a utility network),
+                // Left unset on purpose, so each shows as "not checked": versioning, archive and network membership (the Pro SDK cannot read geometric networks, and a utility network is not read here),
                 // time zones, text length, the portal's pick lists, copies already on the portal, disk and storage.
             };
         }, progressor);
@@ -323,33 +321,6 @@ internal static class MoveCheckReader
             var defs = gdb.GetDefinitions<TopologyDefinition>();
             try { return defs.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine)); }
             finally { foreach (var d in defs) Release(d); }
-        }
-        catch (Exception) { return null; }
-        finally { Release(store); }
-    }
-
-    /// <summary>
-    /// True when a geometric network lists this feature class, false when none does and the geodatabase holds no utility network,
-    /// null otherwise: whether a class belongs to a utility network is not read here, so a geodatabase with one is "not read".
-    /// </summary>
-    private static bool? ReadInNetwork(FeatureClass fc)
-    {
-        object? store = null;
-        try
-        {
-            store = fc.GetDatastore();
-            if (store is not Geodatabase gdb) return null;
-            var mine = fc.GetName();
-            var geometric = gdb.GetDefinitions<GeometricNetworkDefinition>();
-            try
-            {
-                if (geometric.Any(d => ClassNames.Lists(d.GetFeatureClassNames(), mine))) return true;
-            }
-            finally { foreach (var d in geometric) Release(d); }
-            var utility = gdb.GetDefinitions<UtilityNetworkDefinition>();
-            var hasUtility = utility.Count > 0;
-            foreach (var d in utility) Release(d);
-            return hasUtility ? null : false;
         }
         catch (Exception) { return null; }
         finally { Release(store); }
