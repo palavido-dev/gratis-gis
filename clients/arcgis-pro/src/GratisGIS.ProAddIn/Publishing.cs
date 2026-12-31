@@ -94,7 +94,8 @@ internal static class LayerExport
 internal sealed record ReuseOffer(string LayerName, IReadOnlyList<SourceMatch> Options, SourceMatch? Default);
 
 /// <param name="Reuse">For each offer, the portal layer chosen to use, or null to upload a new copy.</param>
-internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, IReadOnlyList<SourceMatch?> Reuse);
+/// <param name="Left">Positions (in the map's layer list) of layers the person unticked: they are not uploaded and are not in the portal map.</param>
+internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, IReadOnlyList<SourceMatch?> Reuse, IReadOnlySet<int> Left);
 
 /// <summary>
 /// The publish window: title, who can see it, what to publish (when something is selected), progress.
@@ -103,7 +104,8 @@ internal sealed record PublishChoices(string Title, string Access, bool OnlySele
 internal static class PublishDialog
 {
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
-        Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null)
+        Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null,
+        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0)
     {
         var win = new ProWindow { Title = heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
@@ -135,6 +137,14 @@ internal static class PublishDialog
             // Reuse is picked for the person only when it is exactly their own single copy. Otherwise they choose.
             box.SelectedIndex = offer.Default is { } d ? offer.Options.ToList().IndexOf(d) : offer.Options.Count;
             reuseBoxes.Add(box);
+        }
+        // Layers that are only on this computer are listed and can be left out. Layers from the portal are only referenced, so they are not listed.
+        var uploadBoxes = new List<(int PlanIndex, CheckBox Box)>();
+        foreach (var (planIndex, name) in uploads ?? Array.Empty<(int, string)>())
+        {
+            var box = new CheckBox { Content = name, IsChecked = true, Margin = new Thickness(0, 2, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Publish " + name);
+            uploadBoxes.Add((planIndex, box));
         }
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 4) };
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
@@ -173,6 +183,16 @@ internal static class PublishDialog
                 form.Children.Add(reuseBoxes[i]);
             }
         }
+        if (uploadBoxes.Count > 0)
+        {
+            form.Children.Add(Label("Layers only on this computer"));
+            form.Children.Add(new TextBlock
+            {
+                Text = "These layers are not on the portal yet and will be uploaded. Untick a layer to leave it out of the map.",
+                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
+            });
+            foreach (var (_, box) in uploadBoxes) form.Children.Add(box);
+        }
         form.Children.Add(bar); form.Children.Add(msg);
 
         var footer = new Border
@@ -196,15 +216,18 @@ internal static class PublishDialog
             void Lock(bool on)
             {
                 go.IsEnabled = title.IsEnabled = wholeLayer.IsEnabled = onlySelected.IsEnabled = on;
+                foreach (var (_, box) in uploadBoxes) box.IsEnabled = on;
                 foreach (var box in reuseBoxes) box.IsEnabled = on;
                 foreach (var r in accessRadios) r.IsEnabled = on;
             }
+            var left = uploadBoxes.Where(u => u.Box.IsChecked != true).Select(u => u.PlanIndex).ToHashSet();
+            if (left.Count == uploadBoxes.Count && portalLayers == 0 && uploadBoxes.Count > 0) { msg.Foreground = B("Text2"); msg.Text = "Tick at least one layer to publish."; return; }
             Lock(false);
             running = true;
             msg.Foreground = B("Text2");
             var progress = new Progress<(double Percent, string Message)>(p => { try { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } } catch (Exception) { /* a closed window must never take Pro down: the UI thread has no one above it to catch */ } });
             var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true,
-                reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList());
+                reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList(), left);
             try
             {
                 await publish(choice, progress, cts.Token);
@@ -305,14 +328,11 @@ internal sealed class PublishMapButton : ProButton
             var (p, i) = asked[k];
             plan[i] = (p.Layer, p.Source, p.Identity, answers[k]);
         }
-        var local = plan.Where(p => p.Source is null).ToList();
         var offers = plan.Where(p => p.Found.Count > 0).Select(p => new ReuseOffer(p.Layer.Name, p.Found, SourceMatch.DefaultChoice(p.Found))).ToList();
         if (plan.Count == 0) { ProMessageBox.Show("This map has no feature layers to publish."); return; }
         var filtered = new List<string>();
         foreach (var (l, src, _, _) in plan) if (src is null && (await LayerExport.DefinitionQueryAsync(l)).Length > 0) filtered.Add(l.Name);
-        var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "") + (local.Count > 0
-            ? $"{local.Count} layer(s) are not in the map from the portal: {string.Join(", ", local.Select(l => l.Layer.Name))}."
-            : "");
+        var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "");
         note = note.Trim();
 
         await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
@@ -337,9 +357,13 @@ internal sealed class PublishMapButton : ProButton
                 var done = 0;
                 var notes = new List<string>();
                 var offerIndex = 0;
-                foreach (var (layer, source, identity, found) in plan)
+                var kept = plan.Count - choice.Left.Count;
+                for (var planIndex = 0; planIndex < plan.Count; planIndex++)
                 {
+                    var (layer, source, identity, found) = plan[planIndex];
                     ct.ThrowIfCancellationRequested();
+                    // A layer the person unticked is not uploaded and not in the map. Its reuse choice still takes its place in the list.
+                    if (choice.Left.Contains(planIndex)) { if (found.Count > 0) offerIndex++; continue; }
                     var (visible, opacity) = await QueuedTask.Run(() => (layer.IsVisible, 1.0 - layer.Transparency / 100.0));
                     string itemId, layerKey;
                     if (source is { } k)
@@ -366,7 +390,7 @@ internal sealed class PublishMapButton : ProButton
                     }
                     else
                     {
-                        progress.Report((5 + 75.0 * done / plan.Count, $"Publishing {layer.Name}"));
+                        progress.Report((5 + 75.0 * done / Math.Max(1, kept), $"Publishing {layer.Name}"));
                         var file = await LayerExport.ToGeoJsonAsync(layer, false, notes.Add);
                         try
                         {
@@ -397,7 +421,7 @@ internal sealed class PublishMapButton : ProButton
                     try { await api.DeleteAsync(id, CancellationToken.None); } catch (PortalException) { /* the portal trash keeps it */ }
                 throw;
             }
-        }, null, offers);
+        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null));
     }
 }
 
