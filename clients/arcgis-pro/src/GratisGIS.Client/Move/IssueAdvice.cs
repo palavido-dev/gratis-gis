@@ -129,16 +129,23 @@ public enum LayerState
 public static class LayerStatus
 {
     /// <summary>The state of a result. The worst thing in it wins, and anything unread is never ready.</summary>
-    public static LayerState Of(CheckResult r)
+    public static LayerState Of(CheckResult r) => Of(r, null);
+
+    /// <summary>
+    /// The state once the person's choices are counted. A choice settles only a finding that is a Choice or a Yes, and only when
+    /// <see cref="LayerChoices.Settles"/> says so. Nothing else is ever cleared by a choice.
+    /// </summary>
+    public static LayerState Of(CheckResult r, LayerChoices? choices)
     {
         if (!r.Complete) return LayerState.CouldNotCheck;
-        var stops = r.Stops.ToList();
+        bool Open(Finding f) => !(IssueAdvice.For(f).Kind is FixKind.Choice or FixKind.Yes && choices is not null && choices.Settles(f));
+        var stops = r.Stops.Where(Open).ToList();
         if (stops.Any(s => IssueAdvice.For(s).Kind is not (FixKind.Choice or FixKind.Yes))) return LayerState.NeedsYou;
         if (stops.Count > 0) return LayerState.NeedsChoice;
         if (r.NotChecked.Any()) return LayerState.CouldNotCheck;
         // Any finding that needs a choice or a yes keeps the layer from being ready, whatever severity the check gave it.
-        if (r.Findings.Any(w => IssueAdvice.For(w).Kind is FixKind.Choice or FixKind.Yes)) return LayerState.NeedsChoice;
-        return r.Warnings.Any() ? LayerState.ReadyWithNotes : LayerState.Ready;
+        if (r.Findings.Where(Open).Any(w => IssueAdvice.For(w).Kind is FixKind.Choice or FixKind.Yes)) return LayerState.NeedsChoice;
+        return r.Warnings.Any(w => IssueAdvice.For(w).Kind != FixKind.Choice && IssueAdvice.For(w).Kind != FixKind.Yes) ? LayerState.ReadyWithNotes : LayerState.Ready;
     }
 
     /// <summary>The warnings "Accept notes" may tick: only the kind that needs no fix, each by its own key.</summary>

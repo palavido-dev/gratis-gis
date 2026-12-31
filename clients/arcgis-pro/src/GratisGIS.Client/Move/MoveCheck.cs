@@ -17,7 +17,8 @@ public enum Severity
 
 /// <param name="Code">Stable id, so the screen, the saved report and the tests refer to the same thing.</param>
 /// <param name="Fix">What the person can do about it, in a sentence. Null for Info.</param>
-public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null);
+/// <param name="Subject">The field or list the finding is about, when it is about one. A choice is matched to its finding by code and subject.</param>
+public sealed record Finding(string Code, Severity Severity, string Title, string Detail, string? Fix = null, string? Subject = null);
 
 /// <summary>A finding with the key that names it inside one result: its position in the result's list, which is unique even when two findings read the same. Keys are only meaningful for the result they came from.</summary>
 public sealed record KeyedFinding(string Key, Finding Finding);
@@ -93,8 +94,8 @@ public static class MoveCheck
 
     private static void Add(List<Finding> o, LayerFacts f)
     {
-        void Stop(string code, string title, string detail, string fix) => o.Add(new Finding(code, Severity.Stop, title, detail, fix));
-        void Warn(string code, string title, string detail, string fix) => o.Add(new Finding(code, Severity.Warning, title, detail, fix));
+        void Stop(string code, string title, string detail, string fix, string? subject = null) => o.Add(new Finding(code, Severity.Stop, title, detail, fix, subject));
+        void Warn(string code, string title, string detail, string fix, string? subject = null) => o.Add(new Finding(code, Severity.Warning, title, detail, fix, subject));
         void Info(string code, string title, string detail) => o.Add(new Finding(code, Severity.Info, title, detail));
 
         void NotChecked(string code, string title, string detail) => o.Add(new Finding(code, Severity.NotChecked, title, detail));
@@ -215,29 +216,29 @@ public static class MoveCheck
         foreach (var fld in f.Fields)
         {
             if (seen.TryGetValue(fld.Name, out var first) && first != fld.Name)
-                Stop("name-case", $"Two fields differ only by capital letters: {first} and {fld.Name}", "The portal treats field names as one name whatever their capitals.", "Rename one of them in a copy.");
+                Stop("name-case", $"Two fields differ only by capital letters: {first} and {fld.Name}", "The portal treats field names as one name whatever their capitals.", "Rename one of them in a copy.", subject: fld.Name);
             else seen[fld.Name] = fld.Name;
             if (PortalFieldNames.Contains(fld.Name, StringComparer.OrdinalIgnoreCase))
-                Stop("name-reserved", $"The field {fld.Name} has a name the portal keeps for itself", "The portal writes a field of this name on every layer, or reserves it.", "Rename the field in a copy.");
+                Stop("name-reserved", $"The field {fld.Name} has a name the portal keeps for itself", "The portal writes a field of this name on every layer, or reserves it.", "Rename the field in a copy.", subject: fld.Name);
             if (fld.Kind is FieldKind.Blob or FieldKind.Raster or FieldKind.Xml)
-                Stop("field-binary", $"The field {fld.Name} holds {(fld.Kind == FieldKind.Raster ? "a raster" : fld.Kind == FieldKind.Xml ? "XML" : "binary data")}", "GratisGIS fields hold text, numbers, dates and ids.", "Leave the field out of a copy, or move the files as attachments.");
+                Stop("field-binary", $"The field {fld.Name} holds {(fld.Kind == FieldKind.Raster ? "a raster" : fld.Kind == FieldKind.Xml ? "XML" : "binary data")}", "GratisGIS fields hold text, numbers, dates and ids.", "Leave the field out of a copy, or move the files as attachments.", subject: fld.Name);
             if (fld.Kind == FieldKind.TimeOnly)
                 Warn("time-only", $"The field {fld.Name} holds a time of day", "It comes across as text in the form HH:MM:SS, not as a time.", "Accept that, or leave the field out.");
             if (fld.Kind is FieldKind.Date or FieldKind.TimestampOffset or FieldKind.DateOnly)
             {
                 if (fld.Kind == FieldKind.Date && fld.TimeZoneKnown != true)
-                    Stop("date-zone", fld.TimeZoneKnown is null ? $"The time zone of {fld.Name} has not been read yet" : $"No time zone is set for {fld.Name}", "The portal stores dates as moments in time. Without a known zone, every value could be off by hours.", "Tell the add-in which time zone these values are in. It is written into the report.");
+                    Stop("date-zone", fld.TimeZoneKnown is null ? $"The time zone of {fld.Name} has not been read yet" : $"No time zone is set for {fld.Name}", "The portal stores dates as moments in time. Without a known zone, every value could be off by hours.", "Tell the add-in which time zone these values are in. It is written into the report.", subject: fld.Name);
                 else if (fld.Kind == FieldKind.Date)
                     Info("date-ok", $"{fld.Name}: dates carry as moments, to the millisecond", "SQL Server datetime values are cut to whole milliseconds, not rounded.");
             }
             if (fld.Kind == FieldKind.BigInteger && fld.BigNumbers > 0)
-                Stop("big-numbers", $"{Plural(fld.BigNumbers, "value", "values")} in {fld.Name} are too large to keep exact", "JSON numbers lose digits above 9,007,199,254,740,991.", "Carry the field as text, or leave the field out.");
+                Stop("big-numbers", $"{Plural(fld.BigNumbers, "value", "values")} in {fld.Name} are too large to keep exact", "JSON numbers lose digits above 9,007,199,254,740,991.", "Carry the field as text, or leave the field out.", subject: fld.Name);
             if (fld.Kind is FieldKind.Double or FieldKind.Single && fld.NotANumber > 0)
-                Stop("not-a-number", $"{Plural(fld.NotANumber, "value", "values")} in {fld.Name} are not numbers (NaN or infinity)", "They cannot be stored or compared.", "Clear them in a copy, then run the check again.");
+                Stop("not-a-number", $"{Plural(fld.NotANumber, "value", "values")} in {fld.Name} are not numbers (NaN or infinity)", "They cannot be stored or compared.", "Clear them in a copy, then run the check again.", subject: fld.Name);
             if (fld.Kind == FieldKind.Text && fld.OverLongText is > 0)
-                Stop("text-too-long", $"{Plural(fld.OverLongText.Value, "value", "values")} in {fld.Name} are longer than the portal field allows", "They would be cut, and a move never cuts.", "Shorten them in a copy, or raise the field's length on the portal first.");
+                Stop("text-too-long", $"{Plural(fld.OverLongText.Value, "value", "values")} in {fld.Name} are longer than the portal field allows", "They would be cut, and a move never cuts.", "Shorten them in a copy, or raise the field's length on the portal first.", subject: fld.Name);
             if (fld.Kind == FieldKind.Decimal && fld.Scale is { } sc && fld.Precision is { } pr && pr - sc > 15)
-                Stop("decimal-precision", $"{fld.Name} has more digits than the portal keeps exactly", "More than 15 digits before the point lose exactness.", "Carry the field as text.");
+                Stop("decimal-precision", $"{fld.Name} has more digits than the portal keeps exactly", "More than 15 digits before the point lose exactness.", "Carry the field as text.", subject: fld.Name);
             if (fld.FixedWidth)
                 Warn("fixed-width", $"{fld.Name} is a fixed width text column", "Its values come back padded with spaces, and they are copied as stored, spaces included.", "Trim them in the database first if the spaces are not wanted.");
             if (fld.EmptyText > 0)
@@ -254,7 +255,7 @@ public static class MoveCheck
             else if (d.PortalList is { } m && !m.SameValues)
                 Warn("pick-list-differs", $"A pick list named {d.Name} already exists, with other codes",
                     $"Only in the source: {Join(m.OnlyInSource)}. Only on the portal: {Join(m.OnlyOnPortal)}. The new codes are added to the shared list. None is removed or renamed.",
-                    "Accept adding them, or rename the domain.");
+                    "Accept adding them, or rename the domain.", subject: d.Name);
             else if (d.PortalList is { } same && same.SameValues)
                 Info("pick-list-same", $"{d.Name}: the portal already has this list", $"\"{same.Title}\" is used for {Plural(d.UsedByFields, "field", "fields")}.");
             else if (f.MayCreatePickLists == false)
