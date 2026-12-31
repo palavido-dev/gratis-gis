@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // UNVERIFIED against ArcGIS Pro: written from the Pro SDK reference without Pro to compile in.
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Text;
 using System.Windows.Input;
 using ArcGIS.Desktop.Core;
@@ -76,7 +77,7 @@ internal sealed class MovePaneViewModel : DockPane
                 {
                     n++;
                     _source.Progressor.Message = $"Checking {layer.Name} ({n} of {layers.Count})";
-                    Rows.Add(await CheckOneAsync(layer, _source.Progressor));
+                    Rows.Add(Watch(await CheckOneAsync(layer, _source.Progressor, null)));
                 }
             }
             catch (OperationCanceledException) { Status = "Check stopped. The layers above were checked; the rest were not. Nothing was changed."; }
@@ -86,18 +87,21 @@ internal sealed class MovePaneViewModel : DockPane
         finally { Busy = false; Refresh(); }
     }
 
-    private async Task<LayerRow> CheckOneAsync(FeatureLayer layer, CancelableProgressor progressor)
+    private async Task<LayerRow> CheckOneAsync(FeatureLayer layer, CancelableProgressor progressor, LayerChoices? keep)
     {
         try
         {
             var facts = await MoveCheckReader.ReadAsync(layer, progressor);
-            return new LayerRow(layer, MoveCheck.Evaluate(facts), RecheckAsync);
+            // A new look starts with no choices: the data may have changed, so every earlier yes is asked again.
+            var choices = keep ?? new LayerChoices();
+            choices.KnownFields = facts.Fields.Select(f => f.Name).ToList();
+            return new LayerRow(layer, MoveCheck.Evaluate(facts), choices, RecheckAsync);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             // One layer that cannot be read must not hide the others. It shows as not checked, with the reason.
-            return new LayerRow(layer, new CheckResult { Layer = layer.Name, Findings = new[] { new Finding("read-failed", Severity.Stop, "This layer could not be read", ex.Message, "Open the layer's properties and check its source.") } }, RecheckAsync);
+            return new LayerRow(layer, new CheckResult { Layer = layer.Name, Findings = new[] { new Finding("read-failed", Severity.Stop, "This layer could not be read", ex.Message, "Open the layer's properties and check its source.") } }, keep ?? new LayerChoices(), RecheckAsync);
         }
     }
 
@@ -113,7 +117,7 @@ internal sealed class MovePaneViewModel : DockPane
             dialog.Show();
             try
             {
-                var fresh = await CheckOneAsync(row.Layer, source.Progressor);
+                var fresh = Watch(await CheckOneAsync(row.Layer, source.Progressor, null));
                 var at = Rows.IndexOf(row);
                 if (at >= 0) Rows[at] = fresh;
             }
@@ -123,12 +127,29 @@ internal sealed class MovePaneViewModel : DockPane
         finally { Busy = false; Refresh(); }
     }
 
+    /// <summary>A choice in one layer changes the headline of the whole list.</summary>
+    private LayerRow Watch(LayerRow row)
+    {
+        row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LayerRow.State)) NotifyPropertyChanged(nameof(Headline)); };
+        return row;
+    }
+
     private void Refresh() { NotifyPropertyChanged(nameof(Headline)); NotifyPropertyChanged(nameof(HasRows)); CommandManager.InvalidateRequerySuggested(); }
 
     private void SaveReport()
     {
         var sb = new StringBuilder("Move to GratisGIS: check report\n\n").AppendLine(Headline).AppendLine();
-        foreach (var r in Rows) sb.AppendLine(r.LayerName + ": " + r.StateText).AppendLine(MoveCheckReport.ReportText(r.Result)).AppendLine();
+        foreach (var r in Rows)
+        {
+            sb.AppendLine(r.LayerName + ": " + r.StateText).AppendLine(MoveCheckReport.ReportText(r.Result));
+            var made = r.Choices.ReportLines();
+            if (made.Count > 0)
+            {
+                sb.AppendLine("Choices made for this move (your layer and its geodatabase are not changed):");
+                foreach (var l in made) sb.AppendLine("  " + l);
+                sb.AppendLine();
+            }
+        }
         var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "move-check.txt", Filter = "Text|*.txt" };
         if (dlg.ShowDialog() != true) return;
         try { File.WriteAllText(dlg.FileName, sb.ToString()); }
@@ -140,15 +161,16 @@ internal sealed class MovePaneViewModel : DockPane
 }
 
 /// <summary>One layer in the list.</summary>
-internal sealed class LayerRow
+internal sealed class LayerRow : INotifyPropertyChanged
 {
     private readonly Func<LayerRow, Task> _recheck;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
-    public LayerRow(FeatureLayer layer, CheckResult result, Func<LayerRow, Task> recheck)
+    public LayerRow(FeatureLayer layer, CheckResult result, LayerChoices choices, Func<LayerRow, Task> recheck)
     {
-        Layer = layer; Result = result; _recheck = recheck;
-        State = LayerStatus.Of(result);
-        foreach (var f in result.Findings.Where(f => f.Severity != Severity.Info)) Issues.Add(new IssueRow(layer, f));
+        Layer = layer; Result = result; Choices = choices; _recheck = recheck;
+        foreach (var f in result.Findings.Where(f => f.Severity != Severity.Info)) Issues.Add(new IssueRow(this, f));
         foreach (var f in result.Infos) Details.Add(f.Title);
         ShowLayerCommand = new RelayCommand(ShowLayer);
         CheckAgainCommand = new RelayCommand(async () => await _recheck(this));
@@ -156,7 +178,8 @@ internal sealed class LayerRow
 
     public FeatureLayer Layer { get; }
     public CheckResult Result { get; }
-    public LayerState State { get; }
+    public LayerChoices Choices { get; }
+    public LayerState State => LayerStatus.Of(Result, Choices);
     public string LayerName => Result.Layer;
     public ObservableCollection<IssueRow> Issues { get; } = new();
     public ObservableCollection<string> Details { get; } = new();
@@ -164,6 +187,13 @@ internal sealed class LayerRow
     public bool HasDetails => Details.Count > 0;
     public ICommand ShowLayerCommand { get; }
     public ICommand CheckAgainCommand { get; }
+
+    /// <summary>A choice was recorded or taken back: every issue and the chip are read again.</summary>
+    internal void ChoicesChanged()
+    {
+        foreach (var i in Issues) i.Reread();
+        Raise(nameof(State)); Raise(nameof(StateText)); Raise(nameof(Tone)); Raise(nameof(AutomationName));
+    }
 
     /// <summary>The words and the look of the status chip. The word is always there, so the colour never carries the meaning alone.</summary>
     public string StateText => State switch
@@ -190,11 +220,26 @@ internal sealed class LayerRow
     }
 }
 
-/// <summary>One thing the check found for a layer, in plain words.</summary>
-internal sealed class IssueRow
+/// <summary>A button that records one choice. Clicking one that loses data asks for a yes first.</summary>
+internal sealed class OptionButton
 {
-    public IssueRow(FeatureLayer layer, Finding f)
+    public OptionButton(string label, ICommand command) { Label = label; Command = command; }
+    public string Label { get; }
+    public ICommand Command { get; }
+}
+
+/// <summary>One thing the check found for a layer, in plain words, with the choices that settle it.</summary>
+internal sealed class IssueRow : INotifyPropertyChanged
+{
+    private readonly LayerRow _owner;
+    private readonly Finding _finding;
+    private FixOption? _pending;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    public IssueRow(LayerRow owner, Finding f)
     {
+        _owner = owner; _finding = f;
         var advice = IssueAdvice.For(f);
         Title = f.Title; Detail = f.Detail; Fix = f.Fix ?? "";
         KindText = advice.Kind switch
@@ -206,21 +251,79 @@ internal sealed class IssueRow
             FixKind.NotChecked => "Not checked yet",
             _ => "",
         };
-        // Only what works today gets a button. The fixes that change the move or the copy come with the next pieces.
         HasTableButton = advice.Place == IssuePlace.AttributeTable;
         OpenTableCommand = new RelayCommand(() =>
         {
-            try { FrameworkApplication.Panes.OpenTablePane(layer, TableViewMode.eAllRecords); }
+            try { FrameworkApplication.Panes.OpenTablePane(owner.Layer, TableViewMode.eAllRecords); }
             catch (Exception) { ProMessageBox.Show("Could not open the table for that layer.", "GratisGIS"); }
         });
+        BuildOptions();
+        ConfirmCommand = new RelayCommand(Confirm);
+        CancelCommand = new RelayCommand(() => { _pending = null; Problem = ""; Reread(); });
+        UndoCommand = new RelayCommand(() => { Problem = ""; FixOptions.Undo(_finding, _owner.Choices); _owner.ChoicesChanged(); });
+        NoteText = f.Code == "definition-query" ? "Moving only the rows the map shows is not available yet." : "";
     }
 
     public string Title { get; }
     public string Detail { get; }
     public string Fix { get; }
     public string KindText { get; }
+    public string NoteText { get; }
+    public bool HasNote => NoteText.Length > 0;
     public bool HasKind => KindText.Length > 0;
-    public bool HasFix => Fix.Length > 0;
+    public bool HasFix => Fix.Length > 0 && !IsSettled;
     public bool HasTableButton { get; }
     public ICommand OpenTableCommand { get; }
+    public ObservableCollection<OptionButton> Options { get; } = new();
+    public ICommand ConfirmCommand { get; }
+    public ICommand CancelCommand { get; }
+    public ICommand UndoCommand { get; }
+
+    public bool IsSettled => _owner.Choices.Settles(_finding);
+    public bool ShowOptions => !IsSettled && _pending is null && Options.Count > 0;
+    public bool HasPending => _pending is not null;
+    public string PendingText => _pending is null ? "" : _pending.WhatItDoes;
+    public string SettledText => IsSettled ? "Chosen for this move. Your layer is not changed." : "";
+    private string _problem = "";
+    public string Problem { get => _problem; private set { _problem = value; Raise(nameof(Problem)); Raise(nameof(HasProblem)); } }
+    public bool HasProblem => _problem.Length > 0;
+
+    /// <summary>The buttons are built again after every choice, so a rename button always shows the name it will record.</summary>
+    private void BuildOptions()
+    {
+        Options.Clear();
+        foreach (var o in FixOptions.For(_finding))
+        {
+            var option = o;
+            string? to = option.Id == "rename" ? FixOptions.RenameName(_finding, _owner.Choices) : null;
+            var label = option.Id == "rename" ? FixOptions.RenameLabel(_finding, _owner.Choices) : option.Label;
+            Options.Add(new OptionButton(label, new RelayCommand(() => Pick(option, to))));
+        }
+    }
+
+    private string? _pendingName;
+
+    private void Pick(FixOption o, string? renameTo)
+    {
+        _pendingName = renameTo;
+        if (o.NeedsYes) { _pending = o; Reread(); return; }
+        Apply(o);
+    }
+
+    private void Confirm() { if (_pending is { } o) { _pending = null; Apply(o); } }
+
+    private void Apply(FixOption o)
+    {
+        Problem = FixOptions.Apply(_finding, o, _owner.Choices, _pendingName) ?? "";
+        _owner.ChoicesChanged();
+    }
+
+    /// <summary>Read the state again after a choice anywhere in the layer.</summary>
+    internal void Reread()
+    {
+        BuildOptions();
+        Raise(nameof(Options));
+        Raise(nameof(ShowOptions));
+        foreach (var n in new[] { nameof(IsSettled), nameof(ShowOptions), nameof(HasPending), nameof(PendingText), nameof(SettledText), nameof(HasFix) }) Raise(n);
+    }
 }

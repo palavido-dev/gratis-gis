@@ -48,7 +48,7 @@ public class MoveChoicesTests
     [Fact]
     public void A_choice_never_clears_a_stop_only_the_person_can_fix()
     {
-        var c = new LayerChoices { DatumStep = "x", ZmAccepted = true, Rows = RowScope.All };
+        var c = new LayerChoices { DatumStep = "x", ZmKeptAsFields = true, Rows = RowScope.All };
         Assert.Equal(LayerState.NeedsYou, LayerStatus.Of(R(F("no-coordinate-system"), F("z-or-m")), c));
         Assert.Equal(LayerState.NeedsYou, LayerStatus.Of(R(F("made-up")), c));
     }
