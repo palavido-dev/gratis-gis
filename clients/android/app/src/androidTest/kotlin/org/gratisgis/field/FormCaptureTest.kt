@@ -269,7 +269,7 @@ class FormCaptureTest {
   private fun openTheDraftFromTheCollectionPage() {
     openForm(schema(), reinstall = false)
     // The draft is on the collection's page, with the place it was started at.
-    val draft = storedDrafts().single()
+    val draft = storedDrafts().singleOrNull() ?: throw AssertionError("expected one draft before opening it: ${draftsInWords()}")
     assertTrue("a draft keeps where it was placed", draft.geometryJson != null)
     waitForTag("collection.draft")
     compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
@@ -278,20 +278,43 @@ class FormCaptureTest {
     compose.onNodeWithTag("draft.continue").performClick()
   }
 
+  /** What Room holds for the collection's drafts, in words, for a failure message: how many, their ids and their answers. */
+  private fun draftsInWords(): String {
+    val rows = storedDrafts()
+    return "${rows.size} draft(s) in Room: " + rows.joinToString("; ") { "id ${it.id} with ${it.responseJson}" }
+  }
+
+  private fun boxText(): String? = runCatching {
+    compose.onNodeWithTag("form.input.name").fetchSemanticsNode().config
+      .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text
+  }.getOrNull()
+
   /**
    * The form is open on the draft: what Room holds and what the box shows are checked apart, so a failure says which one
-   * lost the answer (a draft emptied in Room, or a box that came up empty over a good draft).
+   * lost the answer. A box that is empty is watched for five more seconds before the test fails, and the failure says
+   * whether it filled later (a check that looked too early) or stayed empty (a form that opened without its answers).
+   * Either way it fails. Exactly one draft must be in Room: a second one means the form opened as a new record.
    */
   private fun assertTheOpenedDraftHasItsAnswer(round: String) {
     waitForTag("form.input.name")
-    val stored = storedDrafts().single().responseJson
-    assertTrue("$round: the draft in Room lost its answer: $stored", stored.contains("Stream A"))
-    try {
-      compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
-    } catch (e: AssertionError) {
-      val after = storedDrafts().singleOrNull()?.responseJson
-      throw AssertionError("$round: the box is empty over a draft that held the answer (Room before: $stored, now: $after)", e)
+    val rows = storedDrafts()
+    if (rows.size != 1) {
+      throw AssertionError("$round: the form opened as a new record: ${draftsInWords()}")
     }
+    val stored = rows.single().responseJson
+    assertTrue("$round: the draft in Room lost its answer: ${draftsInWords()}", stored.contains("Stream A"))
+    if (boxText()?.contains("Stream A") == true) return
+    val began = System.nanoTime()
+    var shownAfterMs: Long? = null
+    while (System.nanoTime() - began < 5_000_000_000L) {
+      Thread.sleep(50)
+      if (boxText()?.contains("Stream A") == true) {
+        shownAfterMs = (System.nanoTime() - began) / 1_000_000L
+        break
+      }
+    }
+    val outcome = if (shownAfterMs != null) "the box filled after $shownAfterMs ms, so the check looked too early" else "the box stayed empty for 5 s"
+    throw AssertionError("$round: the box was empty over a draft that held the answer; $outcome. Room before: $stored. Room now: ${draftsInWords()}")
   }
 
   @Test
@@ -315,12 +338,12 @@ class FormCaptureTest {
     compose.waitUntil(30_000) { reached.get() }
     Thread.sleep(1_500)
     assertTrue("no question to type into while the draft is being read", absent("form.input.name"))
-    assertTrue("the draft in Room is untouched while it is read", storedDrafts().single().responseJson.contains("Stream A"))
+    assertTrue("the draft in Room is untouched while it is read: ${draftsInWords()}", storedDrafts().singleOrNull()?.responseJson?.contains("Stream A") == true)
     gate.complete(Unit)
     assertTheOpenedDraftHasItsAnswer("opened slowly")
     // And it stays: give any late write time to land, then look again.
     Thread.sleep(1_500)
-    assertTrue("a late write emptied the draft", storedDrafts().single().responseJson.contains("Stream A"))
+    assertTrue("a late write emptied the draft: ${draftsInWords()}", storedDrafts().singleOrNull()?.responseJson?.contains("Stream A") == true)
     compose.onNodeWithTag("form.input.name").assertTextContains("Stream A")
   }
 
@@ -333,6 +356,22 @@ class FormCaptureTest {
       assertTheOpenedDraftHasItsAnswer("round $round of 20")
       scenario!!.close()
     }
+  }
+
+  /**
+   * The activity is really recreated with the form open (the view model is kept, the screen is built again), and then
+   * the night mode is switched with the draft open. The box must show the answer, and Room still hold it, after each.
+   */
+  @Test
+  fun aDraftOpenKeepsItsAnswerThroughARecreationAndANightModeSwitch() {
+    startADraftAndCloseTheActivity()
+    openTheDraftFromTheCollectionPage()
+    assertTheOpenedDraftHasItsAnswer("opened")
+    scenario!!.recreate()
+    assertTheOpenedDraftHasItsAnswer("after the activity was recreated")
+    nightMode(true)
+    waitForNight()
+    assertTheOpenedDraftHasItsAnswer("after the night mode switch")
   }
 
   @Test
