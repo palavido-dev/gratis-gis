@@ -6,6 +6,12 @@
  */
 export const DRAWINGS_WS_MAX_PAYLOAD_BYTES = 256 * 1024;
 
+/**
+ * Most fragments one inbound message may be split into. The clients send
+ * each update as one frame; the `ws` default is no limit.
+ */
+export const DRAWINGS_WS_MAX_FRAGMENTS = 64;
+
 /** Soft ceiling on updates accepted per connection per second. */
 export const DRAWINGS_WS_MAX_UPDATES_PER_SEC = 30;
 
