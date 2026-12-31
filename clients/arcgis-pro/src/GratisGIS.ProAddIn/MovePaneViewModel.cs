@@ -27,26 +27,43 @@ internal sealed class MovePaneViewModel : DockPane
 
     public MovePaneViewModel()
     {
-        CheckCommand = new RelayCommand(async () => await CheckAsync(), () => !Busy);
+        CheckCommand = new RelayCommand(async () => await CheckAsync(), () => !Busy && !Accepting);
         SaveCommand = new RelayCommand(SaveReport, () => !Busy && Rows.Count > 0);
-        Rows.CollectionChanged += (_, _) => { NotifyPropertyChanged(nameof(HasRows)); NotifyPropertyChanged(nameof(Headline)); RefreshNotes(); };
-        AcceptNotesCommand = new RelayCommand(() => { ListedNotes.Clear(); foreach (var n in OpenNoteLines()) ListedNotes.Add(n); Accepting = true; }, () => NoteCount > 0 && !Busy);
-        ConfirmNotesCommand = new RelayCommand(() => { foreach (var r in Rows) LayerStatus.AcceptNotes(r.Result, r.Choices); Accepting = false; RefreshNotes(); });
+        Rows.CollectionChanged += (_, _) => { Accepting = false; NotifyPropertyChanged(nameof(HasRows)); NotifyPropertyChanged(nameof(Headline)); RefreshNotes(); };
+        AcceptNotesCommand = new RelayCommand(() =>
+        {
+            ListedNotes.Clear(); _shown.Clear();
+            foreach (var r in Rows)
+            {
+                var open = LayerStatus.OpenNotes(r.Result, r.Choices);
+                if (open.Count == 0) continue;
+                _shown.Add((r, r.Result, open.Select(k => k.Key).ToList()));
+                foreach (var k in open) ListedNotes.Add(r.LayerName + ": " + k.Finding.Title);
+            }
+            Accepting = true;
+        }, () => NoteCount > 0 && !Busy && !Accepting);
+        // Only the notes that were on the list, and only while the layer still holds the same look, are accepted.
+        ConfirmNotesCommand = new RelayCommand(() =>
+        {
+            foreach (var (row, result, keys) in _shown)
+                if (Rows.Contains(row) && ReferenceEquals(row.Result, result)) LayerStatus.AcceptNotes(result, row.Choices, keys);
+            Accepting = false;
+            foreach (var r in Rows) r.ChoicesChanged();
+            RefreshNotes();
+        });
         CancelNotesCommand = new RelayCommand(() => Accepting = false);
     }
 
     public ObservableCollection<string> ListedNotes { get; } = new();
+    private readonly List<(LayerRow Row, CheckResult Result, List<string> Keys)> _shown = new();
     public ICommand AcceptNotesCommand { get; }
     public ICommand ConfirmNotesCommand { get; }
     public ICommand CancelNotesCommand { get; }
-    private bool _accepting; public bool Accepting { get => _accepting; private set { SetProperty(ref _accepting, value); NotifyPropertyChanged(nameof(NotAccepting)); } }
+    private bool _accepting; public bool Accepting { get => _accepting; private set { SetProperty(ref _accepting, value); NotifyPropertyChanged(nameof(NotAccepting)); CommandManager.InvalidateRequerySuggested(); } }
     public bool NotAccepting => !_accepting;
     public int NoteCount => Rows.Sum(r => LayerStatus.OpenNotes(r.Result, r.Choices).Count);
     public string NotesButtonText => $"Accept notes ({NoteCount})";
     public bool HasNotes => NoteCount > 0;
-
-    /// <summary>The list shown before one confirmation, so nothing is accepted unseen. Only notes that need no fix are in it.</summary>
-    private IEnumerable<string> OpenNoteLines() => Rows.SelectMany(r => LayerStatus.OpenNotes(r.Result, r.Choices).Select(k => r.LayerName + ": " + k.Finding.Title));
 
     internal void RefreshNotes()
     {
