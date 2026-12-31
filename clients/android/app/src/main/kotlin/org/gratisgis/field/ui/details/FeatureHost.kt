@@ -142,10 +142,15 @@ fun FeatureHost(
 
       FeatureMode.Edit -> {
         // The edit in progress, kept in saved state so a killed process does not lose it.
+        // A long edit stays out of saved state (see SavedEditText): the database copy brings it back after the app is ended.
         var heldEdit by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
+        // The id of this edit, so a restored screen still knows its own stored row from one put there by something else.
+        var heldEditId by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
         val vm: FeatureEditViewModel = viewModel(
           key = "feature-edit:${ref.openId}",
-          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = it } } },
+          factory = viewModelFactory {
+            initializer { FeatureEditViewModel(app, ref, heldEdit, heldEditId, { heldEditId = it }) { heldEdit = SavedEditText.of(it) } }
+          },
         )
         val st by vm.state.collectAsStateWithLifecycle()
         var askDiscard by remember { mutableStateOf(false) }
@@ -181,7 +186,17 @@ fun FeatureHost(
         // A voice recording opens over the form; Back closes it and the clip is kept.
         var audioFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         BackHandler(enabled = audioFor != null) { audioFor = null }
-        BackHandler(enabled = audioFor == null) { back() }
+        var videoFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        BackHandler(enabled = videoFor != null) { videoFor = null }
+        // A path or area is drawn on a map over the form; Back from the map keeps the points.
+        var shapeFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        val shapeKept by vm.shapeDrafts.keys.collectAsStateWithLifecycle()
+        BackHandler(enabled = shapeFor != null) {
+          vm.shapeWalker.stop()
+          vm.shapeDrafts.flush()
+          shapeFor = null
+        }
+        BackHandler(enabled = audioFor == null && videoFor == null && shapeFor == null) { back() }
         Surface(
           Modifier
             .fillMaxSize()
@@ -194,8 +209,11 @@ fun FeatureHost(
             .testTag("feature.edit.form"),
           color = MaterialTheme.colorScheme.background,
         ) {
+          val isOnline by vm.online.collectAsStateWithLifecycle()
+          val pickMissing by produceState(emptyList<String>(), st.model, st.snapshot, isOnline) { value = vm.pickMissing(st.model, st.snapshot) }
           Box(Modifier.statusBarsPadding()) {
           FormScreenContent(
+            pickMissing = pickMissing,
             title = stringResource(R.string.edit_title, st.layerLabel),
             model = st.model,
             snapshot = st.snapshot,
@@ -213,16 +231,24 @@ fun FeatureHost(
               onRemovePhoto = vm::removePhoto,
               onSaveSignature = vm::saveSignature,
               storedFiles = { question -> st.storedFiles[question].orEmpty() },
+              lockedRepeats = st.lockedRepeats,
               onRemoveStored = vm::removeStored,
               onAddEntry = vm::addEntry,
               onRemoveEntry = vm::removeEntry,
               onRecordAudio = { question -> audioFor = question },
               fileRoom = vm::fileRoom,
+              onRecordVideo = { question -> videoFor = question },
               onPickFile = { question, accept ->
                 fileFor = question
                 filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
               },
               loadPicture = { address, edge -> app.pictures.bitmap(address, edge) },
+              sketchDrafts = vm.sketchDrafts,
+              onDrawShape = { question -> shapeFor = question },
+              describeShape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+              describePick = { _, answer -> vm.pickName(answer) },
+              shapeDraftKept = { question -> question in shapeKept },
+              currentLocation = vm::currentLocation,
             ),
             busy = st.busy,
             message = st.message,
@@ -251,6 +277,27 @@ fun FeatureHost(
                 results = vm.photoResults,
                 onDone = { audioFor = null },
                 maxSeconds = vm.question(recording)?.maxDurationSec,
+                late = vm.lateClips,
+              )
+            }
+          }
+          val drawing = shapeFor
+          if (drawing != null) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+              org.gratisgis.field.ui.formcapture.DrawShapeScreen(viewModel = vm, questionKey = drawing, onDone = { shapeFor = null })
+            }
+          }
+          val filming = videoFor
+          if (filming != null && owner != null) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+              org.gratisgis.field.feature.camera.VideoRecorderScreen(
+                target = vm.photoTarget(filming),
+                account = owner,
+                store = vm.blobStore,
+                results = vm.photoResults,
+                onDone = { videoFor = null },
+                maxSeconds = vm.question(filming)?.maxDurationSec,
+                maxBytes = vm.question(filming)?.maxBytes,
                 late = vm.lateClips,
               )
             }

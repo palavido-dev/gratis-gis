@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { SourceRef } from '@gratis-gis/engine';
 
 /** Build the SourceRef that stamps a write batch's syncVersion onto
@@ -102,4 +102,54 @@ export function parseDeltaLimit(raw: string | undefined): number {
 export function parentClipFingerprint(parentIds: readonly string[]): string {
   const sorted = [...parentIds].map((i) => i.toLowerCase()).sort();
   return createHash('sha256').update(sorted.join('\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * A fingerprint of what this person may read of a layer: the share's area limit, whether they see only their own rows
+ * (and whose), and the parents an area-limited table is read through. A delta only reports rows that CHANGED, so a row
+ * that left the person's reach (an area tightened, own-rows-only switched on, the share narrowed) never comes back as a
+ * delete. A client that keeps a copy asks for this value (`?access=fingerprint`), stores it with its cursor, and reads
+ * the layer whole when it differs. Nothing else goes in: a change to anything else must not force a full read.
+ */
+/**
+ * The area as text, with the parts of a collection sorted: several area shares reach us in whatever order the query
+ * returned them, and the same reach must always give the same text.
+ */
+function stableGeoLimit(limit: unknown): string {
+  const g = limit as { type?: unknown; geometries?: unknown } | null;
+  if (g && g.type === 'GeometryCollection' && Array.isArray(g.geometries)) {
+    const parts = g.geometries.map((x) => stableGeoLimit(x)).sort();
+    return JSON.stringify({ type: 'GeometryCollection', geometries: parts });
+  }
+  return JSON.stringify(limit);
+}
+
+export function accessFingerprint(scope: {
+  geoLimit?: unknown;
+  ownRowsUserId?: string;
+  parentIds?: readonly string[];
+}): string {
+  const parts = [
+    scope.geoLimit === undefined ? '' : stableGeoLimit(scope.geoLimit),
+    scope.ownRowsUserId === undefined ? 'all' : `own:${scope.ownRowsUserId.toLowerCase()}`,
+    scope.parentIds === undefined ? '' : parentClipFingerprint(scope.parentIds),
+  ];
+  return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * The code a read refusal carries: `layer_not_readable` on a 403 (this person may no longer read the layer) and
+ * `layer_not_found` on a 404 (it is gone). Other errors, and refusals that already carry a code, pass as they were.
+ */
+export function tagLayerRefusal(e: unknown): unknown {
+  if (e instanceof ForbiddenException || e instanceof NotFoundException) {
+    const r = e.getResponse();
+    const body = typeof r === 'string' ? { message: r } : (r as Record<string, unknown>);
+    if (typeof body.code === 'string') return e;
+    const code = e instanceof ForbiddenException ? 'layer_not_readable' : 'layer_not_found';
+    return e instanceof ForbiddenException
+      ? new ForbiddenException({ ...body, code })
+      : new NotFoundException({ ...body, code });
+  }
+  return e;
 }

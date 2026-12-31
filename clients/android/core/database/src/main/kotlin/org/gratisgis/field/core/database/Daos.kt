@@ -25,6 +25,8 @@ interface LayerDao {
   @Query("SELECT * FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String): LayerEntity?
   @Query("DELETE FROM layer WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  @Query("DELETE FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun delete(collectionId: String, dataLayerId: String, layerKey: String)
   /** How many collections still hold this sublayer. */
   @Query("SELECT COUNT(*) FROM layer WHERE dataLayerId = :dataLayerId AND layerKey = :layerKey") suspend fun holders(dataLayerId: String, layerKey: String): Int
 }
@@ -46,6 +48,44 @@ interface FeatureDao {
       "AND featureJson LIKE '%' || :text || '%' ESCAPE '\\'",
   )
   suspend fun forLayerMentioning(collectionId: String, dataLayerId: String, layerKey: String, text: String): List<FeatureEntity>
+  /** Whether a layer holds any row (reads no JSON). */
+  @Query(
+    "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey)",
+  )
+  suspend fun hasRows(collectionId: String, dataLayerId: String, layerKey: String): Boolean
+
+  /** The next [limit] rows of a layer after [after], in id order, for reading a big layer a page at a time. */
+  @Query(
+    "SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey " +
+      "AND globalId > :after ORDER BY globalId LIMIT :limit",
+  )
+  suspend fun page(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int): List<FeatureEntity>
+
+  /**
+   * The rows whose JSON is longer than [minChars], by key only (the rows themselves can be too big to read back). Android reads
+   * a row through a window of about 2 MB, so a record from before big inline pictures were replaced on the way in may not be readable.
+   */
+  @Query("SELECT collectionId, dataLayerId, layerKey, globalId FROM feature WHERE length(featureJson) > :minChars")
+  suspend fun keysLongerThan(minChars: Int): List<FeatureKey>
+  @Query(
+    "SELECT length(featureJson) FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId",
+  )
+  suspend fun jsonLength(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int?
+  /** [count] characters of the row's JSON from [from] (counted from 1), so a row over the window is read in pieces. */
+  @Query(
+    "SELECT substr(featureJson, :from, :count) FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId",
+  )
+  suspend fun jsonSlice(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, from: Int, count: Int): String?
+  @Query("SELECT cachedAt FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
+  suspend fun cachedAtOf(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): String?
+  /** Writes [json] only if the row is still the one that was read (same time cached and same length), so a newer copy is never overwritten. */
+  @Query(
+    "UPDATE feature SET featureJson = :json WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId AND cachedAt = :expectedCachedAt AND length(featureJson) = :expectedLength",
+  )
+  suspend fun replaceJson(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?
@@ -127,6 +167,16 @@ interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
   @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  /** The kept edits (by id only) whose text is longer than [minChars]: such a row may be too big to read back whole. */
+  @Query("SELECT id FROM form WHERE substr(id, 1, 10) = 'editdraft/' AND length(schemaJson) > :minChars")
+  suspend fun keptEditIdsLongerThan(minChars: Int): List<String>
+  @Query("SELECT length(schemaJson) FROM form WHERE id = :id") suspend fun jsonLength(id: String): Int?
+  @Query("SELECT cachedAt FROM form WHERE id = :id") suspend fun cachedAtOf(id: String): String?
+  /** Emits when the row is written, so a screen can read again what it holds (null while there is no row). */
+  @Query("SELECT cachedAt FROM form WHERE id = :id") fun observeCachedAt(id: String): kotlinx.coroutines.flow.Flow<String?>
+  @Query("SELECT substr(schemaJson, :from, :count) FROM form WHERE id = :id") suspend fun jsonSlice(id: String, from: Int, count: Int): String?
+  @Query("UPDATE form SET schemaJson = :json WHERE id = :id AND cachedAt = :expectedCachedAt AND length(schemaJson) = :expectedLength")
+  suspend fun replaceJson(id: String, json: String, expectedCachedAt: String, expectedLength: Int): Int
   /** Every kept edit's text (not the cached form definitions), for the leftover-files count, which only searches them for file ids. */
   @Query("SELECT schemaJson FROM form WHERE substr(id, 1, 10) = 'editdraft/'") suspend fun keptEditTexts(): List<String>
   @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
@@ -181,6 +231,9 @@ interface QueueDao {
    *  change to the table, so the app reschedules the background drain. */
   @Query("SELECT COUNT(*) FROM queue WHERE syncStatus IN ('pending', 'failed')")
   fun observeSendableCount(): Flow<Int>
+
+  /** Rows a drain can still send (pending or failed), for every account on the phone. */
+  @Query("SELECT * FROM queue WHERE syncStatus IN ('pending', 'failed')") suspend fun sendable(): List<QueueEntity>
 
   /** The collections that have at least one queued row. */
   @Query("SELECT DISTINCT collectionId FROM queue") suspend fun queuedCollectionIds(): List<String>
@@ -353,7 +406,15 @@ interface TrackDao {
   @Query("UPDATE track SET endedAt = :endedAt, pointCount = :pointCount, distanceM = :distanceM WHERE id = :id")
   suspend fun finish(id: String, endedAt: String, pointCount: Int, distanceM: Double)
   @Query("SELECT * FROM track WHERE id = :id") suspend fun get(id: String): TrackEntity?
-  @Query("SELECT * FROM track ORDER BY startedAt DESC") fun observeAll(): Flow<List<TrackEntity>>
+  /** One person's tracks on one portal. A track with no recorded owner belongs to nobody here, so it is listed for no one. */
+  @Query("SELECT * FROM track WHERE ownerUserId = :userId AND portal = :portal ORDER BY startedAt DESC")
+  fun observeFor(userId: String, portal: String): Flow<List<TrackEntity>>
+
+  /** How many tracks have no recorded owner (made before tracks were stamped). They are kept, and listed for no one. */
+  @Query("SELECT COUNT(*) FROM track WHERE ownerUserId IS NULL OR portal IS NULL") suspend fun countUnowned(): Int
+
+  /** Delete one person's tracks on one portal (their points go with them). Used only when an organization clears a removed account. */
+  @Query("DELETE FROM track WHERE ownerUserId = :userId AND portal = :portal") suspend fun deleteFor(userId: String, portal: String): Int
   @Query("SELECT * FROM track WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1") suspend fun unfinished(): TrackEntity?
   @Query("SELECT * FROM track_point WHERE trackId = :trackId ORDER BY fixAtMs, id")
   suspend fun points(trackId: String): List<TrackPointEntity>

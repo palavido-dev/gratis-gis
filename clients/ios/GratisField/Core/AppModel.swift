@@ -17,6 +17,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var heldWorks: [HeldWork] = []
     /// Set while a managed address is waiting for unsent work on the old portal to go out. The root view shows a blocking notice.
     @Published private(set) var pendingSwitch: PendingSwitch?
+    /// Unsent work filed under another address that the current one accepts, waiting for the person's answer.
+    @Published var addressOffer: AddressMove.Offer?
+    /// Work the person left under an earlier address, for the quiet line in the Outbox.
+    @Published var addressWaiting: AddressMove.Waiting?
+    /// Records whose unfinished edit exists in two versions, one made at an earlier address. Both are kept.
+    @Published var addressOtherVersion: AddressMove.OtherVersions?
+    var addressLooking = false
     struct PendingSwitch: Equatable {
         let newHost: String
         let oldHost: String
@@ -41,6 +48,8 @@ final class AppModel: ObservableObject {
     /// Portals signed in to before on this phone, newest first.
     @Published private(set) var savedPortals: [SavedPortal] = []
     @Published private(set) var signedInAs: String?
+    /// Who is signed in by the stable account id (not the login name, which an admin can rename): the key that rebuilds the screens for another person.
+    @Published private(set) var signedInSubject: String?
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
@@ -109,6 +118,9 @@ final class AppModel: ObservableObject {
     private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
+
+    /// A download of any kind finished: an open map reads its collection again, so the Live chip turns to Offline copy.
+    func mapsShouldReload() async { await MainActor.run { bumpSyncGeneration() } }
     private let web: WebAuthenticating
     let defaults: UserDefaults
     private let session: URLSession
@@ -117,6 +129,9 @@ final class AppModel: ObservableObject {
         static let portalUrl = "app.portalUrl"
         static let portalInfo = "app.portalInfo"
         static let lastManagedPortal = "app.lastManagedPortal"
+        /// Whose screens, hidden layers and map positions are on this phone. Only a completed sign-in or an explicit sign-out changes it,
+        /// not a session that dies (the person may be walking a line), and it survives a restart in between.
+        static let lastPerson = "app.lastPersonSubject"
         /// The portal's last word on voice and track logs, kept apart so a refresh can update just this.
         static let fieldPolicy = "app.fieldPolicy"
     }
@@ -145,6 +160,14 @@ final class AppModel: ObservableObject {
     /// A portal that cannot be reached changes nothing: the last known policy stays. A portal that predates the setting sends none, and the phone goes back to on, as before.
     func refreshFieldPolicy() async {
         guard !portalUrl.isEmpty, let info = try? await PortalDiscovery.discover(portalUrl: portalUrl, session: session) else { return }
+        // The portal's version is read again with its policy: an upgraded or downgraded portal is noticed without a sign-in.
+        if let stored = portal {
+            let updated = stored.withVersion(of: info)
+            if updated != stored {
+                portal = updated
+                if let data = try? JSONEncoder().encode(updated) { defaults.set(data, forKey: Key.portalInfo) }
+            }
+        }
         rememberFieldPolicy(info)
     }
 
@@ -163,6 +186,9 @@ final class AppModel: ObservableObject {
         savedPortals = SavedPortals.load(defaults)
         heldWorks = HeldWork.loadAll(defaults)
         Task { [weak self] in await auth.setRevocationHandler { await self?.accountRevoked() } }
+        Task { [weak self] in
+            await auth.setProviderSignInEndedHandler { await MainActor.run { self?.error = String(localized: "signin_provider_ended") } }
+        }
         if let portal { connect(to: portal) }
         location.attach(external: gnss)
         applyManagedConfig()
@@ -174,6 +200,9 @@ final class AppModel: ObservableObject {
     }
 
     private let managed: () -> ManagedConfig
+
+    /// False when the organization's device management turned gallery copies off (`allow_gallery_copy`).
+    var galleryCopyAllowed: Bool { managed().allowGalleryCopy }
 
     /// Apply the address device management pushed. With a lock, this phone only ever talks to that portal: a different
     /// one that was signed in is signed out (its tokens go; copies and unsent work stay on the phone under their own
@@ -382,7 +411,9 @@ final class AppModel: ObservableObject {
             scope: { [weak self] in await self?.accountScope() },
             run: { [weak self] id, onProgress in
                 guard let self else { throw CancellationError() }
-                return try await self.runDownload(collectionId: id, onProgress: onProgress)
+                let done = try await self.runDownload(collectionId: id, onProgress: onProgress)
+                await self.mapsShouldReload()
+                return done
             })
         downloadModels[collectionId] = model
         return model
@@ -398,7 +429,10 @@ final class AppModel: ObservableObject {
             },
             run: { [weak self] request, onPhase, onBytes, onPrepared in
                 guard let self else { throw CancellationError() }
-                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
+                let saved = try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
+                // An open map reads the collection again, so its Live chip turns to Offline copy at once.
+                await self.mapsShouldReload()
+                return saved
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
@@ -416,11 +450,12 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         let downloader = OfflineDownloader(
             api: client, db: self.database, supportDir: supportDir,
             schemaHash: { try await engine.schemaHash(fields: $0) },
             deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
         // The lock and the background task cover the records only. The wait for the portal to build the map can take
         // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
         onPhase(.records)
@@ -457,6 +492,7 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         // One run at a time per collection: an area's package download writes the same folder.
         let asked = Date()
         return try await collectionLocks.withLock(collectionId) {
@@ -469,7 +505,7 @@ final class AppModel: ObservableObject {
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
                 deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
             return try await downloader.download(item, scope: scope, onProgress: onProgress)
         }
     }
@@ -499,6 +535,7 @@ final class AppModel: ObservableObject {
         }
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return .other }
+        let layerCodes = DownloadRules.sendsLayerCodes(portal?.version)
         do {
             let asked = Date()
             try await collectionLocks.withLock(collectionId) {
@@ -513,13 +550,14 @@ final class AppModel: ObservableObject {
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
                     deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
-            pictures: FormPictures.shared.keeper)
+            pictures: FormPictures.shared.keeper, portalSendsLayerCodes: layerCodes)
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
                 MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
             return nil
         } catch {
             MapOpenLog.note("provision: failed: \(error)")
+            LiveOpenNote.shared.note(error)
             return FormFetchProblem(error)
         }
     }
@@ -542,7 +580,8 @@ final class AppModel: ObservableObject {
     /// waiting to send.
     func startInfo(collectionId: String) async -> StartInfo {
         guard let scope = await accountScope() else { return StartInfo() }
-        let layers = (try? await database.layers(collectionId: collectionId)) ?? []
+        let layers = await CollectionFieldAccess.lowerAdd(db: database, collectionId: collectionId, scope: scope,
+                                                          layers: (try? await database.layers(collectionId: collectionId)) ?? [])
         let links = RelatedLinks.decode(try? await database.form(id: RelatedLinks.key(collectionId))) ?? []
         let rows = ((try? await database.queuedRows(collectionId: collectionId)) ?? []).filter { scope.ownsQueueRow($0) }
         let waiting = rows.map { row in
@@ -669,7 +708,8 @@ final class AppModel: ObservableObject {
         let collection = try? await db.collection(id: collectionId)
         let downloaded = collection.map { $0.downloadedAt != nil && account.ownsCollection($0) } ?? false
         let live: JSONValue? = downloaded ? nil : await fetchLiveRelated(collectionId: collectionId, parent: parent)
-        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let layers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: collectionId, scope: account,
+                                                          layers: (try? await db.layers(collectionId: collectionId)) ?? [])
         // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
             account.ownsQueueRow(row) && row.syncStatus != "rejected" && row.syncStatus != "synced"
@@ -743,7 +783,7 @@ final class AppModel: ObservableObject {
         let rows = Self.ownEdits(queuedAll, of: globalId, dataLayerId: dataLayerId, layerKey: layerKey, account: account)
         // Another account's downloaded copy is not read; the portal answers for it below.
         let collectionRow = try? await db.collection(id: collectionId)
-        let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
+        let readable = account?.hasDownloadedCopy(collectionRow) ?? false
         var cached: FeatureRecord?
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
@@ -898,13 +938,15 @@ final class AppModel: ObservableObject {
         } ?? NoPlacementCheckpoints()
         return CaptureSupport(
             location: location,
-            setup: { collectionId in
+            setup: { [weak self] collectionId in
                 // A related table or layer is added from its parent's details, never from the Collect list: the server
                 // refuses a record that has no parent.
                 let readStart = Date()
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
                 MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
-                let allLayers = await Self.titledLayers(db, titles, collectionId)
+                let account = await self?.accountScope()
+                let allLayers = await CollectionFieldAccess.lowerAdd(db: db, collectionId: collectionId, scope: account,
+                                                                     layers: await Self.titledLayers(db, titles, collectionId))
                 let layers = CollectionEntryRules.withoutChildren(allLayers, links: links)
                 MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
@@ -975,7 +1017,7 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
-                    let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
+                    let access = (await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope))?
                         .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
@@ -1238,7 +1280,7 @@ final class AppModel: ObservableObject {
                 location.requestPermission()
                 return location.hold()
             },
-            copyToGallery: { [settings] in settings.saveToGallery },
+            copyToGallery: { [settings, managed] in settings.saveToGallery && managed().allowGalleryCopy },
             currentScope: { [weak self] in await self?.accountScope() },
             notify: { [weak self] text in self?.lateNotice = text })
         // A recording that ends after its form was left finds the form again here, or its stored draft.
@@ -1349,7 +1391,9 @@ final class AppModel: ObservableObject {
             },
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
-                return try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+                let done = try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+                await self.mapsShouldReload()
+                return done
             },
             renameArea: { [weak self] areaId, name in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
@@ -1549,6 +1593,8 @@ final class AppModel: ObservableObject {
             tried.append(marker)
             let found: HeldWork?
             do {
+                // A recording by the account being cleared ends first, so its track is saved and then deleted with the rest.
+                if TrackOwnership.endsForClear(owner: trackLog.recordingOwner, clearedUser: marker.scope.userId) { await trackLog.stopAndWait() }
                 found = try await RevokeClear(db: database, blobs: blobStore, supportDir: dir, locks: collectionLocks)
                     .clearSynced(scope: marker.scope, portalHost: marker.portalHost, clearUnsent: marker.clearUnsent, now: marker.since)
             } catch {
@@ -1561,6 +1607,11 @@ final class AppModel: ObservableObject {
             LayerVisibility.clearAll()
             CameraMemory.clearAll()
             clearSessionCaches()
+            // Saved utility network copies are downloaded data of the account too.
+            await networks.removeAll(userId: marker.scope.userId, portal: marker.scope.portal)
+            // Paths and areas drawn or walked for the account are its data too.
+            ShapeDraftFile.removeOwned(dir: dir.appendingPathComponent("shape-drafts", isDirectory: true),
+                                       owner: "\(marker.scope.userId)|\(marker.scope.portal)")
             var list = HeldWork.removing(heldWorks, scope: marker.scope)
             if let found { list = HeldWork.replacing(list, with: found) }
             saveHeld(list)
@@ -1607,9 +1658,14 @@ final class AppModel: ObservableObject {
 
     /// Read the stored session at launch.
     func restore() async {
+        await auth.setBeforeSignIn { [weak self] subject in
+            await MainActor.run { self?.trackLog.stopIfNotFor(subject) }
+        }
         let tokens = await auth.currentTokens
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
+        signedInSubject = tokens?.subject
+        if let subject = tokens?.subject { defaults.set(subject, forKey: Key.lastPerson) }
         isRestoring = false
         // A clear that was cut short by the app being killed finishes first.
         await resumeClearing()
@@ -1619,6 +1675,7 @@ final class AppModel: ObservableObject {
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
+        if tokens != nil { Task { await self.lookForMovedWork() } }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1628,8 +1685,15 @@ final class AppModel: ObservableObject {
                     let tokens = await self.auth.currentTokens
                     self.isSignedIn = signedIn && tokens != nil
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                    self.signedInSubject = signedIn ? tokens?.subject : nil
                     // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
                     if !self.isSignedIn { self.clearSessionCaches() }
+                    // A session that ends by itself does not stop a recording (the person may be walking a line). Someone
+                    // else signing in does, and the track is saved under the person who made it.
+                    if self.isSignedIn { self.trackLog.stopIfNotFor(tokens?.subject) }
+                    await self.trackLog.refresh()
+                    // Work made on another address of this portal is asked about once the person is signed in.
+                    if self.isSignedIn { await self.lookForMovedWork() } else { self.clearAddressQuestion() }
                 }
             }
         }
@@ -1655,6 +1719,7 @@ final class AppModel: ObservableObject {
         }
         if !isSignedIn && !same {
             portalUrl = link.portal
+            addressFromLink = Self.normalized(link.portal).lowercased()
             portal = nil
         }
         error = nil
@@ -1685,7 +1750,11 @@ final class AppModel: ObservableObject {
     }
 
     /// Set when the sign-in server is new for this portal: the person confirms the hosts before the sheet opens.
-    struct IssuerConfirm: Equatable { let portalHost: String; let issuerHost: String; let apiHost: String? }
+    /// `fromLink`: the address came from a link or QR code for a portal this phone has not used before, with nothing else to show.
+    struct IssuerConfirm: Equatable { let portalHost: String; let issuerHost: String; let apiHost: String?; var fromLink = false }
+
+    /// The portal address a link or QR code filled in. It only counts while the box still holds that address.
+    private var addressFromLink: String?
     @Published var confirmIssuer: IssuerConfirm?
 
     /// What was discovered for a sign-in waiting on the person. Continue uses exactly this, never a second answer.
@@ -1702,6 +1771,7 @@ final class AppModel: ObservableObject {
     func confirmSignIn() async {
         guard let h = held, !busy else { return }
         held = nil
+        addressFromLink = nil
         confirmIssuer = nil
         await run(url: h.url, info: h.info, config: h.config, local: h.local)
     }
@@ -1735,12 +1805,16 @@ final class AppModel: ObservableObject {
             return
         }
         busy = false
+        // A managed phone is pointed at its portal by the organization, so a link adds no step there.
+        let fromLink = addressFromLink == url.lowercased() && managed().portalUrl == nil
         if SignInTrust.needsConfirm(portalUrl: url, issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl,
-                                    trusted: defaults.string(forKey: trustedIssuerKey(url))) {
+                                    trusted: defaults.string(forKey: trustedIssuerKey(url)), fromLink: fromLink) {
             held = HeldSignIn(url: url, info: info, config: config, local: local)
             let apiHost = SignInTrust.host(info.api.baseUrl)
-            confirmIssuer = IssuerConfirm(portalHost: SignInTrust.host(url), issuerHost: SignInTrust.host(info.auth.issuer),
-                                          apiHost: apiHost == SignInTrust.host(url) ? nil : apiHost)
+            let issuerHost = SignInTrust.host(info.auth.issuer)
+            let shownApi = apiHost == SignInTrust.host(url) ? nil : apiHost
+            confirmIssuer = IssuerConfirm(portalHost: SignInTrust.host(url), issuerHost: issuerHost, apiHost: shownApi,
+                                          fromLink: shownApi == nil && issuerHost == SignInTrust.host(url))
             return
         }
         await run(url: url, info: info, config: config, local: local)
@@ -1757,10 +1831,29 @@ final class AppModel: ObservableObject {
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
             rememberFieldPolicy(info)
+            // The last person's sign-in server session may not have ended (no connection at sign-out). Ending it first keeps the
+            // browser from carrying them into this sign-in; when that still cannot be done the page opens in a private session.
+            let ended = await auth.prepareSignIn()
+            // Signing in again from the "please sign in again" banner happens with the first person's screens still open.
+            let storedSubject = await auth.currentTokens?.subject
+            let previousSubject = PersonChange.previous(screens: defaults.string(forKey: Key.lastPerson), stored: storedSubject,
+                                                        signedIn: isSignedIn ? signedInSubject : nil)
             let authorization = try await auth.beginSignIn(config: config, providerHint: local ? nil : info.auth.providerOnly)
-            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
+            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme, ephemeral: !ended)
             let tokens = try await auth.completeSignIn(redirect: redirect)
+            // A walk belongs to the person who started it: someone else signing in ends it (the same person coming back does not).
+            ShapeWalker.stopIfNotFor(tokens.subject)
+            if PersonChange.differs(previousSubject, tokens.subject) {
+                // A different person: nothing of the one who left may carry on. The open screens are rebuilt (they are keyed by the person
+                // in GratisFieldApp); work waiting to send stays under its owner.
+                downloadModels = [:]
+                LayerVisibility.clearAll()
+                CameraMemory.clearAll()
+                clearSessionCaches()
+            }
             signedInAs = tokens.username ?? tokens.subject
+            signedInSubject = tokens.subject
+            if let subject = tokens.subject { defaults.set(subject, forKey: Key.lastPerson) }
             defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
@@ -1776,13 +1869,24 @@ final class AppModel: ObservableObject {
 
     /// Copies of other people's photos, opened attachments and card previews, which live in the cache folders.
     private func clearSessionCaches() {
+        // The pick list's search indexes are built from this account's copy of a layer.
+        Task { await PickIndexCache.shared.forget() }
+        // The names kept for features picked from the portal are this account's.
+        PickNames.shared.clear()
         PhotoImages.clearCache()
         PreviewFiles.clear()
         CollectionPreviews().clear()
         FormPictures.shared.clearAll()
+        // A rescue file is a copy made from work still in the database, so it is not kept for whoever holds the phone next.
+        try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-rescue", isDirectory: true))
     }
 
     func signOut() async {
+        // A recording belongs to the person who started it: it ends and is saved under them, so the next person's
+        // movements are never added to it.
+        trackLog.stop()
+        // A walk of a path or area ends too, even with the phone locked: nothing more is recorded for the person who left.
+        ShapeWalker.stopAll()
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
         downloadModels = [:]
@@ -1792,6 +1896,9 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+        signedInSubject = nil
+        defaults.removeObject(forKey: Key.lastPerson)
+        await trackLog.refresh()
     }
 
     /// What the person is told after a failed sign-in: plain words for the usual refusals and a lost connection.

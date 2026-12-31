@@ -986,6 +986,9 @@ export interface MapLayerStyle {
  *     (`{{field | upper}}`, `{{date | date}}`, `{{n | number}}`,
  *     `{{v | currency}}`). HTML in the template is rendered as-is so
  *     authors can write small markup; values are always HTML-escaped.
+ *   - `panel`: the richer feature panel (key facts, tabs, source line);
+ *     see `feature-panel.ts`. Only layers an owner switches (or new
+ *     layers) use it; every saved popup keeps its own mode.
  *
  * `titleTemplate` is an optional {{field}}-style string used for the
  * popup header. Empty falls back to the layer's own title.
@@ -1009,10 +1012,12 @@ export interface MapLayerPopup {
    *  the full attribute fetch.
    */
   showOnHover?: boolean;
-  mode: 'all' | 'picked' | 'template';
+  mode: 'all' | 'picked' | 'template' | 'panel';
   fields: string[];
   titleTemplate: string;
   bodyTemplate: string;
+  /** Settings of the `panel` layout: key facts, tabs, source and date. Read only when `mode` is `panel`. */
+  panel?: import('./feature-panel').PopupPanelConfig;
 }
 
 /**
@@ -1412,10 +1417,37 @@ export function withMapLayerDefaults<T>(raw: T): T {
   return l as T;
 }
 
-/** `data` of a map with every layer run through `withMapLayerDefaults`. */
+/**
+ * Zoom levels the early QGIS plugin added to the camera it saved in a `view`
+ * block: it converted a QGIS scale with 1:559,082,264 at zoom 0 (256 pixel
+ * tiles), where MapLibre zoom uses 1:295,829,355 (512 pixel tiles, 96 dpi).
+ * That is log2(559082264.0287178 / 295829355.45), about 0.918.
+ */
+const QGIS_PLUGIN_VIEW_ZOOM_OFFSET = Math.log2(559082264.0287178 / 295829355.45);
+
+/**
+ * `data` of a map with every layer run through `withMapLayerDefaults`.
+ *
+ * The camera is read from the top level (`center`, `zoom`). Maps published
+ * by an early QGIS plugin kept it in a `view` block instead, so the map
+ * opened at the world default. When the top level has no valid camera and
+ * `view` does, it is copied up (the zoom corrected for the plugin's old scale
+ * conversion, see `QGIS_PLUGIN_VIEW_ZOOM_OFFSET`); `view` itself is left in place.
+ */
 export function withMapDataDefaults<T>(data: T): T {
-  if (!isPlainObject(data) || !Array.isArray(data.layers)) return data;
-  return { ...data, layers: data.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
+  if (!isPlainObject(data)) return data;
+  let out: Record<string, unknown> = data;
+  const view = out.view;
+  const validCenter = (c: unknown): c is [number, number] =>
+    Array.isArray(c) && c.length === 2 && c.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (!validCenter(out.center) && isPlainObject(view) && validCenter(view.center)) {
+    out = { ...out, center: [view.center[0], view.center[1]] };
+    if (typeof view.zoom === 'number' && Number.isFinite(view.zoom)) {
+      out.zoom = Math.max(0, view.zoom - QGIS_PLUGIN_VIEW_ZOOM_OFFSET);
+    }
+  }
+  if (!Array.isArray(out.layers)) return out as T;
+  return { ...out, layers: out.layers.map((layer) => withMapLayerDefaults(layer)) } as T;
 }
 
 /**
@@ -1518,6 +1550,25 @@ export function effectiveLayerScale(
     labelsMinZoom: labelsMin,
     labelsMaxZoom: labelsMax,
   };
+}
+
+/**
+ * Whether a layer's own zoom range, or the range of a group above it, hides it at `zoom`.
+ * The same test the canvas, a print and a map book apply, so a page that leaves a layer
+ * out for its range can say so.
+ */
+export function layerHiddenAtZoom(layer: MapLayer, layers: MapLayer[], zoom: number): boolean {
+  const scale = effectiveLayerScale(layer, layers);
+  if (scale.minZoom != null && zoom < scale.minZoom) return true;
+  if (scale.maxZoom != null && zoom >= scale.maxZoom) return true;
+  return false;
+}
+
+/** Titles of the visible layers a map book or print at `zoom` leaves out for their zoom range. */
+export function layersHiddenAtZoom(layers: MapLayer[], zoom: number): string[] {
+  return layers
+    .filter((l) => l.visible && l.source.kind !== 'group' && layerHiddenAtZoom(l, layers, zoom))
+    .map((l) => l.title);
 }
 
 /**

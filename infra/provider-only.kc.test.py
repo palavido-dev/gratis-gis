@@ -63,19 +63,23 @@ def judge(claims: dict, user_id: str, break_glass: str | None, ips: list[str], i
     return out.stdout.strip()
 
 
-def lock_linking(lock: bool) -> None:
-    """The REST calls behind setAccountLinking in keycloak-admin.service.ts."""
+def install_removes_account_page() -> None:
+    """What the install and upgrade step does once (reconcile-sign-in.py):
+    manage-account-links off manage-account, manage-account off the default role."""
     acc = api("GET", "/gratis-gis/clients?clientId=account")[1][0]["id"]
     links = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account-links")[1]
     manage = api("GET", f"/gratis-gis/clients/{acc}/roles/manage-account")[1]
-    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
-    # The realm's default role, as keycloak-admin.service.ts reads it: the prod
-    # template names it "viewer", a bare realm "default-roles-<realm>".
+    api("DELETE", f"/gratis-gis/roles-by-id/{manage['id']}/composites", [links], expect=(200, 201, 204, 404, 409))
     default = api("GET", "/gratis-gis")[1]["defaultRole"]
-    api("DELETE" if lock else "POST", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
-    if lock:
-        left = api("GET", f"/gratis-gis/roles-by-id/{default['id']}/composites")[1]
-        check("3c manage-account is gone from the default role", all(r.get("id") != manage["id"] for r in left), str([r.get("name") for r in left]))
+    api("DELETE", f"/gratis-gis/roles-by-id/{default['id']}/composites", [manage], expect=(200, 201, 204, 404, 409))
+    left = api("GET", f"/gratis-gis/roles-by-id/{default['id']}/composites")[1]
+    check("3c manage-account is gone from the default role", all(r.get("id") != manage["id"] for r in left), str([r.get("name") for r in left]))
+
+
+def lock_linking(lock: bool) -> None:
+    """The REST calls behind setAccountLinking in keycloak-admin.service.ts.
+    The switch itself only changes the first-login flow; the account roles are
+    removed by the install step above."""
     flow = "gratis provider-only first login"
     if lock:
         api("POST", "/gratis-gis/authentication/flows", {
@@ -304,7 +308,7 @@ def main() -> int:
     check("3 emergency account may use its password", judge(password_claims, "u-rescue", "u-rescue", [], "203.0.113.7") == "break_glass")
     check(
         "3 emergency account is refused from an unlisted address",
-        judge(password_claims, "u-rescue", "u-rescue", ["198.51.100.0/24"], "203.0.113.7") == "refused",
+        judge(password_claims, "u-rescue", "u-rescue", ["198.51.100.0/24"], "203.0.113.7") == "emergency_address",
     )
     check("3 no emergency account named: password refused for everyone", judge(password_claims, "u-rescue", None, [], "203.0.113.7") == "refused")
 
@@ -336,6 +340,7 @@ def main() -> int:
     check("3c before: a password session holds the linking roles", "manage-account" in link_roles_held(), str(link_roles_held()))
     where = idp_link_reaches_provider()
     check("3c before: the idp_link action sends a password session to the provider", where == "provider", where)
+    install_removes_account_page()
     lock_linking(True)
     check("3c switch on: a password session holds no linking role", link_roles_held() == [], str(link_roles_held()))
     where = idp_link_reaches_provider()
@@ -366,6 +371,86 @@ def main() -> int:
     identities = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1]
     check("3d provider sign-in cannot take over an existing local account", not linked_in and not identities, f"signed in {linked_in}, links {identities}")
 
+    # 3e. The provider says the email is NOT verified (Keycloak 26.8.3 and later honor it when
+    # trustEmail is on). A person who signed in before still gets in as the same person and keeps
+    # their flag, a new person is not stuck and is stored as unverified, and nobody lands in
+    # another person's account.
+    def portal_users(email: str) -> list:
+        return api("GET", f"/gratis-gis/users?email={urllib.parse.quote(email)}&exact=true")[1] or []
+
+    def set_upstream_verified(username: str, value: bool) -> None:
+        u = api("GET", f"/upstream/users?username={username}&exact=true")[1][0]
+        api("PUT", f"/upstream/users/{u['id']}", {**u, "emailVerified": value})
+
+    def new_upstream(username: str, email: str, verified: bool) -> None:
+        api("POST", "/upstream/users", {
+            "username": username, "enabled": True, "email": email, "emailVerified": verified,
+            "firstName": username.title(), "lastName": "Up", "credentials": [{"type": "password", "value": f"{username}-pass", "temporary": False}],
+        })
+
+    def sign_in_claims(username: str):
+        try:
+            return claims_of(gc.sign_in_via_corp(username=username, password=f"{username}-pass" if username != "alice" else "alice-pass")["access_token"])
+        except SystemExit as exc:
+            return str(exc)
+
+    def flag_checks(tag: str, new_flag: bool) -> None:
+        # alice signed in before (all through the test): still gets in, still one person, flag unchanged
+        before = [u["id"] for u in portal_users("alice@example.test")]
+        alice = sign_in_claims("alice")
+        after = portal_users("alice@example.test")
+        check(f"{tag} a person who signed in before still gets in", isinstance(alice, dict) and alice.get("idp_alias") == "corp", str(alice)[:200])
+        check(f"{tag} and is still one person", len(before) == 1 and [u["id"] for u in after] == before, f"{before} then {[u['id'] for u in after]}")
+        check(f"{tag} and keeps their verified flag", len(after) == 1 and after[0].get("emailVerified") is True, str([u.get("emailVerified") for u in after]))
+        # a new person: created, can sign in again, one person, flag as expected
+        name = f"new-{tag}"
+        new_upstream(name, f"{name}@example.test", new_flag)
+        first = sign_in_claims(name)
+        second = sign_in_claims(name)
+        mine = portal_users(f"{name}@example.test")
+        check(f"{tag} a new person signs in, twice, and is one person", isinstance(first, dict) and isinstance(second, dict) and len(mine) == 1, f"{str(first)[:150]} / {str(second)[:150]} / {len(mine)}")
+        check(
+            f"{tag} the new person is stored with emailVerified {new_flag}",
+            len(mine) == 1 and mine[0].get("emailVerified") is new_flag,
+            str([u.get("emailVerified") for u in mine]),
+        )
+        check(
+            f"{tag} and the token says {new_flag}",
+            isinstance(first, dict) and first.get("email_verified") is new_flag,
+            str(first.get("email_verified") if isinstance(first, dict) else first)[:200],
+        )
+        # nobody ends up in another person's account: carol-up carries carol's email (case 3d)
+        thief = sign_in_claims("carol-up")
+        carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
+        carol_sub = api("GET", f"/gratis-gis/users/{carol_id}")[1]["id"]
+        check(
+            f"{tag} a provider account with another person's email is not put into that account",
+            not carol_links and not (isinstance(thief, dict) and thief.get("sub") == carol_sub),
+            f"links {carol_links}, signed in: {isinstance(thief, dict)}",
+        )
+
+    set_upstream_verified("alice", False)
+    set_upstream_verified("carol-up", False)
+    flag_checks("3e", False)
+    set_upstream_verified("alice", True)
+    set_upstream_verified("carol-up", True)
+
+    # 3f. The provider sends no email_verified claim at all (the usual Microsoft Entra ID case):
+    # take the mapper off the upstream realm's email scope, then put it back.
+    scopes = api("GET", "/upstream/client-scopes")[1]
+    email_scope = next(sc for sc in scopes if sc["name"] == "email")
+    mappers_url = f"/upstream/client-scopes/{email_scope['id']}/protocol-mappers/models"
+    removed = [m for m in api("GET", mappers_url)[1] if m["name"] == "email verified"]
+    check("3f the provider has an email verified mapper to take off", len(removed) == 1, str(len(removed)))
+    for m in removed:
+        api("DELETE", f"{mappers_url}/{m['id']}")
+    left = [m["name"] for m in api("GET", mappers_url)[1]]
+    check("3f the provider no longer maps email_verified", "email verified" not in left, str(left))
+    flag_checks("3f", True)
+    for m in removed:
+        api("POST", mappers_url, {k: v for k, v in m.items() if k != "id"})
+    check("3f the mapper is back", "email verified" in [m["name"] for m in api("GET", mappers_url)[1]])
+
     # 4. "Forgot password" follows the switch.
     reset_marker = "login-actions/reset-credentials"
     check("4 before: sign-in page offers password reset", reset_marker in login_page())
@@ -374,10 +459,42 @@ def main() -> int:
     check("4 switch on: sign-in page offers no password reset", reset_marker not in login_page())
     api("PUT", "/gratis-gis", {"resetPasswordAllowed": True})
     lock_linking(False)
-    check("4 switch off: the linking roles are back", "manage-account" in link_roles_held(), str(link_roles_held()))
-    where = idp_link_reaches_provider()
-    check("4 switch off: the idp_link action reaches the provider again", where == "provider", where)
+    check("4 switch off: the account roles stay off (the install step owns them)", link_roles_held() == [], str(link_roles_held()))
     check("4 switch off: password reset is back", reset_marker in login_page())
+
+    # 5. With "Require your identity provider" off (the default first broker login flow), an unverified
+    # provider account that carries an existing person's email gets Keycloak's "account already
+    # exists" page. It is not linked silently and never gets that person's account.
+    set_upstream_verified("carol-up", False)
+    page: dict = {}
+    try:
+        gc.sign_in_via_corp(username="carol-up", password="carol-up-pass", page_out=page)
+        issued = True
+    except SystemExit:
+        issued = False
+    body = page.get("body", "")
+    low = body.lower()
+    trace = " | ".join(page.get("trace", []))
+    # What Keycloak shows at the linking step, as the page itself says it:
+    #  - the plain sign-in page has an editable username and no "restart login" link;
+    #  - the linking step has the existing username filled in and read-only, a "Restart login"
+    #    link (id="reset-login") and a line about authenticating to link the account.
+    restart_link = 'id="reset-login"' in body
+    username_fixed = (
+        bool(re.search(r'<input[^>]+id="username"[^>]*(readonly|disabled)', body, re.I))
+        or bool(re.search(r'id="kc-(attempted-)?username"[^>]*>[^<]*carol', body, re.I))
+    ) and "carol" in low
+    link_line = "link your account" in low or "authenticate to link" in low
+    already_exists = "already exists" in low
+    print(f"note 5 page: already_exists={already_exists} restart_link={restart_link} username_fixed={username_fixed} link_line={link_line}; steps: {trace}")
+    carol_links = api("GET", f"/gratis-gis/users/{carol_id}/federated-identity")[1] or []
+    check("5 switch off: no token is issued", not issued)
+    check(
+        "5 switch off: the sign-in stops at the account-linking step, not a plain sign-in page",
+        already_exists or (restart_link and username_fixed and link_line),
+        f"already_exists={already_exists} restart_link={restart_link} username_fixed={username_fixed} link_line={link_line}",
+    )
+    check("5 switch off: and is not linked to the existing person", not carol_links, str(carol_links))
 
     failed = [n for n, ok, _ in gc.results if not ok]
     if failed:

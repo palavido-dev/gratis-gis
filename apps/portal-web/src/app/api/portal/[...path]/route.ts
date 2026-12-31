@@ -682,6 +682,19 @@ async function forwardInner(
   // browser can page without an envelope around the JSON array.
   const totalCount = upstream.headers.get('x-total-count');
   if (totalCount) outHeaders.set('x-total-count', totalCount);
+  // The print render reports layers it could not draw in these, next
+  // to the PDF bytes, so the dialog can warn before download. Without
+  // forwarding them the warning never reaches the browser.
+  for (const name of [
+    'x-print-incomplete-count',
+    'x-print-incomplete-unfinished',
+    'x-print-incomplete-layers',
+    'x-print-out-of-range-count',
+    'x-print-out-of-range-layers',
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value) outHeaders.set(name, value);
+  }
   // Cursor-paged lists (comment threads) say where the next page
   // starts here, for the same reason.
   const nextCursor = upstream.headers.get('x-next-cursor');

@@ -131,6 +131,8 @@ comment and not a failure.
 | GPS accuracy requirement, warning and review flag | yes | yes | |
 | Fix averaging | yes | yes | |
 | Forms with all question types, repeats and signature | yes | yes | |
+| Each layer uses the form its collection binds to that layer (layerForms first, null meaning no custom form, then the older binding by layer key); the same rule as `boundFormFor` in shared-types | yes | yes | |
+| The phone asks the portal what the account may do in each collection at the start of a sync, and only an answer changes anything (a refusal, no answer or a slow one changes nothing) | yes | yes | |
 | Slider, star rating, likert and NPS questions answered on the phone | yes | yes | |
 | Consent, name and address questions answered on the phone | yes | yes | |
 | Saved utility networks listed with size and Remove on the Account screen; removing a collection takes its network along unless told not to (and says when another collection keeps it) | yes | yes | |
@@ -146,6 +148,7 @@ comment and not a failure.
 | Remove a stored file from a question while editing a record | yes | yes | |
 | Barcode scan into a form field | yes | yes | |
 | Voice entry and hands-free points | yes | yes | |
+| Hands-free voice screen: one status, the words heard as they are said, the answered question highlighted, a tall form, "Saved. Point N" | yes | yes | iPhone: the form is a full screen cover, so it is already tall; the lit question, "Next question" outline and "Saved. Point N" show on the form and the map bar |
 | Tap mode | yes | yes | |
 | Collection page as status tiles (To send, Drafts, My submissions, Open on the map, Offline areas, Tap mode) with notices for offline, refused photos and no right to add | yes | yes | On a form collection with a map, Open on the map is a tile; on a map collection it is the main button |
 | Admin switches for voice capture and track logs, and the managed `voice` and `track_logs` keys | yes | yes | On iPhone speech is always recognized on the phone, so `on` and `on_device` are the same |

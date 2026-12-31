@@ -206,6 +206,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         self.capturedHash = capturedHash
     }
 
+    /// The kept edit this screen told `OpenEdits` it has open, so it is told again when the screen goes.
+    private var openEditKey: String?
+
+    deinit {
+        if let openEditKey { OpenEdits.markClosed(openEditKey) }
+    }
+
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
@@ -275,6 +282,14 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
         model.fetchPickList = fetchPickList
+        // While this screen is open it owns the key: swapping the versions behind it would let its next save overwrite one.
+        if setup.editing != nil, !unreadable {
+            model.openEditKey = model.editDraftKey
+            OpenEdits.markOpen(model.editDraftKey)
+            // The id of this edit: the stored row's, else a new one. A stored row from before ids were kept becomes this screen's own now.
+            if let id = resumed?.editId { model.editId = id }
+            else if resumed != nil { try? await db.claimEditDraft(key: model.editDraftKey, mine: model.editId) }
+        }
         if placedByForm {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
@@ -358,6 +373,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
+        // What the record holds: a path or area left as it is is not checked again.
+        session.stored = setup.editing?.original
         await controller.open(openAnswers ?? SchemaDrift.strip(saved), entryIds: resumed?.entryIds ?? savedEntryIds,
                               lineage: resumed != nil ? resumed?.entryLineage : savedLineage, requiredEngineVersion: requiredVersion)
         if setup.editing == nil {
@@ -543,6 +560,134 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
     }
 
+    /// Paths and areas being drawn, by question path: kept here so backing out of the map or a call does not lose the points
+    /// ("Continue drawing"). Dropped when the person finishes the shape or the record is sent.
+    @Published private(set) var shapeDrafts: [String: [LatLon]] = [:]
+
+    func holdShapeDraft(_ path: String, _ vertices: [LatLon]?) {
+        let first = shapeDrafts.isEmpty
+        if let vertices { shapeDrafts[path] = vertices } else { shapeDrafts.removeValue(forKey: path) }
+        scheduleShapeSave()
+        // A new record with nothing else in it yet still needs its draft, or the points have nothing to come back to.
+        if first, vertices != nil { Task { await persist() } }
+    }
+
+    /// Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open.
+    private(set) var walker: ShapeWalker?
+    private var shapeFile: ShapeDraftFile?
+    private var shapeSave: Task<Void, Never>?
+
+    /// Set up walking once the screen has the receiver and the account: the walk reads fixes itself and keeps background
+    /// location on while it runs, and the drawings are saved as they come so the app being killed does not lose a walk.
+    func attachWalking(location: LocationService, settings: AppSettings, account: String?) {
+        guard walker == nil else { return }
+        walker = ShapeWalker(
+            source: location,
+            startKeepAlive: { [weak location] in location?.startKeepAlive(owner: "shape") ?? false },
+            stopKeepAlive: { [weak location] in location?.stopKeepAlive(owner: "shape") },
+            // The map lets go of the receiver when the app leaves the front; the walk keeps its own claim for as long as it runs.
+            acquire: { [weak location] in
+                guard let location else { return {} }
+                let hold = location.hold()
+                let fast = location.requestFastUpdates()
+                return { hold.release(); fast.release() }
+            },
+            onStarted: { [weak self] _ in Task { await self?.persist() } },
+            owner: setup.scope.userId,
+            requiredAccuracyM: { [weak self] in
+                guard let self else { return nil }
+                let collectionM = GpsRequirement.requiredM(dataJson: self.setup.collection.dataJson)
+                return try? await self.gps.judge(accuracyM: nil, collectionM: collectionM, userM: self.userRequiredM()).requiredM
+            },
+            policy: { StreamPolicy(distanceM: settings.streamDistanceM, intervalMs: settings.streamIntervalMs, maxAccuracyM: StreamPolicy.fallbackMaxAccuracyM) },
+            onPoints: { [weak self] key, points in self?.holdShapeDraft(key, points) }
+        )
+        guard let account, let dir = try? FieldDatabase.supportDirectory().appendingPathComponent("shape-drafts", isDirectory: true) else { return }
+        let scope = setup.editing == nil ? "new-\(id)" : "edit-\(setup.collection.id)-\(setup.layer.layerKey)-\(id)"
+        let file = ShapeDraftFile.forScope(dir: dir, scopeId: scope, owner: account)
+        shapeFile = file
+        // What an earlier run left is offered as "Continue drawing"; points drawn since this screen opened win.
+        for (key, points) in file.read() where shapeDrafts[key] == nil { shapeDrafts[key] = points }
+    }
+
+    /// The first point after a quiet spell schedules a save, which writes whatever is held by then.
+    private func scheduleShapeSave() {
+        guard shapeFile != nil, shapeSave == nil else { return }
+        shapeSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self else { return }
+            self.shapeSave = nil
+            self.shapeFile?.write(self.shapeDrafts)
+        }
+    }
+
+    /// Write the drawings now (a walk stopped, the screen is closing).
+    func flushShapeDrafts() {
+        shapeSave?.cancel()
+        shapeSave = nil
+        shapeFile?.write(shapeDrafts)
+    }
+
+    /// Forget the saved drawings for good: the record was sent or its draft deleted.
+    func discardShapeDrafts() {
+        shapeSave?.cancel()
+        shapeSave = nil
+        shapeDrafts = [:]
+        walker?.stop()
+        shapeFile?.delete()
+    }
+
+    /// The accuracy the collection (or the person's stricter setting) asks for when `fix` is looser than it, else nil
+    /// (also nil when the rule cannot be read). "Add my location" on a path or area says so when it is.
+    func looseRequirement(for fix: GpsFix) async -> Double? {
+        let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
+        guard let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM()), verdict.flag else { return nil }
+        return verdict.requiredM
+    }
+
+    /// The kind of shape a question draws, from the form as the engine sees it.
+    func shapeKind(_ path: String) -> GeometryKind? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { ShapeAnswer.kind(of: $0.type) }
+    }
+
+    /// The area buffer question at `path`, or nil when it is another kind of question.
+    func bufferQuestion(_ path: String) -> FormQuestion? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { $0.type == "area-buffer" ? $0 : nil }
+    }
+
+    /// The route question at `path`, or nil when it is another kind of question.
+    func routeQuestion(_ path: String) -> FormQuestion? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { $0.type == "route" ? $0 : nil }
+    }
+
+    /// The pick-a-feature question at `path`, or nil when it is another kind of question.
+    func pickQuestion(_ path: String) -> FormQuestion? {
+        var leaf = path.split(separator: ".").last.map(String.init) ?? path
+        if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+        return controller.model.find(leaf).flatMap { $0.type == "pick-feature" ? $0 : nil }
+    }
+
+    /// The raw answer the question holds now (a buffer this phone may not be able to read whole is kept as it is).
+    func storedAnswer(_ path: String) -> JSONValue? { ResponsePath.get(controller.snapshot.response, path) }
+
+    /// The points the question holds now.
+    func storedShape(_ path: String) -> [LatLon] {
+        guard let kind = shapeKind(path) else { return [] }
+        return ShapeAnswer.vertices(kind, ResponsePath.get(controller.snapshot.response, path))
+    }
+
+    /// The finished path or area (nil clears it): it becomes the answer, and the kept points are let go.
+    func shapeDrawn(_ path: String, answer: JSONValue?) {
+        holdShapeDraft(path, nil)
+        controller.answer(path, answer)
+    }
+
     /// The point picked on the map for a Location question: hand-placed, so it carries no receiver fix.
     func pickedOnMap(_ questionId: String, lat: Double, lng: Double) {
         receiverFix = nil
@@ -577,13 +722,35 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                       layerKey: setup.layer.layerKey, globalId: setup.featureId)
     }
 
+    /// The id of this edit, written into every row it keeps (see `DraftGuard`).
+    private var editId = UUID().uuidString
+    private var toldElsewhere = false
+
+    private var draftTail: String {
+        EditDraft.tail(scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                       layerKey: setup.layer.layerKey, globalId: setup.featureId)
+    }
+
+    /// What `persistEdit` and a save do about another version standing where this screen writes: it is left alone, and the person is told once.
+    private func noteWhereKept(_ placed: DraftPlace) {
+        if placed != .here, !toldElsewhere {
+            toldElsewhere = true
+            message = String(localized: "edit_draft_elsewhere")
+        }
+    }
+
+    /// Remove this screen's own kept edit; another version that stands in its place stays.
+    private func dropKeptEdit() async {
+        if let placed = try? await db.placeEditDraft(key: editDraftKey, tail: draftTail, mine: editId, draft: nil, at: Self.now()) { noteWhereKept(placed) }
+    }
+
     /// Keep the edit in progress, so it is still there after the app closes. The files taken in it stay held with it.
     private func persistEdit() async {
         guard !closed, !saving, !draftUnreadable, controller.ready, let editing = setup.editing, controller.touched else { return }
         let draft = EditDraft(answers: controller.snapshot.response, original: editing.original, base: editing.baseObservationId,
                               schemaHash: draftHash ?? setup.layer.schemaHash, entryIds: controller.snapshot.entryIds,
                               entryLineage: controller.snapshot.entryLineage)
-        try? await db.upsert(FormRecord(id: editDraftKey, schemaJson: draft.json, requiredEngineVersion: nil, cachedAt: Self.now()))
+        if let placed = try? await db.placeEditDraft(key: editDraftKey, tail: draftTail, mine: editId, draft: draft, at: Self.now()) { noteWhereKept(placed) }
     }
 
     /// Beside a kept edit that could not be read, a save sends only the files taken on this screen (never "all but the ones the
@@ -611,7 +778,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
         // the work. Only a draft with neither is not.
-        if snap.response.isEmpty && setup.geometry == nil {
+        if snap.response.isEmpty && setup.geometry == nil && shapeDrafts.isEmpty {
             do { try await db.deleteDraft(id: setup.featureId); return true } catch { message = error.localizedDescription; return false }
         }
         let row = DraftRecord(
@@ -702,6 +869,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
+        walker?.stop()
+        flushShapeDrafts()
         // A question left open is answered as Go back, so the save does not wait forever.
         chooseParent(nil)
         // A clip just recorded arrives in this form first; one that ends later takes the late path.
@@ -722,7 +891,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             } else if editDiscarded || !controller.touched {
                 // Thrown away, or never changed: the files taken for it go, and so does anything it kept.
                 await attachmentSupport?.deleteHeld()
-                try? await db.deleteForm(id: editDraftKey)
+                await dropKeptEdit()
             } else {
                 // Left unsaved: the edit and its files stay, and come back when the record's edit is opened again.
                 await persist()
@@ -739,6 +908,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Throw the feature away: its draft and the answers. The caller has confirmed.
     func discard() async {
         closed = true
+        discardShapeDrafts()
         if setup.editing != nil { return }
         sub?.cancel()
         await persistTask?.value
@@ -826,6 +996,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             onInserted?(row, WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(controller.model, controller.snapshot)))
             do { try await db.enqueueInsert(row, deletingDraft: setup.featureId) } catch { onInsertFailed?(row); throw error }
             submitted = true
+            discardShapeDrafts()
             return true
         } catch {
             closed = false
@@ -848,7 +1019,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
         // An engine error must not block the save: the portal decides when the device could not.
         guard let result = try? await ParentLinker(db: db, engine: engine)
-            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry, account: setup.scope)
         else { return properties }
         var next = result.properties
         for choice in result.choices {
@@ -947,9 +1118,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                                     layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope,
                                                     only: onlyThisScreen(newFiles))
                 }
-                if !draftUnreadable { try? await db.deleteForm(id: editDraftKey) }
+                if !draftUnreadable { await dropKeptEdit() }
                 closed = true
                 submitted = true
+                discardShapeDrafts()
                 return true
             }
             // No later write of the kept edit may land after the save that removes it (`saving` is already set).
@@ -960,7 +1132,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
                                    releasing: release,
                                    label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson),
-                                   clearingForm: draftUnreadable ? nil : editDraftKey)
+                                   clearingForm: draftUnreadable ? nil : editDraftKey,
+                                   clearingGuard: draftUnreadable ? nil : DraftGuard(tail: draftTail, mine: editId))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true

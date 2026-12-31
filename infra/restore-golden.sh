@@ -693,7 +693,7 @@ json.dump(client, sys.stdout)
   # --- field-app: native redirect only (see deploy.sh for why) ---
   GG_FIELD_CID="$(kc_client_id field-app)"
   if [[ -n "$GG_FIELD_CID" ]]; then
-    printf '%s' '{"redirectUris":["gratisgis://auth-callback"],"webOrigins":[],"attributes":{"pkce.code.challenge.method":"S256"}}' \
+    printf '%s' '{"redirectUris":["gratisgis://auth-callback"],"webOrigins":[],"attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"+"}}' \
       > /tmp/gg-field-app-update.json
     docker cp /tmp/gg-field-app-update.json \
       "$KEYCLOAK_CONTAINER:/tmp/gg-field-app-update.json"

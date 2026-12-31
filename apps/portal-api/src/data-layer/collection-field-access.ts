@@ -7,8 +7,15 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
-import { collectionWriteGrant, type CollectionGrantDeps, type CollectionWriteGrant } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  sameArea,
+  type CollectionGrantDeps,
+  type CollectionWriteGrant,
+} from './collection-grant.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
+import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 
 /** What the caller may do on one layer through a data collection. */
 export interface LayerFieldAccess {
@@ -21,6 +28,16 @@ export interface LayerFieldAccess {
   editRows: 'all' | 'own';
   /** Where the right comes from: the layer's own sharing or the collection's. */
   via: 'layer' | 'collection' | 'none';
+  /**
+   * The collection's map shows the layer as view only, so nothing can be written to it through the
+   * collection, whatever the caller's own access to the layer is. Absent otherwise.
+   */
+  viewOnly?: true;
+  /**
+   * Nothing can be written through the collection here because the area the crew may work in and the area
+   * of the person who set the collection differ. Absent otherwise.
+   */
+  areasDiffer?: true;
 }
 
 export interface CollectionFieldAccess {
@@ -208,6 +225,12 @@ export async function collectionFieldAccess(
         continue;
       }
       const policy = l.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows';
+      // A collection that follows the map's marks writes only to layers its map marks editable, for
+      // everyone, including people who could edit the layer on their own.
+      if (!collectorView && (await collectionLayerViewOnly(deps, user, collectionId, id, l.id).catch(() => false))) {
+        layers.push({ dataLayerId: id, layerKey: l.id, ...NONE, via: layerEdit ? 'layer' : 'none', viewOnly: true });
+        continue;
+      }
       if (layerEdit) {
         const scope = await deps.sharing.featureScopeFor(user, item, shares, { action: 'edit', layerPolicy: policy });
         layers.push({
@@ -232,7 +255,9 @@ export async function collectionFieldAccess(
       const [add, edit, del] = [await probe('create'), await probe('update'), await probe('delete')];
       const own = await deps.sharing.featureScopeFor(user, item, shares, { action: 'read', layerPolicy: policy });
       // The caller's own area and the grant's area must agree, as on the write routes.
-      const closed = (g: CollectionWriteGrant | null) => !!(g && g.geoLimit && own.geoLimit);
+      const closed = (g: CollectionWriteGrant | null) =>
+        !!(g && g.geoLimit && (isClosedGeoLimit(g.geoLimit) || (own.geoLimit && !sameArea(g.geoLimit, own.geoLimit))));
+      const differ = [add, edit, del].some((g) => !!g && closed(g));
       const rowsOf = (g: CollectionWriteGrant | null) => (g?.rowScope === 'own' || own.rowScope === 'own' ? 'own' : 'all');
       layers.push({
         dataLayerId: id,
@@ -242,6 +267,7 @@ export async function collectionFieldAccess(
         canDelete: !!del && !closed(del),
         editRows: rowsOf(edit ?? del ?? add),
         via: add ? 'collection' : 'none',
+        ...(differ ? { areasDiffer: true as const } : {}),
       });
     }
   }

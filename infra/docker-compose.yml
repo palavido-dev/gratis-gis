@@ -44,7 +44,7 @@ services:
       start_period: 20s
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.4
     container_name: gratis-gis-keycloak
     restart: unless-stopped
     # Keycloak 26.8.2 rejects Admin API tokens that lack the kc-admin-api

@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">El portal rechazó esta edición.</string>
     <string name="outbox_reason_unexpected">La aplicación no pudo enviar esta edición: %1$s</string>
+    <string name="outbox_reason_sketch_too_large">Esta edición contiene un dibujo demasiado grande para este teléfono. No se envió, así que la imagen del portal está a salvo. Descarte esta edición y cambie ese registro en la web.</string>
     <string name="outbox_reason_live_unreadable">No se pudo leer la versión actual de este registro en el portal, así que el registro no se modificó. Inténtelo de nuevo.</string>
     <string name="outbox_pass_timed_out">El envío tardó demasiado y se detuvo. Se volverá a intentar.</string>
     <string name="outbox_reason_other">El portal dio un motivo que esta versión de la aplicación no puede mostrar (%1$s).</string>
@@ -82,4 +83,9 @@
     <string name="outbox_send_without">Enviar sin el archivo que falta</string>
     <string name="outbox_send_without_note">Estas preguntas pierden su archivo: %1$s. El resto del registro se envía.</string>
     <string name="outbox_send_without_go">Enviar</string>
+    <string name="outbox_filed_elsewhere">El trabajo sin enviar (%1$d) sigue guardado bajo la dirección anterior %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">Enviarlo aquí</string>
+    <string name="outbox_other_version">Se conserva otra versión de %1$d ediciones sin terminar de la dirección anterior %2$s.</string>
+    <string name="outbox_other_version_switch">Cambiar a esa versión</string>
+    <string name="outbox_other_version_open">Termine o cierre primero la edición abierta de ese registro y luego cambie.</string>
 </resources>

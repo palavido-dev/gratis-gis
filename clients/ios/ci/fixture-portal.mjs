@@ -59,6 +59,8 @@ let withSlider = false;
 let withHotspot = false;
 // Whether the list also holds the form-only collection (/__fixture/set?formfirst=1). The iPhone tests alone ask for it.
 let withFormFirst = false;
+// Whether the form carries a sketch question (/__fixture/set?sketch=1). The iPhone tests alone ask for it.
+let withSketch = false;
 // A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
 const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
@@ -223,6 +225,9 @@ function itemsRoute(req, res, url, body, parts) {
       if (storedFiles > 0) form.data.questions.push({ id: 'doc', type: 'file', label: 'Document' });
       if (withSlider) form.data.questions.push({ id: 'ratio', type: 'slider', label: 'Ground cover (percent)', min: 0, max: 100, step: 5 });
       if (withHotspot) form.data.questions.push({ id: 'spot', type: 'image-hotspot', label: 'Spot', imageUrl: `data:image/png;base64,${PHOTO_PNG.toString('base64')}`, maxPoints: 3 });
+      // Text questions after the picture keep the form long enough to scroll on an iPad too, so the swipe tests can run there.
+      if (withHotspot) for (let n = 1; n <= 8; n++) form.data.questions.push({ id: `spotnote${n}`, type: 'text', label: `Spot note ${n}` });
+      if (withSketch) form.data.questions.push({ id: 'plan', type: 'sketch', label: 'Plan' });
       return ok(res, JSON.stringify(form));
     }
     if (id === IDS.dataLayer) {
@@ -339,12 +344,12 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
         if (seenCalls.size > 500) seenCalls.delete(seenCalls.values().next().value);
       }
       if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
-      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; withFormFirst = false; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; storedFiles = 0; withSlider = false; withHotspot = false; withSketch = false; withFormFirst = false; return ok(res, '{}'); }
       if (url.pathname === '/__fixture/fail') {
         failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
         return ok(res, '{}');
       }
-      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; withFormFirst = url.searchParams.get('formfirst') === '1' ? true : url.searchParams.get('formfirst') === '0' ? false : withFormFirst; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); storedFiles = Number(url.searchParams.get('storedfiles') ?? storedFiles); withSlider = url.searchParams.get('slider') === '1' ? true : url.searchParams.get('slider') === '0' ? false : withSlider; withHotspot = url.searchParams.get('hotspot') === '1' ? true : url.searchParams.get('hotspot') === '0' ? false : withHotspot; withSketch = url.searchParams.get('sketch') === '1' ? true : url.searchParams.get('sketch') === '0' ? false : withSketch; withFormFirst = url.searchParams.get('formfirst') === '1' ? true : url.searchParams.get('formfirst') === '0' ? false : withFormFirst; return ok(res, '{}'); }
       return refuse(res, 404, 'no such hook');
     }
     const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };

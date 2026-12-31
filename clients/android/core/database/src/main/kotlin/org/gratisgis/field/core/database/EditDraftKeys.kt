@@ -12,4 +12,8 @@ object EditDraftKeys {
   /** The key of one record's kept edit. */
   fun record(account: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): String =
     "${prefix(account, collectionId)}$dataLayerId/$layerKey/$globalId"
+
+  /** What follows the portal in a record's key: the same for one person's edit of one record at every address. */
+  fun tail(account: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): String =
+    "/${account.userId}/$collectionId/$dataLayerId/$layerKey/$globalId"
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ForbiddenException, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -9,6 +9,7 @@ import type { IncomingMessage } from 'node:http';
 import type { WebSocket } from 'ws';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { ProviderEnforcementService } from '../auth/provider-enforce.service.js';
 import {
   runInTenantContext,
   tenantContextForCaller,
@@ -28,6 +29,10 @@ import {
 interface SocketState {
   mapId: string;
   user: AuthUser;
+  /** Opened by a person signed in with a provider token: held to the sign-in age, not a key's longer window. */
+  person: boolean;
+  /** Opened by a password session: held to the same rule as a password request. */
+  viaPassword: boolean;
   connectionId: string;
   unsubscribe: () => void;
   /** Times of recent frames, for the per-connection rate cap. */
@@ -72,6 +77,7 @@ export class RealtimeGateway
   constructor(
     private readonly realtime: RealtimeService,
     @Optional() private readonly hosts?: HostOrgResolver,
+    @Optional() private readonly providerEnforce?: ProviderEnforcementService,
   ) {}
 
   /** True when the connection was made to the address of the ticket's org, its own or a verified custom one. */
@@ -97,10 +103,14 @@ export class RealtimeGateway
     }
     let user: AuthUser;
     let connectionId: string;
+    let person = false;
+    let viaPassword = false;
     try {
       const consumed = this.realtime.consumeTicket(ticket, mapId);
       user = consumed.user;
       connectionId = consumed.connectionId;
+      person = consumed.person;
+      viaPassword = consumed.viaPassword;
       if (!(await this.addressOk(req, user.orgSlug))) throw new Error('Unauthorized');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unauthorized';
@@ -118,6 +128,8 @@ export class RealtimeGateway
     this.state.set(client, {
       mapId,
       user,
+      person,
+      viaPassword,
       connectionId,
       unsubscribe,
       frameTimes: [],
@@ -206,6 +218,8 @@ export class RealtimeGateway
         if (msg.type === 'cursor') {
           input.cursor = msg.cursor ?? null;
         }
+        // The socket was signed in once; if the provider check now says this person must sign in again, close it.
+        await this.providerEnforce?.enforceOwner({ userId: st.user.id, orgId: st.user.orgId, person: st.person, viaPassword: st.viaPassword });
         const roster = await this.realtime.heartbeat(
           st.user,
           st.mapId,
@@ -222,7 +236,7 @@ export class RealtimeGateway
       // The socket was authorized once, at connect. A heartbeat that
       // fails the read check means access was revoked (or the map was
       // trashed) since then: stop pushing the roster and close.
-      if (err instanceof ForbiddenException || err instanceof NotFoundException) {
+      if (err instanceof ForbiddenException || err instanceof NotFoundException || err instanceof UnauthorizedException) {
         st.unsubscribe();
         this.state.delete(client);
         void this.realtime.leave(st.user, st.mapId, st.connectionId).catch(() => undefined);

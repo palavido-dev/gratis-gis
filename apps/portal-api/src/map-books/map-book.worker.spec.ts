@@ -68,6 +68,7 @@ function make(
       return {
         pdf: await onePage(),
         failed: index === 1 ? ['Wells'] : [],
+        outOfRange: index === 0 ? ['Trees'] : [],
         incomplete: opts.incompleteAlways === index,
         noBasemap: false,
       };
@@ -93,7 +94,11 @@ describe('MapBookWorker', () => {
     // cover, overview, three map pages, two index pages
     expect(session.renderSheet).toHaveBeenCalledTimes(7);
     expect(session.renderSheet).toHaveBeenLastCalledWith({ kind: 'index', index: 1 }, 'cred');
-    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { failedLayers: ['Wells'], outside: 3 });
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', {
+      failedLayers: ['Wells'],
+      outOfRangeLayers: ['Trees'],
+      outside: 3,
+    });
     expect(jobs.markReady).toHaveBeenCalled();
   });
 
@@ -216,7 +221,10 @@ describe('MapBookWorker', () => {
       'org-export/o/x/key',
     );
     expect(jobs.markReady).toHaveBeenCalledWith('j1', 'org-export/o/x/key', 1234);
-    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { failedLayers: ['Wells'] });
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', {
+      failedLayers: ['Wells'],
+      outOfRangeLayers: ['Trees'],
+    });
     expect(worker.openSession).toHaveBeenCalledTimes(1);
     expect(jobs.finish).not.toHaveBeenCalled();
     expect(closed).toHaveBeenCalled();
@@ -313,6 +321,7 @@ describe('MapBookWorker', () => {
     expect(jobs.markReady).toHaveBeenCalled();
     expect(jobs.addWarnings).toHaveBeenCalledWith('j1', {
       failedLayers: ['Wells'],
+      outOfRangeLayers: ['Trees'],
       incompletePages: [3],
     });
   });

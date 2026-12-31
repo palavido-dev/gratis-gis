@@ -180,16 +180,36 @@ Use when the server is lost. D12: expect hours, not minutes.
    identity, which needs the Storage Blob Data Contributor role on the
    container first, or a key or SAS token), plus the backup passphrase
    from the password manager. `chmod 600 infra/.env.pitr`.
-5. Build the images without starting anything:
+5. Build the database image, and only that one, without starting anything.
+   It is the one image the release does not publish (it adds pgBackRest
+   to the database image). The other images are pulled by `deploy.sh` in
+   "After every restore"; do not build them from source, that takes about
+   half an hour on a small VM.
    ```sh
+   export GG_PG_INPUTS="$(cat infra/postgres/Dockerfile infra/init-prod-db.sql infra/init-prod-db.sh | sha256sum | cut -c1-16)"
    docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.pitr.yml \
-     --env-file infra/.env.prod build
+     --env-file infra/.env.prod build postgres
    ```
-   Do **not** run `deploy.sh` yet: it would start a new empty database.
-6. Restore:
+   (The exported line labels the image the way `deploy.sh` does, so the
+   deploy later sees it is current and leaves the database running.) Do
+   **not** run `deploy.sh` yet: it would start a new empty database.
+6. Restore. The script asks you to type `RESTORE LATEST`; from a script
+   pass the same words as `--confirm-phrase 'RESTORE LATEST'`.
    ```sh
    infra/pitr-restore.sh --confirm-project gratis-gis-prod --latest --new-server
    ```
+   On Azure with the metadata guard, the restore runs from a container
+   that takes the database container's name for the length of the restore,
+   so it can reach the backup storage with the VM's managed identity; the
+   guard allows nothing else and drops the address again right after.
+   If the restore is interrupted (the session drops, or you stop it), the
+   one-off container may still be running under the database container's
+   name. Run `docker rm -f gratis-gis-prod-postgres`, then the script again;
+   it also does this itself at the start of a restore. Until it is removed,
+   the metadata guard keeps allowing that container's address.
+   The script also creates the stack's pinned networks before the
+   one-off run, so starting the stack afterwards does not fail with an
+   address overlap.
 7. Point DNS at the new server (Caddy gets certificates on start).
 8. Follow "After every restore".
 
@@ -203,6 +223,12 @@ Use when the server is lost. D12: expect hours, not minutes.
      a few minutes before the loss (latest);
    - PostGIS answers;
    - Keycloak users is not 0.
+   - **Revoked service account keys.** A restore to an earlier moment
+     brings back every key revoked after that moment. Service account keys
+     never stop for lack of a sign-in, so a key revoked because it leaked
+     works again. Open Admin, Service accounts, and revoke again any key
+     revoked after the backup time (the audit log lists them under
+     "service key").
 2. **More checks**:
    ```sh
    docker exec -it gratis-gis-prod-postgres psql -U gratisgis gratisgis

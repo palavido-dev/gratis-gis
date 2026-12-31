@@ -20,9 +20,16 @@ import { AppModule } from '../app.module.js';
 import { ArchiveError } from '../org-archive/archive-format.js';
 import { ImportedInviteService } from '../admin/imported-invite.service.js';
 import { ArchiveImportService } from '../org-archive/archive-importer.js';
-import { runAsOrg } from '../common/tenant-context.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { CollectionGrantReportService } from '../data-layer/collection-grant-report.service.js';
+import {
+  CollectionLayerSwitchReportService,
+  summarizeLayerSwitchReport,
+} from '../data-layer/collection-layer-switch-report.service.js';
+import { CollectionSharedFormKeyReportService } from '../data-layer/collection-shared-form-key-report.service.js';
+import { CollectionSetterLimitReportService } from '../data-layer/collection-setter-limit-report.service.js';
+import { FormsService } from '../forms/forms.service.js';
 import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
@@ -47,8 +54,12 @@ const USAGE = `Usage:
   operator org:list
   operator org:get <org id>
   operator photos:register [--apply] [--again] [--max-items <n>]
+  operator forms:repair-rows [--org <org id>] [--apply] [--form <form id>] [--days <n>] [--max <n>] [--after <position>]
   operator audit:export [--from <date>] [--to <date>] [--format csv|json] [--out <file>] [--org <org id>]
   operator collections:grant-report [--org <org id>]
+  operator collections:layer-switch-report [--org <org id>]
+  operator collections:setter-limit-report [--org <org id>]
+  operator collections:shared-form-key-report [--org <org id>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
 
@@ -57,6 +68,19 @@ their attachment rows. The server does this once by itself after an upgrade;
 use this to check it (a dry run counts what is missing and writes nothing),
 to re-run it, or to do it in steps with --max-items. Add --again to walk
 every layer from the start instead of resuming. Works on any install.
+
+forms:repair-rows finds form submissions whose repeating group entries are
+missing from the form's linked layer, however old (the server repairs the last
+seven days by itself). A dry run counts them and writes nothing. With --apply
+it writes only entries that never existed in the layer: an entry someone
+deleted stays deleted, and nothing is written under a main row that was
+deleted. --days (default 365) limits how far back it looks, --max (default
+1000) how many submissions it checks in one run. When a run stops at --max it
+prints a position; pass it as --after to continue from there. It works inside
+one organization: a hosted install needs --org, a single-org install uses its
+only organization. It prints the organization's name first. A submission with
+no main row in the layer at all is counted as parentNeverWritten; this command
+does not write those. Works on any install.
 
 audit:export writes the admin audit (the same events as Admin > Audit) for a
 date range, oldest first, as CSV or JSON lines. A date alone covers the whole
@@ -68,6 +92,27 @@ collections:grant-report lists map collections whose approved map layers the own
 reads. Open each one, check its layers and save it as the owner. A single-org install uses its only
 organization; a hosted install needs --org. Works on any install. It reads who shared the collection
 and its map from the audit, which keeps a limited time; the command says how far back it can see.
+
+collections:layer-switch-report lists, for each map collection, the layers crews can edit today and what the
+map's "Editable in field deployments" switch says for each (true, false, or missing), whether the collection
+lends on it (recorded) and how many edit shares its data layer has. It only reads and prints JSON, then a
+count. A single-org install uses its only organization; a hosted install needs --org.
+Works on any install.
+
+collections:setter-limit-report lists the collections that lend less than before: their settings were last
+chosen by someone other than the owner, and that person's edit right on a layer the collection uses is limited
+to their own records or to an area. Nothing is switched off, except where that person's area differs from
+another area that applies: closes: true means nobody can write on any recorded layer (the area differs from
+the owner's, or from the area of every way crews reach the collection: each share, and the organization
+tier when the collection is shared with the organization), and closesSome: true means some crew members
+cannot write. The owner gets the whole lend back
+by opening the collection settings and confirming them once. It only reads. A single-org install uses its
+only organization; a hosted install needs --org. Works on any install.
+
+collections:shared-form-key-report lists the collections where two or more layers have the same layer key and
+a form is saved under that key. Every layer with that key shows the same form today, which may be wrong for
+some of them. It only reads and prints JSON, then a count. A single-org install uses its only organization; a
+hosted install needs --org. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -93,6 +138,7 @@ function formatReport(r: import('../org-archive/archive-importer.js').ImportRepo
     '',
     r.dryRun ? 'Would create:' : 'Created:',
     `  ${c.users} people (${r.usersCreatedDisabled} disabled until invited), ${c.groups} groups, ${c.groupMembers} group memberships`,
+    ...(r.serviceAccountsNeedKeys > 0 ? [`  ${r.serviceAccountsNeedKeys} service accounts came in without keys (keys are not kept in an archive): make new ones.`] : []),
     `  ${c.items} items, ${c.layers} layers, ${c.features} features`,
     `  ${c.attachments} attachments, ${c.objects} stored files (${c.objectBytes} bytes), ${c.mapIcons} map icons`,
     `  ${c.shares} shares, ${c.commentThreads} comment threads, ${c.formSubmissions} form answers`,
@@ -120,7 +166,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register' && command !== 'audit:export' && command !== 'collections:grant-report' && command !== 'collections:layer-switch-report' && command !== 'collections:setter-limit-report' && command !== 'collections:shared-form-key-report' && command !== 'forms:repair-rows') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -236,6 +282,123 @@ async function main(): Promise<number> {
           : `No sharing history is recorded. The audit keeps ${window.retentionDays} days. This can miss access given in ways the log does not record.`,
       );
       return 0;
+    }
+    if (command === 'collections:layer-switch-report' || command === 'collections:setter-limit-report' || command === 'collections:shared-form-key-report') {
+      const { values } = parseArgs({ args: rest, options: { org: { type: 'string' } } });
+      let orgId = values.org;
+      if (!orgId) {
+        if (isMultiTenant()) {
+          console.error('This install serves many organizations. Name one with --org <org id>.');
+          return 2;
+        }
+        const orgs = await app.get(PrismaService).organization.findMany({ select: { id: true }, take: 2 });
+        if (orgs.length !== 1) {
+          console.error('Could not tell which organization to report on. Name one with --org <org id>.');
+          return 2;
+        }
+        orgId = orgs[0]!.id;
+      }
+      const target = orgId;
+      if (command === 'collections:layer-switch-report') {
+        const reporter = app.get(CollectionLayerSwitchReportService);
+        const rows = await runAsOrg(target, () => reporter.report(target));
+        const sum = summarizeLayerSwitchReport(rows);
+        console.log(JSON.stringify(rows, null, 2));
+        console.error(
+          `${sum.collections} map collection(s), ${sum.lending} that lend the owner's right. ` +
+            `${sum.editableSwitchFalse + sum.editableSwitchMissing} of ${sum.editableLayers} layer(s) crews can edit today are not marked editable on the map (${sum.editableSwitchFalse} switched off, ${sum.editableSwitchMissing} with no value), in ${sum.collectionsWithSwitchOff} collection(s). Nothing was changed.`,
+        );
+        return 0;
+      }
+      if (command === 'collections:shared-form-key-report') {
+        const reporter = app.get(CollectionSharedFormKeyReportService);
+        const rows = await runAsOrg(target, () => reporter.report(target));
+        console.log(JSON.stringify(rows, null, 2));
+        console.error(
+          `${rows.length} layer key(s) shared by two or more layers with a form saved under it, in ${new Set(rows.map((r) => r.collectionId)).size} collection(s). Nothing was changed.`,
+        );
+        return 0;
+      }
+      const reporter = app.get(CollectionSetterLimitReportService);
+      const rows = await runAsOrg(target, () => reporter.report(target));
+      console.log(JSON.stringify(rows, null, 2));
+      console.error(
+        `${rows.length} collection(s) lend less than before, ${rows.filter((r) => r.closes).length} of them would close completely and ${rows.filter((r) => r.closesSome).length} would close for some people. Nothing was changed.`,
+      );
+      return 0;
+    }
+    if (command === 'forms:repair-rows') {
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          apply: { type: 'boolean' },
+          form: { type: 'string' },
+          days: { type: 'string' },
+          max: { type: 'string' },
+          org: { type: 'string' },
+          after: { type: 'string' },
+        },
+      });
+      const whole = (v: string | undefined, name: string): number | undefined | 'bad' => {
+        if (v === undefined) return undefined;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1) {
+          console.error(`--${name} needs a positive whole number`);
+          return 'bad';
+        }
+        return n;
+      };
+      const days = whole(values.days, 'days');
+      const max = whole(values.max, 'max');
+      if (days === 'bad' || max === 'bad') return 2;
+      if (values.form !== undefined && !/^[0-9a-f-]{36}$/i.test(values.form)) {
+        console.error('--form needs a form item id');
+        return 2;
+      }
+      let orgId = values.org;
+      if (!orgId) {
+        if (isMultiTenant()) {
+          console.error('This install serves many organizations. Name one with --org <org id>.');
+          console.error(USAGE.split('\n').find((l) => l.includes('forms:repair-rows')) ?? '');
+          return 2;
+        }
+        const orgs = await app.get(PrismaService).organization.findMany({ select: { id: true }, take: 2 });
+        if (orgs.length !== 1) {
+          console.error('Could not tell which organization to repair. Name one with --org <org id>.');
+          return 2;
+        }
+        orgId = orgs[0]!.id;
+      } else if (!/^[0-9a-f-]{36}$/i.test(orgId)) {
+        console.error('--org needs an organization id');
+        return 2;
+      }
+      let summary;
+      try {
+        summary = await runAsSystem('operator:forms-repair-rows', () =>
+        app.get(FormsService).repairRepeatRows({
+          apply: values.apply === true,
+          orgId: orgId!,
+          ...(values.after !== undefined ? { after: values.after } : {}),
+          ...(values.form !== undefined ? { formId: values.form } : {}),
+          ...(days !== undefined ? { days } : {}),
+          ...(max !== undefined ? { max } : {}),
+          log: (m) => console.error(m),
+        }),
+        );
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        return 2;
+      }
+      console.log(JSON.stringify(summary, null, 2));
+      if (summary.next)
+        console.error(`Stopped at --max. Continue with: --after ${summary.next}`);
+      if (summary.parentNeverWritten > 0)
+        console.error(
+          `${summary.parentNeverWritten} submission(s) have no main row in the layer at all. This command does not write those; they need a full mirror.`,
+        );
+      if (values.apply !== true)
+        console.error('Dry run: nothing was written. Add --apply to write the missing entries.');
+      return summary.failed > 0 ? 1 : 0;
     }
     if (command === 'audit:export') {
       const { values } = parseArgs({

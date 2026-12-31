@@ -19,6 +19,7 @@ const WRITE_SITES: Record<string, { count: number; why: string }> = {
   'admin/admin-themes.controller.ts': { count: 1, why: OWN },
   'admin/housekeeping-schedule.service.ts': { count: 1, why: OTHER },
   'admin/housekeeping.service.ts': { count: 1, why: OTHER },
+  'admin/service-accounts.service.ts': { count: 2, why: 'hands a deleted service account\'s items to a new owner (owner column, plus the provenance stamps a normal owner change writes)' },
   'assistant-create/assistant-create.service.ts': { count: 1, why: OTHER },
   'auth/auth-sync.service.ts': { count: 4, why: OWN },
   'data-layer/attachments.service.ts': { count: 1, why: STORED },

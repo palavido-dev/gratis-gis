@@ -166,6 +166,19 @@ class AccountScreenTest {
   }
 
   @Test
+  fun signOutStillWorksWhenTheSessionIsAlreadyGone() {
+    // The sign-in server refused the session: the phone has forgotten its tokens, while the screens stay up for work in progress.
+    app.auth.signOut(endAtServer = false)
+    assertFalse(app.auth.isSignedIn)
+    flow.tap("nav.back")
+    openAccount()
+    tapInPage("account.sign_out")
+    flow.waitForTag("signout.dialog")
+    flow.tap("signout.confirm")
+    flow.waitForTag("screen.signin")
+  }
+
+  @Test
   fun theLeftHandedSwitchIsSavedOnTheDevice() {
     assertFalse(app.settings.leftHanded)
     compose.onNodeWithTag("account.left_handed").performScrollTo().performClick()

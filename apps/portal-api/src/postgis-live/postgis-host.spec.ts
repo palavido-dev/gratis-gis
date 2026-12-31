@@ -140,6 +140,17 @@ describe('own interface addresses and the operator deny list (17-9)', () => {
     await expect(assertNotPortalDatabase({ host: 'other.example.net', database: 'portal' }, lookup, env)).resolves.toBeUndefined();
   });
 
+  it('asks to try again when a name cannot be looked up, and leaves saved connections alone', async () => {
+    const env = { DATABASE_URL: 'postgresql://portal@db.internal:5432/portal' };
+    const failing = async () => {
+      throw new Error('ESERVFAIL');
+    };
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'portal' }, failing, env)).rejects.toThrow(/Try again/);
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'gis_data' }, failing, env)).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'gisdb.example.net', database: 'portal' }, failing, env, 'allow')).resolves.toBeUndefined();
+    await expect(assertNotPortalDatabase({ host: 'db.internal', database: 'portal' }, failing, env, 'allow')).rejects.toThrow(/own database/);
+  });
+
   it('refuses a name that resolves to an own address', async () => {
     const denials = currentHostDenials({}, interfaces);
     await expect(

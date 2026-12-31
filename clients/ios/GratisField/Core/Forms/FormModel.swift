@@ -12,11 +12,25 @@ enum QuestionKind: Hashable {
     case photo, group
     /// A group the person adds entries to: each entry is an object of the children.
     case repeatGroup
-    case signature, geopoint, barcode, audio, file
+    case signature, geopoint, barcode, audio, video, file
+    /// A path drawn on a map (the answer is a GeoJSON LineString) and an area (a Polygon with one ring).
+    case geotrace, geoshape
+    /// An area around one point: the answer is the point and a distance (the portal draws the polygon).
+    case areaBuffer
+    /// A feature of another layer: the answer is a reference to it (item, layer, feature id).
+    case pickFeature
+    /// Stops in order and a way of travelling: the answer is the stops and the mode (the portal draws the road).
+    case route
     /// A range slider, a row of stars, hearts or thumbs, a likert row and an NPS scale: each answers with a number.
     case slider, rating, likert, nps
     /// Choices put in order, best first: the answer is the picked choices' values in that order.
     case ranking
+    /// A grid with one choice per row (the answer is row id to the chosen column's value) and one with a rating per row
+    /// (row id to a whole number).
+    case matrixSingle, matrixRating
+    /// A grid with several choices per row (row id to a list of column values) and one with a dropdown for each column of
+    /// each row (row id to column value to the chosen value).
+    case matrixMulti, matrixDropdown
     /// A consent box with long text, a name in parts and an address in parts.
     case acknowledge, name, address
     /// Choices drawn as pictures with their labels: the answer is the chosen value, or a list of values when `multi`.
@@ -25,12 +39,28 @@ enum QuestionKind: Hashable {
     case imageDisplay
     /// Points placed on a picture: the answer is a list of {x, y} fractions of the picture's width and height.
     case imageHotspot
+    /// A drawing, optionally over a picture: the answer is one picture as a data URL (see `SketchBudget`).
+    case sketch
     /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
     case page
     /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
     case unsupported
     /// Never drawn: hidden values.
     case skipped
+}
+
+/// A row of a grid question; the id is the key in the answer, so the label can change.
+struct MatrixRow: Equatable {
+    var id: String
+    var label: String
+}
+
+/// A column of a single-choice grid; the value is what the answer holds.
+struct MatrixColumn: Equatable {
+    var value: String
+    var label: String
+    /// A dropdown grid's own choices for this column.
+    var choices: [FormChoice] = []
 }
 
 struct FormChoice: Equatable {
@@ -63,7 +93,7 @@ struct FormQuestion: Equatable {
     var addLabel: String?
     /// The `accept` filter of a file question, as the author wrote it.
     var accept: String?
-    /// Declared clip length cap on an audio question, in seconds.
+    /// Declared clip length cap on an audio or video question, in seconds.
     var maxDurationSec: Int?
     /// Declared bounds of a number or integer question.
     var min: Double?
@@ -74,6 +104,13 @@ struct FormQuestion: Equatable {
     var pickListId: String?
     /// A ranking's cap on how many choices can be ranked; nil means all of them.
     var maxRanked: Int?
+    /// A grid's rows and (single-choice grids) columns, and whether every row must be answered.
+    var rows: [MatrixRow] = []
+    var columns: [MatrixColumn] = []
+    var perRowRequired = false
+    /// A several-choices grid's bounds on how many columns a row may have chosen.
+    var perRowMin: Int?
+    var perRowMax: Int?
     /// An image choice's multiple selection, and its bounds on how many may be picked.
     var multi = false
     var minSelected: Int?
@@ -83,8 +120,23 @@ struct FormQuestion: Equatable {
     var alt: String?
     /// An image hotspot's cap on how many points may be placed; nil reads as 1.
     var maxPoints: Int?
+    /// A sketch's width over height (nil reads as 16 to 9) and the picture behind it, as the author wrote them.
+    var aspectRatio: Double?
+    var backgroundImageUrl: String?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
+    /// An area buffer's starting distance, its widest distance and whether the person may change it, in metres.
+    var defaultDistanceMeters: Double?
+    var maxDistanceMeters: Double?
+    var lockDistance = false
+    /// A route's fewest and most stops, its starting way of travelling and the ways it offers (empty offers all).
+    var minWaypoints: Int?
+    var maxWaypoints: Int?
+    var routeProfile: String?
+    var routeProfiles: [String] = []
+    /// A pick-a-feature question's source: the data layer item, and its sublayer (nil reads as the first).
+    var sourceItemId: String?
+    var sourceLayerKey: String?
     /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
     var capture: String?
     /// True when the question has a `calculate` expression: the engine fills it, a person does not.
@@ -186,7 +238,25 @@ enum FormModelParser {
         // A pick list's entries are put into `choices` before the form is parsed (see PickListResolver).
         // Choices still empty here means the list is not on this device, and the question stays a web row.
         let calculated: Bool = { if let c = q["calculate"], c != .null { return true } else { return false } }()
-        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat)
+        // A grid's rows and columns are inline in the form. The web reads no pick list for its rows (rowsPickListId is in
+        // the schema but the web runtime never uses it), so the phone does not either.
+        var rows: [MatrixRow] = []
+        if case .array(let raw)? = q["rows"] {
+            for r in raw { if case .object(let o) = r, let rid = str(o["id"]) { rows.append(MatrixRow(id: rid, label: str(o["label"]) ?? rid)) } }
+        }
+        var columns: [MatrixColumn] = []
+        if case .array(let raw)? = q["columns"] {
+            for c in raw {
+                guard case .object(let o) = c, let v = str(o["value"]) else { continue }
+                var colChoices: [FormChoice] = []
+                if case .array(let rawChoices)? = o["choices"] {
+                    for ch in rawChoices { if case .object(let co) = ch, let cv = str(co["value"]) { colChoices.append(FormChoice(value: cv, label: str(co["label"]) ?? cv)) } }
+                }
+                columns.append(MatrixColumn(value: v, label: str(o["label"]) ?? v, choices: colChoices))
+            }
+        }
+        let hasGrid = !rows.isEmpty && (type == "matrix-rating" || !columns.isEmpty)
+        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat, hasGrid: hasGrid)
         var repeatObj: JSONObject?
         if case .object(let o)? = q["repeat"] { repeatObj = o }
         var question = FormQuestion(id: id, type: type, kind: kind, label: str(q["label"]) ?? id)
@@ -202,6 +272,15 @@ enum FormModelParser {
         question.addLabel = str(repeatObj?["addLabel"])
         question.accept = str(q["accept"])
         question.capture = str(q["capture"])
+        question.defaultDistanceMeters = num(q["defaultDistanceMeters"])
+        question.maxDistanceMeters = num(q["maxDistanceMeters"])
+        if case .bool(true)? = q["lockDistance"] { question.lockDistance = true }
+        question.minWaypoints = int(q["minWaypoints"])
+        question.maxWaypoints = int(q["maxWaypoints"])
+        question.routeProfile = str(q["profile"])
+        if case .array(let list)? = q["profiles"] { question.routeProfiles = list.compactMap { if case .string(let v) = $0 { return v } else { return nil } } }
+        question.sourceItemId = str(q["sourceItemId"]).flatMap { $0.isEmpty ? nil : $0 }
+        question.sourceLayerKey = str(q["sourceLayerKey"]).flatMap { $0.isEmpty ? nil : $0 }
         question.calculated = calculated
         question.maxDurationSec = int(q["maxDurationSec"])
         question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
@@ -219,17 +298,24 @@ enum FormModelParser {
         if case .array(let parts)? = q["components"] { question.components = parts.compactMap { str($0) } }
         question.pickListId = str(q["pickListId"])
         question.maxRanked = int(q["maxRanked"])
+        question.rows = rows
+        question.columns = columns
+        if case .bool(true)? = q["perRowRequired"] { question.perRowRequired = true }
+        question.perRowMin = int(q["perRowMinSelected"])
+        question.perRowMax = int(q["perRowMaxSelected"])
         if case .bool(true)? = q["multi"] { question.multi = true }
         question.minSelected = int(q["minSelected"])
         question.maxSelected = int(q["maxSelected"])
         question.imageUrl = str(q["imageUrl"])
         question.alt = str(q["alt"])
         question.maxPoints = int(q["maxPoints"])
+        question.aspectRatio = num(q["aspectRatio"])
+        question.backgroundImageUrl = str(q["backgroundImageUrl"])
         if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
         return question
     }
 
-    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false) -> QuestionKind {
+    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false, hasGrid: Bool = false) -> QuestionKind {
         switch type {
         case "text", "regex": return .text
         case "multiline": return .multiline
@@ -252,13 +338,23 @@ enum FormModelParser {
         case "photo": return .photo
         case "signature": return .signature
         case "audio": return .audio
+        case "video": return .video
         case "file": return .file
         case "geopoint": return .geopoint
+        case "geotrace": return .geotrace
+        case "geoshape": return .geoshape
+        case "area-buffer": return .areaBuffer
+        case "pick-feature": return .pickFeature
+        case "route": return .route
         case "barcode": return .barcode
         case "acknowledge": return .acknowledge
         case "name": return .name
         case "address": return .address
         case "ranking": return hasInlineChoices ? .ranking : .unsupported
+        case "matrix-single": return hasGrid ? .matrixSingle : .unsupported
+        case "matrix-multi": return hasGrid ? .matrixMulti : .unsupported
+        case "matrix-dropdown": return hasGrid ? .matrixDropdown : .unsupported
+        case "matrix-rating": return hasGrid ? .matrixRating : .unsupported
         case "slider": return .slider
         case "rating": return .rating
         case "likert": return .likert
@@ -269,6 +365,7 @@ enum FormModelParser {
         case "image-choice": return .imageChoice
         case "image-display": return .imageDisplay
         case "image-hotspot": return .imageHotspot
+        case "sketch": return .sketch
         case "hidden": return .skipped
         // A calculated value on an otherwise unsupported type is still just a value to show.
         default: return hasCalculate ? .calculated : .unsupported

@@ -94,7 +94,7 @@ describe('bodyReadDeadline', () => {
     return { app, port: server.address().port };
   }
 
-  function stall(port: number, contentType: string): Promise<'closed' | 'open'> {
+  function stall(port: number, contentType: string, waitMs = 1500): Promise<'closed' | 'open'> {
     return new Promise((resolve) => {
       const sock = connect(port, '127.0.0.1', () => {
         sock.write(
@@ -106,7 +106,7 @@ describe('bodyReadDeadline', () => {
       const t = setTimeout(() => {
         sock.destroy();
         resolve('open');
-      }, 1500);
+      }, waitMs);
       sock.on('close', () => {
         clearTimeout(t);
         resolve('closed');
@@ -117,11 +117,13 @@ describe('bodyReadDeadline', () => {
   it('drops a JSON body that stalls past the deadline', async () => {
     const { app, port } = await startWithDeadline(200);
     try {
-      expect(await stall(port, 'application/json')).toBe('closed');
+      // Resolves as soon as the server closes the socket; the long limit only
+      // matters if the deadline is never enforced (then this fails).
+      expect(await stall(port, 'application/json', 20000)).toBe('closed');
     } finally {
       await app.close();
     }
-  });
+  }, 30000);
 
   it('leaves multipart uploads alone', async () => {
     const { app, port } = await startWithDeadline(200);

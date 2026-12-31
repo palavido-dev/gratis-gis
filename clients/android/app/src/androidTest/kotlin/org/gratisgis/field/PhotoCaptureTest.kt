@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -167,6 +168,18 @@ class PhotoCaptureTest {
   }
 
   private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+
+  @Test
+  fun thePhotoQuestionTakesTheFocusBackWhenTheCameraCloses() {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "the form again") { hasTag("form.submit") && !hasTag("screen.camera") }
+    waitFor(what = "the question to hold the focus again") {
+      runCatching { compose.onNodeWithTag("form.q.photo").assertIsFocused() }.isSuccess
+    }
+  }
 
   @Test
   fun submitPressedWhileTheSaveIsHeldWaitsAndSendsTheRecordWithItsPhoto() {
@@ -1220,7 +1233,7 @@ class PhotoCaptureTest {
       photosAfterRecord = photosAfterRecord,
     )
     app.db.forms().upsert(
-      FormEntity(id = CollectionFieldAccess.key(FixturePortal.Ids.COLLECTION), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
+      FormEntity(id = CollectionFieldAccess.keyFor(FixturePortal.Ids.COLLECTION, scope), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
     )
   }
 

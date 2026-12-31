@@ -80,6 +80,23 @@ export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
   // system-settings.service.ts (smtp) and geocoder-settings.ts
   // (managed-geocoder): AAD is the setting key.
   { table: 'system_setting', pk: 'key', ciphertext: 'encrypted_secret', iv: 'encrypted_secret_iv', aadSql: 'key' },
+  // auth/provider-check.service.ts: a person's identity provider refresh token. AAD is `provider-token:<user id>:<alias>`.
+  {
+    table: 'provider_token',
+    pk: 'user_id',
+    ciphertext: 'ciphertext',
+    iv: 'iv',
+    aadSql: "'provider-token:' || user_id::text || ':' || alias",
+  },
+  // auth/provider-check.service.ts: the sign-in app's client secret. AAD is `provider-check-secret:<org id>:<alias>`.
+  {
+    table: 'provider_check_secret',
+    // Composite key: org and alias, joined.
+    pk: "org_id::text || ':' || alias",
+    ciphertext: 'ciphertext',
+    iv: 'iv',
+    aadSql: "'provider-check-secret:' || org_id::text || ':' || alias",
+  },
   // backup/offsite.service.ts: the off-site secret key's AAD binds the
   // endpoint and access key id it was saved with (secretAad there);
   // the signing key seed uses a fixed AAD.

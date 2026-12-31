@@ -573,7 +573,12 @@ export class PostgisLiveService_ {
       stamp ? new Date(stamp.updatedAt).getTime() : null,
     ]);
     // Checked on every use, so a connection saved earlier cannot reach the portal's own database either.
-    await assertNotPortalDatabase({ host: data.host, port: data.port, database: data.database });
+    await assertNotPortalDatabase(
+      { host: data.host, port: data.port, database: data.database },
+      undefined,
+      undefined,
+      'allow',
+    );
     const existing = this.pools.get(itemId);
     if (existing && existing.key === key) return existing.pool;
     if (existing) await this.tearDownPool(itemId);

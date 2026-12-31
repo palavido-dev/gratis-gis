@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import {
   useCallback,
   useEffect,
@@ -174,6 +175,7 @@ export function ItemSharingIndicator({
   stopParentLink,
 }: Props) {
   const t = useT();
+  const logicGuard = useLogicShareGuard();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [currentAccess, setCurrentAccess] = useState<ItemAccess>(access);
@@ -301,6 +303,7 @@ export function ItemSharingIndicator({
   const setAccess = useCallback(
     async (next: ItemAccess, opts: { undoingCascadeFlip?: boolean } = {}) => {
       if (next === currentAccess) return;
+      if (next !== 'private' && !opts.undoingCascadeFlip && !(await logicGuard.confirmBefore([itemId]))) return;
       setError(null);
       const prev = currentAccess;
       setCurrentAccess(next); // optimistic
@@ -360,7 +363,7 @@ export function ItemSharingIndicator({
       }
       router.refresh();
     },
-    [currentAccess, itemId, router, t],
+    [currentAccess, itemId, logicGuard, router, t],
   );
 
   const removeShare = useCallback(
@@ -468,13 +471,20 @@ export function ItemSharingIndicator({
           </div>
 
           <div className="border-t border-border px-3 py-2">
+            {/* The server sends the share list only to people who manage
+                the item. For everyone else an empty list means "withheld",
+                not "none", so no count is shown and the note says so. */}
             <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-muted">
               {t('sharing.explicitShares')}{' '}
-              <span className="text-muted">({shareCount})</span>
+              {canManage || visibleShares.length > 0 ? (
+                <span className="text-muted">({shareCount})</span>
+              ) : null}
             </p>
             {visibleShares.length === 0 ? (
               <p className="text-2xs text-muted">
-                {t('sharing.noExplicitShares')}
+                {canManage
+                  ? t('sharing.noExplicitShares')
+                  : t('sharing.sharesWithheld')}
               </p>
             ) : (
               <ul className="max-h-40 space-y-0.5 overflow-y-auto">
@@ -514,7 +524,7 @@ export function ItemSharingIndicator({
               }}
               className="inline-flex items-center gap-1 text-2xs font-medium text-accent hover:underline"
             >
-              {t('sharing.manageSharing')} <ExternalLink className="h-3 w-3" />
+              {canManage ? t('sharing.manageSharing') : t('sharing.viewAccess')} <ExternalLink className="h-3 w-3" />
             </a>
           </div>
         </div>

@@ -12,6 +12,17 @@ import {
 } from '@nestjs/common';
 
 import { isMultiTenant } from '../common/tenancy.js';
+import {
+  SAML_PRESET_ATTRIBUTES,
+  assertSafeMetadataText,
+  checkImportedSaml,
+  enforcedSamlSettings,
+  samlFactsDigest,
+  samlFactsOf,
+  samlSafetyProblems,
+  type SamlFacts,
+  type SamlPreset,
+} from './saml-metadata.js';
 import { envProviderAlias } from '../auth/provider-only.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { isAdminAuthError, startStartupTask } from './startup-retry.js';
@@ -20,6 +31,15 @@ import {
   qgisRedirectUris,
   qgisRedirectsChanged,
 } from './qgis-redirects.js';
+import {
+  assertMicrosoftSecretAccepted,
+  assertSpecificMicrosoftTenant,
+  idpThemeKind,
+  THEME_KIND_KEY,
+  microsoftTenantOf,
+  anyTenantNamed,
+  readMicrosoftEndpoints,
+} from './microsoft-tenant.js';
 
 /**
  * Thin wrapper around Keycloak's Admin REST API.
@@ -110,6 +130,13 @@ export interface KeycloakUserUpdateInput {
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
 const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 
+/**
+ * The settings of a SAML method that stay when its metadata is replaced: what the portal and the admin set, not what
+ * the provider's metadata decides. Everything else comes from the new metadata, so no setting of the old provider
+ * (a logout address, an artifact address, a certificate) is left behind, whatever this Keycloak version imports.
+ */
+const SAML_KEPT_KEYS = ['syncMode', 'gratisDomain', 'entityId', 'guiOrder', 'hideOnLoginPage'];
+
 /** A call to Keycloak that gives up after KEYCLOAK_CALL_TIMEOUT_MS unless the caller set its own signal. */
 function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   return fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) });
@@ -117,6 +144,7 @@ function keycloakFetch(input: string | URL, init: RequestInit = {}): Promise<Res
 
 /** Keycloak's default idle limit for offline sessions, in days. */
 const OFFLINE_IDLE_DEFAULT_DAYS = 30;
+
 
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
@@ -259,6 +287,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       try {
         await this.setResetPasswordAllowed(false);
         await this.setAccountLinking(forced);
+        // Whoever holds the account role directly still has the way round.
+        // The admin page refuses to turn the switch on in that case; here
+        // the switch is already forced, so say it loudly and keep checking.
+        const holders = await this.accountRoleHolders();
+        if (holders.users.length > 0 || holders.groups.length > 0) {
+          this.logger.error(
+            'Provider-only sign-in is forced, but these hold the Keycloak account role directly and can still link a provider identity: ' +
+              [...holders.users.map((n) => `user ${n}`), ...holders.groups.map((n) => `group ${n}`)].slice(0, 20).join(', ') +
+              '. Remove the role from them in Keycloak.',
+          );
+          refused = true;
+        }
       } catch (err) {
         this.logger.error(`Could not close account linking for provider-only sign-in: ${String(err)}. Retrying.`);
         // Retry on the next attempt: a half-closed switch must not stay quiet.
@@ -430,15 +470,51 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     return `${this.keycloakUrl}/admin/realms/${this.realm}${path}`;
   }
 
+  /**
+   * People whose account carries a user attribute with this exact value, for
+   * a few pages at most. Used to find hand-given admins whose portal role was
+   * lowered by a group mapping.
+   */
+  async findUsersByAttribute(
+    name: string,
+    value: string,
+    limit = 1000,
+  ): Promise<{ users: KeycloakUserRep[]; capped: boolean }> {
+    const token = await this.getAccessToken();
+    const out: KeycloakUserRep[] = [];
+    const PAGE = 200;
+    for (let first = 0; out.length < limit; first += PAGE) {
+      const qs = new URLSearchParams({
+        q: `${name}:${value}`,
+        first: String(first),
+        max: String(PAGE),
+        briefRepresentation: 'false',
+      });
+      const res = await keycloakFetch(this.adminUrl(`/users?${qs.toString()}`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new BadGatewayException(`Keycloak user search failed: ${res.status} ${res.statusText}`);
+      }
+      const rows = (await res.json()) as KeycloakUserRep[];
+      out.push(...rows);
+      if (rows.length < PAGE) return { users: out, capped: false };
+    }
+    // The limit was reached with more pages possibly left.
+    return { users: out, capped: true };
+  }
+
   /** GET /users or /users?search=... */
   async listUsers(opts: {
     search?: string;
+    idpAlias?: string;
     first?: number;
     max?: number;
   } = {}): Promise<KeycloakUserRep[]> {
     const token = await this.getAccessToken();
     const qs = new URLSearchParams();
     if (opts.search) qs.set('search', opts.search);
+    if (opts.idpAlias) qs.set('idpAlias', opts.idpAlias);
     qs.set('first', String(opts.first ?? 0));
     qs.set('max', String(opts.max ?? 100));
     qs.set('briefRepresentation', 'false');
@@ -1198,7 +1274,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * stored on the provider so the sign-in page can hint it.
    */
   async listIdentityProviders(): Promise<
-    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null }>
+    Array<{ alias: string; displayName: string; enabled: boolean; domain: string | null; anyTenant: string | null; microsoft: boolean; providerId: string }>
   > {
     const token = await this.getAccessToken();
     const res = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
@@ -1216,16 +1292,40 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       alias?: string;
       displayName?: string;
       enabled?: boolean;
+      providerId?: string;
       config?: Record<string, string>;
     }>;
     return rows
       .filter((row) => typeof row.alias === 'string' && row.alias.length > 0)
       .map((row) => ({
         alias: row.alias!,
+        providerId: row.providerId ?? 'oidc',
         displayName: row.displayName || row.alias!,
         enabled: row.enabled !== false,
         domain: row.config?.gratisDomain?.trim() || null,
+        anyTenant: anyTenantNamed(row.config?.authorizationUrl, row.config?.tokenUrl),
+        microsoft: microsoftTenantOf(row.config?.tokenUrl) !== null || microsoftTenantOf(row.config?.authorizationUrl) !== null,
       }));
+  }
+
+  /** Which organization one sign-in method belongs to, as far as Keycloak can tell. */
+  async providerOwner(alias: string): Promise<ProviderOwner> {
+    try {
+      const token = await this.getAccessToken();
+      const m = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}/mappers`), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+      });
+      if (!m.ok) return { state: 'unknown' };
+      const mappers: unknown = await m.json();
+      if (!Array.isArray(mappers)) return { state: 'unknown' };
+      const org = (mappers as Array<{ config?: Record<string, string> } | null>).find((x) => x?.config?.attribute === 'org');
+      if (!org) return { state: 'none' };
+      const slug = org.config?.['attribute.value'];
+      return typeof slug === 'string' && slug.trim() !== '' ? { state: 'bound', slug: slug.trim() } : { state: 'unknown' };
+    } catch {
+      return { state: 'unknown' };
+    }
   }
 
   /**
@@ -1320,6 +1420,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     /** Role a first-time sign-in gets; viewer when omitted. */
     defaultRole?: 'viewer' | 'contributor';
   }): Promise<void> {
+    assertSpecificMicrosoftTenant(input.authorizationUrl, input.tokenUrl);
     const token = await this.getAccessToken();
     const headers = {
       authorization: `Bearer ${token}`,
@@ -1334,6 +1435,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       syncMode: 'IMPORT',
     };
     if (input.domain) config.gratisDomain = input.domain;
+    // Tells the sign-in page which button to draw (see idpThemeKind).
+    const kind = idpThemeKind(input.authorizationUrl);
+    if (kind) config[THEME_KIND_KEY] = kind;
     const created = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
       method: 'POST',
       headers,
@@ -1350,17 +1454,520 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     });
     if (!created.ok) {
       const text = await created.text();
+      this.logger.warn(`Adding sign-in method ${input.alias} failed: ${created.status} ${text.slice(0, 300)}`);
       throw new BadGatewayException(
-        `Could not add the sign-in method (${created.status}). ${text.slice(0, 180)}`,
+        created.status === 409
+          ? 'A sign-in method with that short name already exists.'
+          : `Could not add the sign-in method (${created.status}).`,
       );
     }
-    await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
-    await this.addHardcodedMapper(
-      input.alias,
+    try {
+      await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
+      await this.addHardcodedMapper(input.alias, headers, 'org_role', input.defaultRole ?? 'viewer');
+    } catch (e) {
+      // A method without its organization mapper would sign people in with no
+      // organization, and a retry would find the short name taken. Remove it.
+      const gone = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), {
+        method: 'DELETE',
+        headers,
+      }).catch(() => null);
+      if (!gone || !gone.ok) {
+        this.logger.error(`Could not remove the half-created sign-in method ${input.alias}.`);
+        throw new BadGatewayException(
+          'The method was added but could not be finished. Remove it from the list and add it again.',
+        );
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Keycloak's own reading of a SAML metadata file. Creates nothing. The file goes up as an upload, never as an
+   * address, so the only fetch is ours (with the address checks) and Keycloak is never asked to call out.
+   */
+  async importSamlMetadata(xml: string): Promise<Record<string, string>> {
+    const token = await this.getAccessToken();
+    const form = new FormData();
+    form.append('providerId', 'saml');
+    form.append('file', new Blob([xml], { type: 'application/xml' }), 'metadata.xml');
+    const res = await keycloakFetch(this.adminUrl('/identity-provider/import-config'), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      this.logger.warn(`Reading SAML metadata failed: ${res.status}`);
+      // Only a 400 says the metadata itself could not be read. A refused login, a restart or an error on the sign-in
+      // server's side is ours, never the provider's, so it must not look like refused metadata.
+      if (res.status === 400) throw new BadRequestException('The provider\'s metadata could not be read as SAML metadata.');
+      throw new BadGatewayException(`The sign-in server could not read the metadata just now (${res.status}). Try again in a few minutes.`);
+    }
+    const config = (await res.json()) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(config)) if (typeof v === 'string') out[k] = v;
+    return out;
+  }
+
+  /**
+   * Add a SAML sign-in method from metadata. The settings in `enforcedSamlSettings` are applied over whatever the
+   * metadata said, then read back from Keycloak; a method that does not read back as safe is removed and the
+   * call fails, so a half-safe method never stays.
+   */
+  async createSamlProvider(input: {
+    alias: string;
+    displayName: string;
+    metadataXml: string;
+    preset: SamlPreset;
+    orgSlug: string;
+    domain: string | null;
+    defaultRole?: 'viewer' | 'contributor';
+    /** Identify people by this attribute instead of the NameID (chosen once, when the method is added). */
+    identifyAttribute?: string | null;
+  }): Promise<{ warnings: string[]; certificates: Array<{ fingerprint: string; notAfter: string }>; entityId: string }> {
+    assertSafeMetadataText(input.metadataXml);
+    const imported = await this.importSamlMetadata(input.metadataXml);
+    const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
+    const config: Record<string, string> = {
+      ...imported,
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
+      syncMode: 'IMPORT',
+    };
+    delete config.metadataDescriptorUrl;
+    if (input.domain) config.gratisDomain = input.domain;
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const created = await keycloakFetch(this.adminUrl('/identity-provider/instances'), {
+      method: 'POST',
       headers,
-      'org_role',
-      input.defaultRole ?? 'viewer',
-    );
+      body: JSON.stringify({
+        alias: input.alias,
+        displayName: input.displayName,
+        providerId: 'saml',
+        enabled: true,
+        trustEmail: true,
+        storeToken: false,
+        firstBrokerLoginFlowAlias: 'first broker login',
+        config,
+      }),
+    });
+    if (!created.ok) {
+      const text = await created.text();
+      this.logger.warn(`Adding SAML sign-in method ${input.alias} failed: ${created.status} ${text.slice(0, 300)}`);
+      throw new BadGatewayException(
+        created.status === 409
+          ? 'A sign-in method with that short name already exists.'
+          : `Could not add the sign-in method (${created.status}).`,
+      );
+    }
+    const remove = async (): Promise<boolean> => {
+      const gone = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), {
+        method: 'DELETE',
+        headers,
+      }).catch(() => null);
+      return gone !== null && gone.ok;
+    };
+    try {
+      await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
+      await this.addHardcodedMapper(input.alias, headers, 'org_role', input.defaultRole ?? 'viewer');
+      await this.addSamlAttributeMappers(input.alias, headers, input.preset);
+      const back = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`), { headers });
+      if (!back.ok) throw new BadGatewayException(`Could not read the sign-in method back (${back.status}).`);
+      const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
+      const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
+      if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
+      if (problems.length > 0) {
+        this.logger.error(`SAML method ${input.alias} did not read back as safe: ${problems.join('; ')}`);
+        throw new BadGatewayException(
+          'The method could not be saved safely, so it was not added. Nothing was changed. Check the provider\'s metadata and try again.',
+        );
+      }
+    } catch (e) {
+      if (!(await remove())) {
+        this.logger.error(`Could not remove the half-created SAML method ${input.alias}.`);
+        throw new BadGatewayException('The method was added but could not be finished. Remove it from the list and add it again.');
+      }
+      throw e;
+    }
+    return {
+      entityId: imported.idpEntityId!,
+      warnings: checked.warnings,
+      certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+    };
+  }
+
+  /**
+   * Read new metadata for a method that already exists and run the same checks as for a new one. Changes nothing.
+   */
+  async inspectSamlMetadata(xml: string): Promise<{
+    imported: Record<string, string>;
+    entityId: string;
+    warnings: string[];
+    certificates: Array<{ fingerprint: string; notAfter: string }>;
+    facts: SamlFacts;
+    digest: string;
+  }> {
+    assertSafeMetadataText(xml);
+    const imported = await this.importSamlMetadata(xml);
+    const checked = checkImportedSaml(imported);
+    imported.signingCertificate = checked.keptB64.join(',');
+    const facts = samlFactsOf(imported);
+    return {
+      imported,
+      entityId: imported.idpEntityId!,
+      warnings: checked.warnings,
+      certificates: checked.certificates.map((c) => ({ fingerprint: c.fingerprint, notAfter: c.notAfter.toISOString() })),
+      facts,
+      digest: samlFactsDigest(facts),
+    };
+  }
+
+  /**
+   * Put new provider metadata on an existing SAML method. The method keeps its name, its mappers, its people and
+   * its links; only the provider's own settings change (sign-on address, signing certificates, entity ID). The
+   * enforced settings are applied over the new metadata and read back, and the old settings are put back when
+   * they do not read back as safe, so a half-safe method never stays.
+   */
+  async replaceSamlMetadata(input: {
+    alias: string;
+    imported?: Record<string, string>;
+    preset: SamlPreset;
+    identifyAttribute?: string | null;
+    /**
+     * Change only the signing certificates: the current settings are read here, and the change is refused when the
+     * certificates are not the ones the caller saw (another admin, or the daily pass, changed the method meanwhile).
+     */
+    certificatesOnly?: { expected: string; next: string };
+  }): Promise<{ undo: () => Promise<boolean> }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(input.alias)}`);
+    const got = await keycloakFetch(url, { headers });
+    if (got.status === 404) throw new NotFoundException('That SAML sign-in method does not exist.');
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const before = (await got.json()) as { providerId?: string; config?: Record<string, string> };
+    if (before.providerId !== 'saml') throw new NotFoundException('That SAML sign-in method does not exist.');
+    let imported = input.imported ?? {};
+    if (input.certificatesOnly) {
+      if ((before.config?.signingCertificate ?? '') !== input.certificatesOnly.expected) {
+        throw new ConflictException('This method was changed while you were looking. Reload the page and check it again.');
+      }
+      imported = { ...(before.config ?? {}), signingCertificate: input.certificatesOnly.next };
+    }
+    // The provider's own settings are replaced as a set: only what the portal and the admin set is carried over.
+    const kept: Record<string, string> = {};
+    for (const k of SAML_KEPT_KEYS) if (before.config?.[k] !== undefined) kept[k] = before.config[k]!;
+    const next: Record<string, string> = {
+      ...kept,
+      ...imported,
+      ...enforcedSamlSettings(input.preset, imported.idpEntityId!, input.identifyAttribute ?? null),
+      syncMode: before.config?.syncMode ?? 'IMPORT',
+    };
+    delete next.metadataDescriptorUrl;
+    const put = async (body: unknown): Promise<boolean> => {
+      const r = await keycloakFetch(url, { method: 'PUT', headers, body: JSON.stringify(body) }).catch(() => null);
+      return r !== null && r.ok;
+    };
+    if (!(await put({ ...before, config: next }))) {
+      throw new BadGatewayException('The new metadata could not be saved. Nothing was changed.');
+    }
+    const restore = async (): Promise<never> => {
+      if (!(await put(before))) {
+        this.logger.error(`Could not put the old settings of SAML method ${input.alias} back.`);
+        throw new BadGatewayException(
+          'The new metadata could not be saved safely, and the old settings could not be put back. Check this method now, or remove it and add it again.',
+        );
+      }
+      throw new BadGatewayException('The new metadata could not be saved safely. The old settings were put back and nothing was changed.');
+    };
+    const back = await keycloakFetch(url, { headers }).catch(() => null);
+    if (back === null || !back.ok) return restore();
+    const row = (await back.json()) as { providerId?: string; config?: Record<string, string> };
+    const problems = samlSafetyProblems(row.config ?? {}, imported.idpEntityId, input.preset, input.identifyAttribute ?? null);
+    if (row.providerId !== 'saml') problems.push('it was not saved as a SAML method');
+    if (problems.length > 0) {
+      this.logger.error(`SAML method ${input.alias} did not read back as safe after new metadata: ${problems.join('; ')}`);
+      return restore();
+    }
+    return { undo: () => put(before) };
+  }
+
+  /**
+   * The time on Keycloak's own clock: the issue time of a token it has just issued, plus one second so a sign-in made in
+   * the same second still counts as older. Sign-in times in tokens come from this clock, so a cut made on the portal's
+   * would drift by the difference. Throws when no fresh token can be had; the caller must show that, not use its own clock.
+   */
+  async serverTime(): Promise<Date> {
+    this.tokenCache = null;
+    const token = await this.getAccessToken();
+    const part = token.split('.')[1];
+    let iat = Number.NaN;
+    try {
+      iat = Number((JSON.parse(Buffer.from(part ?? '', 'base64url').toString('utf8')) as { iat?: unknown }).iat);
+    } catch {
+      // Falls through to the error below.
+    }
+    if (!Number.isFinite(iat) || iat <= 0) throw new BadGatewayException('Keycloak\'s clock could not be read.');
+    return new Date((iat + 1) * 1000);
+  }
+
+  /**
+   * The Keycloak ids of everyone linked to one sign-in method, all of them, a page at a time. Includes people who
+   * signed in through the method and never opened the portal.
+   */
+  async linkedUserIds(alias: string, onPage?: () => Promise<void>): Promise<string[]> {
+    const ids: string[] = [];
+    const PAGE = 100;
+    for (let first = 0; first < 100_000; first += PAGE) {
+      // The token is asked for on every page (from its cache while it lives), so a long read outlives one token.
+      const token = await this.getAccessToken();
+      const res = await keycloakFetch(
+        this.adminUrl(`/users?idpAlias=${encodeURIComponent(alias)}&first=${first}&max=${PAGE}&briefRepresentation=true`),
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) throw new BadGatewayException(`Could not list the people linked to this method (${res.status}).`);
+      const rows = (await res.json()) as Array<{ id?: string }>;
+      for (const r of rows) if (r.id) ids.push(r.id);
+      // After each page, so a caller reading a long list can show it is alive.
+      if (onPage) await onPage();
+      if (rows.length < PAGE) break;
+    }
+    return ids;
+  }
+
+  /** Brings the person's email and names across, and names the account by its email when there is one. */
+  private async addSamlAttributeMappers(alias: string, headers: Record<string, string>, preset: SamlPreset): Promise<void> {
+    const names = SAML_PRESET_ATTRIBUTES[preset];
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`;
+    const rows: Array<{ name: string; mapper: string; config: Record<string, string> }> = [
+      { name: 'email', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.email, 'user.attribute': 'email', syncMode: 'INHERIT' } },
+      { name: 'first_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.firstName, 'user.attribute': 'firstName', syncMode: 'INHERIT' } },
+      { name: 'last_name', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.lastName, 'user.attribute': 'lastName', syncMode: 'INHERIT' } },
+      // The account name is the email when the provider sends one. With no email the attribute importer does
+      // nothing, and the name stays the persistent id, so a missing email never blocks a sign-in. The account
+      // link is the persistent id either way.
+      { name: 'username', mapper: 'saml-user-attribute-idp-mapper', config: { 'attribute.name': names.username, 'user.attribute': 'username', syncMode: 'INHERIT' } },
+    ];
+    for (const r of rows) {
+      const res = await keycloakFetch(this.adminUrl(base), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: r.name, identityProviderAlias: alias, identityProviderMapper: r.mapper, config: r.config }),
+      });
+      if (!res.ok) {
+        throw new BadGatewayException(`The sign-in method was added, but the ${r.name} setting could not be made (${res.status}).`);
+      }
+    }
+  }
+
+  /** A SAML method's stored settings, or null when Keycloak has no SAML method under that name. */
+  async readSamlMethod(alias: string): Promise<{ config: Record<string, string> } | null> {
+    const token = await this.getAccessToken();
+    const res = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
+    const row = (await res.json()) as { providerId?: string; config?: Record<string, string> };
+    return row.providerId === 'saml' ? { config: row.config ?? {} } : null;
+  }
+
+  /** What is wrong with a SAML method's stored settings, empty when fine. */
+  async samlProblems(alias: string, expectedEntityId?: string): Promise<string[]> {
+    const method = await this.readSamlMethod(alias);
+    if (method === null) throw new NotFoundException('That sign-in method does not exist.');
+    return samlSafetyProblems(method.config, expectedEntityId);
+  }
+
+  /**
+   * One sign-in method with its settings, for the edit page. The client
+   * secret is never returned: Keycloak answers with a mask, and `secretSet`
+   * only says there is one.
+   */
+  async getOidcProvider(alias: string): Promise<{
+    alias: string;
+    displayName: string;
+    enabled: boolean;
+    domain: string | null;
+    clientId: string;
+    authorizationUrl: string;
+    tokenUrl: string;
+    defaultRole: 'viewer' | 'contributor';
+    secretSet: boolean;
+    /** The any-account tenant its addresses name, when they name one. */
+    anyTenant: string | null;
+  }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const res = await keycloakFetch(this.adminUrl(base), { headers });
+    if (res.status === 404) throw new NotFoundException('That sign-in method does not exist.');
+    if (!res.ok) throw new BadGatewayException(`Could not read the sign-in method (${res.status}).`);
+    const row = (await res.json()) as {
+      alias?: string;
+      displayName?: string;
+      enabled?: boolean;
+      config?: Record<string, string>;
+    };
+    const config = row.config ?? {};
+    const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
+    let defaultRole: 'viewer' | 'contributor' = 'viewer';
+    if (mappers.ok) {
+      const list = (await mappers.json()) as Array<{ name?: string; config?: Record<string, string> }>;
+      const role = list.find((m) => m.name === 'org_role')?.config?.['attribute.value'];
+      if (role === 'contributor') defaultRole = 'contributor';
+    }
+    return {
+      alias,
+      displayName: row.displayName || alias,
+      enabled: row.enabled !== false,
+      domain: config.gratisDomain?.trim() || null,
+      clientId: config.clientId ?? '',
+      authorizationUrl: config.authorizationUrl ?? '',
+      tokenUrl: config.tokenUrl ?? '',
+      defaultRole,
+      secretSet: (config.clientSecret ?? '') !== '',
+      anyTenant: anyTenantNamed(config.authorizationUrl, config.tokenUrl),
+    };
+  }
+
+  /** The two calls to Microsoft a tenant move makes. A field so tests can stand in for the network. */
+  microsoft = { readEndpoints: readMicrosoftEndpoints, assertSecret: assertMicrosoftSecretAccepted };
+
+  /**
+   * Change a sign-in method. Only the fields given change. A new client
+   * secret replaces the old one; leaving it out keeps the stored one
+   * (Keycloak keeps its secret when it is sent back masked). The alias
+   * never changes: it is part of the redirect address and of every link.
+   */
+  async updateOidcProvider(
+    alias: string,
+    patch: {
+      displayName?: string;
+      clientId?: string;
+      clientSecret?: string;
+      authorizationUrl?: string;
+      tokenUrl?: string;
+      domain?: string | null;
+      defaultRole?: 'viewer' | 'contributor';
+    },
+  ): Promise<{ identityChanged: boolean }> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}`;
+    const got = await keycloakFetch(this.adminUrl(base), { headers });
+    if (got.status === 404) throw new NotFoundException('That sign-in method does not exist.');
+    if (!got.ok) throw new BadGatewayException(`Could not read the sign-in method (${got.status}).`);
+    const row = (await got.json()) as { displayName?: string; config?: Record<string, string> } & Record<string, unknown>;
+    const original = structuredClone(row);
+    const config = { ...(row.config ?? {}) };
+    const before = {
+      clientId: config.clientId,
+      authorizationUrl: config.authorizationUrl,
+      tokenUrl: config.tokenUrl,
+    };
+    const newSecret = patch.clientSecret !== undefined && patch.clientSecret !== '';
+    if (patch.clientId !== undefined) config.clientId = patch.clientId;
+    if (newSecret) config.clientSecret = patch.clientSecret!;
+    if (patch.authorizationUrl !== undefined) config.authorizationUrl = patch.authorizationUrl;
+    if (patch.tokenUrl !== undefined) config.tokenUrl = patch.tokenUrl;
+
+    // Everything below is worked out and checked before anything is saved.
+    // A Microsoft method has more than the two addresses that carry the tenant:
+    // the issuer, the signing keys and the sign-out address. Moving it to
+    // another tenant takes all of them from that tenant's own discovery
+    // document (which also turns a domain name into the real tenant ID), so
+    // no address is left pointing at the old tenant.
+    const addressesGiven = patch.authorizationUrl !== undefined || patch.tokenUrl !== undefined;
+    if (addressesGiven) {
+      const askedTenant = microsoftTenantOf(config.authorizationUrl) ?? microsoftTenantOf(config.tokenUrl);
+      const oldTenant = microsoftTenantOf(before.authorizationUrl);
+      const changedAddress =
+        config.authorizationUrl !== before.authorizationUrl || config.tokenUrl !== before.tokenUrl;
+      if (changedAddress) assertSpecificMicrosoftTenant(config.authorizationUrl ?? '', config.tokenUrl ?? '');
+      if (askedTenant !== null && oldTenant !== null && askedTenant !== oldTenant) {
+        const found = await this.microsoft.readEndpoints(askedTenant);
+        config.authorizationUrl = found.authorizationUrl;
+        config.tokenUrl = found.tokenUrl;
+        config.issuer = found.issuer;
+        config.jwksUrl = found.jwksUrl;
+        if (found.logoutUrl) config.logoutUrl = found.logoutUrl;
+        else delete config.logoutUrl;
+        // The tenant is the part of a Microsoft setup that decides who can sign
+        // in, so the new secret is tried against the new token address first.
+        const moved = found.tenantId !== oldTenant;
+        if (moved) {
+          if (!newSecret) {
+            throw new BadRequestException(
+              'Enter the client secret again to move the method to another tenant. The stored secret only works for the old one.',
+            );
+          }
+          await this.microsoft.assertSecret(config.tokenUrl, config.clientId ?? '', config.clientSecret ?? '');
+        }
+      }
+    }
+    // Keycloak refuses to keep the stored secret when the client ID or the token
+    // address changes (checked against 26.8.2): the secret is for that client at
+    // that address. Worked out on the final values, after any tenant move.
+    const movesSecret = config.clientId !== before.clientId || config.tokenUrl !== before.tokenUrl;
+    if (movesSecret && !newSecret) {
+      throw new BadRequestException(
+        'Enter the client secret again to change the client ID or the token address. The stored secret only works for the old ones.',
+      );
+    }
+    // Any change to who the method signs in as, or to the credential it uses, needs a
+    // new test sign-in. The caller records it in the portal's own database.
+    const identityChanged =
+      newSecret ||
+      config.clientId !== before.clientId ||
+      config.authorizationUrl !== before.authorizationUrl ||
+      config.tokenUrl !== before.tokenUrl;
+    const kind = idpThemeKind(config.authorizationUrl);
+    if (kind) config[THEME_KIND_KEY] = kind;
+    else delete config[THEME_KIND_KEY];
+    if (patch.domain !== undefined) {
+      if (patch.domain) config.gratisDomain = patch.domain;
+      else delete config.gratisDomain;
+    }
+    const put = await keycloakFetch(this.adminUrl(base), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...row, displayName: patch.displayName ?? row.displayName, config }),
+    });
+    if (!put.ok) {
+      this.logger.warn(`Saving sign-in method ${alias} failed: ${put.status} ${(await put.text()).slice(0, 300)}`);
+      throw new BadGatewayException(`Could not save the sign-in method (${put.status}). Nothing was changed.`);
+    }
+    if (patch.defaultRole !== undefined) {
+      try {
+        const mappers = await keycloakFetch(this.adminUrl(`${base}/mappers`), { headers });
+        if (!mappers.ok) throw new BadGatewayException(`Could not read the sign-in method (${mappers.status}).`);
+        const list = (await mappers.json()) as Array<{ id?: string; name?: string } & Record<string, unknown>>;
+        const existing = list.find((m) => m.name === 'org_role');
+        if (existing?.id) {
+          const cfg = { ...((existing.config as Record<string, string> | undefined) ?? {}), 'attribute.value': patch.defaultRole };
+          const r = await keycloakFetch(this.adminUrl(`${base}/mappers/${existing.id}`), {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ ...existing, config: cfg }),
+          });
+          if (!r.ok) throw new BadGatewayException(`The role for new people could not be saved (${r.status}).`);
+        } else {
+          await this.addHardcodedMapper(alias, headers, 'org_role', patch.defaultRole);
+        }
+      } catch (e) {
+        // Put the method back the way it was, so a save is all or nothing.
+        const back = await keycloakFetch(this.adminUrl(base), { method: 'PUT', headers, body: JSON.stringify(original) }).catch(() => null);
+        if (!back || !back.ok) {
+          this.logger.error(`Could not undo a partly saved change to sign-in method ${alias}.`);
+          throw new BadGatewayException(
+            'Partly saved: the method was changed but the role for new people was not. Reload the page to see what is saved.',
+          );
+        }
+        throw e;
+      }
+    }
+    return { identityChanged };
   }
 
   /**
@@ -1390,24 +1997,36 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       identityProviderMapper: 'oidc-user-attribute-idp-mapper',
       config: { claim, 'user.attribute': 'idp_groups', syncMode: 'FORCE' },
     };
-    const groupsRow = existing.find((m) => m.name === 'idp_groups');
-    const res = groupsRow?.id
-      ? await keycloakFetch(this.adminUrl(`${base}/${groupsRow.id}`), {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ ...groupsBody, id: groupsRow.id }),
-        })
-      : await keycloakFetch(this.adminUrl(base), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(groupsBody),
-        });
-    if (!res.ok) {
-      throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
+    // Microsoft Entra leaves the groups out of the token when a person is in
+    // too many of them, and says so in `_claim_names.groups`. Carry that
+    // marker, so "no groups" and "too many to list" can be told apart.
+    const overageBody = {
+      name: 'idp_groups_overage',
+      identityProviderAlias: alias,
+      identityProviderMapper: 'oidc-user-attribute-idp-mapper',
+      config: { claim: '_claim_names.groups', 'user.attribute': 'idp_groups_overage', syncMode: 'FORCE' },
+    };
+    for (const body of [groupsBody, overageBody]) {
+      const row = existing.find((m) => m.name === body.name);
+      const res = row?.id
+        ? await keycloakFetch(this.adminUrl(`${base}/${row.id}`), {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({ ...body, id: row.id }),
+          })
+        : await keycloakFetch(this.adminUrl(base), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+          });
+      if (!res.ok) {
+        throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
+      }
     }
     for (const clientId of GROUP_CLAIM_CLIENTS) {
       await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
       await this.ensureClientClaim(clientId, 'idp_groups', true, headers);
+      await this.ensureClientClaim(clientId, 'idp_groups_overage', false, headers);
     }
   }
 
@@ -1444,21 +2063,96 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Who is linked to a method, for the warning before it is removed. The number of linked people is exact (one call
+   * to Keycloak's own count). Then up to `limit` of them are read to see who has no email address and who has no
+   * password, because a person with a password can link their account again by typing it, and one with an email
+   * address can use the email link. `partial` is true when more people are linked than were read.
+   */
+  async linkedMembers(
+    alias: string,
+    limit = 1000,
+  ): Promise<{ linked: number; noEmail: number; noPassword: number; noEmailNoPassword: number; partial: boolean }> {
+    const token = await this.getAccessToken();
+    const cres = await keycloakFetch(this.adminUrl(`/users/count?idpAlias=${encodeURIComponent(alias)}`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!cres.ok) throw new BadGatewayException(`Could not count linked sign-ins (${cres.status}).`);
+    const linked = Number(await cres.json());
+    if (!Number.isFinite(linked)) throw new BadGatewayException('Could not count linked sign-ins.');
+    const serviceAccounts = await this.listServiceAccountUsernames();
+    let noEmail = 0;
+    let noPassword = 0;
+    let noEmailNoPassword = 0;
+    let read = 0;
+    const PAGE = 100;
+    for (let first = 0; first < Math.min(limit, linked); first += PAGE) {
+      const page = await this.listUsers({ idpAlias: alias, first, max: Math.min(PAGE, limit - first) });
+      const people = page.filter((u) => u.enabled !== false && !serviceAccounts.has(u.username.toLowerCase()));
+      // Ten at a time, so a big list is not one request after another.
+      for (let i = 0; i < people.length; i += 10) {
+        await Promise.all(
+          people.slice(i, i + 10).map(async (u) => {
+            const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(u.id)}/credentials`), {
+              headers: { authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) throw new BadGatewayException(`Could not read sign-in details (${res.status}).`);
+            const creds = (await res.json()) as Array<{ type?: string }>;
+            const hasPassword = creds.some((c) => c.type === 'password');
+            const hasEmail = Boolean(u.email && u.email.trim() !== '');
+            if (!hasEmail) noEmail += 1;
+            if (!hasPassword) noPassword += 1;
+            if (!hasEmail && !hasPassword) noEmailNoPassword += 1;
+          }),
+        );
+      }
+      read += page.length;
+      if (page.length < PAGE) break;
+    }
+    return { linked, noEmail, noPassword, noEmailNoPassword, partial: read < linked };
+  }
+
+  /** Whether the portal has outgoing mail set up, which Keycloak's email links need. */
+  async mailConfigured(): Promise<boolean> {
+    const cfg = await this.settings.getSmtpConfig();
+    return Boolean(cfg && cfg.host);
+  }
+
+  /**
+   * Whether a person's Keycloak account is already linked to a sign-in
+   * method, so they can sign in through it even if the portal has not seen
+   * them do so. Null when it could not be read.
+   */
+  async isLinkedToProvider(userId: string, alias: string): Promise<boolean | null> {
+    try {
+      const token = await this.getAccessToken();
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(userId)}/federated-identity`), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const links = (await res.json()) as Array<{ identityProvider?: string }>;
+      return links.some((l) => l.identityProvider === alias);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Close the two ways to put a provider identity on someone else's
    * portal account, which would give a token that carries the required
    * method without the account's own provider sign-in:
    *   1. the account console's "linked accounts" (manage-account-links),
    *   2. the first-broker-login path that links a new provider identity
    *      to an existing user after typing that user's password.
-   * It removes manage-account-links from the manage-account role (and
-   * manage-account from the realm's default role) and points the method at
+   * It checks that Keycloak's account page is already off (the install step
+   * removes manage-account-links from manage-account, and manage-account
+   * from the realm's default role) and points the method at
    * a flow that only creates new users (it fails when the user already
    * exists). Safe to repeat. releaseAccountLinking() undoes it.
    */
   async setAccountLinking(alias: string): Promise<void> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    await this.setLinksRole(true, headers, false);
+    await this.assertAccountPageOff(headers);
     await this.ensureCreateOnlyFlow(headers);
     const url = this.adminUrl(`/identity-provider/instances/${encodeURIComponent(alias)}`);
     const got = await keycloakFetch(url, { headers });
@@ -1470,11 +2164,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * Undo setAccountLinking for the whole realm, once. Methods that are on the
+   * Undo setAccountLinking for the whole realm, once: methods that are on the
    * create-only flow go back to the normal first-login flow. The account roles
-   * go back as the lock recorded them. A realm that was never locked is left
-   * alone, and one locked before the record existed gets both roles back.
-   * Safe to repeat.
+   * are not touched: Keycloak's account page is switched off for everyone by
+   * the install and upgrade step (infra/keycloak/reconcile-sign-in.py), which
+   * this account has no right to undo. Safe to repeat.
    */
   async releaseAccountLinking(): Promise<void> {
     const token = await this.getAccessToken();
@@ -1483,8 +2177,6 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!list.ok) throw new BadGatewayException(`Could not read the sign-in methods (${list.status}).`);
     const idps = (await list.json()) as Array<Record<string, unknown>>;
     const ours = idps.filter((i) => i.firstBrokerLoginFlowAlias === PROVIDER_ONLY_FLOW);
-    // The flows go first: if a later step fails, the role record is still
-    // there and a repeat puts the roles back as recorded.
     for (const idp of ours) {
       const put = await keycloakFetch(this.adminUrl(`/identity-provider/instances/${encodeURIComponent(String(idp.alias))}`), {
         method: 'PUT',
@@ -1493,10 +2185,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       });
       if (!put.ok) throw new BadGatewayException(`Could not update the sign-in method (${put.status}).`);
     }
-    await this.setLinksRole(false, headers, ours.length > 0);
   }
 
-  private async setLinksRole(lock: boolean, headers: Record<string, string>, lockedByUs: boolean): Promise<void> {
+  /**
+   * Refuse to turn the requirement on while Keycloak's account page is still
+   * available to everyone. With manage-account on the default role (or
+   * manage-account-links on manage-account) a password session can link a
+   * provider identity to its own account, which gets round the requirement.
+   * This account cannot change those roles (it has no manage-clients on
+   * purpose), so the install and upgrade step does it once. A failed read is
+   * an error, never "all clear".
+   */
+  private async assertAccountPageOff(headers: Record<string, string>): Promise<void> {
     const found = await keycloakFetch(this.adminUrl('/clients?clientId=account'), { headers });
     if (!found.ok) throw new BadGatewayException(`Could not read the account client (${found.status}).`);
     const client = ((await found.json()) as Array<{ id?: string }>)[0];
@@ -1506,85 +2206,23 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!links.ok || !manage.ok) throw new BadGatewayException('Could not read the account roles.');
     const linksRole = (await links.json()) as { id?: string };
     const manageRole = (await manage.json()) as { id?: string };
-    if (!linksRole.id || !manageRole.id) return;
-    const write = async (parentId: string, child: unknown): Promise<void> => {
-      const res = await keycloakFetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), {
-        method: lock ? 'DELETE' : 'POST',
-        headers,
-        body: JSON.stringify([child]),
-      });
-      if (!res.ok && res.status !== 404 && res.status !== 409) {
-        throw new BadGatewayException(`Could not update account linking (${res.status}).`);
-      }
-    };
-    const has = async (parentId: string, childId: string): Promise<boolean> => {
+    const realmRes = await keycloakFetch(this.adminUrl(''), { headers });
+    if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
+    const defaultId = ((await realmRes.json()) as { defaultRole?: { id?: string } }).defaultRole?.id;
+    if (!defaultId) throw new BadGatewayException('Could not find the realm default role.');
+    const holds = async (parentId: string | undefined, childId: string | undefined): Promise<boolean> => {
+      if (!parentId || !childId) return false;
       const res = await keycloakFetch(this.adminUrl(`/roles-by-id/${parentId}/composites`), { headers });
       if (!res.ok) throw new BadGatewayException(`Could not read the account roles (${res.status}).`);
       return ((await res.json()) as Array<{ id?: string }>).some((r) => r.id === childId);
     };
-    // Keycloak's older "client initiated linking" address accepts manage-account
-    // as well, and every person has it through the realm's default role, so it
-    // comes off that role too. Nobody needs the account page here: their
-    // password and sessions belong to the provider. The default role is read
-    // from the realm (a templated install names it "viewer", not
-    // "default-roles-<realm>") and a failure here is an error, never a skip,
-    // because skipping would leave linking open.
-    const realmRes = await keycloakFetch(this.adminUrl(''), { headers });
-    if (!realmRes.ok) throw new BadGatewayException(`Could not read the realm (${realmRes.status}).`);
-    const realmRep = (await realmRes.json()) as { defaultRole?: { id?: string }; attributes?: Record<string, string> };
-    const defaultId = realmRep.defaultRole?.id;
-    if (!defaultId) throw new BadGatewayException('Could not find the realm default role.');
-    const attrs = realmRep.attributes ?? {};
-    // What the lock took off, kept in the realm so unlock puts back only that.
-    // A realm locked before this record existed has none: both go back, as before.
-    let record: { links: boolean; manage: boolean } | null = null;
-    try {
-      const raw = attrs[LINK_LOCK_RECORD];
-      if (raw) {
-        const o = JSON.parse(raw) as { links?: unknown; manage?: unknown };
-        record = { links: o.links === true, manage: o.manage === true };
-      }
-    } catch {
-      record = null;
+    if ((await holds(manageRole.id, linksRole.id)) || (await holds(defaultId, manageRole.id))) {
+      throw new ConflictException(
+        "Keycloak's account page is still switched on, and with it a person could link another sign-in method " +
+          'to their own account. The install has to switch it off once. Run ./infra/deploy.sh on the server ' +
+          '(a NAS install does it when it restarts), then turn this on again.',
+      );
     }
-    const saveRecord = async (next: { links: boolean; manage: boolean } | null): Promise<void> => {
-      // Keycloak replaces the whole attribute map on a realm update, so send
-      // every attribute it has right now, read again just before the write.
-      const fresh = await keycloakFetch(this.adminUrl(''), { headers });
-      if (!fresh.ok) throw new BadGatewayException(`Could not read the realm (${fresh.status}).`);
-      const rest = { ...(((await fresh.json()) as { attributes?: Record<string, string> }).attributes ?? attrs) };
-      delete rest[LINK_LOCK_RECORD];
-      const res = await keycloakFetch(this.adminUrl(''), {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({ attributes: next ? { ...rest, [LINK_LOCK_RECORD]: JSON.stringify(next) } : rest }),
-      });
-      if (!res.ok) throw new BadGatewayException(`Could not record the account roles (${res.status}).`);
-    };
-    if (lock) {
-      // Note what is there before taking it off, and keep an earlier note when
-      // the lock is applied again (the second pass finds nothing left to see).
-      const next = {
-        links: (record?.links ?? false) || (await has(manageRole.id, linksRole.id)),
-        manage: (record?.manage ?? false) || (await has(defaultId, manageRole.id)),
-      };
-      await saveRecord(next);
-      await write(manageRole.id, linksRole);
-      await write(defaultId, manageRole);
-      const left = await keycloakFetch(this.adminUrl(`/roles-by-id/${defaultId}/composites`), { headers });
-      const rows = left.ok ? ((await left.json()) as Array<{ id?: string }>) : [];
-      if (!left.ok || rows.some((r) => r.id === manageRole.id)) {
-        throw new BadGatewayException('manage-account could not be removed from the default role.');
-      }
-      return;
-    }
-    // No note: a lock from before the note existed gets both roles back, but
-    // only if some method is still on our flow. Otherwise nothing of ours is
-    // there to undo and the roles stay as they are.
-    const back = record ?? (lockedByUs ? { links: true, manage: true } : { links: false, manage: false });
-    if (back.links) await write(manageRole.id, linksRole);
-    if (back.manage) await write(defaultId, manageRole);
-    if (record) await saveRecord(null);
   }
 
   /**
@@ -1662,6 +2300,24 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 
+  /** The sign-in clients whose tokens do not carry the sign-in method (`idp_alias`). A client the realm does not have is not listed. */
+  async aliasClaimMissingClients(): Promise<string[]> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const missing: string[] = [];
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      const found = await keycloakFetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), { headers });
+      if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
+      const client = ((await found.json()) as Array<{ protocolMappers?: Array<{ config?: Record<string, string> }>; id?: string }>)[0];
+      if (!client?.id) continue;
+      const has = (client.protocolMappers ?? []).some(
+        (m) => m.config?.['claim.name'] === 'idp_alias' && m.config?.['access.token.claim'] === 'true',
+      );
+      if (!has) missing.push(clientId);
+    }
+    return missing;
+  }
+
   private async ensureClientClaim(
     clientId: string,
     attribute: string,
@@ -1674,7 +2330,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
     const clients = (await found.json()) as Array<{
       id?: string;
-      protocolMappers?: Array<{ id?: string; name?: string; protocolMapper?: string }>;
+      protocolMappers?: Array<{
+        id?: string;
+        name?: string;
+        protocolMapper?: string;
+        config?: Record<string, string>;
+      }>;
     }>;
     const client = clients[0];
     // A realm without this client has nothing to add the claim to.
@@ -1712,7 +2373,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // A mapper of this name that is a different kind (made by hand, or by an older build) would put the wrong
     // thing in the token, so it is replaced, not trusted by its name.
     const have = client.protocolMappers?.find((m) => m.name === attribute);
-    if (have && have.protocolMapper === body.protocolMapper) return;
+    // It must also carry the settings the portal reads (claim name, source, token flags).
+    if (
+      have &&
+      have.protocolMapper === body.protocolMapper &&
+      Object.entries(body.config).every(([k, v]) => String(have.config?.[k] ?? '').toLowerCase() === v.toLowerCase())
+    ) {
+      return;
+    }
     const replace = have?.id !== undefined;
     if (replace) {
       this.logger.warn(
@@ -1731,9 +2399,41 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         body: JSON.stringify(replace ? { ...body, id: have.id } : body),
       },
     );
+    if (res.status === 403) {
+      // The portal's own Keycloak account has no manage-clients role on purpose.
+      // The install and upgrade step adds these claims, so name it.
+      throw new ConflictException(
+        `The ${attribute} sign-in claim is missing on ${clientId}, and this account cannot add it. ` +
+          'Run ./infra/deploy.sh on the server (a NAS install does it when it restarts), then try again.',
+      );
+    }
     if (!res.ok && res.status !== 409) {
       throw new BadGatewayException(`Could not add the ${attribute} claim to ${clientId} (${res.status}).`);
     }
+  }
+
+  /**
+   * Which of these Keycloak users have a portal password. An account made
+   * only through a provider has none, and once provider sign-in is required
+   * there is no way to make one, so it cannot be the emergency account.
+   */
+  async usersWithPassword(ids: string[]): Promise<Set<string>> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const have = new Set<string>();
+    const check = async (id: string): Promise<void> => {
+      const res = await keycloakFetch(this.adminUrl(`/users/${encodeURIComponent(id)}/credentials`), { headers });
+      if (res.status === 404) return;
+      if (!res.ok) throw new BadGatewayException(`Could not read sign-in credentials (${res.status}).`);
+      const rows = (await res.json()) as Array<{ type?: string }>;
+      if (rows.some((c) => c.type === 'password')) have.add(id);
+    };
+    // A few at a time, not one after another.
+    const GROUP = 5;
+    for (let i = 0; i < ids.length; i += GROUP) {
+      await Promise.all(ids.slice(i, i + GROUP).map(check));
+    }
+    return have;
   }
 
   async deleteIdentityProvider(alias: string): Promise<void> {
@@ -1981,7 +2681,6 @@ export const PASSWORD_POLICY_MARK = 'gratis.passwordPolicy';
 /** Name of the first-broker-login flow provider-only sign-in switches to. */
 const PROVIDER_ONLY_FLOW = 'gratis provider-only first login';
 /** Realm attribute: which account roles the lock took off, so unlock puts back only those. */
-const LINK_LOCK_RECORD = 'gratis.providerOnly.removedRoles';
 
 /** Portal clients whose tokens carry org and org_role; the group claims join them. */
 const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin', 'arcgis-pro-addin'];

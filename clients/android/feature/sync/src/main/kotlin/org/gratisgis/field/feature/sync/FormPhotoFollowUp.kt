@@ -189,7 +189,7 @@ internal class FormPhotoFollowUp(
     uploaded: List<Pair<String, JsonObject>>,
     scope: AccountScope,
   ): Write = try {
-    if (CollectionFieldAccess.load(db, collectionId)?.photosAfterRecord == true) {
+    if (CollectionFieldAccess.load(db, collectionId, scope)?.photosAfterRecord == true) {
       return appendOnPortal(collectionId, dataLayerId, layerKey, globalId, uploaded, scope)
     }
     val text = portal.getFeaturesByEntity(dataLayerId, layerKey, globalId, collectionId)

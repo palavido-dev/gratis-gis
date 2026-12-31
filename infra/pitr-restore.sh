@@ -22,6 +22,11 @@
 #                     database into the real repository, no typed
 #                     confirmation
 #   --set LABEL       start from this backup set (pgbackrest info)
+#   --confirm-phrase 'RESTORE <label>'
+#                     for scripts: the exact words a person would type
+#                     at the prompt, 'RESTORE LATEST' or 'RESTORE <T>'
+#                     for --time. Without it the script asks, and when
+#                     it is not run from a terminal it says what to type.
 #   --accept-unarchived  go on even if WAL from the running database
 #                     could not be sent first
 #
@@ -35,7 +40,7 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib-db-mode.sh"
 gg_db_refuse_external "$(cd "$(dirname "$0")" && pwd)/.env.prod" "pitr-restore.sh" \
   "It restores the bundled database from pgBackRest. Restore a database outside the stack to a point in time with its own server (for Azure, a point-in-time restore creates a new server; see docs/cloud/external-database.md)."
-CONFIRM="" MODE="" TARGET="" PROMOTE=0 NEW_SERVER=0 DRILL=0 SET="" ACCEPT_UNARCHIVED=0
+CONFIRM="" MODE="" TARGET="" PROMOTE=0 NEW_SERVER=0 DRILL=0 SET="" ACCEPT_UNARCHIVED=0 PHRASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --confirm-project) CONFIRM="${2:-}"; shift 2 ;;
@@ -47,7 +52,8 @@ while [[ $# -gt 0 ]]; do
     --drill) DRILL=1; NEW_SERVER=1; shift ;;
     --set) SET="${2:-}"; shift 2 ;;
     --accept-unarchived) ACCEPT_UNARCHIVED=1; shift ;;
-    -h|--help) sed -n '4,30p' "$0"; exit 0 ;;
+    --confirm-phrase) PHRASE="${2:-}"; shift 2 ;;
+    -h|--help) sed -n '4,36p' "$0"; exit 0 ;;
     *) echo "pitr-restore: unknown argument $1" >&2; exit 1 ;;
   esac
 done
@@ -100,9 +106,16 @@ cat <<EOF
 EOF
 
 if [[ "$DRILL" -eq 0 ]]; then
-  read -r -p "Type exactly 'RESTORE $label' to go on: " ans
+  if [[ -n "$PHRASE" ]]; then
+    ans="$PHRASE"
+  elif ! read -r -p "Type exactly 'RESTORE $label' to go on: " ans; then
+    echo "pitr-restore: no answer to the prompt (standard input is not a terminal). Nothing changed." >&2
+    echo "  From a script, pass the words as --confirm-phrase 'RESTORE $label'." >&2
+    exit 1
+  fi
   if [[ "$ans" != "RESTORE $label" ]]; then
-    echo "pitr-restore: not confirmed. Nothing changed."
+    echo "pitr-restore: not confirmed. Nothing changed." >&2
+    echo "  The words are exactly: RESTORE $label" >&2
     exit 1
   fi
 fi
@@ -156,9 +169,53 @@ if [[ "$DRILL" -eq 1 ]]; then
   export GG_PITR_ARCHIVE_MODE=off
 fi
 
+# On a new server, nothing has created the stack's networks yet, and a
+# one-off run creates the postgres network on whatever address range
+# Docker picks first. That can be the range another network is pinned
+# to (gg-script-net, 172.19.0.0/16), and then starting the stack fails
+# with an address overlap. So create the networks that pin an address
+# range first, the way Compose would (same name and labels, which it
+# then accepts as its own).
+if cfg="$(pitr_compose config --format json 2>/dev/null)"; then
+  while read -r net subnet gateway range; do
+    [[ -n "$net" ]] || continue
+    docker network inspect "$net" >/dev/null 2>&1 && continue
+    opts=(--driver bridge --subnet "$subnet"
+      --label "com.docker.compose.project=$PITR_PROJECT"
+      --label "com.docker.compose.network=${net#"${PITR_PROJECT}"_}")
+    [[ "$gateway" != - ]] && opts+=(--gateway "$gateway")
+    [[ "$range" != - ]] && opts+=(--ip-range "$range")
+    docker network create "${opts[@]}" "$net" >/dev/null
+  done < <(pitr_pinned_networks <<<"$cfg")
+fi
+
+# Run the restore from a container that takes the postgres container's
+# name. The Azure metadata guard (infra/azure/scripts/gg-imds-guard.sh)
+# lets the postgres container, and only it, reach the metadata address
+# that pgBackRest signs in through. A one-off container with another
+# name would be refused, and the repository would look empty. The old
+# postgres container is stopped by now; its data lives in the volume.
+# The exception exists only while this container does: it is removed
+# right after, and the guard then drops the address again.
+imds_guard_refresh() {
+  local g=/usr/local/sbin/gg-imds-guard
+  [[ -x "$g" ]] || return 0
+  if [[ "$(id -u)" -eq 0 ]]; then "$g" >/dev/null || true; else sudo -n "$g" >/dev/null 2>&1 || true; fi
+}
+restore_container_gone() {
+  docker rm -f "$PITR_CONTAINER" >/dev/null 2>&1 || true
+  imds_guard_refresh
+}
+trap restore_container_gone EXIT
+
 echo "=== Restoring: pgbackrest ${args[*]} restore ==="
 started="$(date -u +%s)"
-pitr_compose run --rm --no-deps -T -u postgres --entrypoint pgbackrest postgres "${args[@]}" restore
+docker rm -f "$PITR_CONTAINER" >/dev/null 2>&1 || true
+pitr_compose run -d --no-deps -T --name "$PITR_CONTAINER" -u postgres --entrypoint sleep postgres infinity >/dev/null
+imds_guard_refresh
+docker exec -u postgres "$PITR_CONTAINER" pgbackrest "${args[@]}" restore
+restore_container_gone
+trap - EXIT
 
 echo "=== Starting postgres and replaying WAL ==="
 pitr_compose up -d --no-deps postgres

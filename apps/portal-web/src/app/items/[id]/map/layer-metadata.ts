@@ -42,6 +42,8 @@ export interface LayerMetadata {
    * title.
    */
   isTable: boolean;
+  /** Friendly field names (labels from the layer's schema) by field name, where it has any. Optional: filled in by the editor. */
+  fieldLabels?: Record<string, string> | undefined;
   /** Friendly note the UI can surface when discovery fails. */
   error: string | null;
   /** True while a fetch is in flight. */

@@ -71,6 +71,8 @@ struct RootView: View {
                 SignInScreen()
             } else {
                 stack
+                    // Another person signing in over open screens starts them afresh: none of the first person's state carries on.
+                    .id(model.signedInSubject)
                     .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
         }
@@ -90,7 +92,22 @@ struct RootView: View {
             }
         }
         // Back online: a changed portal setting arrives now, not only at the next sign-in.
-        .onChange(of: net.online) { online in if online { Task { await model.refreshFieldPolicy() } } }
+        .onChange(of: net.online) { online in
+            if online {
+                Task { await model.refreshFieldPolicy() }
+                // A look that found no connection is made again.
+                if model.isSignedIn { Task { await model.lookForMovedWork() } }
+            }
+        }
+        // Work made on another address of this portal. Nothing moves until the person says so, and the question names both addresses.
+        .alert("address_move_title", isPresented: Binding(get: { model.addressOffer != nil }, set: { _ in })) {
+            Button("address_move_send") { if let offer = model.addressOffer { Task { await model.moveWorkHere(offer) } } }
+            Button("address_move_keep", role: .cancel) { if let offer = model.addressOffer { Task { await model.keepWorkWhereItIs(offer) } } }
+        } message: {
+            if let offer = model.addressOffer {
+                Text(verbatim: String(format: String(localized: "address_move_body"), offer.items, offer.from, offer.to))
+            }
+        }
         // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
         // (it comes back on each return), and nothing is deleted whichever way it ends.
         .sheet(isPresented: Binding(get: { model.pendingSwitch.map { !$0.dismissed } ?? false }, set: { if !$0 { model.dismissSwitchNotice() } })) {
@@ -131,6 +148,7 @@ struct RootView: View {
                     case .tap(let id):
                         if let tap = model.makeTapModel(collectionId: id, settings: settings) {
                             TapScreen(model: tap, location: model.location, title: String(localized: "tap_open"))
+                                .task(id: model.syncGeneration) { await tap.recheck() }
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")

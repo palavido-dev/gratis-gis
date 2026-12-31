@@ -77,6 +77,16 @@ warn() { printf 'WARN  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 section() { printf '\n== %s ==\n' "$*"; }
 
+# "Require your identity provider" forced by the server's own settings has no
+# page to choose an emergency admin on, so GRATIS_BREAK_GLASS_USER must name
+# one. The portal checks the account itself at start-up and in Admin > Sign-in.
+_po="$(gg_env_file_value "$ENV_FILE" GRATIS_SIGN_IN_PROVIDER_ONLY 2>/dev/null | tr 'A-Z' 'a-z')"
+if [ -n "$_po" ] && [ "$_po" != "off" ]; then
+  if [ -z "$(gg_env_file_value "$ENV_FILE" GRATIS_BREAK_GLASS_USER 2>/dev/null)" ]; then
+    warn "GRATIS_SIGN_IN_PROVIDER_ONLY is set to '${_po}' but GRATIS_BREAK_GLASS_USER is empty, so nobody can sign in with a password if the provider is down (remediation: set GRATIS_BREAK_GLASS_USER in ${ENV_FILE} to an admin who has a password, then restart)"
+  fi
+fi
+
 section "Dependencies"
 if command -v docker >/dev/null 2>&1; then
   pass "docker: $(docker --version 2>/dev/null | head -1)"
@@ -708,34 +718,31 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
           warn "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
         fi
       fi
-      # Sign-in through one provider only, set by the operator
-      # (GRATIS_SIGN_IN_PROVIDER_ONLY): the realm's default role must not
-      # carry manage-account, or the account page could link a second
-      # sign-in method to an account and walk around the requirement.
-      PROVIDER_ONLY="${GRATIS_SIGN_IN_PROVIDER_ONLY:-}"
-      if [ -n "$PROVIDER_ONLY" ] && [ "$PROVIDER_ONLY" != "off" ]; then
-        REALM_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
-          -H "Authorization: Bearer ${TOKEN}" \
-          "${KC_INTERNAL}/admin/realms/${REALM}" 2>/dev/null || true)"
-        DEFAULT_ROLE_ID="$(printf '%s' "$REALM_JSON" | docker exec -i "$API_CTR" node -e '
-          let s=""; process.stdin.on("data",d=>s+=d); process.stdin.on("end",()=>{
-            try { process.stdout.write(String(((JSON.parse(s)||{}).defaultRole||{}).id||"")); }
-            catch { process.stdout.write(""); }
-          });
-        ' 2>/dev/null || true)"
-        if [ -z "$DEFAULT_ROLE_ID" ]; then
-          warn "provider-only sign-in is on but the realm's default role could not be read (remediation: check the Keycloak admin credentials)"
-        else
-          DEFAULT_ROLE_JSON="$(docker exec "$API_CTR" curl -fsS --max-time 10 \
-            -H "Authorization: Bearer ${TOKEN}" \
-            "${KC_INTERNAL}/admin/realms/${REALM}/roles-by-id/${DEFAULT_ROLE_ID}/composites" 2>/dev/null || true)"
-          if [ -z "$DEFAULT_ROLE_JSON" ]; then
-            warn "provider-only sign-in is on but the realm's default role could not be listed"
-          elif printf '%s' "$DEFAULT_ROLE_JSON" | grep -q '"name"[[:space:]]*:[[:space:]]*"manage-account"'; then
-            warn "provider-only sign-in is on but the realm's default role still carries manage-account, so a person can link another sign-in method from the account page (remediation: restart portal-api, which closes it at startup, or turn the requirement off and on again in Admin > Security)"
+      # Sign-in claims and Keycloak's account page. Group roles and "Require
+      # your identity provider" (Admin > Sign-in) need the idp_alias and
+      # idp_groups claims on the sign-in clients and the account page
+      # switched off. The portal's own Keycloak account cannot do either, so
+      # deploy.sh does it with the master admin. A missing piece is a WARN
+      # with the command that fixes it.
+      KC_CTR="$(docker ps --filter 'name=gratis-gis' --format '{{.Names}}' 2>/dev/null \
+        | grep -E 'keycloak' | head -1 || true)"
+      if [ -n "$KC_CTR" ] && command -v python3 >/dev/null 2>&1 \
+         && [ -f "${SCRIPT_DIR}/keycloak/reconcile-sign-in.py" ]; then
+        # Exported, with no value on the command line, so `ps` never shows it.
+        export KC_CLI_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}"
+        if docker exec -e KC_CLI_PASSWORD "$KC_CTR" \
+            /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 \
+            --realm master --user "${KEYCLOAK_ADMIN}" >/dev/null 2>&1; then
+          KCADM_CMD="docker exec -i ${KC_CTR} /opt/keycloak/bin/kcadm.sh"
+          if SIGNIN_OUT="$(python3 "${SCRIPT_DIR}/keycloak/reconcile-sign-in.py" --realm "$REALM" --kcadm "$KCADM_CMD" --check 2>&1)"; then
+            pass "sign-in claims and the account page are in order"
           else
-            pass "provider-only sign-in: manage-account is not in the realm's default role"
+            warn "sign-in claims or the account page need attention:"
+            printf '%s\n' "$SIGNIN_OUT" | grep -E 'MISSING|STILL ON|REPORT|WARN' | sed 's/^ */        /'
+            warn "(remediation: ./infra/deploy.sh applies it, or run: python3 infra/keycloak/reconcile-sign-in.py --realm ${REALM} --kcadm \"${KCADM_CMD}\")"
           fi
+        else
+          warn "could not log in to Keycloak to check the sign-in claims (remediation: check KEYCLOAK_ADMIN_PASSWORD)"
         fi
       fi
     fi

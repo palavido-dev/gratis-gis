@@ -21,7 +21,7 @@ is the tested path, not aspiration.
 
 ## Install
 
-On Azure, [cloud/azure.md](cloud/azure.md) describes a template that builds the VM and the services around it.
+On Azure, [cloud/azure.md](cloud/azure.md) is the guide from start to finish: a template that builds the VM and the services around it, then install, Microsoft Entra ID sign-in, backups and restore, updates, monitoring and removing a test install. Its test records are in [testing/azure-tests.md](testing/azure-tests.md).
 
 One command:
 

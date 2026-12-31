@@ -99,7 +99,7 @@ class FormCaptureTest {
       {"id":"surveyed","type":"date","label":"Surveyed"},
       {"id":"photo","type":"photo","label":"Photo"},
       {"id":"sig","type":"signature","label":"Signature"},
-      {"id":"clip2","type":"video","label":"Video"},
+      {"id":"clip2","type":"route","label":"Route"},
       {"id":"site","type":"group","label":"Site","children":[{"id":"site_note","type":"text","label":"Site note"}]},
       {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},
         "children":[{"id":"v","type":"text","label":"Visit"}]}
@@ -232,12 +232,12 @@ class FormCaptureTest {
   }
 
   @Test
-  fun aTypeNoPhoneCanCaptureShowsAWebRowAndDoesNotBlockSubmit() {
+  fun aRouteQuestionShowsItsOwnControlAndAnUnansweredOneDoesNotBlockSubmit() {
     openForm(schema())
-    // Signatures and repeating groups are captured on the phone now.
+    // Signatures, repeating groups and routes are captured on the phone now.
     compose.onNodeWithTag("form.sign.pad.sig").performScrollTo().assertIsDisplayed()
     compose.onNodeWithTag("form.repeat.visits").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag("form.web.clip2").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag("form.shape.draw.clip2").performScrollTo().assertIsDisplayed()
     type("name", "Stream A")
     submit()
     compose.waitUntil(60_000) { queued().isNotEmpty() }

@@ -6,18 +6,30 @@
 [![PostgreSQL + PostGIS](https://img.shields.io/badge/PostgreSQL%20%2B%20PostGIS-17%20%2F%203.5-336791?logo=postgresql&logoColor=white)](https://postgis.net/)
 
 A self-hosted GIS portal, field PWA, and QGIS plugin. Built for teams
-that want data on their own hardware and want out of ArcGIS Online seat
-licenses. What is credible today is the portal (items, groups, sharing),
-field collection, and QGIS. It is not a full ArcGIS Online replacement,
-and it is not a drop-in for Experience Builder, Survey123, Field Maps,
-or enterprise identity depth.
+that want their data on their own hardware and want out of ArcGIS Online
+seat licenses. It is not a full ArcGIS Online replacement. Forms, field
+collection and the portal are ready for real work, with no seat fees. The
+app builder is smaller than Experience Builder, and nothing moves over as
+is: web maps, layers and Field Maps setups import, XLSForm surveys bring
+their questions but not their logic, and apps are rebuilt. Sign-in works
+with Microsoft Entra, Google and other OpenID Connect providers. Roles can
+come from provider groups, when the provider sends them and an admin turns
+it on (Google sends none). Entra groups can be picked by name. People
+disabled at Microsoft are cut off at the next provider check, which is off
+by default. SAML is not supported, and accounts are not synced from the
+provider; admins can invite people ahead of time.
 
-**Status:** [v2.6.0](./CHANGELOG.md). The public surface follows
-[semantic versioning](./docs/VERSIONING.md), with a new release on the
-second Tuesday of each month. For what ships today, see
+**Status:** [v2.7.4](./CHANGELOG.md) (see the
+[latest release](https://github.com/palavido-dev/gratis-gis/releases/latest)).
+The public surface follows [semantic versioning](./docs/VERSIONING.md).
+Releases are moving to a monthly schedule on the second Tuesday of each
+month, starting in January 2027. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
-[changelog](./CHANGELOG.md). Store-listed native mobile apps are not
-part of 1.0; the field PWA is the supported field client.
+[changelog](./CHANGELOG.md). The field PWA works on any phone. There is
+also a native iPhone app on the
+[App Store](https://apps.apple.com/app/id6843453653), and a native
+Android app in beta (a Google Play closed test; the APK is on the
+[releases page](https://github.com/palavido-dev/gratis-gis/releases)).
 
 **Try it:** [demo.gratisgis.org](https://demo.gratisgis.org) is a public demo
 (test credentials and a daily reset on the landing page). Same sample
@@ -27,7 +39,7 @@ workspace as in-app "Load sample data." Bugs and chat:
 
 **Contribute:** Issues and PRs welcome. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for branch naming, Conventional
-Commits, and how reviews work (the maintainer is the final reviewer).
+Commits, and how pull requests are handled.
 Students and new contributors, including GIS students who do not code,
 should start with [docs/STUDENTS.md](./docs/STUDENTS.md).
 
@@ -134,6 +146,9 @@ Start here:
 - [docs/deployment.md](./docs/deployment.md) — install and operate
 - [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
 - [docs/sign-in-providers.md](./docs/sign-in-providers.md): sign in with Authentik, Entra, Okta, Google, Authelia or another Keycloak
+- [docs/README.md](./docs/README.md): index for reviewers: the Azure guide, test records and what is not tested, security documents, automated checks
+- [docs/cloud/azure.md](./docs/cloud/azure.md): run it on Azure, with Microsoft Entra ID sign-in
+- [docs/testing/README.md](./docs/testing/README.md): what has been tested, on which version, and [what has not](./docs/testing/not-tested.md)
 - [docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md): how AI is used to build GratisGIS
 
 Deeper references live under [`docs/`](./docs/) (architecture, data

@@ -55,6 +55,39 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // The DuckDB page policy check also runs in Firefox and WebKit, since
+    // each engine applies a worker's own policy in its own way. Only that
+    // one spec, and only when the check is switched on (ci.yml).
+    ...(process.env.E2E_DUCKDB_CHECK === '1'
+      ? [
+          {
+            name: 'firefox',
+            testMatch: 'duckdb-spatial.spec.ts',
+            use: { ...devices['Desktop Firefox'] },
+          },
+          {
+            name: 'webkit',
+            testMatch: 'duckdb-spatial.spec.ts',
+            use: { ...devices['Desktop Safari'] },
+          },
+        ]
+      : []),
+    // The popup text editor and the field chip input take typed text through the browser's own editing code, which
+    // differs in Safari. Their typing checks also run in WebKit, desktop and iPhone size, when switched on (ci.yml).
+    ...(process.env.E2E_EDITORS_WEBKIT === '1'
+      ? [
+          {
+            name: 'webkit-editors',
+            testMatch: 'editors-typing.spec.ts',
+            use: { ...devices['Desktop Safari'] },
+          },
+          {
+            name: 'webkit-iphone-editors',
+            testMatch: 'editors-typing.spec.ts',
+            use: { ...devices['iPhone 13'] },
+          },
+        ]
+      : []),
     ...(HOSTS
       ? [
           {

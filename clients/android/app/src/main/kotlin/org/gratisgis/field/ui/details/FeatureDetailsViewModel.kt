@@ -138,7 +138,11 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         no = app.getString(FormsR.string.form_no),
         notSet = app.getString(R.string.details_not_set),
         unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
+        drawing = app.getString(FormsR.string.form_sketch_desc),
+        tooLarge = app.getString(FormsR.string.form_value_too_large),
         points = { n, max -> app.getString(if (max == 1) FormsR.string.form_hotspot_count_one else FormsR.string.form_hotspot_count_other, n, max) },
+        shape = { type, answer -> org.gratisgis.field.ui.formcapture.ShapeWords.describe(app.resources, type, answer) },
+        shapeUnreadable = app.getString(FormsR.string.form_shape_unreadable),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {
@@ -155,7 +159,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
         ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       // What the portal said this account may do through the collection (null: it did not say, so the layer's setting rules).
-      val access = CollectionFieldAccess.load(app.db, ref.collectionId)?.entry(ref.dataLayerId, ref.layerKey)
+      val access = CollectionFieldAccess.load(app.db, ref.collectionId, app.accountScope())?.entry(ref.dataLayerId, ref.layerKey)
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -36,12 +37,40 @@ enum class QuestionKind {
   REPEAT,
   SIGNATURE,
   GEOPOINT,
+
+  /** A path drawn on a map; the answer is a GeoJSON LineString. */
+  GEOTRACE,
+
+  /** An area drawn on a map; the answer is a GeoJSON Polygon with one ring. */
+  GEOSHAPE,
+
+  /** An area around one point: the answer is the point and a distance (the portal draws the polygon). */
+  AREA_BUFFER,
+
+  /** Numbered stops and a way of travelling; the portal draws the road between them after the record is sent. */
+  ROUTE,
+
+  /** A feature of another layer; the answer is a reference to it (item, layer, feature id). */
+  PICK_FEATURE,
   BARCODE,
   AUDIO,
+  VIDEO,
   FILE,
 
   /** Choices put in order, best first; the answer is the picked choices' values in that order. */
   RANKING,
+
+  /** A grid with one choice per row: the answer is an object of row id to the chosen column's value. */
+  MATRIX_SINGLE,
+
+  /** A grid with several choices per row: the answer is an object of row id to the list of chosen column values. */
+  MATRIX_MULTI,
+
+  /** A grid with a dropdown for each column of each row: the answer is row id to (column value to chosen value). */
+  MATRIX_DROPDOWN,
+
+  /** A grid with one rating per row (stars, hearts or thumbs): the answer is an object of row id to a whole number. */
+  MATRIX_RATING,
 
   /** A range slider: a number between the author's min and max, in steps. */
   SLIDER,
@@ -73,6 +102,9 @@ enum class QuestionKind {
   /** Points placed on a picture; the answer is a list of {x, y} fractions of the picture's width and height. */
   IMAGE_HOTSPOT,
 
+  /** A drawing, optionally over a picture; the answer is one picture as a data URL (see [SketchBudget]). */
+  SKETCH,
+
   /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
   PAGE,
 
@@ -91,6 +123,12 @@ data class FormChoice(
   val imageUrl: String? = null,
   val alt: String? = null,
 )
+
+/** A row of a grid question; the id is the key in the answer, so the label can change. */
+data class MatrixRow(val id: String, val label: String)
+
+/** A column of a single-choice grid; the value is what the answer holds. */
+data class MatrixColumn(val value: String, val label: String, val choices: List<FormChoice> = emptyList())
 
 data class FormQuestion(
   val id: String,
@@ -125,6 +163,13 @@ data class FormQuestion(
   val pickListId: String? = null,
   /** A ranking's cap on how many choices can be ranked; null means all of them. */
   val maxRanked: Int? = null,
+  /** A grid's rows and (single-choice grids) columns, and whether every row must be answered. */
+  val rows: List<MatrixRow> = emptyList(),
+  val columns: List<MatrixColumn> = emptyList(),
+  val perRowRequired: Boolean = false,
+  /** A several-choices grid's bounds on how many columns a row may have chosen. */
+  val perRowMin: Int? = null,
+  val perRowMax: Int? = null,
   /** An image choice's multiple selection, and its bounds on how many may be picked. */
   val multi: Boolean = false,
   val minSelected: Int? = null,
@@ -134,8 +179,23 @@ data class FormQuestion(
   val alt: String? = null,
   /** An image hotspot's cap on how many points may be placed; null reads as 1. */
   val maxPoints: Int? = null,
+  /** A sketch's width over height (null reads as 16 to 9) and the picture behind it, as the author wrote them. */
+  val aspectRatio: Double? = null,
+  val backgroundImageUrl: String? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
+  /** An area buffer's starting distance, its widest distance and whether the person may change it, in metres. */
+  val defaultDistanceMeters: Double? = null,
+  val maxDistanceMeters: Double? = null,
+  val lockDistance: Boolean = false,
+  /** A route's fewest and most stops, its starting way of travelling and the ways offered (empty offers all). */
+  val minWaypoints: Int? = null,
+  val maxWaypoints: Int? = null,
+  val routeProfile: String? = null,
+  val routeProfiles: List<String> = emptyList(),
+  /** A pick-a-feature question's source: the data layer item, and its sublayer (null reads as the first). */
+  val sourceItemId: String? = null,
+  val sourceLayerKey: String? = null,
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
   val capture: String? = null,
   /** The question has a `calculate` expression, so the engine fills it and a person does not. */
@@ -202,7 +262,8 @@ data class FormModel(
    */
   fun photoCap(path: String): Int? {
     val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
-    return if (q.kind == QuestionKind.PHOTO) (q.maxCount ?: 1).coerceAtLeast(1) else null
+    // A video holds its author's maxCount too (one when unset, as the web form does), so a retake replaces the clip.
+    return if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.VIDEO) (q.maxCount ?: 1).coerceAtLeast(1) else null
   }
 
   /**
@@ -261,7 +322,24 @@ object FormModelParser {
     // parsed (see PickListResolver). Choices still empty here means the
     // list is not on this device, and the question stays a web row.
     val calculated = q["calculate"].let { it != null && it !is kotlinx.serialization.json.JsonNull }
-    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat)
+    // A grid's rows and columns are inline in the form. The web reads no pick list for its rows (rowsPickListId is in the schema
+    // but the web runtime never uses it), so the phone does not either.
+    val rows = (q["rows"] as? JsonArray).orEmpty().mapNotNull { r ->
+      val o = r as? JsonObject ?: return@mapNotNull null
+      val rid = o.str("id") ?: return@mapNotNull null
+      MatrixRow(rid, o.str("label") ?: rid)
+    }
+    val columns = (q["columns"] as? JsonArray).orEmpty().mapNotNull { c ->
+      val o = c as? JsonObject ?: return@mapNotNull null
+      val v = o.str("value") ?: return@mapNotNull null
+      val colChoices = (o["choices"] as? JsonArray).orEmpty().mapNotNull { ch ->
+        val co = ch as? JsonObject ?: return@mapNotNull null
+        val cv = co.str("value") ?: return@mapNotNull null
+        FormChoice(cv, co.str("label") ?: cv)
+      }
+      MatrixColumn(v, o.str("label") ?: v, colChoices)
+    }
+    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat, hasGrid = rows.isNotEmpty() && (type == "matrix-rating" || columns.isNotEmpty()))
     val repeatObj = q["repeat"] as? JsonObject
     return FormQuestion(
       id = id,
@@ -280,18 +358,34 @@ object FormModelParser {
       addLabel = repeatObj?.str("addLabel"),
       accept = q.str("accept"),
       capture = q.str("capture"),
+      defaultDistanceMeters = (q["defaultDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
+      maxDistanceMeters = (q["maxDistanceMeters"] as? JsonPrimitive)?.doubleOrNull,
+      lockDistance = (q["lockDistance"] as? JsonPrimitive)?.booleanOrNull == true,
+      minWaypoints = (q["minWaypoints"] as? JsonPrimitive)?.intOrNull,
+      maxWaypoints = (q["maxWaypoints"] as? JsonPrimitive)?.intOrNull,
+      routeProfile = q.str("profile"),
+      routeProfiles = (q["profiles"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull } ?: emptyList(),
+      sourceItemId = q.str("sourceItemId")?.takeIf { it.isNotBlank() },
+      sourceLayerKey = q.str("sourceLayerKey")?.takeIf { it.isNotBlank() },
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       maxRanked = (q["maxRanked"] as? JsonPrimitive)?.intOrNull,
+      rows = rows,
+      columns = columns,
+      perRowMin = (q["perRowMinSelected"] as? JsonPrimitive)?.intOrNull,
+      perRowMax = (q["perRowMaxSelected"] as? JsonPrimitive)?.intOrNull,
+      perRowRequired = (q["perRowRequired"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       multi = (q["multi"] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull == "true",
       minSelected = (q["minSelected"] as? JsonPrimitive)?.intOrNull,
       maxSelected = (q["maxSelected"] as? JsonPrimitive)?.intOrNull,
       imageUrl = q.str("imageUrl"),
       alt = q.str("alt"),
       maxPoints = (q["maxPoints"] as? JsonPrimitive)?.intOrNull,
+      aspectRatio = (q["aspectRatio"] as? JsonPrimitive)?.doubleOrNull,
+      backgroundImageUrl = q.str("backgroundImageUrl"),
       calculated = calculated,
       step = (q["step"] as? JsonPrimitive)?.doubleOrNull,
       points = (q["points"] as? JsonPrimitive)?.intOrNull,
@@ -313,6 +407,7 @@ object FormModelParser {
     hasInlineChoices: Boolean,
     hasCalculate: Boolean,
     insideRepeat: Boolean = false,
+    hasGrid: Boolean = false,
   ): QuestionKind =
     when (type) {
       "text", "regex" -> QuestionKind.TEXT
@@ -336,13 +431,23 @@ object FormModelParser {
       "photo" -> QuestionKind.PHOTO
       "signature" -> QuestionKind.SIGNATURE
       "audio" -> QuestionKind.AUDIO
+      "video" -> QuestionKind.VIDEO
       "file" -> QuestionKind.FILE
       "geopoint" -> QuestionKind.GEOPOINT
+      "geotrace" -> QuestionKind.GEOTRACE
+      "geoshape" -> QuestionKind.GEOSHAPE
+      "area-buffer" -> QuestionKind.AREA_BUFFER
+      "route" -> QuestionKind.ROUTE
+      "pick-feature" -> QuestionKind.PICK_FEATURE
       "barcode" -> QuestionKind.BARCODE
       "acknowledge" -> QuestionKind.ACKNOWLEDGE
       "name" -> QuestionKind.NAME
       "address" -> QuestionKind.ADDRESS
       "ranking" -> if (hasInlineChoices) QuestionKind.RANKING else QuestionKind.UNSUPPORTED
+      "matrix-single" -> if (hasGrid) QuestionKind.MATRIX_SINGLE else QuestionKind.UNSUPPORTED
+      "matrix-multi" -> if (hasGrid) QuestionKind.MATRIX_MULTI else QuestionKind.UNSUPPORTED
+      "matrix-dropdown" -> if (hasGrid) QuestionKind.MATRIX_DROPDOWN else QuestionKind.UNSUPPORTED
+      "matrix-rating" -> if (hasGrid) QuestionKind.MATRIX_RATING else QuestionKind.UNSUPPORTED
       "slider" -> QuestionKind.SLIDER
       "rating" -> QuestionKind.RATING
       "likert" -> QuestionKind.LIKERT
@@ -352,6 +457,7 @@ object FormModelParser {
       "image-choice" -> QuestionKind.IMAGE_CHOICE
       "image-display" -> QuestionKind.IMAGE_DISPLAY
       "image-hotspot" -> QuestionKind.IMAGE_HOTSPOT
+      "sketch" -> QuestionKind.SKETCH
       "hidden" -> QuestionKind.SKIPPED
       // A calculated value on an otherwise unsupported type is still
       // just a value to show.

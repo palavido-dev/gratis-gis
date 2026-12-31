@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -81,7 +82,11 @@ def claims_of(token: str) -> dict:
 
 
 def sign_in_via_corp(
-    scope: str = "openid", username: str = "alice", password: str = "alice-pass", hint: str | None = "corp"
+    scope: str = "openid",
+    username: str = "alice",
+    password: str = "alice-pass",
+    hint: str | None = "corp",
+    page_out: dict | None = None,
 ) -> dict:
     """Authorization code login on portal-web through the corp broker.
 
@@ -165,6 +170,9 @@ def sign_in_via_corp(
                 continue
         msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]
+        if page_out is not None:
+            # For tests that need to look at the page the sign-in stopped on.
+            page_out.update({"status": status, "url": url, "body": body, "trace": list(trace)})
         raise SystemExit(f"unexpected page during sign-in ({status}): {text}\nsteps: " + " | ".join(trace))
     raise SystemExit("too many redirects during sign-in")
 
@@ -273,6 +281,16 @@ def main() -> int:
             "config": {"claim": "groups", "user.attribute": "idp_groups", "syncMode": "FORCE"},
         },
     )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances/corp/mappers",
+        {
+            "name": "idp_groups_overage",
+            "identityProviderAlias": "corp",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "_claim_names.groups", "user.attribute": "idp_groups_overage", "syncMode": "FORCE"},
+        },
+    )
     pc = api("GET", "/gratis-gis/clients?clientId=portal-web")[1][0]["id"]
     api(
         "POST",
@@ -304,6 +322,26 @@ def main() -> int:
                 "claim.name": "idp_groups",
                 "jsonType.label": "String",
                 "multivalued": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    )
+
+    api(
+        "POST",
+        f"/gratis-gis/clients/{pc}/protocol-mappers/models",
+        {
+            "name": "idp_groups_overage",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.attribute": "idp_groups_overage",
+                "claim.name": "idp_groups_overage",
+                "jsonType.label": "String",
+                "multivalued": "false",
                 "id.token.claim": "true",
                 "access.token.claim": "true",
                 "userinfo.token.claim": "true",
@@ -357,6 +395,161 @@ def main() -> int:
     api("DELETE", f"/upstream/users/{up_alice}/groups/{groups['gis-admins']}")
     c = claims_of(sign_in_via_corp()["access_token"])
     check("4 removed from all groups: idp_groups empty or absent", not c.get("idp_groups"), str(c.get("idp_groups")))
+
+    check("4 no overage marker without the provider's pointer", not c.get("idp_groups_overage"), str(c.get("idp_groups_overage")))
+
+    # 7. Too many groups: the provider leaves the list out and sends a pointer
+    # (Microsoft Entra: _claim_names.groups). The marker must reach the token.
+    up_client = api("GET", "/upstream/clients?clientId=gg-broker")[1][0]["id"]
+    api(
+        "POST",
+        f"/upstream/clients/{up_client}/protocol-mappers/models",
+        {
+            "name": "claim-names",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-hardcoded-claim-mapper",
+            "config": {
+                "claim.name": "_claim_names.groups",
+                "claim.value": "src1",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    )
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("7 too many groups: idp_groups is empty", not c.get("idp_groups"), str(c.get("idp_groups")))
+    check("7 too many groups: the marker reaches the token", c.get("idp_groups_overage") == "src1", str(c.get("idp_groups_overage")))
+
+    # 8. The marker clears when the provider stops sending the pointer (the
+    # person is back under the limit). If the old value stayed, the person
+    # would read as "too many groups" for good and never be lowered.
+    mappers = api("GET", f"/upstream/clients/{up_client}/protocol-mappers/models")[1]
+    pointer = next(m for m in mappers if m["name"] == "claim-names")
+    api("DELETE", f"/upstream/clients/{up_client}/protocol-mappers/models/{pointer['id']}")
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("8 the pointer stops: the marker is gone", not c.get("idp_groups_overage"), str(c.get("idp_groups_overage")))
+    stored = api("GET", f"/gratis-gis/users/{gg_alice}")[1].get("attributes", {}).get("idp_groups_overage") or []
+    check("8 the pointer stops: nothing is left on the user", not [v for v in stored if v], str(stored))
+
+    # 9. The deploy step adds the marker mapper to a method that has only the
+    # groups mapper, and leaves one that has both alone.
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances",
+        {
+            "alias": "old-corp",
+            "displayName": "Old corp",
+            "providerId": "oidc",
+            "enabled": True,
+            "config": {
+                "clientId": "gg-broker",
+                "clientSecret": "broker-secret",
+                "authorizationUrl": f"{BASE}/realms/upstream/protocol/openid-connect/auth",
+                "tokenUrl": f"{BASE}/realms/upstream/protocol/openid-connect/token",
+                "defaultScope": "openid email profile",
+            },
+        },
+    )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances/old-corp/mappers",
+        {
+            "name": "idp_groups",
+            "identityProviderAlias": "old-corp",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "groups", "user.attribute": "idp_groups", "syncMode": "FORCE"},
+        },
+    )
+    reconcile = os.path.join(ROOT, "infra", "keycloak", "reconcile-sign-in.py")
+    env = {**os.environ, "KC_ADMIN_PASSWORD": ADMIN_PASS}
+
+    def sh(args: list[str]) -> "subprocess.CompletedProcess[str]":
+        # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args -- test harness, no shell, arguments are fixed by this file
+        return subprocess.run(args, env=env, capture_output=True, text=True, timeout=120, check=False)
+
+    def run_reconcile(*extra: str) -> str:
+        done = sh([sys.executable, "-I", reconcile, "--url", BASE, "--realm", "gratis-gis", *extra])
+        return done.stdout + done.stderr
+
+    check(
+        "9 check finds the method without the marker mapper",
+        "MISSING: the groups-overage mapper on the sign-in method old-corp" in run_reconcile("--check"),
+    )
+    check("9 the deploy step says it added the mapper", "added the groups-overage mapper to the sign-in method old-corp" in run_reconcile())
+    names = [m["name"] for m in api("GET", "/gratis-gis/identity-provider/instances/old-corp/mappers")[1]]
+    check("9 the marker mapper was added", "idp_groups_overage" in names, str(names))
+    before = api("GET", "/gratis-gis/identity-provider/instances/corp/mappers")[1]
+    again = run_reconcile()
+    check("9 a second run has nothing to add", "groups-overage mapper" not in again, again[-200:])
+    after = api("GET", "/gratis-gis/identity-provider/instances/corp/mappers")[1]
+    check("9 a method that already has both is left alone", sorted(m["id"] for m in before) == sorted(m["id"] for m in after))
+
+    # 10. A person whose provider sends no email (Microsoft Entra, an account
+    # with a sign-in name and no mailbox) goes straight in. Before this the
+    # first sign-in stopped on "Update Account Information" with an empty,
+    # required Email box.
+    up_schema = api("GET", "/upstream/users/profile")[1]
+    patch.ensure_org_attributes(up_schema)  # so the upstream realm lets carol exist without an email, like Entra does
+    api("PUT", "/upstream/users/profile", up_schema)
+    api(
+        "POST",
+        "/upstream/users",
+        {
+            "username": "carol",
+            "enabled": True,
+            "firstName": "Carol",  # a one-word name: no last name either
+            "credentials": [{"type": "password", "value": "carol-pass", "temporary": False}],
+        },
+    )
+    page: dict = {}
+    try:
+        tok = sign_in_via_corp(username="carol", password="carol-pass", page_out=page)
+    except SystemExit as exc:
+        tok = {}
+        print(f"carol sign-in stopped: {exc}", flush=True)
+    check("10 no email and a one-word name: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
+    if tok.get("access_token"):
+        c = claims_of(tok["access_token"])
+        check("10 no email: the token has no email claim", not c.get("email"), str(c.get("email")))
+        check("10 no email: the method is still corp", c.get("idp_alias") == "corp", str(c.get("idp_alias")))
+        gg_carol = api("GET", "/gratis-gis/users?username=carol&exact=true")[1][0]
+        check("10 no email: the account has no stored address", not gg_carol.get("email"), str(gg_carol.get("email")))
+        check("10 no email: the account is not marked verified", gg_carol.get("emailVerified") is not True)
+        # The portal writes to this account through the admin API (role changes).
+        gg_carol["attributes"] = {**(gg_carol.get("attributes") or {}), "org_role": ["viewer"]}
+        api("PUT", f"/gratis-gis/users/{gg_carol['id']}", gg_carol)
+        check("10 no email: the portal can still edit the account", True)
+        # A person who does have an email is not changed.
+        c = claims_of(sign_in_via_corp()["access_token"])
+        check("10 someone with an email: still gets it", bool(c.get("email")), str(c.get("email")))
+
+    # 11. No names at all: the sign-in still goes straight in, and the token
+    # has no `name` claim, so the portal names the row after the username
+    # (auth-sync.service.ts). A one-word name keeps its word.
+    api(
+        "POST",
+        "/upstream/users",
+        {
+            "username": "dave",
+            "enabled": True,
+            "credentials": [{"type": "password", "value": "dave-pass", "temporary": False}],
+        },
+    )
+    page = {}
+    try:
+        tok = sign_in_via_corp(scope="openid profile", username="dave", password="dave-pass", page_out=page)
+    except SystemExit as exc:
+        tok = {}
+        print(f"dave sign-in stopped: {exc}", flush=True)
+    check("11 no names and no email: sign-in goes straight in", bool(tok.get("access_token")), str(page.get("trace", ""))[:200])
+    if tok.get("access_token"):
+        c = claims_of(tok["access_token"])
+        check("11 no names: the token has no name claim", not c.get("name"), str(c.get("name")))
+        check("11 no names: the token still has a username to use", bool(c.get("preferred_username")), str(c.get("preferred_username")))
+    c = claims_of(sign_in_via_corp(scope="openid profile", username="carol", password="carol-pass")["access_token"])
+    check("11 a one-word name stays as it is", c.get("name") == "Carol", str(c.get("name")))
 
     # 6. A person cannot edit their own idp_groups.
     ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]

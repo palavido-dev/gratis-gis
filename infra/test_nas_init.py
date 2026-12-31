@@ -26,6 +26,108 @@ class NasInitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load()
 
+    def test_sign_in_claims_are_the_same_in_every_copy(self):
+        """nas-init, reconcile-sign-in.py and the portal's own ensureClientClaim must agree."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        mine = {m["name"]: m for m in self.mod.sign_in_claim_mappers()}
+        self.assertEqual(mine, rec.CLAIMS)
+        ts = (
+            Path(__file__).resolve().parent.parent
+            / "apps/portal-api/src/admin/keycloak-admin.service.ts"
+        ).read_text()
+        for body in rec.CLAIMS.values():
+            self.assertIn(body["protocolMapper"], ts)
+            for key, value in body["config"].items():
+                if key in ("user.attribute", "claim.name", "multivalued") and body["name"] in ("idp_groups", "idp_groups_overage"):
+                    continue  # the TS fills these in from the attribute name
+                self.assertIn(f"'{key}': '{value}'", ts.replace('"', "'"), f"{key} differs in the portal")
+
+
+    def test_reconcile_marks_microsoft_and_google_methods_only(self):
+        """reconcile-sign-in.py marks Microsoft and Google methods by address, and nobody else."""
+        spec = importlib.util.spec_from_file_location(
+            "reconcile_sign_in2", Path(__file__).with_name("keycloak") / "reconcile-sign-in.py"
+        )
+        rec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rec)
+        ms = {"alias": "staff", "providerId": "oidc", "config": {"authorizationUrl": "https://login.microsoftonline.com/t/oauth2/v2.0/authorize"}}
+        go = {"alias": "g", "providerId": "oidc", "config": {"authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth"}}
+        other = {"alias": "microsoft", "providerId": "oidc", "config": {"authorizationUrl": "https://idp.example.org/authorize", "kcTheme-kind": "microsoft"}}
+        saml = {"alias": "s", "providerId": "saml", "config": {}}
+        puts = {}
+
+        def api(method, path, body=None):
+            if method == "GET":
+                return 200, [ms, go, other, saml]
+            puts[path.rsplit("/", 1)[1]] = body["config"].get("kcTheme-kind")
+            return 204, None
+
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, True, rep)
+        self.assertEqual(puts, {"staff": "microsoft", "g": "google", "microsoft": None})
+        self.assertEqual(rep.failed, 0)
+        # --check changes nothing and counts what is wrong.
+        puts.clear()
+        rep = rec.Report()
+        rec.theme_kind_on(api, lambda m: None, False, rep)
+        self.assertEqual((puts, rep.wrong), ({}, 3))
+
+    def _fake_keycloak(self, methods):
+        """Patch the HTTP helper with a tiny realm that holds sign-in methods and their mappers."""
+        calls = []
+
+        def fake(url, method, data, headers):
+            path = url.split("/admin/realms/gratis-gis", 1)[1]
+            body = json.loads(data) if data else None
+            calls.append((method, path, body))
+            if path == "/identity-provider/instances" and method == "GET":
+                return 200, json.dumps([{"alias": a} for a in methods]).encode()
+            for alias, mappers in methods.items():
+                base = f"/identity-provider/instances/{alias}/mappers"
+                if path == base and method == "GET":
+                    return 200, json.dumps(mappers).encode()
+                if path == base and method == "POST":
+                    mappers.append({**body, "id": f"new-{len(mappers)}"})
+                    return 201, b""
+                if path.startswith(base + "/") and method == "PUT":
+                    return 204, b""
+            if path.startswith("/clients?"):
+                return 200, b"[]"
+            return 404, b""
+
+        return fake, calls
+
+    def test_overage_mapper_is_added_only_where_the_groups_mapper_is(self):
+        groups = {"name": "idp_groups", "id": "g", "identityProviderMapper": "oidc-user-attribute-idp-mapper"}
+        both = {
+            "corp": [groups, {"name": "idp_groups_overage", "id": "o", "config": {"claim": "_claim_names.groups"}}],
+            "old": [groups],
+            "plain": [{"name": "other", "id": "x", "identityProviderMapper": "oidc-user-attribute-idp-mapper"}],
+        }
+        fake, calls = self._fake_keycloak(both)
+        real = self.mod._request
+        self.mod._request = fake
+        try:
+            self.mod.reconcile_sign_in("http://kc", {"Authorization": "Bearer t"})
+            posts = [c for c in calls if c[0] == "POST" and "/identity-provider/" in c[1]]
+            self.assertEqual([p[1] for p in posts], ["/identity-provider/instances/old/mappers"])
+            body = posts[0][2]
+            self.assertEqual(body["name"], "idp_groups_overage")
+            self.assertEqual(body["identityProviderAlias"], "old")
+            self.assertEqual(body["config"]["claim"], "_claim_names.groups")
+            self.assertEqual(body["config"]["user.attribute"], "idp_groups_overage")
+            self.assertEqual(body["config"]["syncMode"], "FORCE")
+            calls.clear()
+            self.mod.reconcile_sign_in("http://kc", {"Authorization": "Bearer t"})
+            self.assertEqual([c for c in calls if c[0] in ("POST", "PUT") and "/identity-provider/" in c[1]], [])
+        finally:
+            self.mod._request = real
+
+
     def test_password_is_printed_only_on_first_boot(self):
         values = {
             "PUBLIC_URL": "http://192.168.1.20:8080",
@@ -86,6 +188,31 @@ class NasInitTests(unittest.TestCase):
             updated["attributes"]["frontendUrl"],
             "https://mynas.tail1234.ts.net/auth",
         )
+
+    def test_sign_in_languages_are_offered_once_and_never_overwritten(self):
+        fresh = self.mod.apply_sign_in_realm({}, "http://nas:8080/auth", ["http://nas"])
+        self.assertTrue(fresh["internationalizationEnabled"])
+        self.assertEqual(fresh["supportedLocales"], ["en", "de", "es", "fr", "pt-BR"])
+        self.assertEqual(fresh["defaultLocale"], "en")
+        self.assertEqual(fresh["attributes"]["gratisSignInLanguages"], "offered")
+        # Already on: the realm's own choice is kept, and the marker is added.
+        chosen = {"internationalizationEnabled": True, "supportedLocales": ["de"], "defaultLocale": "de"}
+        kept = self.mod.apply_sign_in_realm(chosen, "http://nas:8080/auth", ["http://nas"])
+        self.assertEqual(kept["supportedLocales"], ["de"])
+        self.assertEqual(kept["defaultLocale"], "de")
+        self.assertEqual(kept["attributes"]["gratisSignInLanguages"], "offered")
+
+    def test_sign_in_languages_switched_off_after_the_marker_stay_off(self):
+        off = {"internationalizationEnabled": False, "attributes": {"gratisSignInLanguages": "offered"}}
+        updated = self.mod.apply_sign_in_realm(off, "http://nas:8080/auth", ["http://nas"])
+        self.assertFalse(updated["internationalizationEnabled"])
+        self.assertNotIn("supportedLocales", updated)
+
+    def test_new_realm_carries_the_languages_and_the_marker(self):
+        values = {"PUBLIC_URL": "http://nas", "KEYCLOAK_URL": "http://nas:8080/auth", "KEYCLOAK_ADMIN_CLIENT_SECRET": "s", "INITIAL_USER_PASSWORD": "p", "DEFAULT_ORG_SLUG": "o"}
+        realm = self.mod.build_realm(values)
+        self.assertTrue(realm["internationalizationEnabled"])
+        self.assertEqual(realm["attributes"]["gratisSignInLanguages"], "offered")
 
     def test_lan_caddy_refuses_keycloak_on_another_host(self):
         caddy = self.mod.caddy_lan("8080", "", ["192.168.4.15"])
@@ -446,7 +573,44 @@ class UserProfileFilterTests(unittest.TestCase):
         result = self.run_filter({"attributes": [{"name": "username"}]})
         self.assertEqual(result.returncode, 0, result.stderr)
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
-        self.assertEqual(names, ["username", "org", "org_role", "idp_groups"])
+        self.assertEqual(names, ["username", "org", "org_role", "idp_groups", "idp_groups_overage"])
+
+    def test_email_is_not_required(self):
+        result = self.run_filter({"attributes": [{"name": "email", "required": {"roles": ["user"]}, "validations": {"email": {}}}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        email = next(a for a in json.loads(result.stdout)["attributes"] if a["name"] == "email")
+        self.assertNotIn("required", email)
+        self.assertEqual(email["validations"], {"email": {}})  # a given address is still checked
+
+    def test_email_already_optional_is_left_alone(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
+        schema = {
+            "attributes": [
+                {"name": "email", "validations": {"email": {}}},
+                {"name": "org", "displayName": "Organization", "permissions": admin_only, "multivalued": False},
+                {"name": "org_role", "displayName": "Org role", "permissions": admin_only, "multivalued": False},
+                {"name": "idp_groups", "displayName": "Provider groups", "permissions": admin_only, "multivalued": True},
+                {"name": "idp_groups_overage", "displayName": "Provider groups, too many to list", "permissions": admin_only, "multivalued": False},
+            ]
+        }
+        self.assertEqual(self.run_filter(schema).returncode, 3)
+
+    def test_nas_init_makes_email_optional_too(self):
+        mod = load()
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("email", "firstName", "lastName", "username")]}
+        self.assertTrue(mod.ensure_org_attributes(schema))
+        by_name = {a["name"]: a for a in schema["attributes"]}
+        for name in ("email", "firstName", "lastName"):
+            self.assertNotIn("required", by_name[name], name)
+        self.assertIn("required", by_name["username"])  # only the three are relaxed
+        self.assertFalse(mod.ensure_org_attributes(schema))
+
+    def test_names_are_not_required(self):
+        schema = {"attributes": [{"name": n, "required": {"roles": ["user"]}} for n in ("firstName", "lastName")]}
+        result = self.run_filter(schema)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for attr in json.loads(result.stdout)["attributes"][:2]:
+            self.assertNotIn("required", attr, attr["name"])
 
     def test_idp_groups_is_admin_only_and_multivalued(self):
         result = self.run_filter({"attributes": [{"name": "username"}]})
@@ -456,10 +620,34 @@ class UserProfileFilterTests(unittest.TestCase):
         self.assertTrue(groups["multivalued"])
 
     def test_reports_nothing_to_do(self):
+        admin_only = {"view": ["admin"], "edit": ["admin"]}
         result = self.run_filter(
-            {"attributes": [{"name": "org"}, {"name": "org_role"}, {"name": "idp_groups"}]}
+            {
+                "attributes": [
+                    {"name": "org", "permissions": admin_only},
+                    {"name": "org_role", "permissions": admin_only},
+                    {"name": "idp_groups", "permissions": admin_only},
+                    {"name": "idp_groups_overage", "permissions": admin_only},
+                ]
+            }
         )
         self.assertEqual(result.returncode, 3)
+
+    def test_puts_open_permissions_right(self):
+        # Organization and role are shown to administrators only.
+        result = self.run_filter(
+            {
+                "attributes": [
+                    {"name": "org", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}},
+                    {"name": "org_role", "permissions": {"view": ["admin", "user"], "edit": ["admin"]}},
+                    {"name": "idp_groups"},
+                ]
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
+        for name in ("org", "org_role", "idp_groups"):
+            self.assertEqual(attrs[name]["permissions"], {"view": ["admin"], "edit": ["admin"]}, name)
 
     def test_deploy_and_restore_patch_the_schema(self):
         for name in ("deploy.sh", "restore-golden.sh"):

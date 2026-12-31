@@ -140,7 +140,7 @@ final class TrackLogTests: XCTestCase {
         _ = try await s.onFix(fix(0, at: 1_500), external: false)
         _ = try await s.onFix(fix(0.0002, at: 2_500), external: true)
         try await s.finish(endedAtMs: 3_000)
-        let rows = try await db.tracks()
+        let rows = try await db.tracks(userId: "u1", portal: "https://p.example")
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].pointCount, 2)
         XCTAssertNotNil(rows[0].endedAt)
@@ -155,15 +155,15 @@ final class TrackLogTests: XCTestCase {
     func testTracksListNewestFirstAndDeleteTakesThePointsToo() async throws {
         let db = try FieldDatabase()
         for (id, at) in [("a", Int64(1_000)), ("b", Int64(9_000_000))] {
-            let s = TrackSession(id: id, store: DatabaseTrackStore(database: db, ownerUserId: nil, portal: nil))
+            let s = TrackSession(id: id, store: DatabaseTrackStore(database: db, ownerUserId: "u1", portal: "p"))
             try await s.start(startedAtMs: at)
             _ = try await s.onFix(fix(0, at: at), external: false)
             try await s.finish(endedAtMs: at + 1)
         }
-        let ids = try await db.tracks().map(\.id)
+        let ids = try await db.tracks(userId: "u1", portal: "p").map(\.id)
         XCTAssertEqual(ids, ["b", "a"])
         try await db.deleteTrack(id: "a")
-        let left = try await db.tracks().map(\.id)
+        let left = try await db.tracks(userId: "u1", portal: "p").map(\.id)
         XCTAssertEqual(left, ["b"])
         let gone = try await db.trackPoints(trackId: "a")
         XCTAssertTrue(gone.isEmpty)
@@ -194,5 +194,38 @@ final class TrackLogTests: XCTestCase {
         XCTAssertEqual(closed.flatMap { $0.endedAt }.flatMap(GpxWriter.parseInstant), 5_000)
         let none = try await db.unfinishedTrack()
         XCTAssertNil(none)
+    }
+
+    func testAPersonSeesOnlyTheirOwnTracksAndAClearTakesOnlyThose() async throws {
+        let db = try FieldDatabase()
+        for (id, user, portal) in [("a", "u1", "p"), ("b", "u2", "p"), ("c", "u1", "other"), ("old", nil, nil)] as [(String, String?, String?)] {
+            let s = TrackSession(id: id, store: DatabaseTrackStore(database: db, ownerUserId: user, portal: portal))
+            try await s.start(startedAtMs: 1_000)
+            _ = try await s.onFix(fix(0, at: 1_500), external: false)
+            try await s.finish(endedAtMs: 2_000)
+        }
+        let mine = try await db.tracks(userId: "u1", portal: "p").map(\.id)
+        XCTAssertEqual(mine, ["a"])
+        let theirs = try await db.tracks(userId: "u2", portal: "p").map(\.id)
+        XCTAssertEqual(theirs, ["b"])
+        let unowned = try await db.unownedTrackCount()
+        XCTAssertEqual(unowned, 1)
+        try await db.deleteTracks(userId: "u1", portal: "p")
+        let after = try await db.tracks(userId: "u1", portal: "p")
+        XCTAssertTrue(after.isEmpty)
+        let points = try await db.trackPoints(trackId: "a")
+        XCTAssertTrue(points.isEmpty)
+        let others = try await db.tracks(userId: "u2", portal: "p").map(\.id)
+        XCTAssertEqual(others, ["b"])
+        let stillUnowned = try await db.unownedTrackCount()
+        XCTAssertEqual(stillUnowned, 1, "a track with no recorded owner is never deleted by a clear")
+    }
+
+    func testWhoEndsARecording() {
+        XCTAssertFalse(TrackOwnership.endsFor(owner: "u1", signedIn: "u1"), "the same person signing in again keeps it")
+        XCTAssertTrue(TrackOwnership.endsFor(owner: "u1", signedIn: "u2"))
+        XCTAssertFalse(TrackOwnership.endsFor(owner: nil, signedIn: "u2"))
+        XCTAssertTrue(TrackOwnership.endsForClear(owner: "u1", clearedUser: "u1"))
+        XCTAssertFalse(TrackOwnership.endsForClear(owner: "u2", clearedUser: "u1"))
     }
 }

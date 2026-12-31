@@ -9,6 +9,18 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a newer push cancels the older run.
+# Pushes to main (only refs/heads/main): one group, a run already in
+# progress finishes, and a newer push replaces the one waiting behind
+# it, so a burst of merges does not queue one full run per commit. The
+# newest commit is never dropped. Release branches, schedules and
+# manual runs keep a group per commit and are never replaced. So does a
+# re-run (run_attempt > 1): the publish gate re-runs a cancelled run, and
+# in the main group that re-run could replace the tip's waiting run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1') && 'main' || format('{0}-{1}-{2}', github.event_name, github.sha, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   semgrep:
     runs-on: ubuntu-latest
@@ -63,6 +75,15 @@ jobs:
           c = collections.Counter((x["ruleId"].split(".")[-1], x.get("level", "warning")) for x in r)
           for (rule, level), n in c.most_common(30):
               print("- %s (%s): %d" % (rule, level, n))
+          PY
+          # Also print each finding in the job log (rule, place, the rule's own message; never code), so
+          # a failure can be read without downloading the report.
+          python3 - <<'PY'
+          import json
+          for x in json.load(open("semgrep-registry.sarif"))["runs"][0]["results"]:
+              loc = x["locations"][0]["physicalLocation"]
+              clean = lambda v: "".join(ch if ch.isprintable() else " " for ch in str(v))
+              print("%s %s:%s %s" % (clean(x["ruleId"]), clean(loc["artifactLocation"]["uri"]), loc["region"]["startLine"], clean(x["message"]["text"])[:300]))
           PY
           exit "$rc"
       - name: Upload report

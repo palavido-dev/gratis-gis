@@ -53,7 +53,7 @@ Three separate limits apply. They are not one setting.
 | Web portal cookie | `GRATIS_SESSION_MAX_AGE_SECONDS` on `portal-web` | 365 days | 8 hours (`28800`) |
 | Web portal cookie, idle | `GRATIS_SESSION_IDLE_SECONDS` on `portal-web` | no idle check | 30 minutes (`1800`) |
 | Web session at the sign-in server | realm idle 1 hour, 10 hours in total | fixed in the realm | leave as is |
-| Phone apps and the QGIS and ArcGIS Pro plugin | **Admin > Security**, "Phone and plugin sign-ins": idle limit and optional maximum | idle 30 days, no maximum | idle 3 days, maximum 14 days |
+| Phone apps and the QGIS and ArcGIS Pro plugin | **Admin > Sign-in**, "Phone and plugin sign-ins": idle limit and optional maximum | idle 30 days, no maximum | idle 3 days, maximum 14 days |
 
 Notes:
 

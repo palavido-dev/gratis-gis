@@ -156,4 +156,20 @@ class AnswerCodecTest {
     assertEquals(true, shown.contains("Dec 23, 2026"))
     assertEquals("not a date", org.gratisgis.field.feature.forms.ui.tickedAtText("not a date"))
   }
+
+  @Test
+  fun aGridAnswerKeepsEveryRowKeyAndDropsEmptyOnes() {
+    val stored = kotlinx.serialization.json.buildJsonObject {
+      put("r1", JsonPrimitive("a"))
+      put("gone", JsonPrimitive(3))
+      put("blank", JsonPrimitive(""))
+    }
+    val rows = AnswerCodec.toRows(stored)
+    assertEquals(setOf("r1", "gone"), rows.keys)
+    val back = AnswerCodec.fromRows(rows + ("r2" to JsonPrimitive("b")) - "r1") as kotlinx.serialization.json.JsonObject
+    assertEquals(setOf("gone", "r2"), back.keys)
+    // Clearing the last row leaves {} (as the web does), not no answer.
+    assertEquals(emptySet<String>(), (AnswerCodec.fromRows(emptyMap()) as kotlinx.serialization.json.JsonObject).keys)
+    assertTrue(AnswerCodec.toRows(null).isEmpty())
+  }
 }

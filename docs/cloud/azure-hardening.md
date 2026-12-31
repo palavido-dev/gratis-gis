@@ -68,12 +68,13 @@ match):
 ```bash
 REG=<registry name, before .azurecr.io>
 TAG=<release tag, for example the one you set in GG_REF>
-for i in portal-api portal-web script-runner routing pointcloud-worker; do
+for i in portal-api portal-web chromium postgres script-runner routing pointcloud-worker; do
   az acr import -n "$REG" --source "ghcr.io/palavido-dev/gratis-gis/$i:$TAG" --image "$i:$TAG"
 done
 ```
 
-The image names and the full list for your release come from the release
+This list is the images the standard stack runs. The image names and the
+full list for your release come from the release
 manifest (`release-manifest.json` on the GitHub release). Third party
 images in the compose file (Keycloak, Caddy, the object store) are
 imported the same way, and the compose file's image names have to point to

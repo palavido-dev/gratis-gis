@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   MapAnswerError,
+  NO_MAP_RULES,
   cachedMapRules,
   cleanMapAnswers,
   cleanMapAnswersBatch,
   clearMapRulesCache,
+  mapFieldRefusal,
   mapRulesFor,
+  recomputeBuffers,
   type MapRules,
 } from './map-answer-write.js';
 
@@ -72,8 +75,13 @@ describe('cleanMapAnswers', () => {
       pick: { itemId: 'i', layerKey: 'l', featureId: 'f', displayLabel: 'Pole 4' },
     })!;
     expect((out.path as { coordinates: number[][] }).coordinates[0]).toEqual([1.1234568, 2]);
-    expect(out.buffer).toEqual({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 5 });
-    expect(out.route).toEqual({ waypoints: [[1, 2], [3, 4]], profile: 'walking' });
+    // What the client sent as the polygon is gone; the server's own is in its place (64 corners, closed).
+    const buffer = out.buffer as { input: unknown; distanceMeters: number; geometry: { type: string; coordinates: number[][][] } };
+    expect(buffer.input).toEqual({ type: 'Point', coordinates: [1, 2] });
+    expect(buffer.distanceMeters).toBe(5);
+    expect(buffer.geometry.type).toBe('Polygon');
+    expect(buffer.geometry.coordinates[0]).toHaveLength(65);
+    expect(out.route).toEqual({ waypoints: [[1, 2], [3, 4]], profile: 'pedestrian', routeState: 'pending' });
     expect(out.pick).toEqual({ itemId: 'i', layerKey: 'l', featureId: 'f' });
   });
 
@@ -100,7 +108,7 @@ describe('cleanMapAnswers', () => {
   });
 
   it('refuses a write that makes the record\'s map detail too big, but not an edit of a record already over', () => {
-    const route = { waypoints: Array.from({ length: 10 }, () => [1, 2]) };
+    const route = { waypoints: Array.from({ length: 10 }, (_, i) => [1 + i * 0.01, 2]) };
     const hugeStored = { path: big(20_000) };
     expect(() => cleanMapAnswers(rules, { route }, hugeStored)).toThrow(MapAnswerError);
     // Over before and over after, with nothing added: another field is edited, or the same answer sent back.
@@ -166,5 +174,153 @@ describe('cachedMapRules', () => {
     await expect(cachedMapRules('i', 'main', load, 1_000)).rejects.toThrow('db');
     await new Promise((r) => setImmediate(r));
     await expect(cachedMapRules('i', 'main', load, 1_001)).resolves.toBe(rules);
+  });
+
+  it('fills in a missing buffer polygon on the next write, and leaves a stored one alone', () => {
+    const answer = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 500 };
+    const filled = cleanMapAnswers(rules, { buffer: answer }, { buffer: answer })!;
+    expect((filled.buffer as { geometry: { type: string } }).geometry.type).toBe('Polygon');
+    const again = cleanMapAnswers(rules, { buffer: filled.buffer }, { buffer: filled.buffer })!;
+    expect(again.buffer).toBe(filled.buffer);
+  });
+
+  it('refuses a buffer it cannot draw, on every write, but leaves a stored one alone when unchanged', () => {
+    const at = (c: number[], d: number) => ({ input: { type: 'Point', coordinates: c }, distanceMeters: d });
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], -4) })).toThrow(/more than 0/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], 0) })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { buffer: at([1, 2], 100_001) })).toThrow(/at most 100000/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([179.99, 0], 10_000) })).toThrow(/180 degree/);
+    expect(() => cleanMapAnswers(rules, { buffer: at([0, 89.99], 10_000) })).toThrow(/pole/);
+    expect(() => cleanMapAnswers(rules, { buffer: { input: { type: 'LineString', coordinates: [[1, 2], [3, 4]] }, distanceMeters: 5 } })).toThrow(/one point/);
+    const odd = at([1, 2], -4);
+    expect(cleanMapAnswers(rules, { buffer: odd, name: 'x' }, { buffer: odd })).toEqual({ buffer: odd, name: 'x' });
+  });
+
+  it('reads each buffer question\'s own limit, also inside a repeating group', () => {
+    const r = mapRulesFor(
+      [
+        {
+          linkedLayerKey: 'main',
+          questions: [
+            { id: 'b1', type: 'area-buffer', maxDistanceMeters: 250 },
+            { id: 'b2', type: 'area-buffer' },
+            { id: 'rep', type: 'group', repeat: {}, children: [{ id: 'b3', type: 'area-buffer', maxDistanceMeters: 40 }] },
+          ],
+        },
+      ],
+      'main',
+    );
+    expect(r.limits?.get('b1')).toBe(250);
+    expect(r.limits?.has('b2')).toBe(false);
+    expect(r.limits?.get('rep.b3')).toBe(40);
+  });
+
+  it('holds a buffer to the question\'s own distance limit', () => {
+    const limited = { ...rules, limits: new Map([['buffer', 500]]) };
+    const ok = { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 500 };
+    expect(() => cleanMapAnswers(limited, { buffer: ok })).not.toThrow();
+    expect(() => cleanMapAnswers(limited, { buffer: { ...ok, distanceMeters: 501 } })).toThrow(/at most 500/);
+  });
+
+  it('reads a locked distance and refuses any other on a changed answer, never on an unchanged one', () => {
+    const r = mapRulesFor(
+      [{ linkedLayerKey: 'main', questions: [{ id: 'b1', type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 250 }, { id: 'b2', type: 'area-buffer', lockDistance: true, defaultDistanceMeters: 900, maxDistanceMeters: 300 }, { id: 'b3', type: 'area-buffer' }] }],
+      'main',
+    );
+    expect(r.locks?.get('b1')).toBe(250);
+    expect(r.locks?.get('b2')).toBe(300);
+    expect(r.locks?.has('b3')).toBe(false);
+    const at = (distanceMeters: number) => ({ input: { type: 'Point', coordinates: [1, 2] }, distanceMeters });
+    const locked = { ...rules, limits: new Map([['buffer', 1000]]), locks: new Map([['buffer', 250]]) };
+    expect(() => cleanMapAnswers(locked, { buffer: at(250) })).not.toThrow();
+    expect(() => cleanMapAnswers(locked, { buffer: at(251) })).toThrow(/fixed at 250/);
+    // A record saved before the author locked it can still be saved with other changes.
+    expect(() => cleanMapAnswers(locked, { buffer: at(900) }, { buffer: at(900) })).not.toThrow();
+  });
+
+  it('refuses plain text, a number or a yes/no as a map answer, and clears with null', () => {
+    expect(() => cleanMapAnswers(rules, { path: 'a text' })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { buffer: 12 })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { pick: true })).toThrow(MapAnswerError);
+    expect(cleanMapAnswers(rules, { path: null })).toEqual({ path: null });
+  });
+
+  it('says why a calculation or a rename may not touch a map question field', () => {
+    expect(mapFieldRefusal(rules, ['name'], 'A calculation cannot write')).toBeNull();
+    expect(mapFieldRefusal(rules, ['name', 'path'], 'A calculation cannot write')).toContain('"path"');
+    expect(mapFieldRefusal(NO_MAP_RULES, ['path'], 'x')).toBeNull();
+  });
+});
+
+describe('recomputeBuffers', () => {
+  const point = { type: 'Point', coordinates: [1, 2] };
+  const fake = { type: 'Polygon', coordinates: [[[0, 0], [9, 0], [9, 9], [0, 0]]] };
+
+  it('replaces a polygon from a file with the one worked out from the point and distance', () => {
+    const honest = cleanMapAnswers(rules, { buffer: { input: point, distanceMeters: 100 } })!.buffer;
+    const out = recomputeBuffers(rules, { buffer: { input: point, distanceMeters: 100, geometry: fake } });
+    expect(out.buffer).toEqual(honest);
+  });
+
+  it('gives back the same object for a genuine answer, and drops a polygon it cannot rebuild', () => {
+    const honest = cleanMapAnswers(rules, { buffer: { input: point, distanceMeters: 100 } })!;
+    expect(recomputeBuffers(rules, honest)).toBe(honest);
+    const bad = recomputeBuffers(rules, { buffer: { input: point, distanceMeters: -4, geometry: fake } });
+    expect(bad.buffer).toEqual({ input: point, distanceMeters: -4 });
+    const plain = { name: 'x', path: { type: 'LineString', coordinates: [[1, 2], [3, 4]] } };
+    expect(recomputeBuffers(rules, plain)).toBe(plain);
+  });
+});
+
+describe('cleanMapAnswers with strict shapes (a record written by a person)', () => {
+  const bowTie = { type: 'Polygon', coordinates: [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]] };
+  const square = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] };
+  const child = mapRulesFor([form], 'visits');
+
+  it('refuses a changed area that crosses itself, and an unchanged stored one is left alone', () => {
+    expect(() => cleanMapAnswers(child, { inner: bowTie }, undefined, true)).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(child, { inner: bowTie }, { inner: { ...square } }, true)).toThrow(MapAnswerError);
+    const resend = { inner: JSON.parse(JSON.stringify(bowTie)) };
+    expect(cleanMapAnswers(child, resend, { inner: bowTie }, true)).toBe(resend);
+  });
+
+  it('takes a good area, and an import (not strict) still takes a loose one', () => {
+    expect(() => cleanMapAnswers(child, { inner: square }, undefined, true)).not.toThrow();
+    expect(() => cleanMapAnswers(child, { inner: bowTie })).not.toThrow();
+  });
+});
+
+describe('route answers', () => {
+  const stops = [[-122.4, 37.77], [-122.41, 37.78]];
+  const drawn = { waypoints: stops, profile: 'auto', routeState: 'engine', engineBuild: 'b1', geometry: { type: 'LineString', coordinates: [[-122.4, 37.77], [-122.41, 37.78]] }, distanceMeters: 1400, durationSec: 300 };
+
+  it('starts a new or changed route as pending, whatever the client says about the line', () => {
+    const out = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'driving', routeState: 'engine', geometry: { type: 'LineString', coordinates: [] }, distanceMeters: 1, durationSec: 1 } })!;
+    expect(out.route).toEqual({ waypoints: stops, profile: 'auto', routeState: 'pending' });
+    const changed = cleanMapAnswers(rules, { route: { waypoints: [...stops, [-122.42, 37.79]], profile: 'auto' } }, { route: drawn })!;
+    expect(changed.route).toEqual({ waypoints: [...stops, [-122.42, 37.79]], profile: 'auto', routeState: 'pending' });
+    const mode = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'bicycle' } }, { route: drawn })!;
+    expect((mode.route as { routeState: string }).routeState).toBe('pending');
+    expect(mode.route).not.toHaveProperty('geometry');
+  });
+
+  it('keeps a drawn line exactly when the same stops come back, even without the line', () => {
+    const back = cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'auto' }, name: 'x' }, { route: drawn })!;
+    expect(back.route).toBe(drawn);
+    // The older mode name means the same mode.
+    expect(cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'driving' } }, { route: drawn })!.route).toBe(drawn);
+    // A write that does not mention the route leaves it alone.
+    expect(cleanMapAnswers(rules, { name: 'y' }, { route: drawn })).toEqual({ name: 'y' });
+  });
+
+  it('refuses stops that cannot be a route, and plain text', () => {
+    expect(() => cleanMapAnswers(rules, { route: { waypoints: [[1, 2]] } })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { route: { waypoints: stops, profile: 'truck' } })).toThrow(MapAnswerError);
+    expect(() => cleanMapAnswers(rules, { route: 'a to b' })).toThrow(MapAnswerError);
+  });
+
+  it('settles a route that was stored with stops only', () => {
+    const old = { waypoints: stops, profile: 'auto' };
+    expect((cleanMapAnswers(rules, { route: old }, { route: old })!.route as { routeState: string }).routeState).toBe('pending');
   });
 });

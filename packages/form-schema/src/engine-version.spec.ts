@@ -9,6 +9,7 @@ import {
   QUESTION_TYPES,
   QUESTION_TYPE_ENGINE_VERSION,
   CURRENT_FORM_SCHEMA_VERSION,
+  REQUIRED_MAP_CAPTURE_BY_TYPE,
   REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   UNCAPTURABLE_QUESTION_TYPES,
   engineRequirement,
@@ -205,17 +206,30 @@ describe('requiredEngineVersion', () => {
 });
 
 describe('a required map question', () => {
-  // The rule is written but switched off: while a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a
-  // required one stamps nothing. It goes live in the PR that lets the web capture the first of these types.
-  it('stamps nothing yet, at any depth', () => {
+  // While a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a required one stamps nothing. Once
+  // it has left the set (path and area have) a required one needs engine 10, at any depth. An optional one never does.
+  it('stamps only the types that can be captured, at any depth', () => {
     for (const type of ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const) {
-      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(1);
+      const live = !UNCAPTURABLE_QUESTION_TYPES.has(type);
+      const want = live ? REQUIRED_MAP_CAPTURE_BY_TYPE[type] : 1;
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(want);
       expect(
         requiredEngineVersion(
           form([q({ id: 'g', type: 'group', repeat: {}, children: [q({ id: 'm', type, required: true })] })]),
         ),
-      ).toBe(1);
+      ).toBe(want);
+      expect(requiredEngineVersion(form([q({ id: 'm', type })]))).toBe(1);
     }
+  });
+
+  it('is on for path, area, area buffer, pick a feature and route, each at the version it was switched on', () => {
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geotrace')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geoshape')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('area-buffer')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('pick-feature')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('route')).toBe(false);
+    expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11, 'pick-feature': 12, route: 13 });
+    expect(ENGINE_VERSION).toBe(13);
   });
 });
 
@@ -231,7 +245,8 @@ describe('switching on the required map question rule', () => {
     expect(ENGINE_VERSION).toBeGreaterThanOrEqual(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
     expect((BEHAVIOUR_ENGINE_VERSION as Record<string, number>)['required-map-capture']).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
     for (const type of capturable) {
-      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_BY_TYPE[type]);
+      expect(REQUIRED_MAP_CAPTURE_BY_TYPE[type]).toBeLessThanOrEqual(ENGINE_VERSION);
     }
   });
 });

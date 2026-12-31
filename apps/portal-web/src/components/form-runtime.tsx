@@ -15,7 +15,9 @@ import {
   geolocationBlock,
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { profileUnitSystem } from '@/lib/profile-units';
+import type { LngLat } from '@/lib/shape-draw';
 import { LocalizedNumberInput } from '@/components/ui/localized-number-input';
 import { photoForUpload } from '@/lib/photo-format';
 import {
@@ -37,6 +39,8 @@ import {
 } from 'lucide-react';
 import {
   applyCalculations,
+  ENGINE_VERSION,
+  engineRequirement,
   evaluateFormState,
   isReadOnly,
   isRequired,
@@ -44,12 +48,14 @@ import {
   labelForAddressComponent,
   labelForNameComponent,
   pruneHidden,
-  validate,
+  UNCAPTURABLE_QUESTION_TYPES,
+  validateKeepingStoredShapes,
   walkQuestions,
   type FormSchema,
   type Question,
   type Response,
   type ValidationError,
+  bufferLockedMeters,
 } from '@gratis-gis/form-schema';
 import {
   attachmentSizeProblem,
@@ -58,6 +64,13 @@ import {
 } from '@/lib/form-attachment-upload';
 import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
+import { PickFeaturePicker } from '@/components/form-inputs/pick-feature-picker';
+import { BufferMapPicker } from './form-inputs/buffer-map-picker';
+import { RouteMapPicker } from './form-inputs/route-map-picker';
+import { ShapeMapPicker } from './form-inputs/shape-map-picker';
+import { bufferMax, bufferStart } from '@/lib/buffer-draw';
+import { offeredProfiles, routeMax, routeMin, startProfile as routeStartProfile } from '@/lib/route-draw';
+import { fetchTravelAvailable } from '@/lib/travel-time';
 import { SignatureInput } from './form-inputs/signature-input';
 import { useFormat } from '@/lib/i18n/format';
 import {
@@ -108,7 +121,10 @@ export interface FormRuntimeProps {
   /** Async submit handler. Receives the pruned response (hidden
    *  fields stripped, calculations applied) and the form's
    *  schemaVersion so the caller can stamp the submission. */
-  onSubmit: (response: Response) => Promise<void>;
+  /** Resolves once the response is handled. A host that can say what
+   *  happened returns it, so the thank-you screen does not claim the
+   *  server has the answers when they are only saved on the device. */
+  onSubmit: (response: Response) => Promise<void | SubmitOutcome>;
   /** Override the submit button label ("Submit" / "Save" / "Send"). */
   submitLabel?: string;
   /** When true, the form renders read-only with an empty submit
@@ -137,6 +153,11 @@ export interface FormRuntimeProps {
    * form re-renders without end. Runs after the form's own calculations.
    */
   deriveValues?: (response: Response) => Response;
+  /**
+   * The record's answers as stored, when it is being edited: a path or area that has not been changed is not checked
+   * again, so a record whose stored shape is no longer accepted can still be saved with other changes.
+   */
+  stored?: Response;
 }
 
 /** Same answers, key by key, so an equal copy does not count as a change. */
@@ -147,7 +168,45 @@ function sameAnswers(a: Response, b: Response): boolean {
   return ak.every((k) => Object.is(a[k], b[k]));
 }
 
-export function FormRuntime({
+/** What became of a submitted response. */
+export type SubmitOutcome =
+  | { kind: 'sent' }
+  | { kind: 'saved'; signIn?: boolean }
+  | { kind: 'failed'; reason: string };
+
+/** The id of the form being filled in, for questions that ask the portal something about their own form. */
+const FormIdContext = createContext<string | null>(null);
+
+/**
+ * Refuses a form that needs a newer engine than this page runs, instead of
+ * showing every choice of a narrowed list or skipping a rule it cannot read.
+ * A form made through the API or an archive can carry such a stamp.
+ */
+/**
+ * A form that needs a newer engine than this build has (a feature added after it, such as list narrowing, which is
+ * stamped 1000) cannot be filled here. A form with no schema version at all and nothing else newer is still shown,
+ * as it was before this check existed. A schema version that is present but unknown (a newer format) is refused.
+ */
+function needsNewerEngine(form: FormRuntimeProps['form']): boolean {
+  const need = engineRequirement(form);
+  if (need.version <= ENGINE_VERSION) return false;
+  const onlyUnknownSchema = need.unknown.length > 0 && need.unknown.every((u) => u === 'schema-version:undefined') && need.version <= ENGINE_VERSION + 1;
+  return !onlyUnknownSchema;
+}
+
+export function FormRuntime(props: FormRuntimeProps) {
+  const t = useT();
+  if (needsNewerEngine(props.form)) {
+    return (
+      <p role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+        {t('formRuntime.cannotFill')}
+      </p>
+    );
+  }
+  return <FormRuntimeFill {...props} />;
+}
+
+function FormRuntimeFill({
   form,
   initial,
   onSubmit,
@@ -156,6 +215,7 @@ export function FormRuntime({
   formId,
   hideSubmitButton = false,
   deriveValues,
+  stored,
 }: FormRuntimeProps) {
   const t = useT();
   const resolvedSubmitLabel = submitLabel ?? t('formRuntime.submit');
@@ -167,6 +227,7 @@ export function FormRuntime({
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<SubmitOutcome>({ kind: 'sent' });
   // Scope for the "scroll to the first invalid question" lookup after
   // a refused submit, so a second form on the same page cannot be
   // scrolled instead of this one.
@@ -229,7 +290,7 @@ export function FormRuntime({
 
   async function handleSubmit() {
     if (readOnly || lockedRef.current) return;
-    const result = validate(form, response);
+    const result = validateKeepingStoredShapes(form, response, stored);
     if (!result.ok) {
       setErrors(result.errors);
       // Jump to the first page with an error. An error inside a repeat
@@ -271,7 +332,8 @@ export function FormRuntime({
     setSubmitting(true);
     lockedRef.current = true;
     try {
-      await onSubmit(pruneHidden(form, response));
+      const result = await onSubmit(pruneHidden(form, response));
+      setOutcome(result ?? { kind: 'sent' });
       previews.clear();
       setSubmitted(true);
     } catch (err) {
@@ -287,14 +349,28 @@ export function FormRuntime({
   if (submitted) {
     return (
       <div className="mx-auto flex w-full max-w-xl flex-col items-center gap-3 px-4 py-12 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-success/15 text-success">
+        <span
+          className={`flex h-12 w-12 items-center justify-center rounded-full ${
+            outcome.kind === 'sent' ? 'bg-success/15 text-success' : 'bg-warn/15 text-warn'
+          }`}
+        >
           <Check className="h-6 w-6" />
         </span>
         <h2 className="text-lg font-semibold tracking-tight text-ink-0">
-          {t('formRuntime.submittedHeading')}
+          {outcome.kind === 'saved'
+            ? t('formRuntime.savedHeading')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedHeading')
+              : t('formRuntime.submittedHeading')}
         </h2>
-        <p className="text-sm text-muted">
-          {t('formRuntime.submittedBody')}
+        <p role="status" className="text-sm text-muted">
+          {outcome.kind === 'saved'
+            ? outcome.signIn
+              ? t('formRuntime.savedSignInBody')
+              : t('formRuntime.savedBody')
+            : outcome.kind === 'failed'
+              ? t('formRuntime.failedBody', { reason: outcome.reason })
+              : t('formRuntime.submittedBody')}
         </p>
         <button
           type="button"
@@ -344,6 +420,7 @@ export function FormRuntime({
         ) : null}
       </header>
 
+      <FormIdContext.Provider value={form.id}>
       <form
         id={formId}
         className="space-y-5"
@@ -356,6 +433,8 @@ export function FormRuntime({
           }
         }}
       >
+        {readOnly ? null : <PickSourceNotice form={form} />}
+
         {/* Page-level row-packing. Same machinery is reused inside
             groups and repeating instances via PackedRows so the
             author's side-by-side layout shows up everywhere, not
@@ -434,6 +513,7 @@ export function FormRuntime({
         </div>
         )}
       </form>
+      </FormIdContext.Provider>
     </div>
   );
 }
@@ -1244,15 +1324,13 @@ function Input({
       );
     case 'geotrace':
     case 'geoshape':
-    case 'pick-feature':
-    case 'route':
+      return <ShapeInput kind={q.type} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'area-buffer':
-      return (
-        <div className="rounded-md border border-dashed border-border bg-surface-2/30 p-4 text-center text-xs text-muted">
-          This kind of answer cannot be collected yet, so you can leave
-          it blank and still submit.
-        </div>
-      );
+      return <BufferInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
+    case 'pick-feature':
+      return <PickFeatureInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
+    case 'route':
+      return <RouteInput q={q} value={value} readOnly={readOnly} onChange={onChange} />;
     case 'rating': {
       const max = q.max ?? 5;
       const cur = typeof value === 'number' ? value : 0;
@@ -2717,6 +2795,342 @@ function AddressInput({
   );
 }
 
+/**
+ * A path or an area: the map to draw it on, with the labels in the portal's language, units that follow the reader's
+ * saved choice or the browser's region (like the readers), and the device's location as a way to add a point.
+ */
+function ShapeInput({
+  kind,
+  value,
+  readOnly,
+  onChange,
+}: {
+  kind: 'geotrace' | 'geoshape';
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  // The unit system reads the browser, so it is set after the first paint: the server-rendered form cannot know it.
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const labels = {
+    mapLabel: t(kind === 'geotrace' ? 'shapeInput.mapPath' : 'shapeInput.mapArea'),
+    hint: t('shapeInput.hint'),
+    undo: t('shapeInput.undo'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('shapeInput.useLocation'),
+    addCenter: t('shapeInput.addCenter'),
+    offline: t('shapeInput.offline'),
+    pointsText: (n: number) => t('shapeInput.points', { n }),
+    noPoints: t('shapeInput.noPoints'),
+    needMore: t(kind === 'geotrace' ? 'shapeInput.needPath' : 'shapeInput.needArea'),
+    full: t('shapeInput.full'),
+    mapFailed: t('shapeInput.mapFailed'),
+  };
+  const locate = (): Promise<LngLat> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve([pos.coords.longitude, pos.coords.latitude]),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <ShapeMapPicker
+      kind={kind}
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      locate={locate}
+    />
+  );
+}
+
+/** An area buffer: a point and a distance, with the map to place it on (the server draws the stored polygon). */
+/**
+ * Before the person fills in the form: a required pick-a-feature question whose layer they cannot open can never be
+ * answered by them, so say so now and tell them who can fix it (the form's owner shares the layer).
+ */
+function PickSourceNotice({ form }: { form: FormSchema }) {
+  const t = useT();
+  // "Required" is not enforced for this type until the field apps can answer it, so the notice would only worry people.
+  const enforced = !UNCAPTURABLE_QUESTION_TYPES.has('pick-feature');
+  const needed = (enforced ? [...walkQuestions(form)] : []).filter(
+    (q): q is Extract<Question, { type: 'pick-feature' }> => q.type === 'pick-feature' && q.required !== undefined && q.required !== false,
+  );
+  const key = needed.map((q) => `${q.id}:${q.sourceItemId}`).join('|');
+  const [blocked, setBlocked] = useState<string[]>([]);
+  useEffect(() => {
+    if (needed.length === 0) return;
+    const controller = new AbortController();
+    void (async () => {
+      const out: string[] = [];
+      for (const q of needed) {
+        try {
+          const res = q.sourceItemId ? await fetch(`/api/portal/items/${encodeURIComponent(q.sourceItemId)}`, { signal: controller.signal }) : null;
+          if (!res || res.status === 403 || res.status === 404) out.push(q.label || q.id);
+        } catch {
+          // A network failure says nothing about access: the question shows its own message.
+        }
+      }
+      if (!controller.signal.aborted) setBlocked(out);
+    })();
+    return () => controller.abort();
+    // `key` stands for the questions that matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (blocked.length === 0) return null;
+  return (
+    <p role="alert" className="rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-sm text-danger">
+      {t('pickFeatureInput.blocked', { questions: blocked.join(', ') })}
+    </p>
+  );
+}
+
+function PickFeatureInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'pick-feature' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const labels = {
+    mapLabel: t('pickFeatureInput.map'),
+    hint: t('pickFeatureInput.hint'),
+    searchLabel: t('pickFeatureInput.searchLabel'),
+    searchPlaceholder: t('pickFeatureInput.searchPlaceholder'),
+    none: t('pickFeatureInput.none'),
+    clear: t('pickFeatureInput.clear'),
+    noResults: t('pickFeatureInput.noResults'),
+    unavailable: t('pickFeatureInput.unavailable'),
+    noSource: t('pickFeatureInput.noSource'),
+    several: t('pickFeatureInput.several'),
+    sourceFailed: t('pickFeatureInput.sourceFailed'),
+    searchFailed: t('pickFeatureInput.searchFailed'),
+    mapFailed: t('pickFeatureInput.mapFailed'),
+    offline: t('pickFeatureInput.offline'),
+    chosen: (name: string) => t('pickFeatureInput.chosen', { name }),
+    unnamed: t('pickFeatureInput.unnamed'),
+  };
+  return (
+    <PickFeaturePicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      sourceItemId={q.sourceItemId}
+      sourceLayerKey={q.sourceLayerKey}
+    />
+  );
+}
+
+function BufferInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'area-buffer' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  const max = bufferMax(q.maxDistanceMeters);
+  const labels = {
+    mapLabel: t('bufferInput.map'),
+    hint: t('bufferInput.hint'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('bufferInput.useLocation'),
+    setCenter: t('bufferInput.setCenter'),
+    offline: t('bufferInput.offline'),
+    noPoint: t('bufferInput.noPoint'),
+    aboutText: (distance: string) => t('bufferInput.about', { distance }),
+    distance: t('bufferInput.distance'),
+    distanceUnit: (s: 'metric' | 'imperial') => (s === 'imperial' ? t('bufferInput.feet') : t('bufferInput.metres')),
+    mapFailed: t('shapeInput.mapFailed'),
+    unreadable: t('bufferInput.unreadable'),
+    tooFar: (maxText: string) => t('bufferInput.tooFar', { max: maxText }),
+    tooNear: (minText: string) => t('bufferInput.tooNear', { min: minText }),
+    badDistance: t('bufferInput.badDistance'),
+    lockedChanged: (d: string) => t('bufferInput.lockedChanged', { distance: d }),
+    accuracy: (a: string) => t('bufferInput.accuracy', { accuracy: a }),
+  };
+  const locate = (): Promise<{ point: [number, number]; accuracyM?: number }> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ point: [pos.coords.longitude, pos.coords.latitude], accuracyM: pos.coords.accuracy }),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <BufferMapPicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      startMeters={bufferStart(q.defaultDistanceMeters, max)}
+      maxMeters={max}
+      lockDistance={q.lockDistance === true}
+      lockedMeters={bufferLockedMeters(q)}
+      locate={locate}
+    />
+  );
+}
+
+/** A route: numbered stops and a way of travelling, with the map to plan it on (the portal draws the stored line). */
+function RouteInput({
+  q,
+  value,
+  readOnly,
+  onChange,
+}: {
+  q: Extract<Question, { type: 'route' }>;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (v: unknown) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const formItemId = useContext(FormIdContext);
+  const [system, setSystem] = useState<'metric' | 'imperial'>('metric');
+  useEffect(() => setSystem(profileUnitSystem()), []);
+  // Whether the portal can draw road routes: when it cannot, the stops are kept and shown as straight lines.
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const ac = new AbortController();
+    void fetchTravelAvailable(ac.signal).then(setAvailable);
+    return () => ac.abort();
+  }, []);
+  const max = routeMax(q.maxWaypoints);
+  const min = routeMin(q.minWaypoints, max);
+  const offered = offeredProfiles(q.profiles, available ? ['auto', 'pedestrian', 'bicycle'] : []);
+  // With no routing the way of travelling does not matter yet, but the choice is kept for when the line is drawn.
+  const choices = offered.length > 0 ? offered : offeredProfiles(q.profiles, ['auto', 'pedestrian', 'bicycle']);
+  const labels = {
+    mapLabel: t('routeInput.map'),
+    hint: t('routeInput.hint'),
+    clear: t('shapeInput.clear'),
+    useLocation: t('routeInput.useLocation'),
+    setCenter: t('routeInput.setCenter'),
+    offline: t('routeInput.offline'),
+    noStops: t('routeInput.noStops'),
+    mapFailed: t('shapeInput.mapFailed'),
+    unreadable: t('routeInput.unreadable'),
+    stop: (n: number) => t('routeInput.stop', { n }),
+    moveUp: (n: number) => t('routeInput.moveUp', { n }),
+    moveDown: (n: number) => t('routeInput.moveDown', { n }),
+    moveToCenter: (n: number) => t('routeInput.moveToCenter', { n }),
+    stopsLabel: t('routeInput.stops'),
+    remove: (n: number) => t('routeInput.remove', { n }),
+    travelBy: t('routeInput.travelBy'),
+    profile: (p: 'auto' | 'pedestrian' | 'bicycle') => t(`routeInput.${p}`),
+    preview: t('routeInput.preview'),
+    previewing: t('routeInput.previewing'),
+    previewFailed: t('routeInput.previewFailed'),
+    roadFigures: (distance: string, time: string) => t('routeInput.roadFigures', { distance, time }),
+    straightFigures: (distance: string) => t('routeInput.straightFigures', { distance }),
+    stateEngine: t('routeInput.stateEngine'),
+    statePending: t('routeInput.statePending'),
+    stateStraight: t('routeInput.stateStraight'),
+    drawnOnSave: t('routeInput.drawnOnSave'),
+    tooMany: (n: number) => t('routeInput.tooMany', { max: n }),
+    accuracy: (a: string) => t('routeInput.accuracy', { accuracy: a }),
+    minutes: (n: number) => t('routeInput.minutes', { n }),
+    hours: (h: number, m: number) => t('routeInput.hours', { h, m }),
+  };
+  const preview = available
+    ? async (state: { stops: Array<[number, number]>; profile: string }) => {
+        const res = await fetch('/api/portal/routing/route', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          // A public form has no sign-in: the portal lets the preview through only for a route question of a public form.
+          body: JSON.stringify({ waypoints: state.stops, profile: state.profile, ...(formItemId ? { formId: formItemId, questionId: q.id } : {}) }),
+        });
+        if (!res.ok) {
+          let message = '';
+          try {
+            message = String(((await res.json()) as { message?: unknown }).message ?? '');
+          } catch {
+            // The answer was not JSON: the caller says it in its own words.
+          }
+          throw new Error(res.status === 403 || res.status === 422 || res.status === 400 ? message : '');
+        }
+        const body = (await res.json()) as { geometry?: { coordinates?: unknown }; distanceMeters?: unknown; durationSec?: unknown };
+        const coordinates = body.geometry?.coordinates;
+        if (!Array.isArray(coordinates) || typeof body.distanceMeters !== 'number' || typeof body.durationSec !== 'number') throw new Error('');
+        return { coordinates: coordinates as Array<[number, number]>, meters: body.distanceMeters, seconds: body.durationSec };
+      }
+    : null;
+  const locate = (): Promise<{ point: [number, number]; accuracyM?: number }> =>
+    new Promise((resolve, reject) => {
+      if (geolocationBlock() === 'insecure-context') {
+        reject(new Error(t('common.geolocationInsecure')));
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        reject(new Error(t('formRuntime.geolocationUnsupported')));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ point: [pos.coords.longitude, pos.coords.latitude], accuracyM: pos.coords.accuracy }),
+        (e) =>
+          reject(new Error(isInsecureGeolocationMessage(e.message) ? t('common.geolocationInsecure') : e.message)),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      );
+    });
+  return (
+    <RouteMapPicker
+      value={value}
+      readOnly={readOnly}
+      onChange={onChange}
+      labels={labels}
+      system={system}
+      locale={locale}
+      min={min}
+      max={max}
+      offered={choices}
+      startProfile={routeStartProfile(q.profile, choices)}
+      preview={preview}
+      locate={locate}
+    />
+  );
+}
+
 function GeoPointInput({
   q,
   value,
@@ -3377,15 +3791,26 @@ function RankingInput({
   const rankedSet = new Set(ranked);
   const unranked = q.choices.filter((c) => !rankedSet.has(c.value));
 
+  // Said to screen readers after a change, since nothing else tells them where an item went.
+  const [said, setSaid] = useState('');
+
   function rank(value: string) {
     if (rankedSet.has(value)) return;
     const max = q.maxRanked ?? q.choices.length;
     if (ranked.length >= max) return;
     onChange([...ranked, value]);
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(value), position: ranked.length + 1, total: ranked.length + 1 }));
   }
 
   function unrank(value: string) {
     onChange(ranked.filter((v) => v !== value));
+  }
+
+  function move(from: number, to: number) {
+    const next = moveRankedItem(ranked, from, to);
+    onChange(next);
+    const v = ranked[from]!;
+    setSaid(t('formRuntime.rankMoved', { label: labelFor(v), position: next.indexOf(v) + 1, total: next.length }));
   }
 
   function onDragStart(e: React.DragEvent<HTMLLIElement>, idx: number) {
@@ -3416,6 +3841,9 @@ function RankingInput({
 
   return (
     <div className="space-y-2">
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
       <div className="rounded-md border border-border bg-surface-1 p-2">
         <p className="mb-1 text-2xs font-medium uppercase tracking-wide text-muted">
           {t('formRuntime.ranked')}
@@ -3457,18 +3885,18 @@ function RankingInput({
                     <button
                       type="button"
                       disabled={i === 0}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i - 1))}
+                      onClick={() => move(i, i - 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankUpAria')}
+                      aria-label={t('formRuntime.rankUpAria', { label: labelFor(v) })}
                     >
                       <ChevronUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       disabled={i === ranked.length - 1}
-                      onClick={() => onChange(moveRankedItem(ranked, i, i + 1))}
+                      onClick={() => move(i, i + 1)}
                       className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1 disabled:opacity-30"
-                      aria-label={t('formRuntime.rankDownAria')}
+                      aria-label={t('formRuntime.rankDownAria', { label: labelFor(v) })}
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
@@ -3479,7 +3907,7 @@ function RankingInput({
                     type="button"
                     onClick={() => unrank(v)}
                     className="rounded p-1 text-muted hover:bg-surface-2 hover:text-danger"
-                    aria-label={t('formRuntime.removeFromRankingAria')}
+                    aria-label={t('formRuntime.removeFromRankingAria', { label: labelFor(v) })}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -3501,6 +3929,7 @@ function RankingInput({
                 key={c.value}
                 disabled={readOnly}
                 onClick={() => rank(c.value)}
+                aria-label={t('formRuntime.rankAddAria', { label: c.label })}
                 className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs hover:bg-surface-2"
               >
                 <Plus className="h-3 w-3 text-muted" />

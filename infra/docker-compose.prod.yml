@@ -220,7 +220,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.4
     container_name: gratis-gis-prod-keycloak
     restart: unless-stopped
     # Raw sockets are not needed here, and they would let this container
@@ -805,7 +805,7 @@ services:
       # Empty means the public resolvers 1.1.1.1 and 8.8.8.8.
       GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
       # Sign-in through one provider only (single organization). Empty means
-      # the setting in Admin > Security applies; `off` forces the requirement off.
+      # the setting in Admin > Sign-in applies; `off` forces the requirement off.
       GRATIS_SIGN_IN_PROVIDER_ONLY: ${GRATIS_SIGN_IN_PROVIDER_ONLY:-}
       # The one local admin exempt from it, by username, and an optional
       # comma list of addresses or ranges that admin may sign in from.

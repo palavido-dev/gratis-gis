@@ -223,11 +223,22 @@ internal object MapStyleInstaller {
       ),
     )
     builder.withLayer(
-      LineLayer("gg-sketch-line", MapController.SKETCH_SOURCE).withProperties(
-        PropertyFactory.lineColor(accent),
-        PropertyFactory.lineWidth(3f),
-        PropertyFactory.lineDasharray(arrayOf(2f, 1f)),
-      ),
+      LineLayer("gg-sketch-line", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.not(Expression.has("solid")))
+        .withProperties(
+          PropertyFactory.lineColor(accent),
+          PropertyFactory.lineWidth(3f),
+          PropertyFactory.lineDasharray(arrayOf(2f, 1f)),
+        ),
+    )
+    // A road the portal drew for a route: solid, where the straight line between stops is dotted.
+    builder.withLayer(
+      LineLayer("gg-sketch-solid", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.has("solid"))
+        .withProperties(
+          PropertyFactory.lineColor(accent),
+          PropertyFactory.lineWidth(4f),
+        ),
     )
     builder.withLayer(
       CircleLayer("gg-sketch-point", MapController.SKETCH_SOURCE)

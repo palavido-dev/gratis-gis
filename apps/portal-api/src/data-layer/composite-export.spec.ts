@@ -2,6 +2,7 @@
 import type { FeatureField, FeatureRecord } from '@gratis-gis/shared-types';
 import {
   compositeExportColumns,
+  mapAnswerWkt,
   formatAddress,
   formatName,
   linkedFormQuestions,
@@ -280,6 +281,29 @@ describe('composite answer export columns', () => {
       expect(b.map((c) => c.header)).toEqual(a.map((c) => c.header));
     });
 
+    it('adds at most 50 removed-row columns, and keeps the rest of the removed rows together as one JSON column', async () => {
+      const removed = Array.from({ length: 70 }, (_, i) => `old_${String(i).padStart(2, '0')}`);
+      const props = { grid: Object.fromEntries(removed.map((r) => [r, 'a'])) };
+      const extra = await resolve([grid], [[{ properties: props }]]);
+      // The form's own row, 50 removed rows, then one column for the other 20.
+      expect(extra).toHaveLength(1 + 50 + 1);
+      expect(extra[51]!.header).toBe('Grid / 20 more removed rows');
+      const json = JSON.parse(String(extra[51]!.get(props)));
+      expect(Object.keys(json)).toEqual(removed.slice(50));
+      expect(extra[50]!.header).toBe('Grid / old_49');
+      expect(extra[51]!.get({ grid: { r1: 'a' } })).toBeNull();
+    });
+
+    it('counts the cap across every matrix of the form, in form order', () => {
+      const other = { ...grid, id: 'other', label: 'Other' };
+      const strays = new Map([['grid', Array.from({ length: 40 }, (_, i) => `a${i}`)], ['other', Array.from({ length: 40 }, (_, i) => `b${i}`)]]);
+      const out = withStrayRows([grid, other], strays) as Array<{ rows: unknown[]; strayJson?: string[] }>;
+      expect(out[0]!.rows).toHaveLength(1 + 40);
+      expect(out[0]!.strayJson).toBeUndefined();
+      expect(out[1]!.rows).toHaveLength(1 + 10);
+      expect(out[1]!.strayJson).toHaveLength(30);
+    });
+
     it('adds no column for a row the form still has, or for a matrix with no stored answer', async () => {
       const extra = await resolve([grid], [[{ properties: { grid: { r1: 'a' } } }, { properties: { note: 'x' } }]]);
       expect(extra.map((c) => c.header)).toEqual(['Grid / Row one']);
@@ -309,5 +333,62 @@ describe('composite answer export columns', () => {
       expect(found.strays.get('grid')).toEqual(['late']);
       expect(found.orphans).toEqual([]);
     });
+  });
+});
+
+describe('map answers as WKT columns', () => {
+  const line = { type: 'LineString', coordinates: [[-122.1, 47.6], [-122.2, 47.7]] };
+  const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+  it('writes a path, an area, a buffer and a route as WKT, and a buffer\'s distance as a number', () => {
+    const cols = compositeExportColumns(
+      [
+        { id: 'p', type: 'geotrace', label: 'Path' },
+        { id: 'a', type: 'geoshape', label: 'Area' },
+        { id: 'b', type: 'area-buffer', label: 'Buffer' },
+        { id: 'r', type: 'route', label: 'Route' },
+      ],
+      [],
+    );
+    expect(cols.map((c) => c.header)).toEqual(['Path (WKT)', 'Area (WKT)', 'Buffer (WKT)', 'Buffer (distance, m)', 'Route (WKT)']);
+    expect(cols.filter((c) => c.kind === 'wkt')).toHaveLength(4);
+    const props = {
+      p: line,
+      a: poly,
+      b: { input: { type: 'Point', coordinates: [1, 2] }, distanceMeters: 250, geometry: poly },
+      r: { waypoints: [[0, 0], [1, 1]] },
+    };
+    const get = (h: string) => cols.find((c) => c.header === h)!.get(props);
+    expect(get('Path (WKT)')).toBe('LINESTRING (-122.1 47.6, -122.2 47.7)');
+    expect(get('Area (WKT)')).toBe('POLYGON ((0 0, 1 0, 1 1, 0 0))');
+    expect(get('Buffer (WKT)')).toBe('POLYGON ((0 0, 1 0, 1 1, 0 0))');
+    expect(get('Buffer (distance, m)')).toBe(250);
+    expect(get('Route (WKT)')).toBeNull();
+  });
+
+  it('puts the shape columns after the older extra columns, so those keep their positions', () => {
+    const cols = compositeExportColumns(
+      [
+        { id: 'p', type: 'geotrace', label: 'Path' },
+        { id: 'who', type: 'name', label: 'Who' },
+        { id: 'a', type: 'address', label: 'Where' },
+      ],
+      [],
+    );
+    expect(cols.map((c) => c.header)).toEqual(['Who', 'Where', 'Path (WKT)']);
+  });
+
+  it('keeps the WKT column when the layer also declares a field for the question', () => {
+    const cols = compositeExportColumns([{ id: 'p', type: 'geotrace', label: 'Path' }], ['p']);
+    expect(cols.map((c) => c.header)).toEqual(['Path (WKT)']);
+  });
+
+  it('writes an old list of points as a line or a closed polygon, and nothing for no answer', () => {
+    const old = [{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, { lat: 5, lng: 6 }];
+    expect(mapAnswerWkt('geotrace', old)).toBe('LINESTRING (2 1, 4 3, 6 5)');
+    expect(mapAnswerWkt('geoshape', old)).toBe('POLYGON ((2 1, 4 3, 6 5, 2 1))');
+    expect(mapAnswerWkt('geoshape', old.slice(0, 2))).toBeNull();
+    expect(mapAnswerWkt('geotrace', null)).toBeNull();
+    expect(mapAnswerWkt('geotrace', 'text')).toBeNull();
   });
 });

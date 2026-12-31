@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { mapAnswerText } from '@/lib/map-answer-text';
+import { showLayerTotal } from './row-total';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -379,6 +381,9 @@ export function AttributeTable({
     count: number;
     truncated: boolean;
   } | null>(null);
+  // Rows in the whole layer (same filter, no map area) while the table is
+  // limited to the map area, so "155 of 188" can say what it is out of.
+  const [layerTotal, setLayerTotal] = useState<number | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -696,6 +701,63 @@ export function AttributeTable({
     debouncedQuery,
     sortBy,
     sortDir,
+    entityIdsForServer,
+    whereForServer,
+    viaForServer,
+    asOfTime,
+  ]);
+
+  // The count does not depend on where the map is, so panning does not ask
+  // again: only whether there is a map area at all, the filter and the data.
+  const hasMapBbox = mapBbox !== null && mapBbox !== undefined;
+  // The whole-layer count, asked only while the table is limited to the map
+  // area and nothing narrows it further that the count route cannot take.
+  useEffect(() => {
+    setLayerTotal(null);
+    if (
+      !open ||
+      !serverMode ||
+      !serverItemId ||
+      !serverLayerKey ||
+      !extentOnly ||
+      !hasMapBbox ||
+      debouncedQuery.trim().length > 0 ||
+      entityIdsForServer
+    ) {
+      return;
+    }
+    const ctrl = new AbortController();
+    const params = new URLSearchParams({ agg: 'count' });
+    if (whereForServer) params.set('where', whereForServer);
+    if (viaForServer) params.set('via', viaForServer);
+    if (asOfTime) params.set('at', asOfTime);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${encodeURIComponent(serverItemId)}/layers/${encodeURIComponent(serverLayerKey)}/aggregate?${params.toString()}`,
+          { signal: ctrl.signal, headers: { accept: 'application/json' } },
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          groups?: Array<{ values?: Record<string, number> }>;
+        };
+        const n = body.groups?.[0]?.values?.count;
+        if (typeof n === 'number') setLayerTotal(n);
+      } catch {
+        /* the plain count is shown instead */
+      }
+    })();
+    return () => ctrl.abort();
+  }, [
+    open,
+    serverMode,
+    serverItemId,
+    serverLayerKey,
+    reloadNonce,
+    reloadToken,
+    extentOnly,
+    hasMapBbox,
+    debouncedQuery,
     entityIdsForServer,
     whereForServer,
     viaForServer,
@@ -1396,8 +1458,8 @@ export function AttributeTable({
             ))}
           </select>
         ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <label className="relative block min-w-0 max-w-xs flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-md:w-full max-md:flex-none">
+          <label className="relative block min-w-[9rem] max-w-xs flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="text"
@@ -1407,12 +1469,23 @@ export function AttributeTable({
               className="h-7 w-full rounded border border-border bg-surface-1 pl-7 pr-2 text-xs text-ink-1 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
             />
           </label>
-          <span className="text-2xs text-muted">
+          <span className="whitespace-nowrap text-2xs text-muted">
             {serverLoading
               ? t('mapAttributeTable.loading')
-              : t('mapAttributeTable.rows', {
-                  count: visibleIndexes.length,
-                })}
+              : showLayerTotal({
+                    serverMode,
+                    extentOnly,
+                    layerTotal,
+                    truncated: serverPage?.truncated === true,
+                    shown: visibleIndexes.length,
+                  })
+                ? t('mapAttributeTable.rowsOfLayer', {
+                    count: visibleIndexes.length,
+                    total: layerTotal ?? 0,
+                  })
+                : t('mapAttributeTable.rows', {
+                    count: visibleIndexes.length,
+                  })}
             {serverMode && serverPage?.truncated ? '+' : ''}
             {activeSelection.size > 0
               ? t('mapAttributeTable.selectedSuffix', {
@@ -1441,7 +1514,7 @@ export function AttributeTable({
                     ? t('mapAttributeTable.extentShowAll')
                     : t('mapAttributeTable.extentShowOnly')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 extentOnly
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1468,7 +1541,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.showAllRows')
                   : t('mapAttributeTable.showOnlySelected')
             }
-            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               showOnlySelected
                 ? 'border-accent bg-accent/10 text-accent'
                 : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1497,7 +1570,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.hideEditHistory')
                   : t('mapAttributeTable.showEditHistory')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors ${
                 showEditorTracking
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1532,7 +1605,7 @@ export function AttributeTable({
             }
           }}
           aria-pressed={autoZoomOnSelect}
-          className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium transition-colors ${
+          className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs font-medium transition-colors ${
             autoZoomOnSelect
               ? 'border-accent bg-accent/10 text-accent'
               : 'border-border bg-surface-1 text-ink-1 hover:bg-surface-2'
@@ -1550,7 +1623,7 @@ export function AttributeTable({
           type="button"
           onClick={selectionToFilter}
           disabled={activeSelection.size === 0 || !activeLayer}
-          className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
           title={t('mapAttributeTable.useAsFilterTitle')}
         >
           <FilterIcon className="h-3.5 w-3.5" />
@@ -1565,7 +1638,7 @@ export function AttributeTable({
           <button
             type="button"
             onClick={() => setCalcFieldFor('')}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
             title={t('mapAttributeTable.calculateTitle')}
           >
             <Calculator className="h-3.5 w-3.5" />
@@ -1590,6 +1663,7 @@ export function AttributeTable({
           dataLayerLayerKey={serverLayerKey}
           activeSelection={activeSelection}
           featureKeyAt={featureKeyAt}
+          extentOnly={extentOnly}
           disabled={activeFeatures.length === 0 || !activeLayer}
         />
         {/* The own close button is hidden when embedded: the parent
@@ -2054,11 +2128,15 @@ function AttrTableExportMenu({
   dataLayerLayerKey,
   activeSelection,
   featureKeyAt,
+  extentOnly,
   disabled,
 }: {
   features: GeoJSON.Feature[];
   fields: FeatureField[] | null;
   layerTitle: string;
+  /** True when the table is limited to the current map area, so the
+   *  export covers only those rows and the menu has to say so. */
+  extentOnly: boolean;
   /** When the active layer is sourced from a v3 data_layer item,
    *  these are populated and the Bundle option becomes available.
    *  External / inline / ArcGIS-REST sources don't support bundles
@@ -2281,7 +2359,9 @@ function AttrTableExportMenu({
           />
           <div className="absolute right-0 top-8 z-40 w-56 rounded-md border border-border bg-surface-0 py-1 text-xs shadow-lg">
             <div className="px-3 py-1 text-2xs uppercase tracking-wide text-muted">
-              {t('mapAttributeTable.exportAllRows', { count: features.length })}
+              {extentOnly
+                ? t('mapAttributeTable.exportExtentRows', { count: features.length })
+                : t('mapAttributeTable.exportAllRows', { count: features.length })}
             </div>
             <button
               type="button"
@@ -2896,9 +2976,9 @@ function CalculateFieldModal({
   );
 }
 
-function formatCellValue(v: unknown): string {
+function formatCellValue(v: unknown, locale?: SupportedLocale): string {
   if (v === null || v === undefined) return '∅';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale) ?? JSON.stringify(v);
   return String(v);
 }
 
@@ -3159,7 +3239,7 @@ function formatCell(
       .map((x) => String(x))
       .join(', ');
   }
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale as SupportedLocale | undefined) ?? JSON.stringify(v);
   const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name

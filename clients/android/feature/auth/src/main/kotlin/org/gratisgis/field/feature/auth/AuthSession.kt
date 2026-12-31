@@ -16,6 +16,7 @@ import io.ktor.http.parameters
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -46,6 +47,13 @@ class AuthSession(
   private val revocation: RevocationWatch? = null,
   /** Called once, when the portal has confirmed twice that the account was removed. The session is signed out after it. */
   private val onRevoked: () -> Unit = {},
+  /** Where the best-effort end of the sign-in server's session runs after a sign-out. Tests pass their own. */
+  private val endSessionScope: kotlinx.coroutines.CoroutineScope =
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+  /** Told why ending the server session did not happen: a short reason with no token and no address in it. */
+  private val onEndSessionProblem: (String) -> Unit = {},
+  /** Called after the portal said the person's provider sign-in has ended and the phone was signed out because of it. */
+  private val onProviderSignInEnded: () -> Unit = {},
 ) : TokenProvider {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -62,6 +70,10 @@ class AuthSession(
    * refreshed is still the current one before it writes.
    */
   private val stateLock = Any()
+
+  /** Called with the new person's user id after a sign-in is verified and before its tokens are stored. */
+  @Volatile
+  var beforeSignIn: ((String?) -> Unit)? = null
 
   private val _tokens = MutableStateFlow(store.load())
 
@@ -89,7 +101,7 @@ class AuthSession(
     if (config.issuer.trimEnd('/') != key) throw java.io.IOException("The sign-in server answered for a different address")
     // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
     // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
-    for (endpoint in listOfNotNull(config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint)) {
+    for (endpoint in listOfNotNull(config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint, config.revocationEndpoint)) {
       if (!SignInTrust.sameOrigin(key, endpoint)) throw java.io.IOException("The sign-in server points at another address")
     }
     discovered[key] = config
@@ -115,6 +127,8 @@ class AuthSession(
       parameters.append("state", state)
       parameters.append("code_challenge", Pkce.challenge(verifier))
       parameters.append("code_challenge_method", "S256")
+      // After a sign-out the browser may still hold the last person's sign-in cookie: ask for the password again once.
+      if (store.loadFreshLogin()) parameters.append("prompt", "login")
       // The organization requires its identity provider: go straight there instead of showing a password form.
       providerHint?.trim()?.takeIf { it.isNotEmpty() }?.let { parameters.append("kc_idp_hint", it) }
     }.build()
@@ -129,6 +143,7 @@ class AuthSession(
   suspend fun completeSignIn(redirect: Url): TokenSet {
     val pending = store.loadPending() ?: throw SignInException("No sign-in in progress")
     store.savePending(null)
+    endUnknown = false
     val params = redirect.parameters
     params["error"]?.let { err ->
       // The text comes from whoever fired the redirect, so it is not shown.
@@ -158,6 +173,9 @@ class AuthSession(
       throw SignInException("The sign-in server did not match the one confirmed")
     }
     revocation?.clear()
+    // Whatever the previous person had running (a track) ends before the new tokens are stored, not after.
+    beforeSignIn?.invoke(set.subject)
+    store.saveFreshLogin(false)
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set
@@ -165,19 +183,142 @@ class AuthSession(
     return set
   }
 
-  /** Forget the session locally. The Keycloak offline session stays
-   *  revocable server-side; ending it from the device is later work. */
-  fun signOut() {
+  /**
+   * Forget the session on the phone, then ask the sign-in server to end it as well so a copy of the refresh token
+   * taken earlier stops working. The ask is best effort: it runs in the background with a short limit, never delays
+   * the sign-out, and is skipped with no connection. Pass [endAtServer] false when the server already refused
+   * the session or the account was removed.
+   */
+  fun signOut(endAtServer: Boolean = true) {
+    endSessionJob = null
+    val held = _tokens.value
     // Signing out ends the account's session, so a first sighting does not carry over to whoever signs in next.
     revocation?.clear()
     synchronized(stateLock) {
       store.clear()
       store.savePending(null)
+      store.saveFreshLogin(true)
       _tokens.value = null
+    }
+    if (endAtServer && held != null) {
+      val refresh = held.refreshToken
+      val issuer = (held.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
+      if (refresh == null || issuer == null) {
+        // Nothing to end it with: the browser may still hold the person's sign-in, so the next page is not opened the usual way.
+        endUnknown = true
+        onEndSessionProblem("no refresh token or issuer")
+      } else {
+        // Kept until the server has taken it, so an end that never got through is tried again before the next sign-in page.
+        store.saveUnfinishedEnd(UnfinishedEnd(issuer, refresh))
+        endSessionJob = endSessionScope.launch { finishUnfinishedEnd() }
+      }
     }
   }
 
-  override fun noteResponse(status: Int, code: String?) {
+  /** The background ask started by the latest sign-out, kept so a test can wait for it. */
+  @Volatile
+  internal var endSessionJob: kotlinx.coroutines.Job? = null
+
+  /** Set when a sign-out had nothing to end the server session with. Cleared by the next completed sign-in. */
+  @Volatile
+  private var endUnknown = false
+
+  /**
+   * Before the sign-in page opens after a sign-out: finish ending the earlier session if that did not get through. True when
+   * nothing of the earlier person is left at the sign-in server. False when it still could not be ended: the browser may then
+   * still hold that person's sign-in, so the page must not be opened in the shared browser session (see [browserSignOutUrl]).
+   */
+  suspend fun prepareSignIn(): Boolean {
+    if (store.loadUnfinishedEnd() == null) return !endUnknown
+    return finishUnfinishedEnd()
+  }
+
+  /**
+   * The sign-in server's own sign-out page, for a browser that cannot open the sign-in page privately. Opened in the tab first,
+   * it ends whatever the browser still holds of the earlier person, then comes back to the app's sign-in address with no code. Null when the server
+   * does not publish one. [withReturn] false asks for the plain page, for a server that does not allow the return address.
+   */
+  fun browserSignOutUrl(config: OidcConfig, withReturn: Boolean = true): Url? {
+    val endpoint = config.endSessionEndpoint ?: return null
+    return URLBuilder(endpoint).apply {
+      parameters.append("client_id", clientId)
+      // Without the return address the server accepts the page on any install, ends the browser's session and shows its own page.
+      if (withReturn) parameters.append("post_logout_redirect_uri", redirectUri)
+    }.build()
+  }
+
+  /**
+   * Revoke the refresh token kept by the last sign-out at the sign-in server, giving up after [END_SESSION_LIMIT_MS]. The
+   * token is forgotten only when the server answered with success (which includes a session that is already gone), or when
+   * the token itself has expired. Any refusal may leave the session alive. Never throws; false when it did not finish.
+   */
+  internal suspend fun finishUnfinishedEnd(): Boolean {
+    val end = store.loadUnfinishedEnd() ?: return true
+    if (hasExpired(end.refreshToken)) {
+      store.saveUnfinishedEnd(null)
+      return true
+    }
+    try {
+      kotlinx.coroutines.withTimeout(END_SESSION_LIMIT_MS) {
+        val config = discover(end.issuer)
+        val endpoint = config.revocationEndpoint ?: config.endSessionEndpoint
+        if (endpoint == null) {
+          onEndSessionProblem("no end-of-session address")
+          return@withTimeout false
+        }
+        val response = http.submitForm(
+          url = endpoint,
+          formParameters = parameters {
+            append("client_id", clientId)
+            if (endpoint == config.revocationEndpoint) {
+              append("token", end.refreshToken)
+              append("token_type_hint", "refresh_token")
+            } else {
+              append("refresh_token", end.refreshToken)
+            }
+          },
+        )
+        val status = response.status.value
+        // Only a success counts: the server also answers success for a session that is already gone. A refusal (a bad request,
+        // a failed client check, a proxy) may leave the session alive, so it is kept and tried again.
+        if (status in 200..299) {
+          store.saveUnfinishedEnd(null)
+          true
+        } else {
+          onEndSessionProblem("HTTP $status")
+          false
+        }
+      }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      if (e is kotlinx.coroutines.TimeoutCancellationException) { onEndSessionProblem("timed out"); return false }
+      throw e
+    } catch (e: Exception) {
+      // Offline, refused or slow: the phone is signed out either way. Only the kind of failure is reported.
+      onEndSessionProblem(e::class.java.simpleName)
+      return false
+    }
+    return store.loadUnfinishedEnd() == null
+  }
+
+  /** A refresh token that carries its own expiry and is past it cannot be used any more, so there is nothing to end. */
+  private fun hasExpired(token: String): Boolean {
+    val exp = (TokenSet.jwtClaims(token)?.get("exp") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return false
+    return exp * 1000 <= clock()
+  }
+
+  override fun noteResponse(status: Int, code: String?, token: String?) {
+    // The person's sign-in with their organization's provider ended. The account itself is fine, so this is not a removal:
+    // a plain sign-out that keeps every unsent record, draft, photo and track, then the person signs in again as themselves.
+    // The portal already ended the session, so there is nothing to end at the sign-in server.
+    // Only when the request that was refused carried the access token held now: on a weak connection answers arrive late, and
+    // one meant for the earlier session must not sign out someone who has just signed in again.
+    if (status == 401 && code == PROVIDER_SIGNIN_REQUIRED) {
+      val signedOut = synchronized(stateLock) {
+        if (token == null || _tokens.value?.accessToken != token) false else { signOut(endAtServer = false); true }
+      }
+      if (signedOut) onProviderSignInEnded()
+      return
+    }
     val watch = revocation ?: return
     if (status in 200..299) {
       watch.clear()
@@ -200,7 +341,7 @@ class AuthSession(
     try {
       onRevoked()
     } finally {
-      signOut()
+      signOut(endAtServer = false)
     }
   }
 
@@ -287,12 +428,12 @@ class AuthSession(
   /** Sign out only when [refresh] is still the stored session's refresh token. */
   private fun signOutIfStill(refresh: String): Boolean = synchronized(stateLock) {
     if (_tokens.value?.refreshToken != refresh) return@synchronized false
-    signOut()
+    signOut(endAtServer = false)
     true
   }
 
   private fun signOutAndNull(): String? {
-    signOut()
+    signOut(endAtServer = false)
     return null
   }
 
@@ -319,6 +460,10 @@ class AuthSession(
     const val CLIENT_ID = "field-app"
     const val REDIRECT_URI = "gratisgis://auth-callback"
     const val SCOPES = "openid offline_access"
+
+    /** The code on a 401 when the person's sign-in with their organization's provider has ended. */
+    const val PROVIDER_SIGNIN_REQUIRED = "provider_signin_required"
+    const val END_SESSION_LIMIT_MS = 5_000L
   }
 }
 

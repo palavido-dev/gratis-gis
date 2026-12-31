@@ -33,7 +33,7 @@ struct QuestionBody: View {
         let q = question
         let value = scope[q.id]
         let enabled = state?.readOnly != true
-        if [.photo, .signature, .audio, .file].contains(q.kind), fileQuestion,
+        if [.photo, .signature, .audio, .video, .file].contains(q.kind), fileQuestion,
            !(q.kind == .signature && !AnswerCodec.toBlobIds(value).isEmpty) {
             let names = FormReadout.fileNames(value, [:], String(localized: "form_stored_unnamed"))
             if !names.isEmpty {
@@ -72,6 +72,24 @@ struct QuestionBody: View {
             RankingQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toChoices(value), enabled: enabled) {
                 controller.answer(path, AnswerCodec.fromChoices($0))
             }
+        case .matrixSingle:
+            MatrixSingleView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled,
+                             showMissing: controller.snapshot.errors[path] != nil) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixRating:
+            MatrixRatingView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled,
+                             showMissing: controller.snapshot.errors[path] != nil) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixMulti:
+            MatrixMultiView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
+        case .matrixDropdown:
+            MatrixDropdownView(question: q, path: path, label: label, stored: AnswerCodec.toRows(value), enabled: enabled) {
+                controller.answer(path, AnswerCodec.fromRows($0))
+            }
         case .imageChoice:
             ImageChoiceView(question: q, path: path, label: label, stored: value, enabled: enabled) {
                 controller.answer(path, $0)
@@ -80,6 +98,11 @@ struct QuestionBody: View {
             ImageDisplayView(question: q, path: path)
         case .imageHotspot:
             ImageHotspotView(question: q, path: path, label: label, stored: value, enabled: enabled) {
+                controller.answer(path, $0)
+            }
+        case .sketch:
+            SketchQuestionView(question: q, path: path, label: label, stored: value, enabled: enabled,
+                               recordChars: SketchBudget.inlinePictureChars(.object(controller.snapshot.response))) {
                 controller.answer(path, $0)
             }
         case .date, .time, .dateTime:
@@ -93,6 +116,17 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
             .id(path)
+        case .geotrace, .geoshape, .areaBuffer, .route:
+            ShapeQuestionView(question: q, path: path, label: label, value: value, enabled: enabled,
+                              summary: q.kind == .route ? RouteAnswer.describe(value) : q.kind == .areaBuffer ? BufferAnswer.describe(value) : ShapeAnswer.describe(type: q.type, answer: value), draftKept: host.shapeDraftKept(path),
+                              draw: host.drawShape.map { open in { open(path) } }) {
+                controller.answer(path, $0)
+            }
+        case .pickFeature:
+            PickFeatureQuestionView(path: path, label: label, value: value, enabled: enabled, describe: host.describePick,
+                                    choose: host.drawShape.map { open in { open(path) } }) {
+                controller.answer(path, $0)
+            }
         case .acknowledge:
             AcknowledgeQuestionView(question: q, path: path, label: label, checked: AnswerCodec.toAcknowledged(value),
                                     at: AnswerCodec.acknowledgedAt(value), enabled: enabled) { checked, body, agree in
@@ -119,18 +153,18 @@ struct QuestionBody: View {
         case .barcode:
             // The code can be typed, or scanned with the camera.
             BarcodeQuestionView(question: q, label: label, stored: AnswerCodec.toText(value),
-                                raw: controller.snapshot.raw[path], enabled: enabled) { text in
+                                raw: controller.snapshot.raw[path], enabled: enabled, path: path) { text in
                 controller.answer(path, AnswerCodec.fromText(.text, text), raw: text)
             }
             .id(path)
         case .photo where host.photos != nil && fileQuestion:
             if let photos = host.photos {
                 PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: fileKey, maxCount: q.maxCount,
-                                  stored: AnswerCodec.storedCount(value)) { ids, facts in
+                                  stored: AnswerCodec.storedCount(value), path: path) { ids, facts in
                     controller.setBlobs(path, ids: ids, facts: facts)
                 }
             }
-        case .signature, .audio, .file:
+        case .signature, .audio, .video, .file:
             if let photos = host.photos, fileQuestion {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
                                        fileKey: fileKey, storedCount: AnswerCodec.storedCount(value), path: path,
@@ -527,6 +561,103 @@ private struct DateTimePickSheet: View {
             Spacer(minLength: 0)
         }
         .background(Contour.surface1.ignoresSafeArea())
+    }
+}
+
+/// A path or an area: what has been drawn ("12 points, 124 m"), and a button that opens the map to draw or change it. An
+/// answer this phone cannot give back whole (a shape with a hole, or a path where an area is asked) is only shown, as it is.
+struct ShapeQuestionView: View {
+    let question: FormQuestion
+    let path: String
+    let label: String
+    let value: JSONValue?
+    let enabled: Bool
+    let summary: String?
+    let draftKept: Bool
+    var draw: (() -> Void)?
+    let onChange: (JSONValue?) -> Void
+
+    private var area: Bool { question.type == "geoshape" }
+    private var buffer: Bool { question.type == "area-buffer" }
+    private var route: Bool { question.type == "route" }
+    private var has: Bool { if let value, value != .null { return true } else { return false } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            Group {
+                if has, let summary { Text(verbatim: summary) }
+                else if has { Text("form_shape_unreadable") }
+                else { Text(route ? "form_route_none" : buffer ? "form_buffer_none" : area ? "form_area_none" : "form_path_none") }
+            }
+            .font(FieldFont.body).foregroundStyle(Contour.ink)
+            .accessibilityIdentifier("form.shape.summary.\(path)")
+            if let draw, enabled {
+                HStack(spacing: Spacing.s8) {
+                    Button { draw() } label: { Text(buttonTitle) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.shape.draw.\(path)")
+                    if has {
+                        Button("form_shape_clear") { onChange(nil) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("form.shape.clear.\(path)")
+                    }
+                }
+            }
+        }
+    }
+
+    private var buttonTitle: LocalizedStringKey {
+        if draftKept { return "form_shape_continue" }
+        if has { return route ? "form_route_change" : buffer ? "form_buffer_change" : area ? "form_area_change" : "form_path_change" }
+        return route ? "form_route_draw" : buffer ? "form_buffer_draw" : area ? "form_area_draw" : "form_path_draw"
+    }
+}
+
+/// A feature of another layer: its name (looked up now, with this person's own access) and a button that opens the list to
+/// choose or change it. A feature this person cannot read, or one that was deleted, is said to be not available.
+struct PickFeatureQuestionView: View {
+    let path: String
+    let label: String
+    let value: JSONValue?
+    let enabled: Bool
+    let describe: (JSONValue?) async -> String?
+    var choose: (() -> Void)?
+    let onChange: (JSONValue?) -> Void
+    @State private var name: String?
+    @State private var looked = false
+
+    private var has: Bool { PickAnswer.read(value) != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            Group {
+                if !has { Text("form_pick_none") }
+                else if let name { Text(verbatim: name) }
+                else if looked { Text("form_pick_gone") }
+                else { Text(verbatim: "\u{2026}") }
+            }
+            .font(FieldFont.body).foregroundStyle(Contour.ink)
+            .accessibilityIdentifier("form.pick.summary.\(path)")
+            if let choose, enabled {
+                HStack(spacing: Spacing.s8) {
+                    Button { choose() } label: { Text(has ? "form_pick_change" : "form_pick_choose") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.pick.choose.\(path)")
+                    if has {
+                        Button("form_shape_clear") { onChange(nil) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("form.pick.clear.\(path)")
+                    }
+                }
+            }
+        }
+        .task(id: value) {
+            looked = false
+            name = has ? await describe(value) : nil
+            looked = true
+        }
     }
 }
 

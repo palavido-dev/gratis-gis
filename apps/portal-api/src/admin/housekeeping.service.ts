@@ -250,7 +250,7 @@ export class HousekeepingService {
         this.countStaleItems(orgId),
         this.countStaleUsers(orgId),
         this.prisma.item.count({ where: { orgId, deletedAt: null } }),
-        this.prisma.user.count({ where: { orgId, deletedAt: null } }),
+        this.prisma.user.count({ where: { orgId, deletedAt: null, kind: 'person' } }),
         this.countExpiringShares(orgId, HousekeepingService.DEFAULT_EXPIRY_WINDOW_DAYS),
         this.countExpiringUsers(orgId, HousekeepingService.DEFAULT_EXPIRY_WINDOW_DAYS),
         this.danglingReferences(orgId),
@@ -552,6 +552,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // Same as the scheduled pass: an account already disabled or
         // gone from Keycloak is not a candidate. Listing them kept the
         // rows (and the count) on screen after "Disable sign-in", and
@@ -1090,6 +1092,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // See staleUsers: disabled and removed accounts are done.
         deletedAt: null,
         disabledAt: null,
@@ -1206,6 +1210,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // Same as the scheduled pass: an account already disabled or
         // gone from Keycloak is not a candidate. Listing them kept the
         // rows (and the count) on screen after "Disable sign-in", and
@@ -1242,6 +1248,8 @@ export class HousekeepingService {
       where: {
         orgId,
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         // See staleUsers: disabled and removed accounts are done.
         deletedAt: null,
         disabledAt: null,

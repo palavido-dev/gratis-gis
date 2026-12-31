@@ -36,6 +36,7 @@
     <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
     <string name="outbox_reason_refused">Das Portal hat diese Änderung abgelehnt.</string>
     <string name="outbox_reason_unexpected">Die App konnte diese Änderung nicht senden: %1$s</string>
+    <string name="outbox_reason_sketch_too_large">Diese Änderung enthält eine Zeichnung, die für dieses Telefon zu groß ist. Sie wurde nicht gesendet, das Bild im Portal ist also sicher. Verwerfen Sie diese Änderung und ändern Sie den Datensatz im Web.</string>
     <string name="outbox_reason_live_unreadable">Die aktuelle Version dieses Datensatzes im Portal konnte nicht gelesen werden, daher wurde der Datensatz nicht geändert. Versuchen Sie es erneut.</string>
     <string name="outbox_pass_timed_out">Das Senden dauerte zu lange und wurde abgebrochen. Es wird erneut versucht.</string>
     <string name="outbox_reason_other">Das Portal nannte einen Grund, den diese App-Version nicht anzeigen kann (%1$s).</string>
@@ -82,4 +83,9 @@
     <string name="outbox_send_without">Ohne die fehlende Datei senden</string>
     <string name="outbox_send_without_note">Diese Fragen verlieren ihre Datei: %1$s. Der Rest des Datensatzes wird gesendet.</string>
     <string name="outbox_send_without_go">Senden</string>
+    <string name="outbox_filed_elsewhere">Nicht gesendete Arbeit (%1$d) liegt noch unter der früheren Adresse %2$s.</string>
+    <string name="outbox_filed_elsewhere_review">Hierher senden</string>
+    <string name="outbox_other_version">Eine andere Fassung von %1$d unfertigen Änderungen bleibt von der früheren Adresse %2$s erhalten.</string>
+    <string name="outbox_other_version_switch">Zu dieser Fassung wechseln</string>
+    <string name="outbox_other_version_open">Beenden oder schließen Sie zuerst die geöffnete Bearbeitung dieses Datensatzes und wechseln Sie dann.</string>
 </resources>

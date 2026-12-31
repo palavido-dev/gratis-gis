@@ -213,13 +213,14 @@ internal class BlobDrain(
     }
     val file = File(row.filePath)
     if (!file.isFile) throw PortalError.Validation(422, "The file ${row.fileName} is no longer on the device.")
-    val bytes = file.readBytes()
-    val presign = portal.presignAttachmentUpload(row.mimeType, bytes.size.toLong())
+    // Read from the file as it is sent: a 25 MB clip is never held in memory whole.
+    val size = file.length()
+    val presign = portal.presignAttachmentUpload(row.mimeType, size)
     val cap = presign.maxBytes
-    if (cap != null && bytes.size > cap) {
-      throw PortalError.Validation(422, "The file ${row.fileName} is ${bytes.size} bytes; this portal accepts at most $cap.")
+    if (cap != null && size > cap) {
+      throw PortalError.Validation(422, "The file ${row.fileName} is $size bytes; this portal accepts at most $cap.")
     }
-    portal.putPresigned(presign.uploadUrl, bytes, row.mimeType, onBytes = onProgress)
+    portal.putPresignedFile(presign.uploadUrl, file, row.mimeType, onBytes = onProgress)
     db.blobs().setStorage(row.id, presign.key, presign.publicUrl, Instant.now().toString())
     return presign.key to presign.publicUrl
   }
@@ -254,6 +255,7 @@ internal class BlobDrain(
         put("sizeBytes", JsonPrimitive(photo.sizeBytes))
         put("url", JsonPrimitive(url))
         put("key", JsonPrimitive(key))
+        VideoAnswer.durationSec(photo)?.let { put("durationSec", JsonPrimitive(it)) }
       }
       // A file of an entry is named by a placeholder in the answer; the others by their question.
       if (isEntryFile(photo)) ofEntries[photo.id] = descriptor else byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += descriptor
@@ -276,7 +278,9 @@ internal class BlobDrain(
   suspend fun recordFirst(row: QueueEntity): Boolean {
     // A file in a repeating group's entry goes into that entry, which the record carries: it is sent first.
     if (db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).any { isEntryFile(it) }) return false
-    val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
+    val owner = row.ownerUserId
+    val ownerPortal = row.portal
+    val access = CollectionFieldAccess.load(db, row.collectionId, if (owner != null && ownerPortal != null) AccountScope(owner, ownerPortal) else null) ?: return false
     if (!access.photosAfterRecord) {
       if (access.hasOwnEditWindow) return false
       if (access.entry(row.dataLayerId, row.layerKey)?.canEdit != true) return false
@@ -327,13 +331,15 @@ internal class BlobDrain(
     val rows = ids.mapNotNull { db.blobs().get(it) }
     val entryRows = rows.filter { isEntryFile(it) && it.storageKey != null && it.storageUrl != null }
     if (entryRows.isNotEmpty()) {
+      // A clip's length is read from its file before the transaction, which only touches the database.
+      val descriptors = entryRows.associate { it.id to descriptorOf(it) }
       db.withTransaction {
         val others = db.queue().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter { it.id != row.id }
         for (other in others) {
           val text = other.propertiesJson ?: continue
           var props = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: continue
           val before = props
-          for (b in entryRows) props = PendingFiles.resolve(props, b.id, descriptorOf(b))
+          for (b in entryRows) props = PendingFiles.resolve(props, b.id, descriptors.getValue(b.id))
           if (props != before) db.queue().upsert(other.copy(propertiesJson = props.toString()))
         }
         for (b in entryRows) db.blobs().delete(b.id)
@@ -349,6 +355,7 @@ internal class BlobDrain(
     put("sizeBytes", JsonPrimitive(b.sizeBytes))
     put("url", JsonPrimitive(b.storageUrl))
     put("key", JsonPrimitive(b.storageKey))
+    VideoAnswer.durationSec(b)?.let { put("durationSec", JsonPrimitive(it)) }
   }
 
   /**

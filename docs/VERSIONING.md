@@ -31,6 +31,16 @@ A month with nothing worth releasing is skipped, and the notes on the
 next release say so. If a release date moves, the new date is posted
 in GitHub Discussions before the freeze starts.
 
+## The version main shows
+
+Every release, patches included, also updates the version that main
+shows to the public. In the same notes change that brings the release's
+section of [CHANGELOG.md](../CHANGELOG.md) to main, set the new version
+in the root `package.json`, `apps/portal-mcp/package.json`, the
+**Status** line of `README.md`, the "GratisGIS is at" line of
+`CONTRIBUTING.md`, and the `version` and `date-released` of
+`CITATION.cff`. `pnpm check:doc-versions` fails when they disagree.
+
 ## From v1.0.0 onward
 
 Semantic versioning applies to the public surface below: breaking
@@ -96,10 +106,10 @@ exception ended at v1.0.0.
   by the bundled web UI and are versioned with it.
 - The demo and maintenance tooling in `infra/` (golden snapshot,
   restore, seed scripts).
-- Dedicated native mobile store listings (Android / iOS). The field
-  PWA is the supported 1.0 field client; native apps are tracked in
-  [mobile-field-app.md](./mobile-field-app.md) and are not part of the
-  version promise until released.
+- The native mobile apps (iPhone on the App Store, Android in beta).
+  They are versioned on their own schedule and are not covered by the
+  server version promise. The field PWA is the supported field client;
+  native apps are tracked in [mobile-field-app.md](./mobile-field-app.md).
 - Anything undocumented. If a behavior matters to you and is not
   listed above, open an issue asking for it to be covered; that is
   cheaper for everyone than depending on it silently.

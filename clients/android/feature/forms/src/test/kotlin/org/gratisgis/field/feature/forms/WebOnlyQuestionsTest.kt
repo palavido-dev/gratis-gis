@@ -14,10 +14,10 @@ class WebOnlyQuestionsTest {
     Json.parseToJsonElement(
       """{"title":"T","questions":[
         {"id":"a","type":"text","label":"A"},
-        {"id":"v","type":"video","label":"Clip"},
-        {"id":"m","type":"matrix-single","label":"Grid"},
-        {"id":"t","type":"geotrace","label":"Route walked"},
-        {"id":"h","type":"video","label":"Hidden clip"}
+        {"id":"v","type":"matrix-multi","label":"Clip"},
+        {"id":"m","type":"matrix-dropdown","label":"Grid"},
+        {"id":"t","type":"route","label":"Route walked"},
+        {"id":"h","type":"matrix-multi","label":"Hidden clip"}
       ]}""",
     ).jsonObject,
   )
@@ -33,9 +33,25 @@ class WebOnlyQuestionsTest {
   }
 
   @Test
-  fun anOptionalOneAndAnUncapturableRequiredOneAreLeftBlankNotBlocking() {
+  fun aRequiredPathOrRouteIsNotAWebRowNowThatThePhoneCanDrawThem() {
+    val withPath = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[
+          {"id":"w","type":"geotrace","label":"Path walked"},
+          {"id":"t","type":"route","label":"Route walked"}
+        ]}""",
+      ).jsonObject,
+    )
+    val snap = FormSnapshot(states = mapOf(state("w", true), state("t", true)))
+    // Both have their own control, so neither is listed as something left for the web.
+    assertEquals(emptyList<String>(), WebOnlyQuestions.blocking(WebOnlyQuestions.of(withPath, snap)))
+    assertTrue(WebOnlyQuestions.of(withPath, snap).isEmpty())
+  }
+
+  @Test
+  fun anOptionalWebOnlyOneIsLeftBlankNotBlocking() {
     val snap = FormSnapshot(states = mapOf(state("v", true), state("m", false), state("t", true), state("h", true, visible = false)))
-    assertEquals(listOf("Grid", "Route walked"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model, snap)))
+    assertEquals(listOf("Grid"), WebOnlyQuestions.leftBlank(WebOnlyQuestions.of(model, snap)))
   }
 
   @Test
@@ -58,7 +74,7 @@ class WebOnlyQuestionsTest {
         """{"title":"T","questions":[
           {"id":"s","type":"select-one","label":"Soil","pickListId":"p1","choices":[]},
           {"id":"o","type":"select-many","label":"Notes","pickListId":"p2","choices":[]},
-          {"id":"v","type":"video","label":"Clip"}
+          {"id":"v","type":"matrix-multi","label":"Clip"}
         ]}""",
       ).jsonObject,
     )

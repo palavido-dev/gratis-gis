@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.forms.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
+import org.gratisgis.field.feature.forms.voice.VoiceVocabulary
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -85,6 +90,8 @@ fun FormScreenContent(
   attachments: FormAttachments? = null,
   /** The voice strip (mic, read-back switch, what was heard), shown under the title; null where voice is not offered. */
   voice: org.gratisgis.field.feature.forms.voice.VoiceInputState? = null,
+  /** Required pick-a-feature questions whose layer is neither on this phone nor reachable now, named at the top. */
+  pickMissing: List<String> = emptyList(),
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
@@ -92,6 +99,26 @@ fun FormScreenContent(
   // hides or shows ahead of it does not move the person to another page.
   var pageKey by rememberSaveable { mutableIntStateOf(0) }
   val index = currentPosition(pages, pageKey)
+  val scroll = rememberScrollState()
+  // A highlighted question is scrolled to only when the person is not dragging the list or typing.
+  val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+  val allowScroll = !scroll.isScrollInProgress && !typing
+  // What to say next: the first question with no answer yet, outlined while voice is listening.
+  val voiceOn = voice != null && voice.active && model != null
+  val voiceIds = remember(model) { model?.let { m -> VoiceVocabulary.from(m).fields.map { it.id }.toSet() }.orEmpty() }
+  val nextUp = if (voiceOn && model != null) {
+    firstUnanswered(if (paged) pages[index].page.questions else model.questions, snapshot, voiceIds)
+  } else {
+    null
+  }
+  // A value just spoken into a question on another page: go to that page so it can be shown.
+  val spotlight = voice?.spotlight
+  LaunchedEffect(spotlight) {
+    if (!paged || spotlight == null) return@LaunchedEffect
+    val id = spotlight.substringBefore('[').substringBefore('.')
+    val on = pages.indexOfFirst { shown -> shown.page.questions.any { q -> id in q.idsWithin() } }
+    if (on >= 0 && on != index) pageKey = pages[on].position
+  }
   // A submit the engine refused: show the first page that has a message.
   LaunchedEffect(snapshot.errors, snapshot.submitAttempted) {
     if (!paged || snapshot.errors.isEmpty()) return@LaunchedEffect
@@ -105,12 +132,19 @@ fun FormScreenContent(
     if (model == null) emptyList() else WebOnlyQuestions.blocking(WebOnlyQuestions.of(model, snapshot))
   }
   val frame = if (embedded) modifier else modifier.fillMaxSize().safeDrawingPadding().imePadding()
-  Column(modifier = frame.testTag("screen.form")) {
+  // With the keyboard up there is little room left, and the question being typed into must keep it. The strips that
+  // only inform (where the record is, the page bars, the voice row, the saved note, Save draft) fold away until the
+  // keyboard goes; and when what is left is under KEYBOARD_TIGHT_DP (a phone on its side), the Back and Next row folds too (the keyboard's
+  // own Done key closes it). Nothing changes with the keyboard down.
+  BoxWithConstraints(modifier = frame) {
+  val squeezed = typing
+  val tight = typing && maxHeight < KEYBOARD_TIGHT_DP.dp
+  Column(modifier = Modifier.fillMaxSize().testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
       Column(Modifier.padding(start = 8.dp).weight(1f)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
-        if (paged && !drainOnly) {
+        if (paged && !drainOnly && !squeezed) {
           Text(
             stringResource(R.string.form_page_of, index + 1, pages.size) + " · " + stringResource(R.string.form_draft_saved),
             style = MaterialTheme.typography.bodySmall,
@@ -122,13 +156,14 @@ fun FormScreenContent(
         TextButton(onClick = onDiscard, modifier = Modifier.testTag("form.discard")) { Text(stringResource(R.string.form_discard)) }
       }
     }
-    locationBar?.invoke()
-    if (paged && !drainOnly) PagePills(pages.size, index)
+    if (!squeezed) locationBar?.invoke()
+    if (paged && !drainOnly && !squeezed) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
-    if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
+    if (driftWarning && !drainOnly && !squeezed) DriftNote(onDismissDrift)
+    // The voice row stays while the microphone is on, so it can be stopped.
+    if (voice != null && !drainOnly && (!squeezed || voice.active)) org.gratisgis.field.feature.forms.voice.VoiceBar(voice, compact = squeezed)
     Column(
-      modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
+      modifier = Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       if (drainOnly) {
@@ -136,21 +171,22 @@ fun FormScreenContent(
       } else if (model != null) {
         // A required question the phone cannot answer is said up front, on the first page, before anything is filled in.
         if (index == 0 && blocking.isNotEmpty()) WebBlockedNote(blocking)
+        if (index == 0 && pickMissing.isNotEmpty()) PickMissingNote(pickMissing)
         if (paged) {
           Text(
             pages[index].page.title,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.testTag("form.page.title"),
           )
-          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (index == pages.size - 1 && attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         } else {
-          FormContent(model.questions, snapshot, callbacks, blobs = blobs)
+          FormContent(model.questions, snapshot, callbacks, blobs = blobs, spotlight = spotlight, allowScroll = allowScroll, nextUp = nextUp, voiceOn = voiceOn)
           if (attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         }
       }
     }
-    if (!drainOnly) {
+    if (!drainOnly && !tight) {
       if (message != null) {
         Text(
           message,
@@ -161,7 +197,8 @@ fun FormScreenContent(
       }
       val last = !paged || index == pages.size - 1
       // A required question that showed up after the form opened (a new entry, one a condition revealed) is named here too.
-      if (last && blocking.isNotEmpty()) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
+      if (last && blocking.isNotEmpty() && !squeezed) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { WebBlockedNote(blocking) }
+      if (last && pickMissing.isNotEmpty() && !squeezed) Box(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) { PickMissingNote(pickMissing) }
       // One thumb-sized action row: Back (paged forms) beside a primary button that takes the rest of
       // the width, Next or Submit. A third button here squeezed Next into a tall narrow pill.
       Row(
@@ -189,7 +226,7 @@ fun FormScreenContent(
           ) { Text(stringResource(R.string.form_next), style = MaterialTheme.typography.titleMedium) }
         }
       }
-      if (showSaveDraft) {
+      if (showSaveDraft && !squeezed) {
         // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
         TextButton(
           onClick = onSaveDraft,
@@ -199,7 +236,11 @@ fun FormScreenContent(
       }
     }
   }
+  }
 }
+
+/** Below this height (dp) left for the form, with the keyboard up, the Back and Next row folds away too. */
+private const val KEYBOARD_TIGHT_DP = 240
 
 /** The pages worth showing now: one whose questions the engine hid all of is skipped. */
 @Composable
@@ -267,6 +308,16 @@ private fun DriftNote(onDismiss: () -> Unit) {
       }
     }
   }
+}
+
+@Composable
+private fun PickMissingNote(names: List<String>) {
+  Text(
+    stringResource(R.string.form_pick_missing, names.joinToString(", ")),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.fillMaxWidth().testTag("form.pick_missing"),
+  )
 }
 
 @Composable

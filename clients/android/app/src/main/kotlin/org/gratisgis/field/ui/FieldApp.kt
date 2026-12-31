@@ -106,6 +106,7 @@ import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.feature.capture.FilePlacementCheckpoints
 import org.gratisgis.field.ui.capture.PendingPlacement
 import org.gratisgis.field.ui.details.FeatureHost
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.ui.details.FeatureMode
@@ -138,6 +139,30 @@ import androidx.activity.compose.BackHandler
 fun FieldApp(viewModel: HomeViewModel) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   var openOutboxAfterSwitchNotice by remember { mutableStateOf(false) }
+  val addressOffer by viewModel.addressOffer.collectAsStateWithLifecycle()
+  addressOffer?.let { offer ->
+    // Work made on another address of this portal. Nothing moves until the person says so, and the answer names both addresses.
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = {},
+      title = { androidx.compose.material3.Text(stringResource(R.string.address_move_title)) },
+      text = {
+        androidx.compose.material3.Text(
+          stringResource(R.string.address_move_body, offer.items, offer.from, offer.to),
+          modifier = Modifier.testTag("address_move.body"),
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.TextButton(onClick = { viewModel.sendWorkHere(offer) }, modifier = Modifier.testTag("address_move.send")) {
+          androidx.compose.material3.Text(stringResource(R.string.address_move_send))
+        }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(onClick = { viewModel.keepWorkThere(offer) }, modifier = Modifier.testTag("address_move.keep")) {
+          androidx.compose.material3.Text(stringResource(R.string.address_move_keep))
+        }
+      },
+    )
+  }
   state.pendingSwitch?.takeIf { !it.dismissed }?.let { p ->
     // Device management now requires another portal. Work waiting for this one is not stranded: the notice can be closed
     // (it comes back on each resume), and nothing is deleted whichever way it ends.
@@ -392,7 +417,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               results = app.photoResults,
               onDone = pop,
               fixes = fixes,
-              gallery = { if (app.settings.saveToGallery) MediaStoreGalleryCopy(app.contentResolver) else null },
+              gallery = { if (app.settings.saveToGallery && app.managedConfig().allowGalleryCopy) MediaStoreGalleryCopy(app.contentResolver) else null },
             )
           } else {
             // Not reachable while signed in; keeps the destination's tag either way.
@@ -425,12 +450,20 @@ fun FieldApp(viewModel: HomeViewModel) {
         var confirmSignOut by remember { mutableStateOf(false) }
         var switchTo by remember { mutableStateOf<org.gratisgis.field.feature.offline.SavedPortal?>(null) }
         val homeState by viewModel.state.collectAsStateWithLifecycle()
-        val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+        // With the session gone there is no account scope, so the badge reads 0: count the last person's waiting work for the warning.
+        val unsent by remember(app) {
+          kotlinx.coroutines.flow.combine(app.outboxEnvironment.observeBadge(), app.db.queue().observeAll(), app.db.blobs().observeEvery()) { badge, queue, blobs ->
+            val gone = if (app.accountScope() == null) viewModel.lastScope else null
+            if (gone == null) badge
+            else queue.count { gone.ownsQueueRow(it) && it.syncStatus != "synced" } +
+              org.gratisgis.field.core.database.PhotosWaiting.items(gone, queue, blobs)
+          }
+        }.collectAsStateWithLifecycle(initialValue = 0)
         // Drafts not finished stay on the phone under the account too: the notice says so, so nobody hands the phone on thinking all was sent.
         val unfinishedDrafts by remember(app) {
           // Edits left unfinished on a record count with them.
           app.db.drafts().observeAll().combine(app.db.forms().observeCountWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.ROOT)) { rows, _ ->
-            app.accountScope()?.let { s ->
+            (app.accountScope() ?: viewModel.lastScope)?.let { s ->
               rows.count { s.ownsDraft(it) } +
                 app.db.forms().countWithPrefix(org.gratisgis.field.core.database.EditDraftKeys.prefix(s))
             } ?: 0
@@ -498,7 +531,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSendMinutesChange = { app.settings.sendMinutes = it },
             saveToGallery = saveToGallery,
             // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
-            onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,
+            // The organization can also turn gallery copies off (managed setting allow_gallery_copy): no switch then either.
+            onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && app.managedConfig().allowGalleryCopy) { { app.settings.saveToGallery = it } } else null,
           )
         }
       }
@@ -667,7 +701,7 @@ private fun MapTab(
       val row = app.db.collections().get(id)
       if (account != null && row != null && account.ownsCollection(row)) {
         // A related layer is added from its parent's details, never from + on its own.
-        val all = app.db.layers().forCollection(id)
+        val all = CollectionFieldAccess.lowerAdd(app.db, id, account, app.db.layers().forCollection(id))
         layerKeys = all.map { "${it.dataLayerId}/${it.layerKey}" }
         val rows = RelatedLinks.withoutChildren(all, RelatedLinks.load(app.db, id))
         if (rows.isNotEmpty()) {
@@ -907,6 +941,11 @@ private fun MapTab(
   var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   // The form sheet's own height, kept apart so one closing never wipes the other's report.
   var sheetCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  val shownDownloadJob = app.offlineJobs.jobs.collectAsStateWithLifecycle().value.let { m -> shownCollection?.let { m[it] } }
+  // Moves only when a download of the shown collection ends well. A start, a failure or a dismissed card must not
+  // re-read the portal's list: a failed fetch would drop the collection and move the map under a drawing.
+  var downloadFinished by remember { mutableStateOf(0L) }
+  LaunchedEffect(shownDownloadJob) { shownDownloadJob?.finishedSerial()?.let { downloadFinished = it + 1 } }
   CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
     MapScreen(
@@ -940,8 +979,9 @@ private fun MapTab(
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
-      onBack = if (bareMap && !listVisible) onLeave else null,
+      onBack = if (bareMap) onLeave else null,
       offlineInActions = true,
+      downloadSignal = downloadFinished,
       collectionSwitchLocked = pending != null || captureState.phase != CapturePhase.Idle || featureRef?.mode == FeatureMode.Move,
       headerActions = { compact ->
         MapHeaderChips(app, online, compact, open = { open(OutboxDestination) })
@@ -1009,15 +1049,18 @@ private fun MapTab(
 
     HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
     HandsFreeProblemDialog(handsFree)
-    HandsFreeBar(
-      handsFree,
-      Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
-    )
-
     // A low battery says so, with a way to send what is waiting while there is still charge.
     val battery by rememberBattery()
     val queueRows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val unsent = OutboxModel.summary(queueRows).let { it.waiting + it.sending }
+
+    // While a form is up its own strip is the one status, so the map's bar is not shown twice.
+    HandsFreeBar(
+      handsFree,
+      hidden = pending != null,
+      modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = Spacing.s12),
+    )
+
     battery?.takeIf { it.level != BatteryLevel.Fine }?.let { reading ->
       BatteryNotice(
         reading = reading,
@@ -1220,7 +1263,8 @@ private fun MapTab(
       }
       // The form sits in a half-height sheet over the live map, as in the web field app: the pin stays
       // visible above it, the map can still be panned, and the placed feature is drawn where it is.
-      var sheetSnap by rememberSaveable(pending.openId) { mutableStateOf(SheetSnap.Half) }
+      // In a hands-free session the form opens tall: every question is in view while values are spoken.
+      var sheetSnap by rememberSaveable(pending.openId) { mutableStateOf(if (handsFree.on) SheetSnap.Full else SheetSnap.Half) }
       val placedGeometry by formVm.placed.collectAsStateWithLifecycle()
       val placedKind = (placedGeometry as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
       val isPoint = placedKind == "Point"
@@ -1265,6 +1309,8 @@ private fun MapTab(
         snap = sheetSnap,
         onSnapChange = { sheetSnap = it },
         handleDescription = stringResource(R.string.form_sheet_handle),
+        // Tall, but the top of the map and its header stay reachable, and the handle still brings it down to half.
+        fullFraction = if (handsFree.on) 0.85f else 0.95f,
         stateDescription = stringResource(if (sheetSnap == SheetSnap.Half) R.string.form_sheet_half else R.string.form_sheet_full),
         onCoveredHeightChange = { sheetCovered = it },
         handleTag = "form.sheet.handle",
@@ -1272,7 +1318,11 @@ private fun MapTab(
         FormCaptureScreen(
           formVm,
           onBack = { formVm.leave { close() } },
-          onSubmitted = { close() },
+          onSubmitted = {
+            // Counted here so a point saved by the button counts too, not only one saved by voice.
+            if (handsFree.on) handsFree.mic.markSaved()
+            close()
+          },
           onTakePhoto = { target -> open(CameraDestination.from(target)) },
           onDiscard = askDiscard,
           embedded = true,

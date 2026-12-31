@@ -72,6 +72,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
+import org.gratisgis.field.core.design.fieldSwitchColors
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -138,6 +139,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** Changes when a download of the shown collection starts or finishes, so the picker list (and the Live or Offline copy chip) is read again. */
+  downloadSignal: Long = 0,
   /** True while a shape is being placed or moved: the title is then plain text, as on iOS, so the collection cannot change under it. */
   collectionSwitchLocked: Boolean = false,
   /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
@@ -169,6 +172,8 @@ fun MapScreen(
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
+  // The portal refused the read (not shared with this account), as opposed to not answering.
+  var onlineLoadRefused by remember { mutableStateOf(false) }
   var opening by remember { mutableStateOf(false) }
   var slowOpen by remember { mutableStateOf(false) }
   // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
@@ -188,7 +193,7 @@ fun MapScreen(
   }
 
   // The downloaded collections, and while online the others, drawn from the portal.
-  LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
+  LaunchedEffect(repository, online, downloadSignal) { collections = repository.pickerCollections(online) }
   val list = collections
   LaunchedEffect(list, preferredCollectionId) {
     if (list != null && list.none { it.id == selectedId }) {
@@ -208,6 +213,7 @@ fun MapScreen(
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
+    onlineLoadRefused = false
     opening = true
     try {
       content = when {
@@ -220,6 +226,7 @@ fun MapScreen(
             repository.load(id)
           } else {
             onlineLoadFailed = live == null
+            onlineLoadRefused = live == null && repository.liveOpenRefused
             live
           }
         }
@@ -268,7 +275,7 @@ fun MapScreen(
         }
       }
       loaded == null && onlineLoadFailed -> Text(
-        stringResource(R.string.map_online_only_failed),
+        stringResource(if (onlineLoadRefused) R.string.map_online_only_refused else R.string.map_online_only_failed),
         Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.online_only_failed"),
       )
       loaded == null -> Text(
@@ -806,7 +813,11 @@ private fun MapContentView(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
       ) {
-        Text(stringResource(R.string.map_no_basemap_here), Modifier.padding(Spacing.s12))
+        Text(
+          // Online, "go online" is no advice: the map's basemap did not come, or is one this app cannot draw.
+          stringResource(if (online) R.string.map_no_basemap_online else R.string.map_no_basemap_here),
+          Modifier.padding(Spacing.s12),
+        )
       }
     }
   }
@@ -1055,7 +1066,7 @@ private fun LayersSheet(
                   .testTag("map.layer.${spec.layerKey}"),
                 contentAlignment = Alignment.Center,
               ) {
-                Switch(checked = shown, onCheckedChange = null)
+                Switch(checked = shown, onCheckedChange = null, colors = fieldSwitchColors())
               }
             }
             // The classes of a layer drawn by unique values, breaks or time bins, under its name.

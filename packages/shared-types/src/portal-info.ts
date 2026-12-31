@@ -97,6 +97,8 @@ export interface PortalInfo {
      * Null or absent when any method may be used.
      */
     providerOnly?: string | null;
+    /** The name people know that method by (for example "Microsoft"), when known. */
+    providerOnlyName?: string | null;
   };
 
   /**

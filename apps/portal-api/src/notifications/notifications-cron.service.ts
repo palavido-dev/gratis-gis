@@ -254,6 +254,8 @@ export class NotificationsCron {
     const candidates = await this.prisma.user.findMany({
       where: {
         orgRole: { not: 'admin' },
+        // A service account has no sign-in to go quiet: it is never disabled or counted by these passes.
+        kind: 'person',
         autoDisableAt: { gt: now, lte: horizon },
       },
       select: { id: true, autoDisableAt: true },

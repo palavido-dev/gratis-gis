@@ -49,7 +49,11 @@ extensions above before the first step, or `CREATE EXTENSION` is refused.
 
    It creates the owner login, the app database, the `keycloak` login and
    database, installs the extensions and gives the owner what it needs.
-   It is safe to run again.
+   It is safe to run again. On a database it creates, only the owner login
+   and the administrator running the script can connect; a login of your own
+   (reporting, monitoring) needs `GRANT CONNECT ON DATABASE <database> TO <login>;`.
+   A database that already existed is not changed and stays open to every
+   login on the server until you run the two lines the script prints.
 
 2. In `infra/.env.prod` set the same `POSTGRES_USER`, `POSTGRES_DB`,
    `POSTGRES_PASSWORD` and `KEYCLOAK_DB_PASSWORD`, and add:

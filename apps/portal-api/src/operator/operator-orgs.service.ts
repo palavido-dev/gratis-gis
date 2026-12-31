@@ -60,7 +60,7 @@ export class OperatorOrgsService {
   async detail(id: string) {
     const org = await this.find(id);
     const [users, items, groups, seen, steps] = await Promise.all([
-      this.prisma.user.count({ where: { orgId: org.id, deletedAt: null } }),
+      this.prisma.user.count({ where: { orgId: org.id, deletedAt: null, kind: 'person' } }),
       this.prisma.item.count({ where: { orgId: org.id, deletedAt: null } }),
       this.prisma.group.count({ where: { orgId: org.id, deletedAt: null } }),
       this.prisma.user.aggregate({ where: { orgId: org.id }, _max: { lastSeenAt: true } }),

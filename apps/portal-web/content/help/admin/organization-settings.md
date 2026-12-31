@@ -34,7 +34,9 @@ the person who runs the portal sets.
 
 **Your portal**
 
-- **Landing page**: organization name and the public front page.
+- **Organization settings**: the organization name, the time zone
+  and the default basemap for new maps.
+- **Landing page**: the public front page.
 - **AI assistant**: optional connection to an AI provider.
 - **Feedback inbox**: what people sent from the portal.
 
@@ -73,3 +75,18 @@ These are environment variables on the server, not portal pages:
 There is no storage budget or storage alert, no per-user item quota,
 no allowed file type list, and no history of setting changes beyond
 the admin audit log. Watch disk use on **Admin -> Cleanup suggestions**.
+
+## Organization settings
+
+Admin -> Organization settings holds three things that apply across
+the portal. Changes go live when you save.
+
+- **Organization name.** Used in headers, navigation, email, and
+  anywhere else the portal names your organization. It cannot be
+  empty.
+- **Time zone.** The day `today()` means in
+  [expressions](/help/reference/expression-language), on the map, in
+  previews and in the field app. Leave it empty for UTC.
+  **Use this device** fills in the zone your computer is set to.
+- **Default basemap for new maps.** The basemap new maps start with.
+  Maps you already have keep theirs.

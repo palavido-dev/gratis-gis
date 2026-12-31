@@ -6,7 +6,7 @@ import SwiftUI
 /// What the map screen binds to: the loaded collection, which layers are on, and the basemap in force.
 @MainActor
 final class MapViewModel: ObservableObject {
-    enum State: Equatable { case loading, noCollection, ready(MapContent) }
+    enum State: Equatable { case loading, noCollection, openFailed, openRefused, ready(MapContent) }
 
     @Published private(set) var state: State = .loading
     /// The map has been opening for a few seconds: the screen says it is still working.
@@ -75,6 +75,7 @@ final class MapViewModel: ObservableObject {
 
     func load() async {
         let started = Date()
+        LiveOpenNote.shared.refused = false
         MapOpenLog.note("map: opening \(collectionId)")
         // A map that takes a while says so (a download of the same collection holds the lock the first read waits on).
         let slow = Task { [weak self] in
@@ -82,12 +83,25 @@ final class MapViewModel: ObservableObject {
             if !Task.isCancelled { self?.slowOpen = true }
         }
         defer { slow.cancel(); slowOpen = false }
-        let stored = await repository.load(collectionId: collectionId) != nil
+        let first = await repository.load(collectionId: collectionId)
+        let stored = first != nil
         MapOpenLog.note("map: collection \(stored ? "is" : "is not") on the phone (\(MapOpenLog.ms(since: started)) ms)")
+        // Signed in, so the collection is the portal's to give: a refused or failed read says so, instead of telling
+        // the person to download what they only wanted to look at.
+        func failed() -> State { repository.hasPortal ? (LiveOpenNote.shared.refused ? .openRefused : .openFailed) : .noCollection }
+        // On the phone but its live map could not be read: provisioning has nothing to add, and a second read would wait
+        // out the same budget again.
+        if first == nil, await repository.holdsCollection(collectionId) {
+            MapOpenLog.note("map: the collection is on the phone but its map could not be read (\(MapOpenLog.ms(since: started)) ms)")
+            state = failed()
+            return
+        }
         if !stored { await provision(collectionId) }
-        guard let content = await repository.load(collectionId: collectionId) else {
+        let read: MapContent?
+        if let first { read = first } else { read = await repository.load(collectionId: collectionId) }
+        guard let content = read else {
             MapOpenLog.note("map: no collection after \(MapOpenLog.ms(since: started)) ms")
-            state = .noCollection
+            state = failed()
             return
         }
         MapOpenLog.note("map: ready after \(MapOpenLog.ms(since: started)) ms")
@@ -101,9 +115,12 @@ final class MapViewModel: ObservableObject {
     }
 
     /// Read the collection again (a queued insert now draws) without touching which layers are on.
-    func reloadContent() async {
-        guard let content = await repository.load(collectionId: collectionId, viewLive: viewLive) else { return }
+    /// False when the map could not be read (a live map the portal would not give), and the screen is left as it was.
+    @discardableResult
+    func reloadContent() async -> Bool {
+        guard let content = await repository.load(collectionId: collectionId, viewLive: viewLive) else { return false }
         state = .ready(content)
+        return true
     }
 
     /// The pill's flip between the portal's live data and the copy on the phone.
@@ -119,7 +136,13 @@ final class MapViewModel: ObservableObject {
             lostConnection = false
         }
         viewLive = on
-        await reloadContent()
+        // A collection this phone holds whose live map could not be read (the portal would not give it, or did not
+        // answer): stay on the copy on the phone, and say so, not a saved copy under a Live pill. Android goes back to
+        // the copy the same way, for a downloaded collection. Nothing to read at all (no collection here) is not that.
+        if !(await reloadContent()), on, await repository.holdsCollection(collectionId) {
+            viewLive = false
+            liveUnreachable = true
+        }
     }
 
     /// The network came or went. Only a drop during this visit counts as a loss (one that starts offline does not); the
@@ -297,6 +320,14 @@ struct MapScreen: View {
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
     private let picker: MapPicker?
+    /// The points of the path or area being drawn over a form's map (see `MapPicker.shape`).
+    @State private var shapePoints: [LatLon]
+    /// The point and distance of the area buffer being placed over a form's map (see `MapPicker.buffer`).
+    @State private var bufferPlaced: BufferAnswer.Buffer?
+    /// The stops, way of travelling and ringed stop of the route being planned over a form's map (see `MapPicker.route`).
+    @State private var routeStops: [LatLon]
+    @State private var routeProfile: String
+    @State private var routeSelected: Int?
     private let collectionId: String
     /// What the title menu lists; read once when the map opens.
     @State private var switchable: [CollectionSummary] = []
@@ -310,6 +341,10 @@ struct MapScreen: View {
          picker: MapPicker? = nil, provision: @escaping (String) async -> Void = { _ in }) {
         self.openDownload = openDownload
         self.picker = picker
+        _shapePoints = State(initialValue: picker?.shape?.start ?? [])
+        _bufferPlaced = State(initialValue: picker?.buffer?.start)
+        _routeStops = State(initialValue: picker?.route?.start?.stops ?? [])
+        _routeProfile = State(initialValue: picker?.route?.start?.profile ?? picker?.route?.startProfile ?? "auto")
         self.collectionId = collectionId
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
@@ -337,6 +372,14 @@ struct MapScreen: View {
             case .noCollection:
                 VStack { Text("map_no_collection").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
+            case .openFailed:
+                VStack { Text("map_online_only_failed").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter)
+                    .accessibilityIdentifier("map.online_only_failed") }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
+            case .openRefused:
+                VStack { Text("map_online_only_refused").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter)
+                    .accessibilityIdentifier("map.online_only_refused") }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
             case .ready(let content):
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
@@ -356,7 +399,23 @@ struct MapScreen: View {
                     if assistiveTechOn && navigating == nil { zoomStack }
                     captureLayer
                     tracePanel
-                    if let picker { pickerLayer(picker) }
+                    if let picker {
+                        if let buffer = picker.buffer {
+                            BufferDrawPanel(draw: buffer, placed: $bufferPlaced, center: model.center,
+                                            snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                            snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
+                        } else if let route = picker.route {
+                            RouteDrawPanel(draw: route, stops: $routeStops, profile: $routeProfile, selected: $routeSelected, center: model.center,
+                                           snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                           snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
+                        } else if let shape = picker.shape {
+                            ShapeDrawPanel(draw: shape, vertices: $shapePoints, center: model.center,
+                                           snap: { snapProbe.snapped($0, enabled: settings.snapToFeatures, drawing: nil) },
+                                           snapped: pickerSnap != nil, moveTo: { model.send(.center($0)) })
+                        } else {
+                            pickerLayer(picker)
+                        }
+                    }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
                         if picker == nil && moving == nil && capture?.phase != .placing { modePill(content) }
@@ -373,7 +432,8 @@ struct MapScreen: View {
                             Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)
                         }
                         if choice == .noBasemapHere {
-                            Banner("map_no_basemap_here", tone: .info, icon: FieldIcons.map)
+                            // Online, "go online" is no advice: the map's basemap did not come, or is one this app cannot draw.
+                            Banner(connectivity.online ? "map_no_basemap_online" : "map_no_basemap_here", tone: .info, icon: FieldIcons.map)
                         }
                     }
                     .padding(Spacing.s12)
@@ -507,6 +567,9 @@ struct MapScreen: View {
                                   voiceStopped: handsFree.on ? nil : handsFree.freshNotice(),
                                   onStopShown: { handsFree.noticeShown() }) {
                     let queued = form.submitted
+                    // A point saved by the Submit button counts too, as one saved by voice (that also closes here). An edit of
+                    // an existing record is not a new point, and Android does not count it.
+                    handsFree.formClosed(submitted: queued, isEdit: form.setup.editing != nil)
                     formModel = nil
                     // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
                     if queued && !connectivity.online { showQueuedNote() }
@@ -1308,6 +1371,14 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        // A path or area being drawn over a form is the only thing on the map's sketch.
+        if picker?.buffer != nil { return BufferAnswer.sketchJSON(bufferPlaced) }
+        if let route = picker?.route {
+            // The road the portal drew shows only while the stops and way of travelling are the ones it was drawn for.
+            let drawn = RouteAnswer.sameAs(route.start, stops: routeStops, profile: routeProfile) ? route.start?.line : nil
+            return RouteAnswer.sketchJSON(routeStops, road: drawn, selected: routeSelected)
+        }
+        if let shape = picker?.shape { return CaptureSketch.geoJSON(shape.kind, shapePoints) }
         if let shape = previewDraft?.geometry {
             let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
             return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
@@ -1597,6 +1668,12 @@ struct MapPicker {
     var fix: () -> LatLon? = { nil }
     let onPick: (LatLon) -> Void
     let onCancel: () -> Void
+    /// Set for a path or area question: the map is then for drawing it (see `ShapeDraw`), not for picking one spot.
+    var shape: ShapeDraw?
+    /// Set for an area buffer question: the map is then for placing a point and a distance (see `BufferDraw`).
+    var buffer: BufferDraw?
+    /// Set for a route question: the map is then for planning stops and a way of travelling (see `RouteDraw`).
+    var route: RouteDraw?
 }
 
 struct MapLibreView: UIViewRepresentable {

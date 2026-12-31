@@ -106,8 +106,9 @@ class FormModelParserTest {
       "image-choice" to QuestionKind.IMAGE_CHOICE,
       "image-display" to QuestionKind.IMAGE_DISPLAY,
       "image-hotspot" to QuestionKind.IMAGE_HOTSPOT,
+      "sketch" to QuestionKind.SKETCH,
       "matrix-single" to QuestionKind.UNSUPPORTED,
-      "video" to QuestionKind.UNSUPPORTED,
+      "video" to QuestionKind.VIDEO,
       "page" to QuestionKind.PAGE,
       "hidden" to QuestionKind.SKIPPED,
     )
@@ -116,6 +117,48 @@ class FormModelParserTest {
     for ((type, kind) in kinds) {
       assertEquals(type, kind, model.questions.single { it.type == type }.kind)
     }
+  }
+
+  @Test
+  fun aGridNeedsItsRowsAndASingleChoiceGridItsColumnsToo() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"s","type":"matrix-single","label":"S","rows":[{"id":"r1","label":"Row 1"}],"columns":[{"value":"a","label":"A"}],"perRowRequired":true},
+        {"id":"s2","type":"matrix-single","label":"S2","rows":[{"id":"r1","label":"Row 1"}]},
+        {"id":"r","type":"matrix-rating","label":"R","rows":[{"id":"r1","label":"Row 1"},{"id":"r2"}],"max":4,"shape":"heart"},
+        {"id":"r2","type":"matrix-rating","label":"R2"}
+      ]}""",
+    )
+    val by = m.questions.associateBy { it.id }
+    assertEquals(QuestionKind.MATRIX_SINGLE, by.getValue("s").kind)
+    assertEquals(true, by.getValue("s").perRowRequired)
+    assertEquals("A", by.getValue("s").columns.single().label)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("s2").kind)
+    assertEquals(QuestionKind.MATRIX_RATING, by.getValue("r").kind)
+    assertEquals(listOf("Row 1", "r2"), by.getValue("r").rows.map { it.label })
+    assertEquals(false, by.getValue("r").perRowRequired)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("r2").kind)
+  }
+
+  @Test
+  fun severalChoiceAndDropdownGridsKeepTheirBoundsAndEachColumnsOwnChoices() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"m","type":"matrix-multi","label":"M","rows":[{"id":"a","label":"A"}],"columns":[{"value":"x","label":"X"}],"perRowMinSelected":1,"perRowMaxSelected":2},
+        {"id":"d","type":"matrix-dropdown","label":"D","rows":[{"id":"a","label":"A"}],
+         "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"},{"value":"b"}]},{"value":"goal","label":"Goal","choices":[]}]},
+        {"id":"d2","type":"matrix-dropdown","label":"D2","rows":[{"id":"a","label":"A"}]},
+        {"id":"m2","type":"matrix-multi","label":"M2","columns":[{"value":"x","label":"X"}]}
+      ]}""",
+    )
+    val by = m.questions.associateBy { it.id }
+    assertEquals(QuestionKind.MATRIX_MULTI, by.getValue("m").kind)
+    assertEquals(1, by.getValue("m").perRowMin)
+    assertEquals(2, by.getValue("m").perRowMax)
+    assertEquals(QuestionKind.MATRIX_DROPDOWN, by.getValue("d").kind)
+    assertEquals(listOf("Good", "b"), by.getValue("d").columns.first().choices.map { it.label })
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("d2").kind)
+    assertEquals(QuestionKind.UNSUPPORTED, by.getValue("m2").kind)
   }
 
   @Test
@@ -253,6 +296,19 @@ class FormModelParserTest {
     assertEquals(3, m.photoCap("g[2].p3"))
     assertEquals(null, m.photoCap("t"))
     assertEquals(null, m.photoCap("__attachments__"))
+  }
+
+  @Test
+  fun aVideoQuestionHoldsItsMaxCountOrOne() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"v1","type":"video","label":"V1"},
+        {"id":"v2","type":"video","label":"V2","maxCount":2,"maxBytes":10485760}
+      ]}""",
+    )
+    assertEquals(1, m.photoCap("v1"))
+    assertEquals(2, m.photoCap("v2"))
+    assertEquals(10_485_760L, m.find("v2")?.maxBytes)
   }
 
   @Test

@@ -15,6 +15,8 @@ protocol FeatureWriteAPI {
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
     /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws
+    /// The same for a file on disk, sent as a stream: a video is never read whole into memory.
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws
     /// `POST .../features/{globalId}/attachments`: register a stored file as a layer attachment of an existing feature.
     func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
                             sizeBytes: Int64, storageKey: String, storageUrl: String) async throws
@@ -28,6 +30,9 @@ protocol FeatureWriteAPI {
 
 /// A test double that only sends inserts need not know the other routes.
 extension FeatureWriteAPI {
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws {
+        try await putPresigned(uploadUrl: uploadUrl, data: try Data(contentsOf: file), contentType: contentType)
+    }
     func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
         throw PortalError.server(status: 501, message: "addFormPhotos is not available")
     }
@@ -596,10 +601,12 @@ final class QueueDrain {
             // The stored key is written to the file's row before anything is sent, so a kill cannot cause a second upload.
             let stored = try await storeBytes(f)
             guard let question = f.fieldKey else { continue }
-            let descriptor: JSONValue = .object([
+            var fields: [String: JSONValue] = [
                 "name": .string(f.fileName), "mimeType": .string(f.mimeType), "sizeBytes": .number(Double(f.sizeBytes)),
                 "url": .string(stored.url), "key": .string(stored.key),
-            ])
+            ]
+            if let seconds = await VideoFacts.durationSec(mimeType: f.mimeType, file: blobs?.url(f.id)) { fields["durationSec"] = .number(Double(seconds)) }
+            let descriptor: JSONValue = .object(fields)
             // A file of an entry is named by a placeholder in the answer; the others by their question.
             if Self.isEntryFile(f) { ofEntries[f.id] = descriptor; continue }
             if byQuestion[question] == nil { order.append(question) }
@@ -619,14 +626,15 @@ final class QueueDrain {
            now().timeIntervalSince(at) >= 0, now().timeIntervalSince(at) < Self.storageReuse {
             return (key, url)
         }
-        guard let data = blobs?.data(f.id) else {
+        // The size comes from the folder and the file is sent from disk, so a video is never held in memory.
+        guard let blobs, let length = blobs.size(f.id) else {
             throw PortalError.validation(status: 422, message: String(format: String(localized: "msg_file_gone"), f.fileName))
         }
-        let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: Int64(data.count))
-        if let cap = presign.maxBytes, Int64(data.count) > cap {
-            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is \(data.count) bytes; this portal accepts at most \(cap).")
+        let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: length)
+        if let cap = presign.maxBytes, length > cap {
+            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is \(length) bytes; this portal accepts at most \(cap).")
         }
-        try await api.putPresigned(uploadUrl: presign.uploadUrl, data: data, contentType: f.mimeType)
+        try await api.putPresignedFile(uploadUrl: presign.uploadUrl, file: blobs.url(f.id), contentType: f.mimeType)
         try await db.setBlobStorage(id: f.id, key: presign.key, url: presign.publicUrl, at: Self.stamp(now()))
         onProgress?()
         return (presign.key, presign.publicUrl)
@@ -657,7 +665,7 @@ final class QueueDrain {
         let data: Data
         do {
             data = try await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId)
-        } catch PortalError.notFound(_) { return false }
+        } catch PortalError.notFound { return false }
         guard let text = String(data: data, encoding: .utf8), case .array(let features)? = JSONValue.parse(text)?["features"] else { return false }
         return !features.isEmpty
     }
@@ -734,7 +742,8 @@ extension QueueDrain {
         // no placeholder can leave the phone in a record.
         guard let held = try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId) else { return false }
         if held.contains(where: { Self.isEntryFile($0) }) { return false }
-        guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
+        let owner: AccountScope? = r.ownerUserId.flatMap { u in r.portal.map { AccountScope(userId: u, portal: $0) } }
+        guard let access = await CollectionFieldAccess.load(db: db, collectionId: r.collectionId, scope: owner) else { return false }
         if !access.photosAfterRecord {
             if access.hasOwnEditWindow { return false }
             if access.entry(dataLayerId: r.dataLayerId, layerKey: r.layerKey)?.canEdit != true { return false }
@@ -769,7 +778,7 @@ extension QueueDrain {
         }
         if mine.isEmpty { return pass }
         let queued = Set(waiting.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
-        let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))
+        let access = await CollectionFieldAccess.load(db: db, collectionId: collectionId, scope: scope)
         var byFeature: [String: [BlobRecord]] = [:]
         for b in mine { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
         for (key, rows) in byFeature.sorted(by: { $0.key < $1.key }) {
@@ -791,10 +800,12 @@ extension QueueDrain {
                 guard try await db.claimBlob(id: row.id, expectedState: row.state, expectedAttemptAt: row.lastAttemptAt, attemptAt: Self.stamp(now())) else { continue }
                 do {
                     let stored = try await storeBytes(row)
-                    ready.append((row, .object([
+                    var fields: [String: JSONValue] = [
                         "name": .string(row.fileName), "mimeType": .string(row.mimeType), "sizeBytes": .number(Double(row.sizeBytes)),
                         "url": .string(stored.url), "key": .string(stored.key),
-                    ])))
+                    ]
+                    if let seconds = await VideoFacts.durationSec(mimeType: row.mimeType, file: blobs?.url(row.id)) { fields["durationSec"] = .number(Double(seconds)) }
+                    ready.append((row, .object(fields)))
                 } catch let e as PortalError {
                     if try await parkOrRetry(row, e, op: "update") { pass.rejected += 1 } else { pass.failed += 1 }
                 } catch is CancellationError {

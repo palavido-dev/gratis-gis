@@ -35,7 +35,7 @@ console.
 
 Any provider that speaks **OpenID Connect** works: Authentik,
 Microsoft Entra ID, Okta, Google Workspace, Authelia, another Keycloak,
-and most others. SAML is not offered in the admin page.
+and most others. SAML is not available yet.
 
 ## What you need first
 
@@ -118,7 +118,7 @@ By default everyone who signs in through a method gets the one role chosen
 above. If your provider already knows who should be a viewer, contributor
 or admin, you can let its groups decide instead.
 
-1. In **Admin -> Security**, find the sign-in method and choose **Set roles
+1. In **Admin -> Sign-in**, find the sign-in method and choose **Set roles
    from provider groups**.
 2. Enter the name of the groups entry in your provider's token. It is
    usually `groups`. Then list each group and the role it gives.
@@ -202,6 +202,8 @@ registration**.
   `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize`
 - Token URL:
   `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`
+
+Running the whole install on Azure? See [Run GratisGIS on Azure](/help/admin/azure).
 
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept

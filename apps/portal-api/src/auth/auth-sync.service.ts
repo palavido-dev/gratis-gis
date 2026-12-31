@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { isPlaceholderEmail, placeholderEmail } from './placeholder-email.js';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { Organization, OrgRole } from '@prisma/client';
 import {
   BUILTIN_BASEMAP_SEEDS,
@@ -8,11 +10,15 @@ import {
   THEME_STARTERS,
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { recordGroupsSeen } from './provider-groups-seen.js';
 import {
   groupsFromClaim,
+  groupsStateFromClaims,
   readIdpGroupMappings,
-  resolveMappedRole,
+  resolveSignInRole,
 } from './idp-group-roles.js';
+import { lowerAdminUnlessLast } from './last-admin.js';
+import { envProviderAlias } from './provider-only.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
@@ -45,6 +51,8 @@ export interface AuthUser {
    * strategy only; absent on API keys and other credentials.
    */
   signedInVia?: string | null;
+  /** When this sign-in happened, in seconds (the token's `auth_time`). Set by the JWT strategy only. */
+  signedInAt?: number | null;
   /** Group IDs the user belongs to, resolved at request time. */
   groupIds: string[];
   /**
@@ -172,6 +180,11 @@ export function isMasterAdminAccount(
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
 
+/** The 401 for an account that belongs to no organization at this address (multi mode). */
+export function notAttachedError(): UnauthorizedException {
+  return new UnauthorizedException({ statusCode: 401, code: 'not_attached', message: NOT_ATTACHED_MESSAGE });
+}
+
 const KNOWN_ORG_ROLES: ReadonlySet<string> = new Set(['guest', 'viewer', 'contributor', 'admin']);
 
 /** The sign-in answer for an account whose role is not one the portal knows. It grants nothing. */
@@ -222,9 +235,49 @@ export class LoginWithoutAddressException extends NotAMemberHereException {
 /** Sign-in refused because the org's state does not allow it (RB-12). */
 export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
 
+/** The 401 for an organization whose state does not allow sign-in right now. */
+export function orgUnavailableError(): UnauthorizedException {
+  return new UnauthorizedException({ statusCode: 401, code: 'org_unavailable', message: ORG_UNUSABLE_MESSAGE });
+}
+
+/** True for a row that holds admin rights (the role, or the protected master account). */
+function isAdminRow(row: { orgRole: string; isProtected?: boolean | null }): boolean {
+  return row.orgRole === 'admin' || row.isProtected === true;
+}
+
 @Injectable()
 export class AuthSyncService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AdminAuditService,
+  ) {}
+
+  private readonly overageNotedAt = new Map<string, number>();
+
+  /**
+   * An administrator-visible note that someone's provider groups were too
+   * many to read, so their role was left as it was. Once a day per person.
+   */
+  private noteGroupsOverage(orgId: string, claims: KeycloakClaims, userId: string | undefined): void {
+    const key = `${orgId}:${claims.sub}`;
+    const last = this.overageNotedAt.get(key) ?? 0;
+    if (Date.now() - last < 24 * 60 * 60 * 1000) return;
+    this.overageNotedAt.set(key, Date.now());
+    this.log.warn(
+      `Provider groups for ${JSON.stringify(claims.preferred_username)} are too many to list; their role was not changed.`,
+    );
+    void this.audit
+      ?.record({
+        orgId,
+        actorUserId: userId ?? null,
+        action: 'admin.security',
+        targetType: 'group_mapping',
+        targetId: userId ?? claims.sub,
+        outcome: 'succeeded',
+        detail: { op: 'groups_overage', provider: String(claims.idp_alias ?? '') },
+      })
+      .catch((err) => this.log.warn(`Groups overage audit write failed: ${String(err)}`));
+  }
 
   private readonly log = new Logger(AuthSyncService.name);
 
@@ -496,7 +549,7 @@ export class AuthSyncService {
       });
       if (!org) {
         this.warnUnknownOrg(orgSlug);
-        throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+        throw notAttachedError();
       }
     }
     if (!org) {
@@ -528,8 +581,19 @@ export class AuthSyncService {
       typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
         ? mappings[claims.idp_alias]
         : undefined;
+    // Taken before the groups decide, because it is the role that was
+    // given by hand or by the installer (groups never write it).
+    const tokenRole = normalisedRole;
+    if (typeof claims.idp_alias === 'string') {
+      void recordGroupsSeen(this.prisma, org.id, claims.idp_alias, groupsFromClaim(claims.idp_groups));
+    }
     if (mapping !== undefined) {
-      normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
+      const decided = resolveSignInRole(
+        mapping,
+        groupsStateFromClaims(claims.idp_groups, claims.idp_groups_overage).groups,
+        tokenRole,
+      );
+      normalisedRole = decided.role;
     }
     // A role the portal does not know is refused with a plain sentence, before anything is
     // written for it (a group mapping above always yields a known role).
@@ -566,8 +630,10 @@ export class AuthSyncService {
     // authed request from that user. Synthesize a deterministic
     // placeholder so the write always succeeds; if Keycloak later
     // starts sending a real email the next request overwrites it.
+    // A token email that is itself the placeholder counts as no email.
     const email =
-      claims.email ?? `${claims.preferred_username}@local.gratisgis`;
+      (isPlaceholderEmail(claims.email) ? undefined : claims.email) ??
+      placeholderEmail(claims.preferred_username);
 
     // Read-first sync. The previous shape was an unconditional
     // upsert whose update branch rewrote email/fullName/orgRole/
@@ -587,6 +653,12 @@ export class AuthSyncService {
         where: { username: claims.preferred_username },
       })) ??
       (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
+    // A service account has no sign-in. No login, by password or provider, may take its row, update it or give it
+    // a role, whatever name or e-mail the login carries.
+    if (existing !== null && existing.kind === 'service') {
+      this.log.error(`Refused sign-in: ${JSON.stringify(claims.preferred_username)} is the name of a service account, which has no sign-in.`);
+      throw notAttachedError();
+    }
     // A login that came through an outside sign-in provider may not take
     // over a row by name alone. The provider decides the name and the
     // e-mail it asserts, so a row that belongs to someone else (already
@@ -601,20 +673,58 @@ export class AuthSyncService {
       existing.id !== claims.sub &&
       !(
         existing.subject === null &&
+        // A row that carries admin rights is never handed to a provider sign-in on a matching name and e-mail alone.
+        !isAdminRow(existing) &&
         claims.email_verified === true &&
         typeof claims.email === 'string' &&
+        !isPlaceholderEmail(claims.email) &&
         existing.email.toLowerCase() === claims.email.trim().toLowerCase()
       )
     ) {
       this.log.error(
-        `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
+        existing.subject === null && isAdminRow(existing)
+          ? `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} matches an administrator row that has never signed in. Have that administrator sign in once with their portal password first.`
+          : `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     // The protected master account keeps its own role: a provider group
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
       normalisedRole = existing.orgRole;
+    } else if (
+      mapping !== undefined &&
+      groupsStateFromClaims(claims.idp_groups, claims.idp_groups_overage).state === 'overage'
+    ) {
+      // The provider left the groups out because there are too many to
+      // list, so they are unknown. Keep the role the person already has;
+      // someone new gets the method's default role. Say so to the admins.
+      normalisedRole = existing?.orgRole ?? mapping.defaultRole;
+      this.noteGroupsOverage(org.id, claims, existing?.id);
+    } else if (
+      existing !== null &&
+      existing.orgRole === 'admin' &&
+      normalisedRole !== 'admin' &&
+      typeof claims.idp_alias === 'string'
+    ) {
+      // A move away from admin at a provider sign-in, whatever caused it
+      // (a group mapping, one that was removed, or the account's own
+      // role). Never lowers the last working admin. The emergency admin
+      // signs in with a password and does not count as that one.
+      const outcome = await lowerAdminUnlessLast(this.prisma, {
+        orgId: org.id,
+        userId: existing.id,
+        newRole: normalisedRole,
+        emergencyUserId: org.breakGlassUserId ?? null,
+        emergencyUsername: process.env.GRATIS_BREAK_GLASS_USER?.trim() || undefined,
+        requiredProvider: envProviderAlias() ?? org.signInProviderOnly ?? null,
+      });
+      if (outcome === 'kept') {
+        normalisedRole = 'admin';
+        this.log.warn(
+          `Sign-in would remove admin from ${JSON.stringify(claims.preferred_username)}, the last working admin. Role kept; give someone else admin first.`,
+        );
+      }
     }
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);
@@ -636,7 +746,7 @@ export class AuthSyncService {
       this.log.error(
         `Refused sign-in: user ${existing.id} (${JSON.stringify(existing.username)}) belongs to org ${existing.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     // fullName only counts as changed when the token carries a name:
     // Prisma skips undefined fields, so the old upsert also left
@@ -646,6 +756,8 @@ export class AuthSyncService {
     // existed, and on a fresh install the user table is empty at that
     // point, so without this no install made later ever had a
     // protected account.
+    // Which method this sign-in came through; empty for a password.
+    const providerAlias = typeof claims.idp_alias === 'string' ? claims.idp_alias : null;
     const protectNow =
       isMasterAdminAccount(claims.preferred_username, normalisedRole) &&
       (existing === null || !existing.isProtected);
@@ -655,6 +767,7 @@ export class AuthSyncService {
       existing.email !== email ||
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
+      (existing.lastProviderAlias ?? null) !== providerAlias ||
       existing.orgId !== org.id ||
       existing.username !== claims.preferred_username ||
       existing.subject !== claims.sub;
@@ -678,6 +791,7 @@ export class AuthSyncService {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
+                    lastProviderAlias: providerAlias,
                     subject: claims.sub,
                     username: claims.preferred_username,
                     // Multi mode never writes orgId on an update: the
@@ -697,8 +811,11 @@ export class AuthSyncService {
               orgId: org.id,
               username: claims.preferred_username,
               email,
-              fullName: claims.name,
+              // A person with no first or last name at the provider has no
+              // `name` claim: the row still needs one, so use the username.
+              fullName: claims.name ?? claims.preferred_username,
               orgRole: normalisedRole,
+              lastProviderAlias: providerAlias,
               isProtected: protectNow,
               lastSeenAt: new Date(),
             },
@@ -726,7 +843,7 @@ export class AuthSyncService {
       this.log.error(
         `Refused sign-in: user ${user.id} (${JSON.stringify(user.username)}) belongs to org ${user.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
       );
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
 
     // Auto-disable enforcement (#85). When auto_disable_at is in
@@ -859,7 +976,7 @@ export class AuthSyncService {
     key: string,
   ): Promise<{ user: AuthUser; autoDisableAt: Date | null }> {
     const org = await this.prisma.organization.findFirst({ where: { id: host.orgId } });
-    if (!org) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    if (!org) throw notAttachedError();
 
     let member = await this.prisma.user.findFirst({
       where: { orgId: org.id, subject: claims.sub },
@@ -875,14 +992,16 @@ export class AuthSyncService {
       member =
         (isUuid(claims.sub)
           ? await this.prisma.user.findFirst({
-              where: { orgId: org.id, subject: null, id: claims.sub },
+              where: { orgId: org.id, subject: null, id: claims.sub, kind: 'person' },
             })
           : null) ?? null;
-      if (!member && claims.email_verified === true && claims.email) {
+      if (!member && claims.email_verified === true && claims.email && !isPlaceholderEmail(claims.email)) {
         const byName = await this.prisma.user.findFirst({
-          where: { orgId: org.id, subject: null, username: claims.preferred_username },
+          where: { orgId: org.id, subject: null, username: claims.preferred_username, kind: 'person' },
         });
-        if (byName && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
+        // An administrator row is not handed to a provider sign-in on name and e-mail alone.
+        const providerOnAdmin = typeof claims.idp_alias === 'string' && byName !== null && isAdminRow(byName);
+        if (byName && !providerOnAdmin && byName.email.toLowerCase() === claims.email.trim().toLowerCase()) member = byName;
       }
     }
     if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
@@ -901,7 +1020,7 @@ export class AuthSyncService {
     const now = Date.now();
     const lastWrite = this.lastSeenWrittenAt.get(key) ?? 0;
     const writeLastSeen = now - lastWrite >= AuthSyncService.LAST_SEEN_THROTTLE_MS;
-    const email = claims.email ?? member.email;
+    const email = (isPlaceholderEmail(claims.email) ? undefined : claims.email) ?? member.email;
     const changed =
       member.subject !== claims.sub ||
       member.email !== email ||
@@ -930,7 +1049,7 @@ export class AuthSyncService {
       if (writeLastSeen) this.lastSeenWrittenAt.set(key, now);
     }
     if (row.deletedAt !== null || (row.disabledAt ?? null) !== null || row.orgId !== org.id) {
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw notAttachedError();
     }
     assertNotAutoDisabled(row.autoDisableAt, row.orgRole);
 
@@ -955,14 +1074,14 @@ export class AuthSyncService {
    */
   private assertOrgUsable(org: Organization, role: OrgRole): void {
     // An org still being set up is not usable: nobody signs in until
-    // provisioning has finished every step. Same wording as before.
+    // provisioning has finished every step.
     if (org.state === 'provisioning') {
-      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      throw orgUnavailableError();
     }
     if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
       return;
     }
-    throw new UnauthorizedException(ORG_UNUSABLE_MESSAGE);
+    throw orgUnavailableError();
   }
 
   /**
@@ -1389,6 +1508,7 @@ function claimsFingerprint(claims: KeycloakClaims, byAddress = false): string {
     // Provider groups decide the role for a mapped method.
     byAddress ? null : (claims.idp_alias ?? null),
     byAddress ? null : groupsFromClaim(claims.idp_groups).sort(),
+    byAddress ? null : groupsFromClaim(claims.idp_groups_overage).length > 0,
   ]);
 }
 

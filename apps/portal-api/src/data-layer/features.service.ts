@@ -7,9 +7,11 @@ import {
   cleanMapAnswers,
   cleanMapAnswersBatch,
   hasMapRules,
+  mapFieldRefusal,
   mapRulesFor,
   type MapRules,
 } from './map-answer-write.js';
+import { markPickedFeatures, markPickedFeaturesBatch } from './map-pick-check.js';
 import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
@@ -332,6 +334,16 @@ export class DataLayerFeaturesService {
   }
 
   /**
+   * A calculation or a rename must not write into a map question's field (path, area, buffer, pick, route) or into a
+   * repeating group that holds one: a string or a number there would never be a valid answer, and the phones could not
+   * read the record. Refused with a message that says why, before anything is read or written.
+   */
+  private async refuseMapField(itemId: string, layerId: string, names: readonly string[], what: string): Promise<void> {
+    const refusal = mapFieldRefusal(await this.mapRulesFor(itemId, layerId), names, what);
+    if (refusal !== null) throw new BadRequestException(refusal);
+  }
+
+  /**
    * Server-owned map answer keys dropped, coordinates rounded, size budget kept (see map-answer-write.ts). A bad answer
    * is a 400 the phones treat as final.
    */
@@ -341,11 +353,40 @@ export class DataLayerFeaturesService {
     existing?: Record<string, unknown>,
   ): Record<string, unknown> | undefined {
     try {
-      return cleanMapAnswers(rules, props, existing);
+      // One record written by a person: a changed path or area must be a shape the layer can hold (imports use the batch).
+      return cleanMapAnswers(rules, props, existing, true);
     } catch (e) {
       if (e instanceof MapAnswerError) throw new BadRequestException(e.message);
       throw e;
     }
+  }
+
+  /**
+   * Whether a person may read a picked feature, by the same access every read uses. The features controller sets it when
+   * it starts (the access rules live there), so a write that cannot ask (a job with no controller) marks nothing.
+   */
+  pickReader?: (user: AuthUser, itemId: string, layerKey: string, featureId: string) => Promise<boolean>;
+
+  /** A picked feature the saver cannot read is marked `unavailable`; the record is kept (see map-pick-check.ts). */
+  private async markPicks(
+    user: AuthUser,
+    rules: MapRules,
+    props: Record<string, unknown> | undefined,
+    existing?: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | undefined> {
+    const reader = this.pickReader;
+    if (reader === undefined || props === undefined || !hasMapRules(rules)) return props;
+    return markPickedFeatures(rules, props, existing, (i, l, f) => reader(user, i, l, f));
+  }
+
+  private async markPicksBatch(
+    user: AuthUser,
+    rules: MapRules,
+    rows: ReadonlyArray<Record<string, unknown> | undefined>,
+  ): Promise<Array<Record<string, unknown> | undefined>> {
+    const reader = this.pickReader;
+    if (reader === undefined || !hasMapRules(rules)) return rows.slice();
+    return markPickedFeaturesBatch(rules, rows, (i, l, f) => reader(user, i, l, f));
   }
 
   /** The same for a batch of rows, a bad one named by its row. */
@@ -1410,7 +1451,7 @@ export class DataLayerFeaturesService {
     for (const f of inputs) f.properties = cleanEntryProperties(f.properties);
     const mapRules = await this.mapRulesFor(itemId, layerId);
     if (hasMapRules(mapRules)) {
-      const cleaned = this.cleanMapsBatch(mapRules, inputs.map((f) => f.properties));
+      const cleaned = await this.markPicksBatch(user, mapRules, this.cleanMapsBatch(mapRules, inputs.map((f) => f.properties)));
       inputs.forEach((f, i) => (f.properties = cleaned[i]));
     }
 
@@ -1701,7 +1742,7 @@ export class DataLayerFeaturesService {
     // batches load them once). A bad row is named by its row in the file.
     const bulkMapRules = await this.mapRulesFor(itemId, layerId);
     if (hasMapRules(bulkMapRules)) {
-      const cleaned = this.cleanMapsBatch(bulkMapRules, inputs.map((f) => f.properties), rowOffset);
+      const cleaned = await this.markPicksBatch(user, bulkMapRules, this.cleanMapsBatch(bulkMapRules, inputs.map((f) => f.properties), rowOffset));
       inputs = inputs.map((f, i) => ({ ...f, properties: cleaned[i] }));
     }
     const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
@@ -2245,7 +2286,7 @@ export class DataLayerFeaturesService {
       const base = stripUnderscoreKeys(existing.properties);
       const mapCleaned =
         patch.properties !== undefined && mapRules !== undefined && hasMapRules(mapRules)
-          ? this.cleanMaps(mapRules, patch.properties, base)
+          ? await this.markPicks(user, mapRules, this.cleanMaps(mapRules, patch.properties, base), base)
           : patch.properties;
       const patchProps =
         mapCleaned !== undefined
@@ -2303,7 +2344,7 @@ export class DataLayerFeaturesService {
 
       if (
         opts.baseObservationId !== undefined &&
-        existing.properties._observation_id !== opts.baseObservationId
+        !(await this.dataLayer.headIsOrOnlyRouteFillsSince(itemId, layerId, featureId, opts.baseObservationId, existing.properties._observation_id))
       ) {
         throw await this.raiseFeatureConflict({
           itemId,
@@ -2506,7 +2547,7 @@ export class DataLayerFeaturesService {
         continue;
       }
       try {
-        const [v] = await this.validateAll(itemId, layerId, [{ properties: this.cleanMaps(mapRules, a.properties), geometry: a.geometry }], 'create', user, { schema });
+        const [v] = await this.validateAll(itemId, layerId, [{ properties: await this.markPicks(user, mapRules, this.cleanMaps(mapRules, a.properties)), geometry: a.geometry }], 'create', user, { schema });
         addProps.push(v);
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
@@ -2574,7 +2615,7 @@ export class DataLayerFeaturesService {
           u.properties !== undefined
             ? dropGpsReviewFieldsOnPeerRow(
                 opts.ownRowOnlyFields,
-                this.cleanMaps(mapRules, u.properties, stripUnderscoreKeys(cur.properties)) ?? u.properties,
+                (await this.markPicks(user, mapRules, this.cleanMaps(mapRules, u.properties, stripUnderscoreKeys(cur.properties)), stripUnderscoreKeys(cur.properties))) ?? u.properties,
                 cur.properties._created_by,
                 user.id,
               )
@@ -2910,7 +2951,7 @@ export class DataLayerFeaturesService {
     }
     if (
       opts.baseObservationId !== undefined &&
-      existing.properties._observation_id !== opts.baseObservationId
+      !(await this.dataLayer.headIsOrOnlyRouteFillsSince(itemId, layerId, featureId, opts.baseObservationId, existing.properties._observation_id))
     ) {
       throw await this.raiseFeatureConflict({
         itemId,
@@ -3227,6 +3268,7 @@ export class DataLayerFeaturesService {
         'outputName must match [a-z_][a-z0-9_]* (letters, digits, underscores; not starting with a digit)',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.outputName], 'A calculation cannot write');
     let ast;
     try {
       ast = parseExpression(args.expression);
@@ -3614,6 +3656,7 @@ export class DataLayerFeaturesService {
         'Field names use letters, digits and underscores, and do not start with a digit.',
       );
     }
+    await this.refuseMapField(args.itemId, args.layerId, [args.from, args.to], 'Values cannot be moved from or into');
     const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
     let rewritten = 0;
 
@@ -3724,6 +3767,8 @@ export class DataLayerFeaturesService {
       userId?: string;
       /** Parents an area-limited reader may see; rows of a table only. */
       parentFkAnyFilter?: { column: string; parentIds: string[] };
+      /** What this person may read of the layer, when the client asked for it (see accessFingerprint). */
+      accessFingerprint?: string;
     } = {},
   ): Promise<{
     syncVersion: number;
@@ -3734,12 +3779,16 @@ export class DataLayerFeaturesService {
     nextAfter?: string;
     /** Set for a table read through its parents under an area limit; see parentClipFingerprint. */
     clipFingerprint?: string;
+    /** Set when the client asked for it: a change of it means rows may have left this person's reach. */
+    accessFingerprint?: string;
   }> {
     const limit = opts.limit ?? 1000;
-    const fp =
-      opts.parentFkAnyFilter !== undefined
+    const fp = {
+      ...(opts.parentFkAnyFilter !== undefined
         ? { clipFingerprint: parentClipFingerprint(opts.parentFkAnyFilter.parentIds) }
-        : {};
+        : {}),
+      ...(opts.accessFingerprint !== undefined ? { accessFingerprint: opts.accessFingerprint } : {}),
+    };
     // Read the cursor before the changes. Read after, a write that
     // commits between the two statements would advance syncVersion
     // without appearing in `changes`, and the client would skip it for

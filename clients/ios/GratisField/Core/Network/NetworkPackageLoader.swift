@@ -164,6 +164,14 @@ actor NetworkPackageLoader {
     /// Delete the copy on the phone (and its version) for a network that is gone or no longer allowed.
     func forget(_ id: String) async { await exclusive { await forgetLocked(id) } }
 
+    /// Delete every copy this loader keeps. It waits for a network being opened right now, so that one cannot be written back after.
+    func forgetAll() async {
+        await exclusive {
+            for id in self.savedIds() { await self.forgetLocked(id) }
+            try? FileManager.default.removeItem(at: self.directory)
+        }
+    }
+
     private func forgetLocked(_ id: String) async {
         try? FileManager.default.removeItem(at: dataURL(id))
         try? FileManager.default.removeItem(at: etagURL(id))

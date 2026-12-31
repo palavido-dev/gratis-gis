@@ -151,7 +151,7 @@ function countTree(root) {
 }
 
 // One inventory row: `| <n> | \`<file>:<line>\` | <kind> |`. Bounded and anchored.
-const CITE_ROW = /^\| (\d{1,5}) \| `([A-Za-z0-9_./-]{1,200}):(\d{1,6})` \| (prisma|pg|raw) \|/;
+const CITE_ROW = /^\| (\d{1,5}[a-z]?) \| `([A-Za-z0-9_./-]{1,200}):(\d{1,6})` \| (prisma|pg|raw) \|/;
 
 /** Inventory rows that cite a site: [{ row, cite, kind }]. */
 export function citedSites(markdown) {
@@ -238,6 +238,61 @@ export function functionProblems(markdown, readSource) {
     }
     if (enclosing !== null && enclosing !== name) {
       problems.push(`row ${c.row}: ${c.cite} is inside ${enclosing}, the row names ${name}`);
+    }
+  }
+  return problems;
+}
+
+/** The name of the function or method that holds a line, or null. */
+function enclosingFunction(textLines, line) {
+  for (let i = Math.min(line, textLines.length) - 1; i >= 0; i--) {
+    const m = DECLARATION.exec(textLines[i]);
+    if (m && !NOT_A_NAME.has(m[1])) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Compares the inventory with the tree by file and function, in both directions. A site in a function that
+ * no row of its file and kind names has no row (a removed row and a new call in the same file would
+ * otherwise cancel out, since the counts stay equal). A function a row names that holds no site of the
+ * kind has a row for nothing. Rows name their functions in the fourth column, in backticks, separated by
+ * commas; a row that names something that is not a function declared in the file (a class, "various") is
+ * not compared. `sitesByFile` is { file: [{ kind, line }] }, `readSource(file)` the file's text or null.
+ */
+export function coverageProblems(markdown, sitesByFile, readSource) {
+  const named = new Map(); // `file|kind` -> Map(name -> first row id)
+  for (const line of markdown.split('\n')) {
+    const m = /^\| (\d{1,5}[a-z]?) \| `([A-Za-z0-9_./-]{1,200}):\d{1,6}` \| (prisma|pg|raw) \| ([^|]{1,400}) \|/.exec(line);
+    if (!m) continue;
+    const key = `${m[2]}|${m[3]}`;
+    const names = named.get(key) ?? new Map();
+    for (const n of m[4].matchAll(/`([A-Za-z_$][\w$]*)`/g)) if (!names.has(n[1])) names.set(n[1], m[1]);
+    named.set(key, names);
+  }
+  const problems = [];
+  const files = new Set([...sitesByFile.keys(), ...[...named.keys()].map((k) => k.split('|')[0])]);
+  for (const file of [...files].sort()) {
+    const src = readSource(file);
+    if (src === null) continue;
+    const text = src.split('\n');
+    const declared = new Set(text.map((l) => DECLARATION.exec(l)?.[1]).filter(Boolean));
+    for (const kind of ['prisma', 'pg', 'raw']) {
+      const names = named.get(`${file}|${kind}`) ?? new Map();
+      const here = (sitesByFile.get(file) ?? []).filter((x) => x.kind === kind);
+      const inFunction = new Set();
+      for (const x of here) {
+        const fn = enclosingFunction(text, x.line);
+        if (fn !== null) inFunction.add(fn);
+        if (fn !== null && !names.has(fn) && declared.has(fn)) {
+          problems.push(`${file}:${x.line} (${kind}) is in ${fn}, which no row of this file names`);
+        }
+      }
+      for (const [name, row] of names) {
+        if (declared.has(name) && !inFunction.has(name)) {
+          problems.push(`row ${row}: ${file} names ${name} for ${kind}, but ${name} holds no ${kind} site`);
+        }
+      }
     }
   }
   return problems;
@@ -377,6 +432,31 @@ function selfTest() {
     if (!ok) failed++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
   }
+  const lettered = [
+    '| 17 | `a/b.ts:3` | prisma | `one` | t |',
+    '| 17a | `a/b.ts:6` | prisma | `two` | t |',
+  ].join('\n');
+  const sitesIn = new Map([['a/b.ts', [{ kind: 'prisma', line: 3 }, { kind: 'prisma', line: 6 }]]]);
+  for (const c of [
+    { name: 'a row with a letter is read', got: citedSites(lettered).map((r) => r.row).join(','), want: '17,17a' },
+    { name: 'a row with a letter outside its function fails', got: functionProblems(lettered.replace('a/b.ts:6', 'a/b.ts:3'), () => src).length, want: 1 },
+    { name: 'a row with a letter inside its function passes', got: functionProblems(lettered, () => src).length, want: 0 },
+    { name: 'every function has a row', got: coverageProblems(lettered, sitesIn, () => src).length, want: 0 },
+    {
+      name: 'a removed row and a new call in another function do not cancel out',
+      got: coverageProblems(lettered.split('\n')[0], sitesIn, () => src).length,
+      want: 1,
+    },
+    {
+      name: 'a row for a function with no site fails',
+      got: coverageProblems(`${lettered}\n| 17b | \`a/b.ts:6\` | prisma | \`three\` | t |`, sitesIn, () => `${src}\n  async three() {}`).length,
+      want: 1,
+    },
+  ]) {
+    const ok = c.got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
+  }
   const names = [
     { name: 'a stamp setting in a string is found', src: "sql`SELECT set_config('gratis.org_id', ${x}, false)`", want: 1 },
     { name: 'all three names are found', src: "'gratis.org_id' 'gratis.ctx' 'gratis.user_id'", want: 3 },
@@ -469,6 +549,22 @@ function main() {
     if (wrong.length) {
       console.error(`${INVENTORY} cites lines outside the function a row names:`);
       for (const p of wrong) console.error(`  ${p}`);
+      process.exit(1);
+    }
+    const sitesByFile = new Map();
+    for (const entry of listing) {
+      const m = /^(.+):(\d+) (prisma|pg|raw)$/.exec(entry);
+      if (!m) continue;
+      const file = m[1].slice(SCAN_DIR.length + 1);
+      sitesByFile.set(file, [...(sitesByFile.get(file) ?? []), { kind: m[3], line: Number(m[2]) }]);
+    }
+    const uncovered = coverageProblems(readFileSync(join(root, INVENTORY), 'utf8'), sitesByFile, (file) => {
+      const path = join(root, SCAN_DIR, file);
+      return existsSync(path) ? readFileSync(path, 'utf8') : null;
+    });
+    if (uncovered.length) {
+      console.error(`${INVENTORY} and the code differ by function:`);
+      for (const p of uncovered) console.error(`  ${p}`);
       process.exit(1);
     }
   }

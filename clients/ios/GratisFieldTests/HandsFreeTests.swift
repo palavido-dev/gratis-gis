@@ -7,8 +7,15 @@ import XCTest
 private final class Source: FixSource {
     var permission: LocationPermission = .granted
     private let subject = CurrentValueSubject<GpsFix?, Never>(nil)
-    var fix: GpsFix? { subject.value }
-    var fixes: AnyPublisher<GpsFix?, Never> { subject.eraseToAnyPublisher() }
+    /// The fix is read as taken just now: the app refuses a fix older than ten seconds, and a slow test machine must not
+    /// turn these tests into ones about a stale fix.
+    private static func fresh(_ f: GpsFix?) -> GpsFix? {
+        guard var f else { return nil }
+        f.elapsedMs = GpsFix.nowElapsedMs()
+        return f
+    }
+    var fix: GpsFix? { Self.fresh(subject.value) }
+    var fixes: AnyPublisher<GpsFix?, Never> { subject.map { Self.fresh($0) }.eraseToAnyPublisher() }
     func send(_ f: GpsFix?) { subject.send(f) }
 }
 
@@ -73,7 +80,35 @@ final class HandsFreeTests: XCTestCase {
 
     private func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
 
+    /// Wait for the condition itself, with a generous limit, so a slow runner does not fail a test that would pass.
+    @discardableResult
+    private func eventually(seconds: Double = 30, _ condition: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            await wait(0.05)
+        }
+        return condition()
+    }
+
     // MARK: starting never ends in silence
+
+    /// Points saved by voice and by the Submit button are counted the same way, where the form closes; a form closed
+    /// without saving counts nothing, and a session that is off counts nothing.
+    func testPointsSavedByVoiceAndByButtonAreCountedTogether() async {
+        let (hands, _, _, _) = await makeSession()
+        hands.formClosed(submitted: true)
+        XCTAssertEqual(hands.mic.savedNotice, 1)
+        hands.formClosed(submitted: false)
+        XCTAssertEqual(hands.mic.savedNotice, 1, "a discarded form was counted")
+        hands.formClosed(submitted: true)
+        XCTAssertEqual(hands.mic.savedNotice, 2)
+        hands.formClosed(submitted: true, isEdit: true)
+        XCTAssertEqual(hands.mic.savedNotice, 2, "an edit of an existing record was counted as a new point")
+        hands.end()
+        hands.formClosed(submitted: true)
+        XCTAssertNil(hands.mic.savedNotice, "counted with no session on")
+    }
 
     func testAskingWithNoPointLayerSaysSo() async {
         let (hands, capture, _, _) = await makeSession()
@@ -170,10 +205,10 @@ final class HandsFreeTests: XCTestCase {
         hands.mic.appVisible = true
         capture.averageEnabled = true
         hands.mapHeard(heard("point"))
-        await wait(0.2)
+        await eventually { hands.dropping }
         XCTAssertTrue(hands.dropping, "a point is being collected")
         capture.cancel()
-        await wait(0.2)
+        await eventually { !hands.dropping }
         XCTAssertFalse(hands.dropping, "a point cancelled before its form is over")
         hands.mapHeard(heard("point"))
         XCTAssertFalse(hands.mic.lines.contains("Last point not finished"), "the next point is taken, not refused")
@@ -210,9 +245,9 @@ final class HandsFreeTests: XCTestCase {
         hands.mic.appVisible = true
         capture.averageEnabled = true
         hands.mapHeard(heard("point cover forty"))
-        await wait(0.2)
+        await eventually { hands.dropping }
         capture.cancel()
-        await wait(0.2)
+        await eventually { !hands.dropping }
         XCTAssertFalse(hands.dropping)
         // A point placed by hand now is handed to its form: it is not the spoken point, so no words are ready.
         hands.pointHandedToForm()
@@ -240,7 +275,7 @@ final class HandsFreeTests: XCTestCase {
         hands.mic.appVisible = true
         capture.averageEnabled = true
         hands.mapHeard(heard("point"))
-        await wait(0.2)
+        await eventually { hands.dropping }
         // The point was handed to a form that is being built, then the capture is idle with nothing showing.
         hands.formPending = true
         capture.cancel()
@@ -395,7 +430,7 @@ final class HandsFreeTests: XCTestCase {
     func testPointDropsAtTheFixAndKeepsTheWordsAfterIt() async {
         let (hands, _, _, box) = await makeSession()
         hands.mapHeard(heard("point cover forty"))
-        await wait(0.3)
+        await eventually { box.placed.count >= 1 }
         XCTAssertEqual(box.placed.count, 1)
         XCTAssertEqual(hands.mic.carry, "cover forty", "what follows point is for the new record's form")
     }
@@ -429,7 +464,7 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(box.placed.isEmpty)
         hands.mapHeard(heard("resume"))
         hands.mapHeard(heard("point"))
-        await wait(0.3)
+        await eventually { box.placed.count >= 1 }
         XCTAssertEqual(box.placed.count, 1)
     }
 
@@ -438,7 +473,7 @@ final class HandsFreeTests: XCTestCase {
         hands.formOpen = true
         hands.requestNext()
         hands.formOpen = false
-        await wait(1.0)
+        await eventually { box.placed.count >= 1 }
         XCTAssertEqual(box.placed.count, 1)
     }
 
@@ -465,7 +500,7 @@ final class HandsFreeTests: XCTestCase {
         XCTAssertTrue(hands.awaitingPick)
         XCTAssertFalse(hands.on)
         capture.choose(other)
-        await wait(0.3)
+        await eventually { hands.on }
         XCTAssertTrue(hands.on)
         XCTAssertEqual(hands.template, other)
         XCTAssertFalse(hands.awaitingPick)

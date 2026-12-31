@@ -116,6 +116,8 @@ import {
   parseDeltaBboxParam,
   parseDeltaLimit,
   parseSinceParam,
+  accessFingerprint,
+  tagLayerRefusal,
 } from './layer-delta.js';
 import {
   featureStreamBudget,
@@ -129,7 +131,12 @@ import { resolveExtraColumns } from './composite-export.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { collectionWriteGrant, type CollectionOp } from './collection-grant.js';
+import {
+  collectionLayerViewOnly,
+  collectionWriteGrant,
+  layerViewOnlyError,
+  type CollectionOp,
+} from './collection-grant.js';
 import {
   applyAccuracyRequirement,
   canEditGpsReviewFields,
@@ -318,7 +325,35 @@ export class DataLayerFeaturesController {
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
     @Optional() private readonly authSync?: AuthSyncService,
-  ) {}
+  ) {
+    // The save of a picked-feature answer asks this (see map-pick-check.ts), so the check uses the access every read here uses.
+    this.v3.pickReader = (user, itemId, layerKey, featureId) => this.canReadPickedFeature(user, itemId, layerKey, featureId);
+  }
+
+  /**
+   * Whether `user` may read one feature of a layer: the layer's read rules (own rows, area limit) applied exactly as a
+   * list does. A missing item, layer or feature, a layer the person cannot read, a feature outside their scope and an id
+   * that is not an id all give false, so no answer tells them which it was. Any other failure (a database error, a
+   * timeout) is thrown: it is not an answer, and the save leaves the pick unmarked.
+   */
+  private async canReadPickedFeature(user: AuthUser, itemId: string, layerKey: string, featureId: string): Promise<boolean> {
+    try {
+      const { opts } = await this.buildScopedReadOpts(user, itemId, layerKey, {
+        bbox: undefined,
+        clip: undefined,
+        parentFk: undefined,
+        parentId: undefined,
+        timeField: undefined,
+        timeFrom: undefined,
+        timeTo: undefined,
+      });
+      const found = await this.v3.listFeatures(itemId, layerKey, { ...opts, entity: featureId, limit: 1 });
+      return found.features.length > 0;
+    } catch (e) {
+      if (e instanceof HttpException && [400, 401, 403, 404].includes(e.getStatus())) return false;
+      throw e;
+    }
+  }
 
   @GuestAllowed()
   @Get('features')
@@ -1615,6 +1650,7 @@ export class DataLayerFeaturesController {
     @Query('limit') limitParam?: string,
     @Query('after') afterParam?: string,
     @Query('bbox') bboxParam?: string,
+    @Query('access') accessParam?: string,
   ) {
     const since = parseSinceParam(sinceParam);
     const limit = parseDeltaLimit(limitParam);
@@ -1641,6 +1677,16 @@ export class DataLayerFeaturesController {
         : {}),
       ...(isTable ? { isTable: true } : {}),
       ...(parentClip ? { parentFkAnyFilter: parentClip } : {}),
+      // Asked for by a client that keeps a copy of a layer it reads by its own access (see accessFingerprint).
+      ...(accessParam === 'fingerprint'
+        ? {
+            accessFingerprint: accessFingerprint({
+              ...(geoLimit ? { geoLimit } : {}),
+              ...(rowScope === 'own' ? { ownRowsUserId: user.id } : {}),
+              ...(parentClip ? { parentIds: parentClip.parentIds } : {}),
+            }),
+          }
+        : {}),
     });
   }
 
@@ -3069,27 +3115,45 @@ export class DataLayerFeaturesController {
               collection.op,
             )
         : undefined;
-    return resolveV3LayerAccess(
-      {
-        items: this.items,
-        sharing: this.sharing,
-        features: (id, parent, args) =>
-          this.v3.pageFeatures(id, parent, {
-            limit: args.limit,
-            geoLimit: args.geoLimit,
-            ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
-          }),
-      },
+    const resolve = () =>
+      resolveV3LayerAccess(
+        {
+          items: this.items,
+          sharing: this.sharing,
+          features: (id, parent, args) =>
+            this.v3.pageFeatures(id, parent, {
+              limit: args.limit,
+              geoLimit: args.geoLimit,
+              ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
+            }),
+        },
+        user,
+        itemId,
+        layerId,
+        mode,
+        {
+          ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
+          ...(viaCollection ? { viaCollection } : {}),
+          ...(opts.addOnly ? { addOnly: true } : {}),
+        },
+      );
+    // A refused read says so with a code the field apps act on (and only on that code): a 403 or 404 from a proxy or
+    // firewall in front of the portal carries none, and must never make a phone drop its copy of a layer.
+    const resolveRead = () => (mode === 'read' ? resolve().catch((e: unknown) => { throw tagLayerRefusal(e); }) : resolve());
+    if (!(mode === 'write' && collection?.id)) return resolveRead();
+    // A write that names a collection whose map shows the layer as view only is refused for everyone,
+    // including people who could edit the layer on their own.
+    const collectionId = collection.id;
+    return collectionLayerViewOnly(
+      { prisma: this.prisma, items: this.items },
       user,
+      collectionId,
       itemId,
       layerId,
-      mode,
-      {
-        ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
-        ...(viaCollection ? { viaCollection } : {}),
-        ...(opts.addOnly ? { addOnly: true } : {}),
-      },
-    );
+    ).then((viewOnly) => {
+      if (viewOnly) throw layerViewOnlyError();
+      return resolveRead();
+    });
   }
 }
 

@@ -40,6 +40,7 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun submissions(): SubmissionDao
   abstract fun storage(): StorageDao
   abstract fun attachmentDeletes(): AttachmentDeleteDao
+  abstract fun addressMoves(): AddressMoveDao
 
   companion object {
     fun open(context: Context): FieldDatabase =

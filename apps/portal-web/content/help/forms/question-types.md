@@ -144,7 +144,7 @@ web only for now (see the table at the end of this page).
  attachment.
 - **Audio**. Microphone capture or upload.
 - **Video**. Camera capture or upload. Often size-capped per
- org settings.
+ org settings. The phone apps record a clip with the camera (no gallery pick), up to the length the form allows and never over 25 MB.
 - **Signature**. Touch-pad signature capture. Stored as a PNG
  attachment: uploaded as soon as you stop signing when there is a
  connection, otherwise when the response syncs.
@@ -168,13 +168,11 @@ apps. Today a few do not:
 | Question type | Web | Android and iPhone |
 |---|---|---|
 | Everything on this page not listed below | yes | yes |
-| Matrix (all four kinds) | yes | not yet |
-| Sketch | yes | not yet |
-| Video | yes | not yet |
+| Matrix (all four kinds) | yes | yes |
 | Photo, signature, audio or file question inside a repeating group | yes | not yet |
 | Path (line), area, area (buffer), route, pick a feature | not yet | not yet |
 
-Image choice, image and image hotspot work on the web and in both phone apps. A phone
+Image choice, image, image hotspot and sketch work on the web and in both phone apps. On a phone a sketch is drawn on a screen of its own: **Done** saves it, and Back asks before throwing away strokes you have not saved. A sketch over a photo is saved as a JPEG (a PNG of a photo is far too large for a phone to keep); a drawing on a plain page stays a PNG. If a drawing is too detailed to keep on the phone, it stays open so you can simplify it, and a record can hold only so many drawings at once. A phone
 shows a picture it has fetched once with no connection, but only for a
 picture the form gets at an `https` address (or one kept on the portal
 or typed in as a `data:` picture). A picture at an `http` address shows

@@ -317,4 +317,65 @@ class FormSessionTest {
     val next = s.set(opened, "b", JsonPrimitive("changed"))
     assertEquals(JsonPrimitive("old"), next.response["a"])
   }
+
+  private val shapeSchema = Json.parseToJsonElement(
+    """{"title":"T","questions":[
+      {"id":"area","type":"geoshape","label":"Area","required":true},
+      {"id":"walk","type":"geotrace","label":"Walk"},
+      {"id":"zone","type":"area-buffer","label":"Zone"}
+    ]}""",
+  ).jsonObject
+  private fun polygon(vararg corners: Pair<Int, Int>) = Json.parseToJsonElement(
+    """{"type":"Polygon","coordinates":[[""" + (corners.toList() + corners.first()).joinToString(",") { "[${it.first},${it.second}]" } + "]]}",
+  )
+
+  @Test
+  fun anAreaBufferLeftAsItIsIsNotCheckedAgainEitherEvenThoughThePhoneCannotPlaceOne() = runTest {
+    val s = FormSession(shapeSchema, FakeEngine())
+    fun zone(meters: Int) = Json.parseToJsonElement("""{"input":{"type":"Point","coordinates":[1,2]},"distanceMeters":$meters}""")
+    val issues = listOf(ValidationIssue("zone", "The buffer distance can be at most 500 meters."))
+    s.stored = JsonObject(mapOf("zone" to zone(900)))
+    assertEquals(emptyList<ValidationIssue>(), s.withoutUnchangedShapes(issues, JsonObject(mapOf("zone" to zone(900)))))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(mapOf("zone" to zone(800)))))
+  }
+
+  @Test
+  fun aPickedFeatureLeftAsItIsIsNotCheckedAgainButAChangedOneIs() = runTest {
+    val s = FormSession(
+      Json.parseToJsonElement("""{"schemaVersion":1,"id":"p","title":"T","questions":[{"id":"asset","type":"pick-feature","label":"Asset","sourceItemId":"i"}]}""").jsonObject,
+      FakeEngine(),
+    )
+    fun pick(id: Int) = Json.parseToJsonElement("""{"featureId":$id}""")
+    val issues = listOf(ValidationIssue("asset", "Pick a feature on the map."))
+    s.stored = JsonObject(mapOf("asset" to pick(7)))
+    assertEquals(emptyList<ValidationIssue>(), s.withoutUnchangedShapes(issues, JsonObject(mapOf("asset" to pick(7)))))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(mapOf("asset" to pick(8)))))
+  }
+
+  @Test
+  fun aPathOrAreaLeftAsItIsIsNotCheckedAgainButAChangedOneIs() = runTest {
+    val s = FormSession(shapeSchema, FakeEngine())
+    val bowTie = polygon(0 to 0, 1 to 1, 1 to 0, 0 to 1)
+    val response = JsonObject(mapOf("area" to bowTie, "walk" to JsonPrimitive("x")))
+    val issues = listOf(ValidationIssue("area", "The outline crosses itself."), ValidationIssue("walk", "other"))
+    // A new record has nothing stored: every message stays.
+    assertEquals(issues, s.withoutUnchangedShapes(issues, response))
+    s.stored = JsonObject(mapOf("area" to bowTie))
+    assertEquals(listOf(ValidationIssue("walk", "other")), s.withoutUnchangedShapes(issues, response))
+    // A different area is held to the rules, and so is a missing one.
+    s.stored = JsonObject(mapOf("area" to polygon(0 to 0, 2 to 2, 2 to 0, 0 to 2)))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, response))
+    s.stored = JsonObject(mapOf("area" to bowTie))
+    assertEquals(issues, s.withoutUnchangedShapes(issues, JsonObject(emptyMap())))
+    // A required error stays even when the value equals the stored one.
+    val required = listOf(ValidationIssue("area", "This field is required."))
+    assertEquals(required, s.withoutUnchangedShapes(required, response))
+  }
+
+  @Test
+  fun aPathAndAnAreaAreQuestionsThePhoneCanAnswer() = runTest {
+    val s = FormSession(shapeSchema, FakeEngine())
+    assertEquals(org.gratisgis.field.feature.forms.model.QuestionKind.GEOSHAPE, s.model.find("area")?.kind)
+    assertEquals(org.gratisgis.field.feature.forms.model.QuestionKind.GEOTRACE, s.model.find("walk")?.kind)
+  }
 }

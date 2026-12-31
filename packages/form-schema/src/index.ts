@@ -1,23 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ChoiceFilter } from './choice-filter';
 import { compileAnchoredPattern, matchAnchoredPattern } from './pattern';
-import { bufferInputProblem, isLegacyPointList, isLonLat, lineStringProblem, polygonProblem } from './map-answers';
+import { bufferDistanceProblem, bufferDrawProblem, bufferInputProblem, bufferLockProblem, bufferLockedMeters, isLegacyPointList, lineStringProblem, polygonProblem, routeProblem } from './map-answers';
 
 export { compileAnchoredPattern, matchAnchoredPattern };
 export {
   COORD_DECIMALS,
+  MAX_BUFFER_DISTANCE_M,
   MAX_GEOMETRY_VERTICES,
   MAX_RECORD_GEOMETRY_CHARS,
+  MAX_ROUTE_STOPS,
+  MIN_ROUTE_STOPS,
+  MIN_ROUTE_STOP_GAP_M,
+  ROUTE_PROFILES,
   SERVER_OWNED_ANSWER_KEYS,
+  bufferDistanceProblem,
+  bufferDrawProblem,
+  bufferLockProblem,
+  bufferLockedMeters,
+  bufferInputProblem,
+  ENGLISH_MAP_PHRASE_LABELS,
+  describeMapAnswer,
+  formatMapArea,
+  formatMapLength,
   geometryChars,
   isLegacyPointList,
   isMapQuestionType,
+  lineLengthMeters,
   lineStringProblem,
   normalizeMapAnswer,
   pointProblem,
+  polygonAreaSquareMeters,
   polygonProblem,
+  ringAreaSquareMeters,
   roundCoord,
+  routeProblem,
+  routeProfileOf,
   withoutServerOwnedKeys,
+  type MapMeasureSystem,
+  type MapPhraseLabels,
+  type MapPhraseOptions,
   type MapQuestionType,
+  type RouteProfile,
 } from './map-answers';
 /**
  * Form schema for the Data Collection workflow (#131).
@@ -143,13 +167,7 @@ export type QuestionType = (typeof QUESTION_TYPES)[number];
  * and the validator both follow from this set.
  */
 export const UNCAPTURABLE_QUESTION_TYPES: ReadonlySet<QuestionType> =
-  new Set<QuestionType>([
-    'geotrace',
-    'geoshape',
-    'pick-feature',
-    'route',
-    'area-buffer',
-  ]);
+  new Set<QuestionType>([]);
 
 /** True when no runtime can collect an answer for this question. */
 export function isUncapturable(type: QuestionType): boolean {
@@ -172,6 +190,12 @@ export interface Choice {
    *  reusable pick list. The designer can attach a pick_list item to
    *  populate `choices` automatically. */
   pickListId?: string;
+  /**
+   * Values of the choice's extra columns, by column key. A narrowed list
+   * (`choiceFilter`) compares one of these to an earlier answer. Pick-list
+   * entries bring theirs in when the list is resolved.
+   */
+  values?: Record<string, string>;
 }
 
 /** Free-form short hint shown beneath the question. */
@@ -382,6 +406,9 @@ interface SelectOneQuestion extends QuestionBase {
    *  of the inline `choices` array. The inline `choices` may still
    *  be used as a designer-time preview. */
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
 }
 
 interface SelectManyQuestion extends QuestionBase {
@@ -392,6 +419,9 @@ interface SelectManyQuestion extends QuestionBase {
   /** Maximum allowed. */
   maxSelected?: number;
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
 }
 
 /**
@@ -510,6 +540,9 @@ interface RankingQuestion extends QuestionBase {
   type: 'ranking';
   choices: Choice[];
   pickListId?: string;
+  /** Show only the choices whose column matches an earlier answer. Not
+   *  offered to authors until web, Android and iPhone all handle it. */
+  choiceFilter?: ChoiceFilter;
   /** Minimum number of choices that must be ranked. Default: all. */
   minRanked?: number;
   /** Maximum number of choices the respondent can rank. Useful for
@@ -791,18 +824,21 @@ interface GeoPointQuestion extends QuestionBase {
   capture?: 'auto' | 'gps' | 'map' | 'manual';
 }
 
+/** A path. Stored as a GeoJSON LineString (see map-answers.ts); an older list of `{lat, lng}` points still reads. */
 interface GeoTraceQuestion extends QuestionBase {
   type: 'geotrace';
 }
 
+/** An area. Stored as a GeoJSON Polygon, one closed ring (see map-answers.ts). */
 interface GeoShapeQuestion extends QuestionBase {
   type: 'geoshape';
 }
 
 /**
  * Pick-feature (#148). Respondent taps a feature on a referenced
- * data_layer; the captured value is the feature's `global_id` plus
- * a snapshot of any display fields the author requested. Distinct
+ * data_layer; the captured value is a reference to that feature and
+ * nothing copied from it (the label is looked up when the record is
+ * read, with the reader's own access). Distinct
  * from `geopoint` because the location is constrained to features
  * that actually exist (poles, parcels, transect waypoints, etc.).
  *
@@ -811,8 +847,9 @@ interface GeoShapeQuestion extends QuestionBase {
  * to the geotrace / geoshape Phase-1 placeholders that already
  * ship in form-runtime.tsx.
  *
- * Response shape:
- *   { itemId; layerKey?; featureId; displayLabel?; geometry? }
+ * Response shape (see map-answers.ts):
+ *   { itemId; layerKey; featureId }, plus `unavailable: true` written by
+ *   the server when the person who saved it could not read the feature.
  */
 interface PickFeatureQuestion extends QuestionBase {
   type: 'pick-feature';
@@ -850,7 +887,12 @@ interface RouteQuestion extends QuestionBase {
    * OSRM / Valhalla profile vocabulary so the runtime can pass it
    * through without translation.
    */
-  profile?: 'driving' | 'walking' | 'cycling' | 'truck';
+  profile?: 'auto' | 'pedestrian' | 'bicycle' | 'driving' | 'walking' | 'cycling' | 'truck';
+  /**
+   * The travel modes a person may choose between, in the order shown. Absent or empty: all of auto, pedestrian and
+   * bicycle that the portal's routing offers. A mode the portal cannot route is left out when the form is filled in.
+   */
+  profiles?: Array<'auto' | 'pedestrian' | 'bicycle'>;
   /** Minimum waypoints (default 2 = origin + destination). */
   minWaypoints?: number;
   /** Maximum waypoints (soft cap; default 10). */
@@ -865,7 +907,7 @@ interface RouteQuestion extends QuestionBase {
  * polygon is derivable from a simpler input.
  *
  * Response shape:
- *   { input: GeoJSON Point | LineString; distanceMeters: number; geometry: GeoJSON Polygon }
+ *   { input: GeoJSON Point; distanceMeters: number; geometry: GeoJSON Polygon }
  *
  * Calling out the parallel to the derived_layer buffer tool: this is
  * the *form-time* version (the polygon lives in a single submission)
@@ -879,7 +921,7 @@ interface AreaBufferQuestion extends QuestionBase {
   type: 'area-buffer';
   /**
    * Whether the captured input is a single point or a polyline.
-   * Default 'point'.
+   * Default 'point'. Only a point is supported for now: a line is refused.
    */
   inputKind?: 'point' | 'line';
   /**
@@ -1703,6 +1745,41 @@ export function validate(form: FormSchema, response: Response): ValidationResult
 }
 
 /**
+ * validate(), for a record that is being edited: a path, area, area buffer or picked feature that is exactly the one the record already holds is not
+ * checked again, so a record whose stored shape is no longer one the form accepts (it came in by an import, or from before
+ * the rules were tightened) can still be saved with other changes. Only a shape that changed is held to the shape rules.
+ * A missing answer is never "unchanged", so a required path or area still has to be there.
+ */
+/** The message of a required question left empty. The phones keep it when they skip the shape rules for an unchanged answer. */
+export const REQUIRED_MESSAGE = 'This field is required.';
+
+export function validateKeepingStoredShapes(form: FormSchema, response: Response, stored: Response | undefined): ValidationResult {
+  const result = validate(form, response);
+  if (result.ok || !stored) return result;
+  const shapes = new Set<string>();
+  for (const q of walkQuestions(form)) if (q.type === 'geotrace' || q.type === 'geoshape' || q.type === 'area-buffer' || q.type === 'pick-feature') shapes.add(q.id);
+  const errors = result.errors.filter((e) => {
+    const leaf = e.questionId.split('.').pop()!.replace(/\[\d+\]$/, '');
+    if (!shapes.has(leaf) || e.message === REQUIRED_MESSAGE) return true;
+    const now = valueAtPath(response, e.questionId);
+    return !(now !== undefined && now !== null && JSON.stringify(now) === JSON.stringify(valueAtPath(stored, e.questionId)));
+  });
+  return { ok: errors.length === 0, errors };
+}
+
+/** The value at an answer path such as `visits[0].area`, or undefined. */
+function valueAtPath(root: unknown, path: string): unknown {
+  let cur: unknown = root;
+  for (const part of path.split('.')) {
+    const m = /^([^[]+)(?:\[(\d+)\])?$/.exec(part);
+    if (!m || cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[m[1]!];
+    if (m[2] !== undefined) cur = Array.isArray(cur) ? cur[Number(m[2])] : undefined;
+  }
+  return cur;
+}
+
+/**
  * Shared walker behind validate(). `response` is the evaluation
  * context for this level: the full response at the top, the
  * instance object inside a repeat group. `pathPrefix` accumulates
@@ -1813,7 +1890,7 @@ function validateLevel(
     ) {
       errors.push({
         questionId: `${pathPrefix}${q.id}`,
-        message: 'This field is required.',
+        message: REQUIRED_MESSAGE,
       });
       continue;
     }
@@ -2033,10 +2110,14 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-single': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      // An untouched grid (null or undefined) reads as {} so the per-row
+      // check below names the first missing row, as it does once a row
+      // has been cleared on the web.
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected one choice per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const validValues = new Set(q.columns.map((c) => c.value));
       for (const row of q.rows) {
         const v = map[row.id];
@@ -2120,10 +2201,11 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'matrix-rating': {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      const given = value ?? {};
+      if (typeof given !== 'object' || Array.isArray(given)) {
         return 'Expected a rating per row.';
       }
-      const map = value as Record<string, unknown>;
+      const map = given as Record<string, unknown>;
       const max = q.max ?? 5;
       for (const row of q.rows) {
         const v = map[row.id];
@@ -2409,23 +2491,7 @@ function validateType(q: Question, value: unknown): string | null {
       return null;
     }
     case 'route': {
-      const min = q.minWaypoints ?? 2;
-      const max = q.maxWaypoints ?? 10;
-      if (
-        typeof value !== 'object' ||
-        value === null ||
-        Array.isArray(value) ||
-        !Array.isArray((value as { waypoints?: unknown }).waypoints)
-      ) {
-        return `Pick at least ${min} stops on the map.`;
-      }
-      const wps = (value as { waypoints: unknown[] }).waypoints;
-      if (wps.length < min) return `Pick at least ${min} stops on the map.`;
-      if (wps.length > max) return `At most ${max} stops allowed.`;
-      for (const wp of wps) {
-        if (!isLonLat(wp)) return 'Each stop must be a [lon, lat] pair.';
-      }
-      return null;
+      return routeProblem(value, { min: q.minWaypoints, max: q.maxWaypoints, profiles: q.profiles });
     }
     case 'area-buffer': {
       if (
@@ -2440,21 +2506,21 @@ function validateType(q: Question, value: unknown): string | null {
       ) {
         return 'Capture a location and a buffer distance.';
       }
-      // v1 captures a point; a stored line stays valid.
+      // The input is one point.
       if (bufferInputProblem((value as { input: unknown }).input)) {
         return 'Capture a location and a buffer distance.';
       }
       if (!Number.isFinite((value as { distanceMeters: number }).distanceMeters)) {
         return 'Capture a location and a buffer distance.';
       }
-      if (
-        q.maxDistanceMeters !== undefined &&
-        (value as { distanceMeters: number }).distanceMeters >
-          q.maxDistanceMeters
-      ) {
-        return `Buffer must be ${q.maxDistanceMeters} meters or less.`;
-      }
-      return null;
+      const meters = (value as { distanceMeters: number }).distanceMeters;
+      const distanceProblem = bufferDistanceProblem(meters, q.maxDistanceMeters);
+      if (distanceProblem) return distanceProblem;
+      const lockProblem = bufferLockProblem(meters, bufferLockedMeters(q));
+      if (lockProblem) return lockProblem;
+      // The server draws the buffer, so what it cannot draw is refused here too (not accepted and then lost).
+      const at = (value as { input: { coordinates: number[] } }).input.coordinates;
+      return bufferDrawProblem(at[0] as number, at[1] as number, meters);
     }
     case 'likert': {
       if (typeof value !== 'number' || !Number.isInteger(value)) {
@@ -2683,6 +2749,29 @@ export function pruneHidden(form: FormSchema, response: Response): Response {
 // ---------------------------------------------------------------------------
 // Designer helpers (used by the form builder UI)
 // ---------------------------------------------------------------------------
+
+/**
+ * The placeholder a form carries until someone names it, in every language the designer
+ * offers. A form saved by an editor in one language and read in another still counts as
+ * unnamed. The web test of the message files keeps this list in step with them.
+ */
+export const UNTITLED_FORM_TITLES: readonly string[] = ['Untitled form', 'Formulario sin título'];
+
+/**
+ * The title to show for a form. A written title is kept. A form with none, or with only the
+ * placeholder, shows its item's title (when the item has one). A form someone really named
+ * "Untitled form" is treated as unnamed too.
+ */
+export function shownFormTitle(
+  formTitle: string | null | undefined,
+  itemTitle: string | null | undefined,
+): string {
+  const own = (formTitle ?? '').trim();
+  const named = (itemTitle ?? '').trim();
+  const unnamed = own === '' || UNTITLED_FORM_TITLES.some((p) => p === own);
+  if (!unnamed) return formTitle as string;
+  return named || own || 'Untitled form';
+}
 
 /** Generate a fresh, empty FormSchema bound to a given form item id. */
 export function emptyForm(id: string, title = 'Untitled form'): FormSchema {
@@ -3006,6 +3095,14 @@ export function collectIds(form: FormSchema): Set<string> {
 /** Ensure a candidate id is unique; appends `_2`, `_3`, ... as needed. */
 export function uniqueQuestionId(form: FormSchema, candidate: string): string {
   const existing = collectIds(form);
+  // Ids of questions this form once had (kept by the server, which also
+  // keeps answers saved under them) are not handed out again, so a new
+  // question never inherits answers meant for a removed one. A form from
+  // before the list existed has none, so nothing is avoided there.
+  const retired = (form as unknown as { retiredQuestionIds?: unknown }).retiredQuestionIds;
+  if (Array.isArray(retired)) {
+    for (const id of retired) if (typeof id === 'string') existing.add(id);
+  }
   if (!existing.has(candidate)) return candidate;
   let i = 2;
   while (existing.has(`${candidate}_${i}`)) i += 1;
@@ -3196,6 +3293,24 @@ export function suggestExportFilename(form: FormSchema): string {
 // ---------------------------------------------------------------------------
 
 export {
+  allowedChoiceIndexes,
+  choiceFilterWaiting,
+  valuesOutsideNarrowed,
+  outsideNarrowed,
+  validateNarrowed,
+  clearNarrowedAnswers,
+  choiceFilterProblems,
+  formUsesChoiceFilter,
+  isFilterable,
+  NO_LONGER_IN_LIST,
+  type ChoiceFilter,
+  type ChoiceFilterRule,
+  type ChoiceFilterProblem,
+  type ClearedNote,
+  type OutsideNarrowed,
+} from './choice-filter';
+
+export {
   generateFormFromLayer,
   type LayerFieldForGeneration,
   type LayerForGeneration,
@@ -3217,11 +3332,13 @@ export {
 // months at a time; see engine-version.ts and docs/mobile-field-app.md.
 export {
   ENGINE_VERSION,
+  CHOICE_FILTER_ENGINE_VERSION,
   QUESTION_TYPE_ENGINE_VERSION,
   EXPRESSION_OP_ENGINE_VERSION,
   BUILTIN_ENGINE_VERSION,
   FORM_SCHEMA_ENGINE_VERSION,
   BEHAVIOUR_ENGINE_VERSION,
+  REQUIRED_MAP_CAPTURE_BY_TYPE,
   REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
   engineRequirement,
   requiredEngineVersion,
@@ -3230,12 +3347,23 @@ export {
   type ExpressionOp,
 } from './engine-version';
 
+export {
+  unresolvedLogic,
+  markLogicHandled,
+  type LogicColumn,
+  type UnresolvedLogic,
+} from './logic-review';
+
+export { featureName } from './feature-name';
+
 // #103: XLSForm / Survey123 importer.  Pure translator from a
 // parsed XLSForm workbook into a FormSchema.  See xlsform-import.ts
 // for what we translate vs. preserve-as-meta.
 export {
   importXlsForm,
   type ImportResult as XlsFormImportResult,
+  type ImportOptions as XlsFormImportOptions,
+  type XlsFormLogicItem,
   type XlsFormWorkbook,
   type XlsFormSurveyRow,
   type XlsFormChoicesRow,

@@ -653,6 +653,35 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       [id, map, admin.id],
     );
   }
+  // The provider account check keeps a person's provider token and the sign-in app's secret, both encrypted.
+  await ins(
+    `INSERT INTO provider_token (user_id, org_id, alias, ciphertext, iv) VALUES ($1, $2, 'seed-idp', 'v2.0000000000000000.AAAA', 'AAAAAAAAAAAAAAAA')
+     RETURNING user_id AS id`,
+    [admin.id, id],
+  );
+  await ins(
+    `INSERT INTO provider_check_secret (org_id, alias, ciphertext, iv) VALUES ($1, 'seed-idp', 'v2.0000000000000000.AAAA', 'AAAAAAAAAAAAAAAA')
+     RETURNING alias AS id`,
+    [id],
+  );
+  // The end dates an admin entered for those client secrets.
+  await ins(
+    `INSERT INTO provider_secret_expiry (org_id, alias, kind, expires_on) VALUES ($1, 'seed-idp', 'signin', '2030-01-01')
+     RETURNING alias AS id`,
+    [id],
+  );
+  // What the portal expects of a SAML method.
+  await ins(
+    `INSERT INTO provider_saml_pin (org_id, alias, entity_id) VALUES ($1, 'seed-idp', 'https://idp.example.test/saml')
+     RETURNING alias AS id`,
+    [id],
+  );
+  // When everyone on that method was last signed out.
+  await ins(
+    `INSERT INTO provider_saml_sign_out (org_id, alias, signed_out_at) VALUES ($1, 'seed-idp', '2030-01-01T00:00:00Z')
+     RETURNING alias AS id`,
+    [id],
+  );
   fx.jobs.export = await ins(
     `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,
@@ -750,7 +779,16 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
        ON CONFLICT (item_id) DO NOTHING`,
       [layer, id, `seed-${id}`],
     ],
+    [
+      `INSERT INTO provider_group_seen (org_id, alias, provider_group_id, label) VALUES ($1, 'seed', 'seed-group', 'Seed')
+       ON CONFLICT DO NOTHING`,
+      [id],
+    ],
     [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
+    [
+      `INSERT INTO route_fill_job (org_id, item_id, layer_id, feature_id, route_key) VALUES ($1, $2, $3, gen_random_uuid(), 'seed')`,
+      [id, layer, LAYER_ID],
+    ],
     [
       `INSERT INTO notification_template (org_id, type, channel, subject, body_text, body_html)
        VALUES ($1, 'share-created', 'email', 'seed', 'seed', '<p>seed</p>')`,
