@@ -247,6 +247,10 @@ struct MapScreen: View {
     @State private var assistiveTechOn = Self.assistiveTechIsOn
     @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
+    /// Tells this screen when the capture model changes what the map draws. `capture` is held as plain state, which does not
+    /// watch the model's own changes, so the map was told about a new vertex only when something else (moving the map, a
+    /// new position) happened to update the screen.
+    @StateObject private var sketchWatch = CaptureSketchWatch()
     @State private var formModel: FormCaptureModel?
     /// The hands-free voice session: "point" drops a point at the GPS fix, and the values are spoken into its form.
     @StateObject private var handsFree = HandsFreeState(listens: !UITestSeam.isActive)
@@ -1371,6 +1375,7 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        _ = sketchWatch.changes
         // A path or area being drawn over a form is the only thing on the map's sketch.
         if picker?.buffer != nil { return BufferAnswer.sketchJSON(bufferPlaced) }
         if let route = picker?.route {
@@ -1446,6 +1451,7 @@ struct MapScreen: View {
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        sketchWatch.follow(m)
         handsFree.bind(m)
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
@@ -2461,5 +2467,22 @@ struct TapChoiceSheet: View {
                          picked: isPicked, rowId: "map.under_tap.\(i)",
                          onPick: { picked = isPicked ? nil : hit.id }, actions: actions)
             .task(id: hit.id) { await onNeed(hit) }
+    }
+}
+
+/// Counts the changes of the capture model that the map's sketch depends on (its vertices, phase and layer). A view that holds
+/// the model as plain state is not updated by them; one that holds this and reads `changes` is, once per change.
+final class CaptureSketchWatch: ObservableObject {
+    @Published private(set) var changes = 0
+    private var subscription: AnyCancellable?
+
+    func follow(_ model: CaptureModel) {
+        subscription = Publishers.Merge3(model.$vertices.map { _ in () }, model.$phase.map { _ in () }, model.$template.map { _ in () })
+            // `@Published` sends before the value is stored; the next turn of the run loop sees the new one.
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.changes &+= 1
+                MapOpenLog.note("sketch: the capture model changed, the map is told")
+            }
     }
 }
