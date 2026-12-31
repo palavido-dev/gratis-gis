@@ -1741,6 +1741,7 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         let c = context.coordinator
         c.parent = self
+        c.countUpdate()
         if let probe = snapProbe {
             probe.view = view
             var ids = Set<String>()
@@ -1764,6 +1765,7 @@ struct MapLibreView: UIViewRepresentable {
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
             c.sketchSetAt = Date()
+            c.shapeSets += 1
             MapOpenLog.note("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
             CaptureSketchLayers.update(on: style, json: sketchJSON)
             MapOpenLog.note("sketch: source shape set")
@@ -1814,6 +1816,21 @@ struct MapLibreView: UIViewRepresentable {
         /// When the sketch source last got a new shape, so the next drawn frames can be logged (see `mapViewDidFinishRenderingFrame`).
         var sketchSetAt: Date?
         private var framesLogged = 0
+        // How often the screen updated the map and set the sketch's shape, a line a second at most and only when it is busy
+        // (a map that is told to update many times a second is a suspect for a vertex that draws late). Counts and times only.
+        var shapeSets = 0
+        private var updateCalls = 0
+        private var countSince = Date()
+
+        func countUpdate() {
+            updateCalls += 1
+            let now = Date()
+            guard now.timeIntervalSince(countSince) >= 1 else { return }
+            if updateCalls > 5 || shapeSets > 0 {
+                MapOpenLog.note("sketch: in the last \(Int(now.timeIntervalSince(countSince) * 1000)) ms the screen updated the map \(updateCalls) times and set the sketch \(shapeSets) times")
+            }
+            updateCalls = 0; shapeSets = 0; countSince = now
+        }
 
         func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
             guard let set = sketchSetAt else { return }

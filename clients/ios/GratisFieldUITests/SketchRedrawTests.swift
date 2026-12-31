@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import CoreLocation
 import UIKit
 import XCTest
 
@@ -10,6 +11,16 @@ import XCTest
 /// set on the source, and the frames drawn after it), so a failure shows which of those did not happen.
 final class SketchRedrawTests: FieldUITestCase {
     func testAVertexAddedOnAStillMapIsDrawnWithoutMovingTheMap() {
+        drawVertices(count: 3, liveLocation: false, pause: 2.5, within: 3)
+    }
+
+    /// The phone's conditions: a position arriving every second (so the top bar and the map are told to update all the time),
+    /// ten vertices, five seconds between them. A late vertex shows as a wait longer than three seconds.
+    func testVerticesAreDrawnWhileTheLocationKeepsMoving() {
+        drawVertices(count: 10, liveLocation: true, pause: 5, within: 3)
+    }
+
+    private func drawVertices(count: Int, liveLocation: Bool, pause: TimeInterval, within limit: TimeInterval) {
         launchAndSignIn()
         openMap()
         element("capture.add").tap()
@@ -21,40 +32,56 @@ final class SketchRedrawTests: FieldUITestCase {
         dismissLocationAlert()
         let add = app.buttons["Add vertex"]
         XCTAssertTrue(waitFor(add, 20), "the placing bar did not open for Sample polygons")
-        Thread.sleep(forTimeInterval: 2)
+        var fixes = 0
+        // Waits, and while it waits sends the simulator a new position every second (a barely moving walker, 0.2 m a second, so the position dot stays put but the app is told every second).
+        func idle(_ seconds: TimeInterval) {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if liveLocation {
+                    fixes += 1
+                    XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 39.7392 + Double(fixes) * 0.000002, longitude: -104.9903 + Double(fixes) * 0.000001))
+                }
+                Thread.sleep(forTimeInterval: liveLocation ? 1 : min(0.25, seconds))
+            }
+        }
+        idle(2)
         // The map above the placing bar: the whole width, from below the top buttons to just above the bar.
         let window = app.windows.firstMatch.frame
         let region = CGRect(x: 0, y: window.height * 0.15, width: window.width, height: max(40, add.frame.minY - 120 - window.height * 0.15))
-        // Three vertices. Between them the map is moved by a tap and left to settle; around each Add vertex press nothing touches
-        // the map. After each press the map must change within three seconds.
-        for n in 1...3 {
+        var worst = 0.0
+        for n in 1...count {
             if n > 1 {
                 // A tap on the map brings that spot under the cross (a camera move). Let it settle, so the map stands still again
                 // and the new vertex is a different spot than the last.
-                let x = n == 2 ? window.width * 0.25 : window.width * 0.75
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: region.midY)).tap()
-                Thread.sleep(forTimeInterval: 2.5)
+                let x = window.width * (0.2 + 0.6 * Double((n * 7) % 10) / 10)
+                let y = region.minY + region.height * (0.25 + 0.5 * Double((n * 3) % 10) / 10)
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+                idle(pause)
             }
             logMarker("vertex \(n): before the tap")
             let before = XCUIScreen.main.screenshot()
             add.tap()
+            let tapped = Date()
             logMarker("vertex \(n): tapped")
             var changed = 0
             var seconds = 0.0
-            while seconds < 3 && changed < Self.enoughPixels {
-                Thread.sleep(forTimeInterval: 0.25)
-                seconds += 0.25
+            while seconds < 8 && changed < Self.enoughPixels {
+                if liveLocation { idle(1) } else { Thread.sleep(forTimeInterval: 0.25) }
+                seconds = Date().timeIntervalSince(tapped)
                 changed = Self.changedPixels(before, XCUIScreen.main.screenshot(), in: region)
             }
+            worst = max(worst, seconds)
             shot("vertex-\(n)-after-\(Int(seconds * 1000))ms")
             logMarker("vertex \(n): \(changed) map pixels changed after \(Int(seconds * 1000)) ms")
             XCTAssertGreaterThanOrEqual(changed, Self.enoughPixels,
-                "vertex \(n): the map did not draw the new vertex within 3 s of Add vertex (\(changed) pixels changed)")
+                "vertex \(n): the map did not draw the new vertex within 8 s of Add vertex (\(changed) pixels changed)")
         }
+        note("vertices: \(count) added, slowest drawn \(Int(worst * 1000)) ms after Add vertex (live location: \(liveLocation))")
+        XCTAssertLessThanOrEqual(worst, limit + (liveLocation ? 1 : 0), "a vertex took \(worst) s to be drawn, over \(limit) s")
     }
 
     /// A dot with its ring is about 20 points across, which is over a thousand pixels at three times; a fraction of that is plenty.
-    private static let enoughPixels = 150
+    private static let enoughPixels = 300
 
     /// How many pixels in `region` (in points) differ clearly between two shots.
     private static func changedPixels(_ a: XCUIScreenshot, _ b: XCUIScreenshot, in region: CGRect) -> Int {
