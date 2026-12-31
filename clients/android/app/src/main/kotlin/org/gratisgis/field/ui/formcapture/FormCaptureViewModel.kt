@@ -430,8 +430,11 @@ class FormCaptureViewModel(
       // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       // A form that was just closed on this draft may still be writing it: wait for that write, then read what it left.
-      TearDownWrites.settleDraft(_state.value.draftId)
-      existingDraftId?.let { TearDownWrites.settleDraft(it) }
+      // If it is not done in time the form does not open: reading the row now would give older answers, and the late write
+      // and this form's next one would write over each other.
+      val settled = TearDownWrites.settleDraft(_state.value.draftId, FormLoadHooks.settleTimeoutMs) &&
+        (existingDraftId?.let { TearDownWrites.settleDraft(it, FormLoadHooks.settleTimeoutMs) } ?: true)
+      if (!settled) error("This draft is still being saved. Try again in a moment. Nothing was changed.")
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
       val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
@@ -448,6 +451,11 @@ class FormCaptureViewModel(
       openedFromRow = draft != null
       if (found != null && draft == null) {
         _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
+      }
+      // The same draft is open on one screen only: two forms on it would each write the whole of it, and the last write
+      // would win.
+      if (!OpenDrafts.claim(_state.value.draftId, this)) {
+        error("This draft is already open on another screen. Close that one first. Nothing was changed.")
       }
       // A resumed draft is put back where it was placed.
       if (draft != null) {
@@ -997,7 +1005,30 @@ class FormCaptureViewModel(
       // its id since it looked, that row is someone's work. Both are kept, and this form goes on under an id of its own.
       // (This only happens in that race, before anything is attached to the id, such as a held photo.)
       if (!openedFromRow && !wroteOnce && app.db.drafts().get(id) != null) {
-        id = UUID.randomUUID().toString()
+        // Anything held under the old id (a photo, a kept drawing) would stay behind with the other row, so then the form
+        // does not go on under a new id: it writes nothing and says so, and the other row is left as it is.
+        val held = _state.value.attachments.isNotEmpty() || shapeDrafts.keys.value.isNotEmpty() ||
+          app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, id).isNotEmpty()
+        if (held) {
+          _state.update {
+            it.copy(message = "Another draft already uses this record's place, so this form could not save. Close it and open it again. Nothing was written over the other draft.")
+          }
+          return
+        }
+        val next = UUID.randomUUID().toString()
+        // The photo holder's record and the drawings' file follow the new id, so what is added from now on lands on this form.
+        val oldRecord = openedRecord
+        if (oldRecord != null) {
+          openedGeneration?.let { app.photoResults.closeRecord(oldRecord, it) }
+          val key = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, next)
+          app.photoResults.openRecord(key, ClipResolver { t -> LateClips.resolveOpen(_state.value.snapshot, t) })
+          openedRecord = key
+          openedGeneration = app.photoResults.generation(key)
+        }
+        OpenDrafts.release(id, this)
+        OpenDrafts.claim(next, this)
+        attachShapeDrafts(next)
+        id = next
         _state.update { it.copy(draftId = id) }
       }
       // A feature placed on the map is worth keeping even with no answers
@@ -1109,6 +1140,7 @@ class FormCaptureViewModel(
     // Nothing more from this form: stop following the photo holder and
     // leave it clean for the next one.
     closed = true
+    OpenDrafts.release(_state.value.draftId, this)
     photoWatch?.cancel()
     blobWatch?.cancel()
     clearHolder()
@@ -1122,6 +1154,7 @@ class FormCaptureViewModel(
       waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
+      OpenDrafts.release(_state.value.draftId, this)
       shapeWalker.stop()
       shapeDrafts.discard()
       photoWatch?.cancel()
@@ -1261,6 +1294,7 @@ class FormCaptureViewModel(
             }
             submitted = true
             closed = true
+            OpenDrafts.release(_state.value.draftId, this)
             sketchDrafts.clear()
             // A walk still running would put its points back into the drawings that were just cleared.
             shapeWalker.stop()
@@ -1318,6 +1352,7 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
+    OpenDrafts.release(_state.value.draftId, this)
     shapeWalker.stop()
     shapeDrafts.flush()
     parentAnswer?.complete(null)
@@ -1407,6 +1442,21 @@ class FormCaptureViewModel(
   }
 }
 
+/** Which form has a draft open now, so a second screen cannot open the same draft (see [FormCaptureViewModel.load]). */
+object OpenDrafts {
+  private val open = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+  /** True when [id] is now this owner's, or already was; false when another form has it open. */
+  internal fun claim(id: String, owner: Any): Boolean {
+    val before = open.putIfAbsent(id, owner)
+    return before == null || before === owner
+  }
+
+  internal fun release(id: String, owner: Any) {
+    open.remove(id, owner)
+  }
+}
+
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L
 
@@ -1421,13 +1471,14 @@ object TearDownWrites {
   internal fun beginDraft(id: String) { byDraft.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() }
   internal fun endDraft(id: String) { byDraft[id]?.decrementAndGet() }
 
-  /** Wait (at most [timeoutMs]) until a form closed on the draft [id] has written it. */
-  suspend fun settleDraft(id: String, timeoutMs: Long = 5_000L) {
+  /** Wait (at most [timeoutMs]) until a form closed on the draft [id] has written it. False when the time ran out. */
+  suspend fun settleDraft(id: String, timeoutMs: Long = 5_000L): Boolean {
     val until = System.nanoTime() + timeoutMs * 1_000_000L
     while ((byDraft[id]?.get() ?: 0) > 0) {
-      if (System.nanoTime() > until) return
+      if (System.nanoTime() > until) return false
       kotlinx.coroutines.delay(10)
     }
+    return true
   }
 
   internal fun begin() { open.incrementAndGet() }
@@ -1456,6 +1507,9 @@ internal object FormLoadHooks {
 
   /** A closed form's write of its answers, held for a test (see [FormCaptureViewModel.onCleared]). */
   @Volatile var beforeTearDownWrite: (suspend () -> Unit)? = null
+
+  /** How long a form being opened waits for the write of a form just closed on the same draft; shortened by a test. */
+  @Volatile var settleTimeoutMs: Long = 5_000L
 
   /** The same, just after the draft row was read and before anything is done with what was found. */
   @Volatile var afterDraftRead: (suspend () -> Unit)? = null
