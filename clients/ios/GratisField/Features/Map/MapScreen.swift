@@ -1773,9 +1773,9 @@ struct MapLibreView: UIViewRepresentable {
             c.drawnSketch = sketchJSON
             c.sketchSetAt = Date()
             c.shapeSets += 1
-            MapOpenLog.note("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
+            MapOpenLog.debugNote("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
             CaptureSketchLayers.update(on: style, json: sketchJSON)
-            MapOpenLog.note("sketch: source shape set")
+            MapOpenLog.debugNote("sketch: source shape set")
         }
         if let command, command.id != c.handledCommandId {
             c.handledCommandId = command.id
@@ -1833,8 +1833,8 @@ struct MapLibreView: UIViewRepresentable {
             updateCalls += 1
             let now = Date()
             guard now.timeIntervalSince(countSince) >= 1 else { return }
-            if updateCalls > 5 || shapeSets > 0 {
-                MapOpenLog.note("sketch: in the last \(Int(now.timeIntervalSince(countSince) * 1000)) ms the screen updated the map \(updateCalls) times and set the sketch \(shapeSets) times")
+            if updateCalls > 5 {
+                MapOpenLog.debugNote("sketch: in the last \(Int(now.timeIntervalSince(countSince) * 1000)) ms the screen updated the map \(updateCalls) times and set the sketch \(shapeSets) times")
             }
             updateCalls = 0; shapeSets = 0; countSince = now
         }
@@ -1843,7 +1843,7 @@ struct MapLibreView: UIViewRepresentable {
             guard let set = sketchSetAt else { return }
             if Date().timeIntervalSince(set) > 4 { sketchSetAt = nil; framesLogged = 0; return }
             framesLogged += 1
-            if framesLogged <= 6 { MapOpenLog.note("sketch: a frame was drawn \(Int(Date().timeIntervalSince(set) * 1000)) ms after the shape was set (fully rendered: \(fullyRendered))") }
+            if framesLogged <= 6 { MapOpenLog.debugNote("sketch: a frame was drawn \(Int(Date().timeIntervalSince(set) * 1000)) ms after the shape was set (fully rendered: \(fullyRendered))") }
         }
         var drawnTrace = TraceOverlay.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
@@ -2494,7 +2494,7 @@ final class CaptureSketchWatch: ObservableObject {
         // `@Published` sends before the value is stored; the next turn of the run loop sees the new one.
         DispatchQueue.main.async { [weak self] in
             self?.changes &+= 1
-            MapOpenLog.note("sketch: the \(what) model changed, the map is told")
+            MapOpenLog.debugNote("sketch: the \(what) model changed, the map is told")
         }
     }
 }

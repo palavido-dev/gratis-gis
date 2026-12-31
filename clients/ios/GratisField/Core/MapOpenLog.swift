@@ -24,6 +24,14 @@ enum MapOpenLog {
         #endif
     }
 
+    /// A line for Debug builds and the simulator tests only. The system log, and so Share diagnostics (its last 300 lines),
+    /// must not fill with something that happens on every vertex and every frame.
+    static func debugNote(_ text: String) {
+        #if DEBUG
+        note(text)
+        #endif
+    }
+
     /// The time of a line, to the millisecond, so a test can tell a delay of a second from none.
     static func stamp(_ date: Date) -> String {
         let f = ISO8601DateFormatter()
