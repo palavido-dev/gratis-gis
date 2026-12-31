@@ -148,8 +148,8 @@ public static class MoveCheck
         else if (!string.IsNullOrWhiteSpace(f.DefinitionQuery))
             Stop("definition-query", "The layer has a definition query", $"The map shows only the rows that match the active definition query: {ReportText.Clean(f.DefinitionQuery)}. A move copies every row of the feature class, including the rows the map hides. The query stays on your layer in Pro.", "Choose to move all rows, or leave this layer out. Moving only the rows the map shows is not available in this version.");
         if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known.");
-        if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known.");
-        if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known.");
+        if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known. Ask your geodatabase administrator, or check the layer in Catalog, before moving it. This check is not done for a geodatabase that holds a utility network.");
+        if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known. Ask your geodatabase administrator, or check the layer's properties in Catalog, before moving it. The check does not read archiving in this version.");
         if (f.InTopology == true)
             Stop("topology", "The layer is part of a topology", "Topology rules and the shared edges they keep do not exist in GratisGIS.", "Remove it from the topology in a copy, or leave the layer where it is.");
         if (f.InNetwork == true)
@@ -173,7 +173,7 @@ public static class MoveCheck
                     "Leave it until the move can carry a group of related tables.");
         }
         if (f.Versioning is null)
-            NotChecked("versioning-not-read", "Versioning was not read", "Whether the layer is versioned is not known, so edits kept in other versions could be missed.");
+            NotChecked("versioning-not-read", "Versioning was not read", "Whether the layer is versioned is not known, so edits kept in other versions could be missed. Ask your geodatabase administrator, or check the layer's properties in Catalog, before moving it. The check does not read versioning in this version.");
         if (f.Versioning is { Kind: not VersioningKind.None, DefaultReadable: false })
             Stop("version-unreadable", "The Default version cannot be read", "The layer is versioned, and the add-in cannot open the Default version with this connection.", "Ask for a connection that can open the Default version.");
 

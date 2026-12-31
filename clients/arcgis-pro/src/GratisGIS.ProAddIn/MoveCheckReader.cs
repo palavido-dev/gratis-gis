@@ -67,6 +67,9 @@ internal static class MoveCheckReader
 
             var stats = fields.ToDictionary(f => f.Name, _ => new Counts(), StringComparer.OrdinalIgnoreCase);
             var scanned = fields.Where(f => IsScanned(f.FieldType)).Select(f => f.Name).ToList();
+            // The length each text field is declared with. The copy keeps it (the design carries field lengths over), so a value longer than it
+            // would be cut. A database holds no such value, so this is expected to count none; it is counted from the data, not assumed.
+            var textLimit = fields.Where(f => f.FieldType == FieldType.String && f.Length > 0).ToDictionary(f => f.Name, f => f.Length, StringComparer.OrdinalIgnoreCase);
             var total = Math.Max(1, fc.GetCount());
             long rows = 0;
             progressor.Max = 100;
@@ -92,7 +95,7 @@ internal static class MoveCheckReader
                     {
                         var s = stats[name];
                         var value = row[name];
-                        Tally(s, value);
+                        Tally(s, value, textLimit.GetValueOrDefault(name));
                         if (value is null or DBNull) continue;
                         // The row's subtype list when it has one, else the field's own.
                         if (codeSets.TryGetValue((name, code), out var set) || codeSets.TryGetValue((name, null), out set))
@@ -114,7 +117,9 @@ internal static class MoveCheckReader
                 var s = stats[f.Name];
                 fieldFacts.Add(new FieldFacts(
                     f.Name, Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.GetDomain()?.GetName(),
-                    BigNumbers: s.Big, NotANumber: s.NotANumber, EmptyText: s.Empty, OutsideDomain: s.OutsideDomain));
+                    BigNumbers: s.Big, NotANumber: s.NotANumber, EmptyText: s.Empty, OutsideDomain: s.OutsideDomain,
+                    // Known only for a text field with a declared length, read from every row. No declared length: not checked.
+                    OverLongText: f.FieldType == FieldType.String && f.Length > 0 ? s.OverLong : null));
             }
 
             var domainFacts = domainsSeen.GroupBy(d => d.Name).Select(g =>
@@ -162,13 +167,14 @@ internal static class MoveCheckReader
     private static bool IsScanned(FieldType t) =>
         t is FieldType.String or FieldType.BigInteger or FieldType.Double or FieldType.Single or FieldType.SmallInteger or FieldType.Integer or FieldType.OID;
 
-    private sealed class Counts { public long Big, NotANumber, Empty, OutsideDomain; }
+    private sealed class Counts { public long Big, NotANumber, Empty, OutsideDomain, OverLong; }
 
-    private static void Tally(Counts c, object? value)
+    private static void Tally(Counts c, object? value, int textLimit)
     {
         switch (value)
         {
             case string s when s.Length == 0: c.Empty++; break;
+            case string s when textLimit > 0 && s.Length > textLimit: c.OverLong++; break;
             case long l when Math.Abs((double)l) > MaxExactInteger: c.Big++; break;
             case double d when double.IsNaN(d) || double.IsInfinity(d): c.NotANumber++; break;
             case float g when float.IsNaN(g) || float.IsInfinity(g): c.NotANumber++; break;
