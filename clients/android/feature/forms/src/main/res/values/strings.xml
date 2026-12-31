@@ -38,6 +38,7 @@
     <string name="form_save_draft">Save draft</string>
     <string name="form_needs_update">This form needs a newer version of the field app (form engine %1$d, this app has %2$d). Update the app to fill it in.</string>
     <string name="form_back">Back</string>
+    <string name="form_close">Close</string>
     <string name="form_draft_saved">Draft saved</string>
     <string name="form_unsupported_title">Fill this question on the web</string>
     <string name="form_web_required">This question is required, so this form cannot be sent from the phone yet. Fill it in on the web.</string>

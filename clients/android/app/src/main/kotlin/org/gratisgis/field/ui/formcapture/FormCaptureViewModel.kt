@@ -1030,8 +1030,10 @@ class FormCaptureViewModel(
       // neither is not. Held photos count too: the draft is how they are found again.
       if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty() && shapeDrafts.keys.value.isEmpty()) {
         app.db.drafts().delete(id)
+        draftKept = false
         return
       }
+      draftKept = true
       app.db.drafts().upsert(
         DraftEntity(
           id = id,
@@ -1050,6 +1052,9 @@ class FormCaptureViewModel(
       wroteOnce = true
     }
   }
+
+  /** The last write left a draft on the phone (false when the form was empty and its draft was removed). */
+  @Volatile private var draftKept = false
 
   fun saveDraft() {
     viewModelScope.launch {
@@ -1100,6 +1105,13 @@ class FormCaptureViewModel(
         if (!saved) {
           _state.update { it.copy(leaveFailed = true) }
           return@launch
+        }
+        // A draft that was kept says so where the person lands. A screen reader hears a toast too.
+        if (draftKept && !submitted) {
+          val ctx = getApplication<Application>()
+          runCatching {
+            android.widget.Toast.makeText(ctx, ctx.getString(org.gratisgis.field.R.string.draft_saved_note), android.widget.Toast.LENGTH_SHORT).show()
+          }
         }
         finishLeave(onDone)
       } finally {

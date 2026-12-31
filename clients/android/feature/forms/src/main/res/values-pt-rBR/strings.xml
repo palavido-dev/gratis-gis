@@ -38,6 +38,7 @@
     <string name="form_save_draft">Salvar rascunho</string>
     <string name="form_needs_update">Este formulário precisa de uma versão mais nova do app de campo (motor de formulários %1$d, este app tem %2$d). Atualize o app para preenchê-lo.</string>
     <string name="form_back">Voltar</string>
+    <string name="form_close">Fechar</string>
     <string name="form_draft_saved">Rascunho salvo</string>
     <string name="form_unsupported_title">Preencha esta pergunta na web</string>
     <string name="form_web_required">Esta pergunta é obrigatória, então este formulário ainda não pode ser enviado pelo celular. Preencha-o na web.</string>

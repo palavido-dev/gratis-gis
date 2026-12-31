@@ -14,7 +14,7 @@ struct FormScreen: View {
     /// Replaces "Submit" on the last page (an edit's "Save changes").
     var submitLabel: String?
     /// Set where the form keeps a draft: a quiet "Save draft" under the main action, as on Android.
-    var onSaveDraft: (() async -> Void)?
+    var onSaveDraft: (() -> Void)?
     let onClose: () -> Void
     /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
     var onDiscard: (() -> Void)?
@@ -98,7 +98,7 @@ struct FormScreen: View {
         VStack(spacing: 0) {
             HStack(spacing: Spacing.s8) {
                 Button(action: back) {
-                    Text("form_back").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    Text("form_close").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
                         .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -216,7 +216,7 @@ struct FormScreen: View {
             footerRow
             if let onSaveDraft, !squeezed {
                 // The form saves itself as it goes, so saving a draft by hand is the quiet option under the main action.
-                Button(String(localized: "form_save_draft")) { Task { await onSaveDraft() } }
+                Button(String(localized: "form_save_draft")) { onSaveDraft() }
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .padding(.horizontal, Spacing.s24).padding(.bottom, Spacing.s8)
                     .disabled(controller.submitting)

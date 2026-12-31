@@ -63,6 +63,20 @@ final class AppModel: ObservableObject {
     @Published var lastCapture: LastCapture?
     /// A short notice about something that happened after its form was left (a recording that could not be added).
     @Published var lateNotice: String?
+    /// A one-line confirmation shown for a few seconds over whatever screen the person lands on ("Draft saved").
+    @Published private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
+
+    /// Say `text` for a few seconds, and announce it to VoiceOver (a note that only appears is invisible to it).
+    func showNotice(_ text: String) {
+        notice = text
+        UIAccessibility.post(notification: .announcement, argument: text)
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled { self?.notice = nil }
+        }
+    }
     /// The record Undo took back last, so a screen that lists what was just captured can drop it.
     @Published var undoneGlobalId: String?
     var drainRunning = false
