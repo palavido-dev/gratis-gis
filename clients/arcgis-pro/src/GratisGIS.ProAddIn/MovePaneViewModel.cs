@@ -302,7 +302,7 @@ internal sealed class IssueRow : INotifyPropertyChanged
         ConfirmCommand = new RelayCommand(Confirm);
         CancelCommand = new RelayCommand(() => { _pending = null; Problem = ""; Reread(); });
         UndoCommand = new RelayCommand(() => { Problem = ""; FixOptions.Undo(_finding, _owner.Choices); _owner.ChoicesChanged(); });
-        NoteText = f.Code == "definition-query" ? "Moving only the rows the map shows is not available yet." : "";
+        NoteText = f.Code == "definition-query" ? "Moving only the rows the map shows is not available in this version, so the rows the map hides are moved too." : "";
     }
 
     public string Title { get; }

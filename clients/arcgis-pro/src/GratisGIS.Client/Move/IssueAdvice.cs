@@ -37,7 +37,7 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
     private static readonly Dictionary<string, IssueAdvice> Table = new(StringComparer.Ordinal)
     {
         // The map's filter.
-        ["definition-query"] = new(FixKind.Choice, "Choose rows", "You choose to move only the rows the map shows, or all rows. " + CopyOnly),
+        ["definition-query"] = new(FixKind.Choice, "Choose rows", "Every row is moved, including the rows the map hides. Your layer keeps its definition query in Pro. " + CopyOnly),
         ["definition-query-not-read"] = new(FixKind.NotChecked, null, null),
         // Data lost in the copy: always a yes.
         ["z-or-m-points"] = new(FixKind.Yes, "Keep as fields", "Heights (Z) and measures (M) are kept as number fields in the copy. " + CopyOnly),

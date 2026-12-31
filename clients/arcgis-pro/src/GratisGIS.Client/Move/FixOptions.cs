@@ -24,7 +24,7 @@ public static class FixOptions
         if (kind is not (FixKind.Choice or FixKind.Yes)) return Array.Empty<FixOption>();
         return f.Code switch
         {
-            "definition-query" => new[] { new FixOption("rows-all", "Move all rows", "Every row of the feature class is copied, including the rows the map hides. " + CopyOnly, false) },
+            "definition-query" => new[] { new FixOption("rows-all", "Move all rows", "Every row of the feature class is copied, including the rows the map hides. The definition query stays on your layer in Pro. " + CopyOnly, false) },
             "z-or-m-points" => new[] { new FixOption("zm-keep", "Keep as fields", "Heights (Z) and measures (M) are kept as number fields in the copy. " + CopyOnly, true) },
             "z-or-m" => new[] { new FixOption("zm-drop", "Move without Z and M", "The heights and measures are not kept in the copy. " + CopyOnly, true) },
             "curves" => new[] { new FixOption("curves", "Use straight segments", "Curves are cut into short straight segments in the copy. " + CopyOnly, true) },
