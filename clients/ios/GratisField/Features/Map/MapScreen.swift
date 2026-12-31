@@ -1776,6 +1776,7 @@ struct MapLibreView: UIViewRepresentable {
             MapOpenLog.debugNote("sketch: updateUIView saw a new sketch (\(sketchJSON.count) chars), setting the source shape")
             CaptureSketchLayers.update(on: style, json: sketchJSON)
             MapOpenLog.debugNote("sketch: source shape set")
+            c.auditSketch(view, json: sketchJSON)
         }
         if let command, command.id != c.handledCommandId {
             c.handledCommandId = command.id
@@ -1828,6 +1829,36 @@ struct MapLibreView: UIViewRepresentable {
         var shapeSets = 0
         private var updateCalls = 0
         private var countSince = Date()
+
+        /// Debug builds only: 0.3, 1.5 and 4 s after a shape is set, what the map says it draws. Compares the dots in the new
+        /// shape (how many, where the last one falls on the screen) with what the map reports as rendered, so a vertex that is
+        /// set but not painted shows up in the log. Coordinates are fixture or the person's own, so this never ships.
+        func auditSketch(_ view: MLNMapView, json: String) {
+            #if DEBUG
+            guard let data = json.data(using: .utf8), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let features = root["features"] as? [[String: Any]] else { return }
+            var points: [CLLocationCoordinate2D] = []
+            var rings = 0
+            for f in features {
+                guard let g = f["geometry"] as? [String: Any], let type = g["type"] as? String else { continue }
+                if type == "Point", let c = g["coordinates"] as? [Double], c.count >= 2 { points.append(CLLocationCoordinate2D(latitude: c[1], longitude: c[0])) }
+                if type == "Polygon", let r = g["coordinates"] as? [[[Double]]], let first = r.first { rings = first.count }
+            }
+            guard let last = points.last else { return }
+            for delay in [0.3, 1.5, 4.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak view] in
+                    guard let view else { return }
+                    let at = view.convert(last, toPointTo: view)
+                    let inView = view.bounds.contains(at)
+                    let all = view.visibleFeatures(in: view.bounds, styleLayerIdentifiers: [CaptureSketchLayers.dotsLayerId]).count
+                    let box = CGRect(x: at.x - 12, y: at.y - 12, width: 24, height: 24)
+                    let here = view.visibleFeatures(in: box, styleLayerIdentifiers: [CaptureSketchLayers.dotsLayerId]).count
+                    let expectedInView = points.filter { view.bounds.contains(view.convert($0, toPointTo: view)) }.count
+                    MapOpenLog.debugNote("sketch audit +\(Int(delay * 1000)) ms: \(points.count) dots and \(rings) ring positions in the shape, \(expectedInView) of the dots inside the screen, the map reports \(all) dots rendered on screen and \(here) at the last vertex (\(String(format: "%.7f,%.7f", last.latitude, last.longitude)), screen \(Int(at.x)),\(Int(at.y)), inside: \(inView)), centre \(String(format: "%.7f,%.7f", view.centerCoordinate.latitude, view.centerCoordinate.longitude))")
+                }
+            }
+            #endif
+        }
 
         func countUpdate() {
             updateCalls += 1

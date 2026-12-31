@@ -6,6 +6,7 @@ import UIKit
 /// Added on top of the collection's layers each time a style loads, and fed new GeoJSON as vertices change.
 enum CaptureSketchLayers {
     static let sourceId = "capture-sketch"
+    static let dotsLayerId = "capture-sketch-dots"
     private static let colour = UIColor(red: 0.07, green: 0.36, blue: 0.51, alpha: 1)
 
     static func install(on style: MLNStyle, json: String) {
@@ -30,7 +31,7 @@ enum CaptureSketchLayers {
         dashed.lineWidth = NSExpression(forConstantValue: 3)
         dashed.lineDashPattern = NSExpression(forConstantValue: [2, 1])
         style.addLayer(dashed)
-        let dots = MLNCircleStyleLayer(identifier: "capture-sketch-dots", source: source)
+        let dots = MLNCircleStyleLayer(identifier: dotsLayerId, source: source)
         dots.predicate = NSPredicate(format: "$geometryType = 'Point'")
         dots.circleColor = NSExpression(forConstantValue: UIColor.white)
         dots.circleRadius = NSExpression(forConstantValue: 6)
