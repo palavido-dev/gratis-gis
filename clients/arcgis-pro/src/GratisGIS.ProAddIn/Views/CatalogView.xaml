@@ -119,6 +119,7 @@
             <Button Content="More" Command="{Binding MoreCommand}" />
           </StackPanel>
           <TextBlock Text="{Binding AddHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,5,0,0" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding CredentialHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,3,0,0" TextWrapping="Wrap" />
           </StackPanel>
         </DockPanel>
       </Border>

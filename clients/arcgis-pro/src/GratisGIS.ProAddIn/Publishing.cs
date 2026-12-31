@@ -105,7 +105,7 @@ internal static class PublishDialog
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
         Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null)
     {
-        var win = new ProWindow { Title = "GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
+        var win = new ProWindow { Title = heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
         win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
         Brush B(string key) => (Brush)win.FindResource("Gg." + key);
@@ -116,7 +116,12 @@ internal static class PublishDialog
 
         var title = new TextBox { Text = defaultTitle };
         System.Windows.Automation.AutomationProperties.SetName(title, "Title of the portal item");
-        var accessRadios = new[] { Radio("Only me", "who", true), Radio("My organization", "who", false), Radio("Everyone", "who", false) };
+        var accessRadios = new[]
+        {
+            Radio("Private: only you and people you share with", "who", true),
+            Radio("Your organization: everyone with a login in your organization", "who", false),
+            Radio("Public: anyone on the internet", "who", false),
+        };
         var wholeLayer = Radio(selectedCount > 0 ? "The whole layer" : "The whole layer", "what", true);
         var onlySelected = Radio($"Only the {selectedCount} selected feature(s)", "what", false);
         const string NewCopy = "Upload a new copy";
@@ -405,7 +410,7 @@ internal static class PublishReportWindow
     public static void Show(string headline, string mapTitle, IReadOnlyCollection<(string Layer, GratisGIS.Client.Style.StyleTranslation Style)> layers,
         IReadOnlyCollection<string> reused, IReadOnlyCollection<string> notes)
     {
-        var win = new ProWindow { Title = "GratisGIS", Width = 560, Height = 440, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
+        var win = new ProWindow { Title = "Publish map report", Width = 560, Height = 440, MinHeight = 240, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
         win.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/GratisGIS.ProAddIn;component/Views/GgStyles.xaml", UriKind.Relative) });
         win.Background = (Brush)win.FindResource("Gg.Bg");
