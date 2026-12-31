@@ -1168,6 +1168,57 @@ class FeatureEditTest {
     assertEquals("and nothing else was written", 1, draftCount())
   }
 
+  /** A form-first VM that has hit the held-photo conflict on [id]: the other draft's row and a photo are under that id. */
+  private fun inTheConflictState(id: String): Pair<org.gratisgis.field.ui.formcapture.FormCaptureViewModel, DraftEntity> {
+    val rival = aDraftRow(id, """{"name":"Stream A"}""", owner = FixtureTokens.SUBJECT)
+    org.gratisgis.field.ui.formcapture.FormLoadHooks.afterDraftRead = { app.db.drafts().upsert(rival) }
+    val vm = captureModel(id, withPlace = false)
+    flow.waitFor(what = "the form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    runBlocking(Dispatchers.IO) {
+      val blob = java.util.UUID.randomUUID().toString()
+      val file = app.blobStore.newFile(scope, blob).also { it.writeBytes(ByteArray(64)) }
+      app.blobStore.insert(
+        org.gratisgis.field.core.database.BlobEntity(
+          id = blob, collectionId = ids.COLLECTION, dataLayerId = ids.DATA_LAYER, layerKey = "points", globalId = id,
+          fieldKey = null, fileName = "held.jpg", mimeType = "image/jpeg", sizeBytes = file.length(), filePath = file.absolutePath,
+          capturedAt = "2026-12-05T10:00:00Z", ownerUserId = FixtureTokens.SUBJECT, portal = scope.portal,
+          state = BlobStates.HELD, retryCount = 0, lastAttemptAt = null, storageKey = null, storageUrl = null, failureJson = null, storedAt = null,
+        ),
+      )
+    }
+    vm.setAnswer("name", kotlinx.serialization.json.JsonPrimitive("Mine"), "Mine")
+    vm.leave { }
+    flow.waitFor(what = "the close to ask") { vm.state.value.leaveFailed }
+    return vm to rival
+  }
+
+  private fun heldPhotosUnder(id: String): Int = runBlocking(Dispatchers.IO) {
+    app.db.blobs().forFeature(ids.COLLECTION, ids.DATA_LAYER, "points", id).size
+  }
+
+  @Test
+  fun discardingAFormInTheConflictStateLeavesTheOtherDraftAndItsPhotosAlone() {
+    openMap(twoQuestionForm)
+    val (vm, rival) = inTheConflictState("race-four")
+    val done = java.util.concurrent.atomic.AtomicBoolean(false)
+    vm.discard { done.set(true) }
+    flow.waitFor(what = "the form to close") { done.get() }
+    assertEquals("the other draft is still there", rival.responseJson, storedDraft("race-four"))
+    assertEquals("and so is its photo", 1, heldPhotosUnder("race-four"))
+  }
+
+  @Test
+  fun submittingAFormInTheConflictStateIsRefusedAndTouchesNothing() {
+    openMap(twoQuestionForm)
+    val (vm, rival) = inTheConflictState("race-five")
+    val refused = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    vm.submit(onDone = { }, onRefused = { _, m -> refused.set(m) })
+    flow.waitFor(what = "the submit to be refused") { refused.get() != null }
+    assertTrue("it says why: ${refused.get()}", refused.get()!!.contains("could not save"))
+    assertEquals("the other draft is still there", rival.responseJson, storedDraft("race-five"))
+    assertEquals("and so is its photo", 1, heldPhotosUnder("race-five"))
+  }
+
   @Test
   fun anEditLeftWhileItIsStillLoadingKeepsTheKeptEditAndItsHeldPhoto() {
     openMap(FieldFlow.NO_PHOTO_FORM)

@@ -364,6 +364,9 @@ class FormCaptureViewModel(
   /** This form has written its draft at least once. */
   @Volatile private var wroteOnce = false
 
+  /** Set when a save met another draft's row under this form's id with something held: the id is not this form's to delete or send. */
+  @Volatile private var conflicted = false
+
   private suspend fun load(existingDraftId: String?) {
     _state.update { it.copy(busy = true, message = null) }
     opening = true
@@ -1004,7 +1007,10 @@ class FormCaptureViewModel(
         // does not go on under a new id: it writes nothing and fails, so a close asks instead of dropping what was typed.
         val held = _state.value.attachments.isNotEmpty() || shapeDrafts.keys.value.isNotEmpty() ||
           app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, id).isNotEmpty()
-        if (held) error("Another draft already uses this record's place, so this form could not save. Nothing was written over the other draft.")
+        if (held) {
+          conflicted = true
+          error(CONFLICT_MESSAGE)
+        }
         val next = UUID.randomUUID().toString()
         // The photo holder's record and the drawings' file follow the new id, so what is added from now on lands on this form.
         val oldRecord = openedRecord
@@ -1142,15 +1148,18 @@ class FormCaptureViewModel(
       // Closed first, so nothing in flight writes the draft back.
       closed = true
       shapeWalker.stop()
-      shapeDrafts.discard()
       photoWatch?.cancel()
       blobWatch?.cancel()
-      val id = _state.value.draftId
-      runCatching {
-        scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+      // In the conflict state the id is another draft's: closing deletes none of its row, photos or drawings.
+      if (!conflicted) {
+        shapeDrafts.discard()
+        val id = _state.value.draftId
+        runCatching {
+          scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+        }
+        // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
+        runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
       }
-      // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
-      runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
       clearHolder()
       onDone()
     }
@@ -1173,6 +1182,11 @@ class FormCaptureViewModel(
   fun submit(onDone: () -> Unit, onRefused: (errors: Map<String, String>, message: String?) -> Unit = { _, _ -> }) {
     val s = session ?: return
     if (submitting) return
+    if (conflicted) {
+      _state.update { it.copy(message = CONFLICT_MESSAGE) }
+      onRefused(emptyMap(), CONFLICT_MESSAGE)
+      return
+    }
     submitting = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
@@ -1425,6 +1439,8 @@ class FormCaptureViewModel(
     return null
   }
 }
+
+private const val CONFLICT_MESSAGE = "Another draft already uses this record's place, so this form could not save. Nothing was written over the other draft."
 
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L

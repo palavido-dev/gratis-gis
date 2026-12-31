@@ -11,3 +11,6 @@
 ## Reviewer paths (2026-12-31-pr2482-android-draft-guard.md)
 - Must 1: the orphaned claim lock-out (map then Collections).
 - Must 2: a refused switch looked like success and lost typing on Close.
+
+## Known limit in 1.6.1
+After the held-photo conflict the form still carries the other draft's id, so it is marked conflicted: Submit is refused with the same message, and Discard only closes the form. It deletes no row, photo or drawing. What was typed in that form is not saved anywhere until the person closes it with the "could not be saved" dialog and reopens the work. 1.7 moves the held photos, files and shape file to a new id so this state goes away.
