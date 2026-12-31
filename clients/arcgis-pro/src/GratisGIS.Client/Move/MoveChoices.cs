@@ -30,6 +30,8 @@ public sealed class LayerChoices
     public bool CurvesAccepted { get; set; }
     /// <summary>The datum step to WGS 84 for this move, as Pro names it. Never a guess.</summary>
     public string? DatumStep { get; set; }
+    /// <summary>Notes the person accepted, by the key of the finding in this look, with the title the report prints. A note is information, so accepting one never makes a layer more ready; it only goes in the report.</summary>
+    public Dictionary<string, string> AcceptedNotes { get; } = new();
     public string? ExportFolder { get; set; }
     public bool SkipOversizeAttachments { get; set; }
     /// <summary>Source field name to the name it gets in the copy.</summary>
@@ -113,6 +115,7 @@ public sealed class LayerChoices
         if (!string.IsNullOrWhiteSpace(DatumStep)) l.Add("Datum step to WGS 84: " + DatumStep + ".");
         if (!string.IsNullOrWhiteSpace(ExportFolder)) l.Add("Export folder: " + ExportFolder + ".");
         if (SkipOversizeAttachments) l.Add("Attachments over the limit: skipped, and listed in the move report.");
+        foreach (var t in AcceptedNotes.Values.Order(StringComparer.Ordinal)) l.Add("Note accepted: " + t + ".");
         foreach (var kv in Renames.OrderBy(k => k.Key, StringComparer.Ordinal)) l.Add($"Field {kv.Key} is named {kv.Value} in the copy.");
         foreach (var kv in DateZones.OrderBy(k => k.Key, StringComparer.Ordinal)) l.Add($"Dates in {kv.Key}: you said they were entered in {kv.Value} (the layer did not say).");
         foreach (var n in NumbersAsText.Order(StringComparer.Ordinal)) l.Add($"Field {n} is carried as text.");

@@ -95,6 +95,19 @@
         </StackPanel>
         <Button Content="Check" Command="{Binding CheckCommand}" Style="{StaticResource Gg.PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,8" />
         <TextBlock Text="{Binding Headline}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding HasRows, Converter={StaticResource B2V}}" />
+        <StackPanel Visibility="{Binding HasNotes, Converter={StaticResource B2V}}" Margin="0,0,0,8">
+          <Button Content="{Binding NotesButtonText}" Command="{Binding AcceptNotesCommand}" HorizontalAlignment="Left" Visibility="{Binding NotAccepting, Converter={StaticResource B2V}}" />
+          <StackPanel Visibility="{Binding Accepting, Converter={StaticResource B2V}}">
+            <TextBlock Text="These notes need no fix. Accepting records them in the report. It does not settle anything that needs your choice." TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding ListedNotes}" Margin="0,4,0,0" AutomationProperties.Name="Notes to accept">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2,0,0" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button Content="Yes, accept these notes" Command="{Binding ConfirmNotesCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
+              <Button Content="Cancel" Command="{Binding CancelNotesCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
         <Border Visibility="{Binding HasStatus, Converter={StaticResource B2V}}" Padding="10,8" Margin="0,0,0,8" Background="{DynamicResource Gg.Bg2}" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="1" CornerRadius="2">
           <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
         </Border>

@@ -176,3 +176,70 @@ public class DatumOptionsTests
     public void Facts_steps_reach_the_result() =>
         Assert.Equal("x", MoveCheck.Evaluate(new LayerFacts { Name = "L", TransformationOptions = new[] { new DatumStepFacts("x", null) } }).DatumOptions[0].Identity);
 }
+
+public class AcceptNotesTests
+{
+    private static CheckResult R(params Finding[] f) => new() { Layer = "L", Findings = f, Complete = true };
+
+    [Fact]
+    public void Only_notes_that_need_no_fix_are_accepted_and_they_are_listed_in_the_report()
+    {
+        var note = new Finding("reproject-same-datum", Severity.Warning, "Shapes are converted", "d", null);
+        var choice = new Finding("curves", Severity.Warning, "Curves", "d", null);
+        var stop = new Finding("no-coordinate-system", Severity.Stop, "No system", "d", null);
+        var r = R(note, choice, stop);
+        var c = new LayerChoices();
+        Assert.Single(LayerStatus.OpenNotes(r, c));
+        Assert.Equal(1, LayerStatus.AcceptNotes(r, c));
+        Assert.Equal(0, LayerStatus.AcceptNotes(r, c));
+        Assert.Contains("Note accepted: Shapes are converted.", c.ReportLines());
+        Assert.Equal(LayerState.NeedsYou, LayerStatus.Of(r, c));
+        Assert.False(c.Settles(choice));
+    }
+}
+
+public class AcceptNotesReviewTests
+{
+    private static CheckResult R(params Finding[] f) => new() { Layer = "L", Findings = f, Complete = true };
+    private static readonly Finding Note = new("reproject-same-datum", Severity.Warning, "Shapes are converted", "d", null);
+
+    [Fact]
+    public void Accepting_by_keys_takes_only_the_notes_that_were_shown()
+    {
+        var r = R(Note, new Finding("reproject", Severity.Warning, "Another note", "d", null));
+        var c = new LayerChoices();
+        var first = LayerStatus.OpenNotes(r, c)[0].Key;
+        Assert.Equal(1, LayerStatus.AcceptNotes(r, c, new[] { first }));
+        Assert.Single(c.AcceptedNotes);
+        Assert.Equal(0, LayerStatus.AcceptNotes(r, c, new[] { first, "another-look:f0" }));
+    }
+
+    [Fact]
+    public void A_key_from_another_result_accepts_nothing()
+    {
+        var a = R(Note); var b = R(Note);
+        var c = new LayerChoices();
+        Assert.Equal(0, LayerStatus.AcceptNotes(b, c, LayerStatus.OpenNotes(a, c).Select(k => k.Key)));
+        Assert.Empty(c.AcceptedNotes);
+    }
+
+    [Fact]
+    public void A_layer_reads_ready_once_every_note_is_accepted()
+    {
+        var r = R(Note);
+        var c = new LayerChoices();
+        Assert.Equal(LayerState.ReadyWithNotes, LayerStatus.Of(r, c));
+        LayerStatus.AcceptNotes(r, c);
+        Assert.Equal(LayerState.Ready, LayerStatus.Of(r, c));
+        Assert.Equal(LayerState.ReadyWithNotes, LayerStatus.Of(r, null));
+    }
+
+    [Fact]
+    public void Accepting_notes_never_makes_a_layer_with_an_open_choice_ready()
+    {
+        var r = R(Note, new Finding("curves", Severity.Warning, "Curves", "d", null));
+        var c = new LayerChoices();
+        LayerStatus.AcceptNotes(r, c);
+        Assert.Equal(LayerState.NeedsChoice, LayerStatus.Of(r, c));
+    }
+}

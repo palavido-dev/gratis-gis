@@ -145,12 +145,35 @@ public static class LayerStatus
         if (r.NotChecked.Any()) return LayerState.CouldNotCheck;
         // Any finding that needs a choice or a yes keeps the layer from being ready, whatever severity the check gave it.
         if (r.Findings.Where(Open).Any(w => IssueAdvice.For(w).Kind is FixKind.Choice or FixKind.Yes)) return LayerState.NeedsChoice;
-        return r.Warnings.Any(w => IssueAdvice.For(w).Kind != FixKind.Choice && IssueAdvice.For(w).Kind != FixKind.Yes) ? LayerState.ReadyWithNotes : LayerState.Ready;
+        // Ready once every note that can be accepted has been; a warning of any other kind never counts as accepted.
+        bool OpenNote(KeyedFinding k) => IssueAdvice.For(k.Finding).Kind is not (FixKind.Choice or FixKind.Yes) && !(choices?.AcceptedNotes.ContainsKey(k.Key) ?? false);
+        return r.KeyedWarnings.Any(OpenNote) ? LayerState.ReadyWithNotes : LayerState.Ready;
     }
 
     /// <summary>The warnings "Accept notes" may tick: only the kind that needs no fix, each by its own key.</summary>
     public static IReadOnlyList<KeyedFinding> AcceptableNotes(CheckResult r) =>
         r.KeyedWarnings.Where(k => IssueAdvice.For(k.Finding).Kind == FixKind.Acknowledge).ToList();
+
+    /// <summary>The notes in this result that the person has not accepted yet.</summary>
+    public static IReadOnlyList<KeyedFinding> OpenNotes(CheckResult r, LayerChoices choices) =>
+        AcceptableNotes(r).Where(k => !choices.AcceptedNotes.ContainsKey(k.Key)).ToList();
+
+    /// <summary>Records only the notes of this result that are still open and whose keys were shown. A key from another result, or one already accepted, is ignored. Returns how many were recorded.</summary>
+    public static int AcceptNotes(CheckResult r, LayerChoices choices, IEnumerable<string> shownKeys)
+    {
+        var shown = new HashSet<string>(shownKeys, StringComparer.Ordinal);
+        var open = OpenNotes(r, choices).Where(k => shown.Contains(k.Key)).ToList();
+        foreach (var k in open) choices.AcceptedNotes[k.Key] = k.Finding.Title;
+        return open.Count;
+    }
+
+    /// <summary>Records every open note of the result. Only the acknowledge kind is ever recorded: no choice, yes or stop is accepted this way. Returns how many were recorded.</summary>
+    public static int AcceptNotes(CheckResult r, LayerChoices choices)
+    {
+        var open = OpenNotes(r, choices);
+        foreach (var k in open) choices.AcceptedNotes[k.Key] = k.Finding.Title;
+        return open.Count;
+    }
 
     /// <summary>The headline for the whole list: how many layers are ready and how many need the person.</summary>
     public static string MapHeadline(IReadOnlyCollection<LayerState> states)
