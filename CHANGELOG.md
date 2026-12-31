@@ -6,6 +6,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.7.5] - 2026-12-31
+
+Patch release. Updates the ws WebSocket library to 8.23.4, which fixes a memory exhaustion problem (GHSA-rx28-c24h-x234). Upgrading is recommended. Nothing else in 2.7.4 changes.
+
+Upgrading: there are no database changes and no settings to change, so the upgrade is quick.
+
+- Security: ws is now 8.23.4 everywhere the portal uses it, and a root override keeps it from resolving to an older version. This closes GHSA-rx28-c24h-x234. (#2467)
+
 ## [2.7.4] - 2026-12-30
 
 Patch release. Fixes the redirect address on Admin > Sign-in, which since 2.7.0 was shown without its host (for example "/broker/microsoft/endpoint"), so a new Microsoft or Google sign-in method could not be set up by copying it. Nothing else in 2.7.3 changes.
