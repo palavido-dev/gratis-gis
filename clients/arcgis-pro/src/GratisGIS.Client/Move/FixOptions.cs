@@ -43,6 +43,40 @@ public static class FixOptions
         };
     }
 
+    /// <summary>Time zones the picker lists, by standard (IANA) name, which is what the report records. The list is short on purpose and the person can only pick from it, so a typo can never become a zone.</summary>
+    public static readonly IReadOnlyList<string> CommonZones = new[]
+    {
+        "UTC", "America/St_Johns", "America/Halifax", "America/New_York", "America/Toronto", "America/Chicago", "America/Winnipeg", "America/Denver",
+        "America/Edmonton", "America/Phoenix", "America/Los_Angeles", "America/Vancouver", "America/Anchorage", "Pacific/Honolulu",
+        "Europe/London", "Europe/Paris", "Europe/Berlin", "Australia/Sydney",
+    };
+
+    private static IReadOnlyList<string>? _allZones;
+
+    /// <summary>Every zone the machine knows, by standard (IANA) name, the common ones first. Windows names are turned into standard names, so a layer entered in Brazil, Mexico or Asia can be settled. Only names on this list are ever accepted.</summary>
+    public static IReadOnlyList<string> AllZones => _allZones ??= BuildAllZones();
+
+    private static IReadOnlyList<string> BuildAllZones()
+    {
+        var all = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var z in TimeZoneInfo.GetSystemTimeZones())
+        {
+            var id = z.Id;
+            if (!id.Contains('/') && id != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && !string.IsNullOrEmpty(iana)) id = iana;
+            if (id.Contains('/') || id == "UTC") all.Add(id);
+        }
+        var list = new List<string>(CommonZones);
+        list.AddRange(all.Where(z => !CommonZones.Contains(z, StringComparer.Ordinal)));
+        return list;
+    }
+
+    /// <summary>The option for one zone of a date-zone finding. A wrong zone moves every date by hours, so it always asks for a yes.</summary>
+    public static FixOption? ForZone(Finding f, string zone) =>
+        f.Code == "date-zone" && f.Subject is not null && AllZones.Contains(zone, StringComparer.Ordinal)
+            ? new FixOption("zone:" + zone, "Use " + zone,
+                $"Every date in {f.Subject} is read as entered in {zone}. A wrong zone shifts every date by hours in the copy. " + CopyOnly, true)
+            : null;
+
     public static bool IsDatumCode(string code) => code is "transformation" or "transformation-no-step" or "reproject-no-step";
 
     /// <summary>One button per datum step Pro offers, in Pro's order. None is chosen until the person clicks.</summary>
@@ -67,6 +101,12 @@ public static class FixOptions
     public static string? Apply(Finding f, FixOption o, LayerChoices c, string? renameTo = null)
     {
         var s = f.Subject;
+        if (o.Id.StartsWith("zone:", StringComparison.Ordinal))
+        {
+            var zone = o.Id["zone:".Length..];
+            if (f.Subject is null || !AllZones.Contains(zone, StringComparer.Ordinal)) return "That time zone is not in the list.";
+            c.DateZones[f.Subject] = zone; return null;
+        }
         if (o.Id.StartsWith("datum:", StringComparison.Ordinal)) { c.DatumStep = o.Id["datum:".Length..]; return null; }
         switch (o.Id)
         {
@@ -100,6 +140,7 @@ public static class FixOptions
     {
         var s = f.Subject;
         if (IsDatumCode(f.Code)) { c.DatumStep = null; return; }
+        if (f.Code == "date-zone" && s is not null) { c.DateZones.Remove(s); return; }
         switch (f.Code)
         {
             case "definition-query": c.Rows = RowScope.NotChosen; break;

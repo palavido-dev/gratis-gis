@@ -243,3 +243,49 @@ public class AcceptNotesReviewTests
         Assert.Equal(LayerState.NeedsChoice, LayerStatus.Of(r, c));
     }
 }
+
+public class DateZoneTests
+{
+    private static Finding F(string code, string? subject) => new(code, Severity.Stop, "t", "d", null, subject);
+
+    [Fact]
+    public void A_zone_from_the_list_needs_a_yes_settles_the_finding_and_undo_opens_it()
+    {
+        var f = F("date-zone", "Surveyed");
+        var c = new LayerChoices();
+        var o = FixOptions.ForZone(f, "America/Los_Angeles")!;
+        Assert.True(o.NeedsYes);
+        Assert.False(c.Settles(f));
+        Assert.Null(FixOptions.Apply(f, o, c));
+        Assert.True(c.Settles(f));
+        Assert.Contains(c.ReportLines(), l => l.Contains("Surveyed") && l.Contains("America/Los_Angeles") && l.Contains("the layer did not say"));
+        FixOptions.Undo(f, c);
+        Assert.False(c.Settles(f));
+    }
+
+    [Fact]
+    public void A_zone_not_in_the_list_or_for_another_finding_is_refused()
+    {
+        Assert.Null(FixOptions.ForZone(F("date-zone", "A"), "Mars/Olympus"));
+        Assert.Null(FixOptions.ForZone(F("curves", "A"), "UTC"));
+        Assert.Null(FixOptions.ForZone(F("date-zone", null), "UTC"));
+        var c = new LayerChoices();
+        Assert.NotNull(FixOptions.Apply(F("date-zone", "A"), new FixOption("zone:Mars/Olympus", "x", "y", true), c));
+        Assert.Empty(c.DateZones);
+    }
+
+    [Fact]
+    public void The_list_holds_the_common_zones_first_and_the_rest_of_the_world_after()
+    {
+        Assert.Equal(FixOptions.CommonZones, FixOptions.AllZones.Take(FixOptions.CommonZones.Count));
+        Assert.Contains("America/Sao_Paulo", FixOptions.AllZones);
+        Assert.Contains("Asia/Tokyo", FixOptions.AllZones);
+        Assert.Equal(FixOptions.AllZones.Count, FixOptions.AllZones.Distinct().Count());
+    }
+
+    [Fact]
+    public void Every_listed_zone_is_a_real_time_zone()
+    {
+        foreach (var z in FixOptions.AllZones) Assert.NotNull(TimeZoneInfo.FindSystemTimeZoneById(z));
+    }
+}

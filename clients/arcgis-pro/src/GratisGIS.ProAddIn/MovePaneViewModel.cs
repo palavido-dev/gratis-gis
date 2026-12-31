@@ -296,6 +296,8 @@ internal sealed class IssueRow : INotifyPropertyChanged
             try { FrameworkApplication.Panes.OpenTablePane(owner.Layer, TableViewMode.eAllRecords); }
             catch (Exception) { ProMessageBox.Show("Could not open the table for that layer.", "GratisGIS"); }
         });
+        HasZones = f.Code == "date-zone" && f.Subject is not null;
+        UseZoneCommand = new RelayCommand(() => { if (FixOptions.ForZone(_finding, SelectedZone) is { } z) Pick(z, null); }, () => SelectedZone.Length > 0);
         BuildOptions();
         ConfirmCommand = new RelayCommand(Confirm);
         CancelCommand = new RelayCommand(() => { _pending = null; Problem = ""; Reread(); });
@@ -341,6 +343,14 @@ internal sealed class IssueRow : INotifyPropertyChanged
         }
     }
 
+    public bool HasZones { get; }
+    public IReadOnlyList<string> ZoneList => FixOptions.AllZones;
+    private string _selectedZone = "";
+    /// <summary>Empty until the person picks one: no zone is ever pre-chosen.</summary>
+    public string SelectedZone { get => _selectedZone; set { _selectedZone = value ?? ""; Raise(nameof(SelectedZone)); } }
+    public ICommand UseZoneCommand { get; }
+    public bool ShowZones => HasZones && !IsSettled && _pending is null;
+
     private string? _pendingName;
 
     private void Pick(FixOption o, string? renameTo)
@@ -362,6 +372,7 @@ internal sealed class IssueRow : INotifyPropertyChanged
     internal void Reread()
     {
         BuildOptions();
+        Raise(nameof(ShowZones));
         Raise(nameof(Options));
         Raise(nameof(ShowOptions));
         foreach (var n in new[] { nameof(IsSettled), nameof(ShowOptions), nameof(HasPending), nameof(PendingText), nameof(SettledText), nameof(HasFix) }) Raise(n);
