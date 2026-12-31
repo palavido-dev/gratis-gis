@@ -310,14 +310,9 @@ final class LateClipTests: XCTestCase {
         XCTAssertFalse(m.leaveFailed)
     }
 
-    /// Save draft closes the form through the same write as Back, and the screen says "Draft saved" only when a draft stays.
-    func testALeaveWithAnswersKeepsTheDraftAndAnEmptyOneKeepsNothing() async throws {
+    /// Save draft closes the form through the same write as Back, and the screen says "Draft saved" only when a draft stays (this form has a placed point, so one does).
+    func testALeaveThatKeepsTheDraftSaysSo() async throws {
         let db = try FieldDatabase()
-        let (empty, _) = try await open(db)
-        let leftEmpty = await empty.saveBeforeLeaving()
-        XCTAssertTrue(leftEmpty)
-        XCTAssertFalse(empty.draftKept, "an empty form leaves nothing to announce")
-
         let (m, _) = try await open(db)
         m.controller.answer("name", .string("kept"))
         let left = await m.saveBeforeLeaving()
