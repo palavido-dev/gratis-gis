@@ -150,6 +150,8 @@ struct ImageHotspotView: View {
     @State private var shown: Shown = .loading
     /// While a finger drags a point it follows the finger; the answer changes once, when the finger lets go.
     @State private var dragging: (index: Int, at: CGPoint)?
+    /// Which recognizer took the last touches, newest last. Only the UI tests read it (a debug build), through a hidden element.
+    @State private var touchLog: [String] = []
 
     /// How far a VoiceOver move action nudges a point: a twentieth of the picture.
     private let nudge = 0.05
@@ -179,9 +181,9 @@ struct ImageHotspotView: View {
                     .accessibilityIdentifier("form.hotspot.count.\(path)")
                 Spacer()
                 if enabled && !points.isEmpty {
-                    Button("form_hotspot_undo") { set(HotspotPoints.undo(points)) }
+                    Button("form_hotspot_undo") { dragging = nil; set(HotspotPoints.undo(points)) }
                         .accessibilityIdentifier("form.hotspot.undo.\(path)")
-                    Button("form_hotspot_clear") { set([]) }
+                    Button("form_hotspot_clear") { dragging = nil; set([]) }
                         .accessibilityIdentifier("form.hotspot.clear.\(path)")
                 }
             }
@@ -189,7 +191,9 @@ struct ImageHotspotView: View {
         // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
+        .onDisappear { dragging = nil }
         .task(id: question.imageUrl ?? "") {
+            dragging = nil
             shown = .loading
             if let image = await FormPictures.shared.image(question.imageUrl, maxEdge: FormPictures.displayEdge) { shown = .ready(image) } else { shown = .missing }
         }
@@ -206,15 +210,29 @@ struct ImageHotspotView: View {
             .overlay {
                 GeometryReader { geo in
                     ZStack(alignment: .topLeading) {
-                        // The tap layer. A tap places a point; a drag on the picture still scrolls the form.
-                        Color.clear.contentShape(Rectangle())
-                            .onTapGesture { at in
-                                guard enabled, geo.size.width > 0, geo.size.height > 0 else { return }
-                                set(HotspotPoints.place(question, points, x: at.x / geo.size.width, y: at.y / geo.size.height))
-                            }
+                        // The points: drawing and VoiceOver only. Touches are taken by the layer on top.
                         ForEach(Array(points.enumerated()), id: \.offset) { i, p in
                             marker(i, points, p, geo.size)
                         }
+                        // One owner for every touch on the picture, decided at touch down by where the touch starts: a touch
+                        // on a point moves that point and keeps the form still, a tap on a point does nothing, a tap
+                        // elsewhere places a point, and any other touch is left to scroll the form.
+                        HotspotTouchLayer(
+                            points: points.map { CGPoint(x: $0.x, y: $0.y) },
+                            enabled: enabled,
+                            onDrag: { i, at in dragging = (i, at) },
+                            onDrop: { i, at in dragging = nil; set(HotspotPoints.move(points, i, x: at.x, y: at.y)) },
+                            onTap: { at in set(HotspotPoints.place(question, points, x: at.x, y: at.y)) },
+                            onCancel: { dragging = nil },
+                            onLog: { line in noteTouch(line) }
+                        )
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        #if DEBUG
+                        // For the UI tests' notes only: which recognizer took each touch.
+                        Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                            .accessibilityLabel(Text(verbatim: touchLog.joined(separator: " | ")))
+                            .accessibilityIdentifier("form.hotspot.touchlog.\(path)")
+                        #endif
                     }
                 }
             }
@@ -222,6 +240,12 @@ struct ImageHotspotView: View {
             .accessibilityLabel(Text(verbatim: description))
             .accessibilityIdentifier("form.hotspot.picture.\(path)")
             .accessibilityAction(named: Text("form_hotspot_add_center")) { if enabled { set(HotspotPoints.place(question, points, x: 0.5, y: 0.5)) } }
+    }
+
+    private func noteTouch(_ line: String) {
+        #if DEBUG
+        touchLog = Array((touchLog + [line]).suffix(12))
+        #endif
     }
 
     private func marker(_ i: Int, _ points: [HotspotPoints.Point], _ p: HotspotPoints.Point, _ size: CGSize) -> some View {
@@ -233,20 +257,7 @@ struct ImageHotspotView: View {
         }
         .frame(width: 28, height: 28)
         .position(shownAt)
-        // The point takes the touch, so the form behind it does not scroll while it is dragged.
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { g in
-                    guard enabled else { return }
-                    if dragging?.index != i { dragging = (i, CGPoint(x: p.x * size.width, y: p.y * size.height)) }
-                    dragging = (i, CGPoint(x: g.location.x, y: g.location.y))
-                }
-                .onEnded { g in
-                    defer { dragging = nil }
-                    guard enabled, size.width > 0, size.height > 0 else { return }
-                    set(HotspotPoints.move(points, i, x: g.location.x / size.width, y: g.location.y / size.height))
-                }
-        )
+        // Touches are taken by the HotspotTouchLayer above the points, not here.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: described))
         .accessibilityIdentifier("form.hotspot.point.\(path).\(i + 1)")
