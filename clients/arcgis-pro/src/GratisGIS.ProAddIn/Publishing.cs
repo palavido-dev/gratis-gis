@@ -389,7 +389,7 @@ internal sealed class PublishMapButton : ProButton
             // Layers that are already on the portal are never opened up to a group without asking. This is asked BEFORE anything is uploaded or
             // created, and the default answer is No. Layers uploaded in this same publish follow the map's groups.
             var shareExistingFor = new List<string>();
-            if (update is null && choice.GroupIds.Count > 0)
+            if (choice.GroupIds.Count > 0)
             {
                 var existing = new List<(string Id, string Title)>();
                 var oi = 0;
