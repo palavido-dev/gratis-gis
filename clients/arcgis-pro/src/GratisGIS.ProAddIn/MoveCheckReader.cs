@@ -157,7 +157,10 @@ internal static class MoveCheckReader
             {
                 var d = g.First().Domain;
                 return new DomainFacts(g.Key, d is RangeDomain ? DomainKind.Range : DomainKind.Coded,
-                    d is CodedValueDomain cv ? cv.GetCodedValuePairs().Count : 0, g.Select(x => x.Field).Distinct().Count());
+                    d is CodedValueDomain cv ? cv.GetCodedValuePairs().Count : 0, g.Select(x => x.Field).Distinct().Count())
+                {
+                    Codes = d is CodedValueDomain cvc ? cvc.GetCodedValuePairs().Keys.Select(Key).ToList() : null,
+                };
             }).ToList();
 
             var (relationships, relFailure) = ReadRelationships(fc);

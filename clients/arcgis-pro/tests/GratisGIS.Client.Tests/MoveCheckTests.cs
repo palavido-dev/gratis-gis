@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+using System.Text.Json;
 using GratisGIS.Client.Move;
 using Xunit;
 
@@ -637,5 +638,60 @@ public class SourceIsLocalTests
         const string conn = "SERVER=s;INSTANCE=sde:sqlserver:s;DATABASE=d;VERSION=dbo.Edits";
         Assert.Null(SourceKey.Identity("SDE", conn, "parcels"));
         Assert.False(SourceKey.IsLocal("SDE", conn));
+    }
+}
+
+public class PickListCompareTests
+{
+    private static PortalPickList P(params string[] codes) => new("id1", "Kinds", codes);
+
+    [Fact]
+    public void Not_asked_or_two_lists_of_one_name_is_not_compared()
+    {
+        Assert.False(PickListCompare.Compare(new[] { "A" }, null).Compared);
+        Assert.False(PickListCompare.Compare(new[] { "A" }, new[] { P("A"), P("A") }).Compared);
+    }
+
+    [Fact]
+    public void No_list_of_that_name_is_compared_and_new()
+    {
+        var (compared, match) = PickListCompare.Compare(new[] { "A" }, Array.Empty<PortalPickList>());
+        Assert.True(compared); Assert.Null(match);
+    }
+
+    [Fact]
+    public void Same_codes_in_any_order_are_the_same_and_different_codes_name_both_sides()
+    {
+        Assert.True(PickListCompare.Compare(new[] { "A", "B" }, new[] { P("B", "A") }).Match!.SameValues);
+        var m = PickListCompare.Compare(new[] { "A", "C" }, new[] { P("A", "B") }).Match!;
+        Assert.False(m.SameValues);
+        Assert.Equal(new[] { "C" }, m.OnlyInSource);
+        Assert.Equal(new[] { "B" }, m.OnlyOnPortal);
+    }
+
+    [Fact]
+    public void A_code_that_differs_only_in_case_is_not_the_same()
+    {
+        Assert.False(PickListCompare.Compare(new[] { "a" }, new[] { P("A") }).Match!.SameValues);
+    }
+
+    [Fact]
+    public void A_row_that_cannot_be_read_is_not_a_list()
+    {
+        Assert.NotNull(PickListApi.Parse(JsonDocument.Parse("{\"id\":\"1\",\"title\":\"K\",\"data\":{\"entries\":[{\"code\":\"A\"},{\"code\":2}]}}").RootElement));
+        Assert.Null(PickListApi.Parse(JsonDocument.Parse("{\"id\":\"1\",\"title\":\"K\"}").RootElement));
+        Assert.Null(PickListApi.Parse(JsonDocument.Parse("{\"id\":\"1\",\"title\":\"K\",\"data\":{\"entries\":[{\"label\":\"x\"}]}}").RootElement));
+    }
+
+    [Fact]
+    public void The_check_says_why_pick_lists_were_not_compared()
+    {
+        var f = MoveCheckTests.CleanFacts() with
+        {
+            Domains = new[] { new DomainFacts("Kinds", DomainKind.Coded, 2, 1) }, PortalListsCompared = false,
+            PickListsNotComparedBecause = "You are not signed in to a portal.",
+        };
+        var n = Assert.Single(MoveCheck.Evaluate(f).Findings, x => x.Code == "pick-lists-not-compared");
+        Assert.Contains("not signed in", n.Detail);
     }
 }

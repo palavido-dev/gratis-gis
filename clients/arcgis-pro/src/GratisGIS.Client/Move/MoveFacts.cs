@@ -37,7 +37,11 @@ public enum DomainKind { Coded, Range }
 
 /// <param name="UsedByFields">How many fields in this layer use the domain.</param>
 /// <param name="PortalList">What the portal already holds under this name: null for nothing, otherwise how it compares.</param>
-public sealed record DomainFacts(string Name, DomainKind Kind, int ValueCount, int UsedByFields, PortalListMatch? PortalList = null);
+public sealed record DomainFacts(string Name, DomainKind Kind, int ValueCount, int UsedByFields, PortalListMatch? PortalList = null)
+{
+    /// <summary>The codes of a coded domain, as text. Null for a range domain or when not read.</summary>
+    public IReadOnlyList<string>? Codes { get; init; }
+}
 
 public sealed record PortalListMatch(string ItemId, string Title, bool SameValues, IReadOnlyList<string> OnlyInSource, IReadOnlyList<string> OnlyOnPortal);
 
@@ -152,6 +156,9 @@ public sealed record LayerFacts
     public DiskFacts? Disk { get; init; }
     /// <summary>True once each pick list was compared with the portal's.</summary>
     public bool PortalListsCompared { get; init; }
+
+    /// <summary>Why the pick lists were not compared, for the person. Null when they were, or no reason is known.</summary>
+    public string? PickListsNotComparedBecause { get; init; }
     /// <summary>The person's right to create org-wide pick lists, when the portal says. Null: not known.</summary>
     public bool? MayCreatePickLists { get; init; }
     /// <summary>The definition query the map applies to this layer (read from the layer itself, not from its saved definition). Empty or null means none, but only when <see cref="DefinitionQueryRead"/> is true.</summary>
