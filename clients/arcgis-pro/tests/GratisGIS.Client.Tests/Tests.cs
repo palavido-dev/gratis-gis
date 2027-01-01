@@ -775,3 +775,20 @@ public class CatalogScopeTests
         Assert.Single(h.Calls);
     }
 }
+
+public class SharedWithMeCapTests
+{
+    [Fact]
+    public async Task Two_hundred_raw_rows_are_capped_even_when_the_filter_keeps_few()
+    {
+        var rows = string.Join(",", Enumerable.Range(0, 200).Select(i => $"{{\"id\":\"i{i}\",\"type\":\"{(i < 5 ? "data_layer" : "form")}\",\"title\":\"T{i}\"}}"));
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json("[" + rows + "]"));
+        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var page = await api.SharedWithMeAsync(null, new[] { "data_layer" });
+        Assert.Equal(5, page.Items.Count);
+        Assert.True(page.Capped);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json("[{\"id\":\"a\",\"type\":\"map\",\"title\":\"M\"}]"));
+        var api2 = new ItemsApi(new PortalClient(new HttpClient(h2), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        Assert.False((await api2.SharedWithMeAsync(null, null)).Capped);
+    }
+}

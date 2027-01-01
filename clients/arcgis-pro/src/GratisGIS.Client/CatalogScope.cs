@@ -46,7 +46,7 @@ public static class CatalogSearch
         {
             case ScopeKind.SharedWithMe:
                 // One list of at most 200 from the portal: no next page.
-                return new ItemPage(await items.SharedWithMeAsync(query, types, ct).ConfigureAwait(false), null);
+                return await items.SharedWithMeAsync(query, types, ct).ConfigureAwait(false);
             case ScopeKind.Group:
                 if (string.IsNullOrEmpty(scope.GroupId)) throw new ArgumentException("A group needs its id.", nameof(scope));
                 return await items.ListAsync(query, types, null, null, 50, cursor, ct, scope.GroupId).ConfigureAwait(false);

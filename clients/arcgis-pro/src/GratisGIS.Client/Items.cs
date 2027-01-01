@@ -21,7 +21,11 @@ public sealed record ItemSummary(string Id, string Type, string Title, string? S
     }
 }
 
-public sealed record ItemPage(IReadOnlyList<ItemSummary> Items, string? NextCursor);
+public sealed record ItemPage(IReadOnlyList<ItemSummary> Items, string? NextCursor)
+{
+    /// <summary>True when the portal stopped at its own cap before any filter here, so a short list may not be the whole list.</summary>
+    public bool Capped { get; init; }
+}
 
 /// <summary>The catalog: browse and search what the signed-in person can see.</summary>
 public sealed class ItemsApi
@@ -60,16 +64,21 @@ public sealed class ItemsApi
     /// What other people shared with this person, directly or through a group (the portal's own list, at most 200, newest first).
     /// The portal sends titles and types only, so the text and type filters are applied here.
     /// </summary>
-    public async Task<IReadOnlyList<ItemSummary>> SharedWithMeAsync(string? query, IReadOnlyCollection<string>? types, CancellationToken ct = default)
+    public async Task<ItemPage> SharedWithMeAsync(string? query, IReadOnlyCollection<string>? types, CancellationToken ct = default)
     {
         var body = await _c.JsonAsync(HttpMethod.Get, "/items/shared-with-me", null, null, ct).ConfigureAwait(false);
-        if (body.ValueKind != JsonValueKind.Array) return Array.Empty<ItemSummary>();
+        if (body.ValueKind != JsonValueKind.Array) return new ItemPage(Array.Empty<ItemSummary>(), null);
         var q = query?.Trim();
-        return body.EnumerateArray().Select(ItemSummary.FromJson)
+        var raw = body.EnumerateArray().Select(ItemSummary.FromJson).ToList();
+        var kept = raw
             .Where(i => types is null || types.Count == 0 || types.Contains(i.Type))
             .Where(i => string.IsNullOrEmpty(q) || i.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || (i.Summary ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
             .ToList();
+        return new ItemPage(kept, null) { Capped = raw.Count >= SharedWithMeCap };
     }
+
+    /// <summary>The most rows the portal's shared-with-me list sends.</summary>
+    public const int SharedWithMeCap = 200;
 
     public async Task<JsonElement> GetAsync(string itemId, CancellationToken ct = default) =>
         await _c.JsonAsync(HttpMethod.Get, $"/items/{itemId}", null, null, ct).ConfigureAwait(false);

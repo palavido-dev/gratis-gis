@@ -26,7 +26,7 @@ internal sealed class CatalogViewModel : DockPane
         {
             NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(CredentialHint));
             NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
-            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); }
+            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1); }
             Recount();
         };
         PortalAddress = PortalSession.LastPortalUrl ?? "";
@@ -157,7 +157,7 @@ internal sealed class CatalogViewModel : DockPane
         foreach (var i in page.Items) Items.Add(new ItemRow(i));
         _next = page.NextCursor;
         _searched = true; _searching = false;
-        Status = Scope.Kind == ScopeKind.SharedWithMe && page.Items.Count >= 200 ? "Showing the newest 200 items shared with you." : "";
+        Status = page.Capped ? "Showing the newest 200 items shared with you." : "";
         Recount();
     }
 
