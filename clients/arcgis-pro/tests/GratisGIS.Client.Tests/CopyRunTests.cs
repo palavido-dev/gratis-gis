@@ -664,4 +664,93 @@ public class CopyRunTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // ====================================================================================================
+    // MoveStart: the gate, the screen's rules and the sizes all come before the runner, and a refusal leaves no trace.
+    // ====================================================================================================
+
+    private static CopyScreenInputs ReadyScreen()
+    {
+        var screen = new CheckScreen();
+        screen.Show(new CheckResult { Layer = "Parcels", Findings = new[] { new Finding("count", Severity.Info, "1 feature", "") }, Complete = true });
+        return new CopyScreenInputs("Parcels", null, screen.Snapshot(), false);
+    }
+
+    private static Func<CancellationToken, Task<SizeFacts>> Sizes(SizeFacts f) => _ => Task.FromResult(f);
+    private static readonly SizeFacts RoomyFacts = new(1L << 30, 0, 5L << 30, 100L << 30, QuotaFacts.Free(50L << 30));
+
+    private static async Task AssertNothingHappened(Rig rig, Portal p)
+    {
+        Assert.Equal(0, rig.Uploads);
+        Assert.Empty(Steps(p));
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Start_with_the_gate_off_reads_no_size_and_touches_nothing()
+    {
+        var p = new Portal(); var rig = new Rig(p); var read = 0;
+        await Assert.ThrowsAsync<MoveNotEnabledException>(() => MoveStart.StartAsync(new MoveGate(), rig.Runner(), ReadyScreen(), Req(),
+            _ => { read++; return Task.FromResult(RoomyFacts); }));
+        Assert.Equal(0, read);
+        await AssertNothingHappened(rig, p);
+    }
+
+    [Fact]
+    public async Task Start_refuses_when_the_screen_says_no_before_any_size_is_read()
+    {
+        var p = new Portal(); var rig = new Rig(p); var read = 0;
+        var notChecked = new CopyScreenInputs("Parcels", null, null, false);
+        await Assert.ThrowsAsync<CopyNotAllowedException>(() => MoveStart.StartAsync(new MoveGate(() => true), rig.Runner(), notChecked, Req(),
+            _ => { read++; return Task.FromResult(RoomyFacts); }));
+        Assert.Equal(0, read);
+        await AssertNothingHappened(rig, p);
+    }
+
+    public static IEnumerable<object[]> ShortOrUnreadSizes() => new[]
+    {
+        new object[] { RoomyFacts with { FreeDiskBytes = null } },
+        new object[] { RoomyFacts with { Quota = QuotaFacts.Unread } },
+        new object[] { RoomyFacts with { UploadLimitBytes = null } },
+        new object[] { RoomyFacts with { ExportBytes = null } },
+        new object[] { RoomyFacts with { FreeDiskBytes = 1 << 20 } },
+        new object[] { RoomyFacts with { Quota = QuotaFacts.Free(1 << 20) } },
+    };
+
+    [Theory]
+    [MemberData(nameof(ShortOrUnreadSizes))]
+    public async Task Start_refuses_when_any_size_is_short_or_was_not_read_and_nothing_is_read_sent_or_recorded(SizeFacts sizes)
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        var ex = await Assert.ThrowsAsync<MoveSizesException>(() => MoveStart.StartAsync(new MoveGate(() => true), rig.Runner(), ReadyScreen(), Req(), Sizes(sizes)));
+        Assert.Contains("nothing in your source was changed", ex.Message);
+        await AssertNothingHappened(rig, p);
+    }
+
+    [Fact]
+    public async Task Start_treats_a_size_read_that_fails_as_not_read()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        await Assert.ThrowsAsync<MoveSizesException>(() => MoveStart.StartAsync(new MoveGate(() => true), rig.Runner(), ReadyScreen(), Req(),
+            _ => throw new IOException("drive gone")));
+        await AssertNothingHappened(rig, p);
+    }
+
+    [Fact]
+    public async Task Start_with_room_and_a_ready_check_runs_the_copy_in_order()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        var r = await MoveStart.StartAsync(new MoveGate(() => true), rig.Runner(), ReadyScreen(), Req(), Sizes(RoomyFacts));
+        Assert.Equal(Full, Steps(p));
+        Assert.Equal(10, r.Inserted);
+    }
+
+    [Fact]
+    public void A_size_stop_is_explained_in_plain_words()
+    {
+        var m = CopyScreen.Explain(new MoveSizesException(new[] { new SizeFinding("disk-unread", true, "The free space on this computer has not been read.") }));
+        Assert.Equal(MessageKind.Error, m.Kind);
+        Assert.Contains("Nothing was copied", m.Text);
+        Assert.NotNull(m.NextStep);
+    }
 }
