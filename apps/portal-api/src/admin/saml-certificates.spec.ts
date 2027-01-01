@@ -68,7 +68,9 @@ describe('certificate changes in provider metadata', () => {
 
   it('names the last day any held certificate is valid', () => {
     const day = lastValidDay({ signingCertificate: `${CERT_RSA_2048_ENDED},${CERT_RSA_2048}` });
-    expect(day).toBe(new Date(NOW.getFullYear() + 10, 11, 27).toISOString().slice(0, 4) + '-12-27');
+    // Taken from the certificate itself, so the test does not depend on today's date.
+    expect(day).toBe(readCertificate(CERT_RSA_2048)!.notAfter.toISOString().slice(0, 10));
+    expect(day).toBe('2036-12-27');
     expect(lastValidDay({ signingCertificate: '' })).toBeNull();
   });
 
