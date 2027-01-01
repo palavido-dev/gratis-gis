@@ -519,8 +519,11 @@ internal sealed class PublishMapButton : ProButton
                     progress.Report((90, "Updating the map"));
                     var plan = MapUpdate.Plan(storedMap.Data, mapLayers, lng, lat, zoom);
                     await new MapUpdateApi(session.Client!).WriteAsync(storedMap.Id, plan.Data, storedMap.UpdatedAt, ct);
+                    // The written map draws the uploaded layers now: from here a cancel or a failure must never delete them.
+                    var madeHere = created.ToList();
+                    created.Clear();
                     // Layers uploaded for this update follow the map's current groups, so those groups see the updated map whole.
-                    if (created.Count > 0)
+                    if (madeHere.Count > 0)
                     {
                         try
                         {
@@ -533,12 +536,14 @@ internal sealed class PublishMapButton : ProButton
                             {
                                 IReadOnlyDictionary<string, string> gnames;
                                 try { gnames = PublishGroups.Names(await new GroupsApi(session.Client!).MineAsync(ct)); } catch (PortalException) { gnames = new Dictionary<string, string>(); }
-                                foreach (var layerId in created)
+                                var allShared = true;
+                                foreach (var layerId in madeHere)
                                 {
                                     var r = await sharingApi.ApplyAsync(layerId, "", "", new ShareChange(live, Array.Empty<string>()), gnames, "view", ct);
+                                    if (!r.AllDone) allShared = false;
                                     notes.AddRange(r.Failed.Select(f => $"Not done: {f.What}: {f.Why}"));
                                 }
-                                notes.Add($"New layers ({string.Join(", ", uploaded)}) were shared with the groups the map is shared with.");
+                                if (allShared) notes.Add($"New layers ({string.Join(", ", uploaded)}) were shared with the groups the map is shared with.");
                             }
                         }
                         catch (PortalException ex) { notes.Add("Not done: could not share the new layers with the map's groups: " + ex.Message + ". Use Sharing... on them."); }
