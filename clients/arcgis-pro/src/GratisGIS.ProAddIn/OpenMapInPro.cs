@@ -53,7 +53,7 @@ internal static class OpenMapInPro
                 }
                 // A plain address: no token in the project file. Pro asks for a sign-in the first time.
                 var made = LayerFactory.Instance.CreateLayer<FeatureLayer>(
-                    new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container, LayerPosition.AddToTop);
+                    new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container, 0);
                 if (!CatalogViewModel.CanOpen(made))
                 {
                     try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
@@ -70,14 +70,15 @@ internal static class OpenMapInPro
         var view = pane?.MapView ?? MapView.Active;
         if (plan.View is { } v && view is not null)
         {
-            await QueuedTask.Run(() =>
+            var cam = await QueuedTask.Run(() =>
             {
-                if (view.Map.SpatialReference is not { } sr) return;
-                if (GeometryEngine.Instance.Project(MapPointBuilderEx.CreateMapPoint(v.Longitude, v.Latitude, SpatialReferences.WGS84), sr) is not MapPoint pt) return;
-                var cam = view.Camera;
-                cam.X = pt.X; cam.Y = pt.Y; cam.Scale = v.Scale;
-                view.SetCamera(cam);
+                if (view.Map.SpatialReference is not { } sr) return null;
+                if (GeometryEngine.Instance.Project(MapPointBuilderEx.CreateMapPoint(v.Longitude, v.Latitude, SpatialReferences.WGS84), sr) is not MapPoint pt) return null;
+                var c = view.Camera;
+                c.X = pt.X; c.Y = pt.Y; c.Scale = v.Scale;
+                return c;
             });
+            if (cam is not null) await view.ZoomToAsync(cam, TimeSpan.Zero);
         }
         var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View);
         ProMessageBox.Show(all.Report(), "GratisGIS");
