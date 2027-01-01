@@ -20,7 +20,7 @@ internal static class SharingDialog
     public static async Task RunAsync(PortalSession session, ItemSummary item, string? myId)
     {
         var client = session.Client ?? throw new PortalException("You are not signed in.");
-        var api = new SharingApi(client);
+        var api = new SharingApi(client, myId);
         ItemSharing current;
         IReadOnlyList<GroupSummary> groups;
         string? groupsProblem = null;
@@ -50,10 +50,12 @@ internal static class SharingDialog
         foreach (var g in groups)
         {
             // A TextBlock, not a string: a string content treats the first underscore as an access key.
-            var box = new CheckBox { Content = new TextBlock { Text = g.Title, TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 2, 0, 0), IsChecked = current.Groups.Any(s => string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) };
+            var box = new CheckBox { Content = new TextBlock { Text = g.Title + (current.Groups.Any(s => s.Expired && string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) ? " (share has expired)" : ""), TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 2, 0, 0), IsChecked = current.Groups.Any(s => string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) };
             System.Windows.Automation.AutomationProperties.SetName(box, "Share with " + g.Title);
             boxes.Add((g, box));
         }
+        // When the portal does not show how it is shared now, nothing can be added either: sending a share could lower one that exists.
+        if (!current.GroupsKnown) foreach (var (_, box) in boxes) box.IsEnabled = false;
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2"), Margin = new Thickness(0, 10, 0, 0) };
         var save = new WpfButton { Content = "Save", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         var close = new WpfButton { Content = "Close", IsCancel = true };
@@ -76,7 +78,7 @@ internal static class SharingDialog
         if (!current.GroupsKnown && boxes.Count > 0)
             form.Children.Add(new TextBlock
             {
-                Text = "The portal does not show you which groups this is already shared with, so none is shown ticked and nothing is taken away. You can add groups here.",
+                Text = "The portal does not show you how this is shared now, so the groups cannot be changed here. Only the owner or an administrator can change them.",
                 TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0),
             });
         if (item.IsMap)
