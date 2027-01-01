@@ -173,9 +173,9 @@ internal sealed class MovePaneViewModel : DockPane
         foreach (var d in facts.Domains)
         {
             if (d.Kind != DomainKind.Coded || d.Codes is null) { domains.Add(d); continue; }
-            var (compared, match) = PickListCompare.Compare(d.Codes, await api.TryFindByNameAsync(d.Name, ct));
+            var (compared, match) = PickListCompare.Compare(d.Name, d.Codes, await api.TryFindByNameAsync(d.Name, ct));
             if (!compared)
-                return facts with { PortalListsCompared = false, PickListsNotComparedBecause = $"The portal's pick lists named \"{d.Name}\" could not be read, or there is more than one." };
+                return facts with { PortalListsCompared = false, PickListsNotComparedBecause = $"The portal's pick lists named \"{d.Name}\" could not be read, there is more than one, or one differs only in capital letters." };
             domains.Add(d with { PortalList = match });
         }
         return facts with { Domains = domains, PortalListsCompared = true };

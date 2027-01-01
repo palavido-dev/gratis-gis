@@ -18,9 +18,9 @@ public sealed class PickListApi
     public PickListApi(PortalClient c) => _c = c;
 
     /// <summary>
-    /// The pick lists whose title is exactly this name, or null when the portal could not be asked or did not answer as expected
+    /// The pick lists whose title is this name (case ignored here; <see cref="PickListCompare"/> refuses a title that differs only in case), or null when the portal could not be asked or did not answer as expected
     /// (never an empty list for a failure: the check must say "not compared", not "no list there"). The portal's search is a partial
-    /// match, so the exact title is picked out here.
+    /// match, so the matching titles are picked out here.
     /// </summary>
     public async Task<IReadOnlyList<PortalPickList>?> TryFindByNameAsync(string name, CancellationToken ct = default)
     {
@@ -44,7 +44,7 @@ public sealed class PickListApi
                     count++;
                     var list = Parse(row);
                     if (list is null) return null; // a row that cannot be read is not a list that is not there
-                    if (string.Equals(list.Title, name, StringComparison.Ordinal)) found.Add(list);
+                    if (string.Equals(list.Title, name, StringComparison.OrdinalIgnoreCase)) found.Add(list);
                 }
                 if (count < PageSize) return found;
             }
@@ -83,14 +83,16 @@ public sealed class PickListApi
 public static class PickListCompare
 {
     /// <summary>
-    /// <c>Compared</c> is false when it cannot be said (the portal was not asked, or two lists have the same name). A list of the same name
+    /// <c>Compared</c> is false when it cannot be said (the portal was not asked, or two lists have the same name, or one differs only in case). A list of the same name
     /// that the person cannot see cannot be found, so it reads as no list: the check says the new list is created, and the portal decides.
     /// </summary>
-    public static (bool Compared, PortalListMatch? Match) Compare(IReadOnlyList<string> sourceCodes, IReadOnlyList<PortalPickList>? found)
+    public static (bool Compared, PortalListMatch? Match) Compare(string domainName, IReadOnlyList<string> sourceCodes, IReadOnlyList<PortalPickList>? found)
     {
         if (found is null) return (false, null);
         if (found.Count == 0) return (true, null);
         if (found.Count > 1) return (false, null);
+        // A list whose name differs only in case would be a near twin: not the same list, and not safe to call new.
+        if (!string.Equals(found[0].Title, domainName, StringComparison.Ordinal)) return (false, null);
         var p = found[0];
         var src = new HashSet<string>(sourceCodes, StringComparer.Ordinal);
         var there = new HashSet<string>(p.Codes, StringComparer.Ordinal);

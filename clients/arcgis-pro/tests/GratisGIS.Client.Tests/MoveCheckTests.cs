@@ -648,31 +648,37 @@ public class PickListCompareTests
     [Fact]
     public void Not_asked_or_two_lists_of_one_name_is_not_compared()
     {
-        Assert.False(PickListCompare.Compare(new[] { "A" }, null).Compared);
-        Assert.False(PickListCompare.Compare(new[] { "A" }, new[] { P("A"), P("A") }).Compared);
+        Assert.False(PickListCompare.Compare("Kinds", new[] { "A" }, null).Compared);
+        Assert.False(PickListCompare.Compare("Kinds", new[] { "A" }, new[] { P("A"), P("A") }).Compared);
     }
 
     [Fact]
     public void No_list_of_that_name_is_compared_and_new()
     {
-        var (compared, match) = PickListCompare.Compare(new[] { "A" }, Array.Empty<PortalPickList>());
+        var (compared, match) = PickListCompare.Compare("Kinds", new[] { "A" }, Array.Empty<PortalPickList>());
         Assert.True(compared); Assert.Null(match);
     }
 
     [Fact]
     public void Same_codes_in_any_order_are_the_same_and_different_codes_name_both_sides()
     {
-        Assert.True(PickListCompare.Compare(new[] { "A", "B" }, new[] { P("B", "A") }).Match!.SameValues);
-        var m = PickListCompare.Compare(new[] { "A", "C" }, new[] { P("A", "B") }).Match!;
+        Assert.True(PickListCompare.Compare("Kinds", new[] { "A", "B" }, new[] { P("B", "A") }).Match!.SameValues);
+        var m = PickListCompare.Compare("Kinds", new[] { "A", "C" }, new[] { P("A", "B") }).Match!;
         Assert.False(m.SameValues);
         Assert.Equal(new[] { "C" }, m.OnlyInSource);
         Assert.Equal(new[] { "B" }, m.OnlyOnPortal);
     }
 
     [Fact]
+    public void A_list_whose_name_differs_only_in_case_is_not_compared()
+    {
+        Assert.False(PickListCompare.Compare("kinds", new[] { "A" }, new[] { P("A") }).Compared);
+    }
+
+    [Fact]
     public void A_code_that_differs_only_in_case_is_not_the_same()
     {
-        Assert.False(PickListCompare.Compare(new[] { "a" }, new[] { P("A") }).Match!.SameValues);
+        Assert.False(PickListCompare.Compare("Kinds", new[] { "a" }, new[] { P("A") }).Match!.SameValues);
     }
 
     [Fact]
