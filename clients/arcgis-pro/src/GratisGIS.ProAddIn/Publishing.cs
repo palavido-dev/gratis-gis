@@ -519,6 +519,30 @@ internal sealed class PublishMapButton : ProButton
                     progress.Report((90, "Updating the map"));
                     var plan = MapUpdate.Plan(storedMap.Data, mapLayers, lng, lat, zoom);
                     await new MapUpdateApi(session.Client!).WriteAsync(storedMap.Id, plan.Data, storedMap.UpdatedAt, ct);
+                    // Layers uploaded for this update follow the map's current groups, so those groups see the updated map whole.
+                    if (created.Count > 0)
+                    {
+                        try
+                        {
+                            var sharingApi = new SharingApi(session.Client!);
+                            var me = (await new UsersApi(session.Client!).MeAsync(ct)).Id;
+                            var now = await sharingApi.GetAsync(storedMap.Id, me, ct);
+                            var live = now.Groups.Where(g => !g.Expired).Select(g => g.GroupId).ToList();
+                            if (!now.GroupsKnown) notes.Add("Not done: the portal does not show how the map is shared, so the layers uploaded now are not shared with its groups: " + string.Join(", ", uploaded) + ". Use Sharing... on them.");
+                            else if (live.Count > 0)
+                            {
+                                IReadOnlyDictionary<string, string> gnames;
+                                try { gnames = PublishGroups.Names(await new GroupsApi(session.Client!).MineAsync(ct)); } catch (PortalException) { gnames = new Dictionary<string, string>(); }
+                                foreach (var layerId in created)
+                                {
+                                    var r = await sharingApi.ApplyAsync(layerId, "", "", new ShareChange(live, Array.Empty<string>()), gnames, "view", ct);
+                                    notes.AddRange(r.Failed.Select(f => $"Not done: {f.What}: {f.Why}"));
+                                }
+                                notes.Add($"New layers ({string.Join(", ", uploaded)}) were shared with the groups the map is shared with.");
+                            }
+                        }
+                        catch (PortalException ex) { notes.Add("Not done: could not share the new layers with the map's groups: " + ex.Message + ". Use Sharing... on them."); }
+                    }
                     notes.Insert(0, plan.Summary());
                     var left = MapUpdate.NotInPro(storedMap.Data, mapLayers);
                     if (left.Count > 0) notes.Add($"On the portal map but not in this Pro map, so left in place: {string.Join(", ", left.Take(8).Select(l => l.Title))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}.");

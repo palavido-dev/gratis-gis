@@ -1178,6 +1178,36 @@ public class MapUpdateTests
     }
 
     [Fact]
+    public void A_stored_entry_with_no_layer_key_is_matched_by_its_item_and_not_added_again()
+    {
+        var entry = "{\"id\":\"old\",\"title\":\"Roads\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"I1\"},\"interactions\":{\"editingEnabled\":true}}";
+        var stored = Stored(entry);
+        var pro = new[] { P("Roads", "i1", "a") };
+        var plan = MapUpdate.Plan(stored, pro, 0, 0, 5);
+        Assert.Single(plan.Data["layers"]!.AsArray());
+        Assert.Empty(plan.Added);
+        Assert.Equal(new[] { "Roads" }, plan.Kept.ToArray());
+        Assert.Empty(MapUpdate.NotInPro(stored, pro));
+    }
+
+    [Fact]
+    public void An_exact_layer_match_wins_over_an_entry_with_no_layer_key()
+    {
+        var stored = Stored("{\"id\":\"nokey\",\"title\":\"A\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i1\"}}," + L("exact", "i1", "b", false, "B"));
+        var plan = MapUpdate.Plan(stored, new[] { P("B", "i1", "b") }, 0, 0, 5);
+        Assert.Equal(new[] { "B" }, plan.Kept.ToArray());
+        Assert.Equal(new[] { "nokey" }, MapUpdate.NotInPro(stored, new[] { P("B", "i1", "b") }).Select(n => n.EntryId).ToArray());
+    }
+
+    [Fact]
+    public void A_field_mark_that_is_not_a_true_or_false_is_not_a_mark_and_does_not_throw()
+    {
+        var stored = Stored("{\"id\":\"e\",\"title\":\"T\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i9\",\"layerKey\":\"a\"},\"interactions\":{\"editingEnabled\":\"yes\"}}");
+        var notIn = MapUpdate.NotInPro(stored, new[] { P("X", "i1", "a") });
+        Assert.False(notIn[0].FieldMark);
+    }
+
+    [Fact]
     public void A_map_with_no_readable_layer_list_is_refused()
     {
         var bad = System.Text.Json.JsonDocument.Parse("{\"version\":1}").RootElement.Clone();

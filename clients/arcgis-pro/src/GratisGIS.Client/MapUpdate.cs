@@ -29,14 +29,27 @@ public sealed record MapUpdatePlan(JsonObject Data, IReadOnlyList<string> Kept, 
 /// </summary>
 public static class MapUpdate
 {
-    private static string? Key(JsonNode? layer)
+    private static bool Marked(JsonNode? layer) =>
+        layer?["interactions"]?["editingEnabled"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+    /// <summary>The item and layer a stored entry draws. A layer key that is missing (older maps) is empty, and then matches any layer of that item.</summary>
+    private static (string Item, string Key)? Source(JsonNode? layer)
     {
         if (layer is not JsonObject o || o["source"] is not JsonObject s) return null;
         if ((string?)s["kind"] != "data-layer" || (string?)s["itemId"] is not { } item) return null;
-        return item.ToLowerInvariant() + "|" + ((string?)s["layerKey"] ?? "");
+        return (item.ToLowerInvariant(), (string?)s["layerKey"] ?? "");
     }
 
-    private static bool Marked(JsonNode? layer) => layer?["interactions"]?["editingEnabled"]?.GetValue<bool>() == true;
+    private static bool Same(JsonNode? stored, MapBuilder.MapLayer pro, bool exact)
+    {
+        if (Source(stored) is not { } src || src.Item != pro.ItemId.ToLowerInvariant()) return false;
+        return exact ? src.Key == pro.LayerKey : src.Key.Length == 0;
+    }
+
+    /// <summary>The stored entry for a Pro layer: the same item and layer first, then an entry of the same item that names no layer. Each entry is used once.</summary>
+    private static JsonNode? Find(JsonArray layers, ISet<JsonNode> used, MapBuilder.MapLayer pro) =>
+        layers.FirstOrDefault(l => l is not null && !used.Contains(l) && Same(l, pro, true))
+        ?? layers.FirstOrDefault(l => l is not null && !used.Contains(l) && Same(l, pro, false));
 
     private static JsonArray StoredLayers(JsonElement stored)
     {
@@ -48,16 +61,14 @@ public static class MapUpdate
     /// <summary>The data layers of the portal map that have no match in Pro's map, for the "take these out?" list. Other kinds of layer are never listed.</summary>
     public static IReadOnlyList<StoredLayer> NotInPro(JsonElement storedData, IReadOnlyList<MapBuilder.MapLayer> pro)
     {
-        var want = pro.GroupBy(p => (p.ItemId.ToLowerInvariant() + "|" + p.LayerKey)).ToDictionary(g => g.Key, g => g.Count());
-        var used = new Dictionary<string, int>();
+        var layers = StoredLayers(storedData);
+        var used = new HashSet<JsonNode>(ReferenceEqualityComparer.Instance);
+        foreach (var p in pro) if (Find(layers, used, p) is { } hit) used.Add(hit);
         var result = new List<StoredLayer>();
-        foreach (var l in StoredLayers(storedData))
+        foreach (var l in layers)
         {
-            var k = Key(l);
-            if (k is null) continue;
-            used.TryGetValue(k, out var n);
-            if (want.TryGetValue(k, out var c) && n < c) { used[k] = n + 1; continue; }
-            result.Add(new StoredLayer((string?)l!["id"] ?? "", (string?)l["title"] ?? (string?)l["id"] ?? "a layer", Marked(l)));
+            if (l is null || Source(l) is null || used.Contains(l)) continue;
+            result.Add(new StoredLayer((string?)l["id"] ?? "", (string?)l["title"] ?? (string?)l["id"] ?? "a layer", Marked(l)));
         }
         return result;
     }
@@ -75,8 +86,7 @@ public static class MapUpdate
         var newEntries = new List<JsonNode>();
         foreach (var p in pro)
         {
-            var key = p.ItemId.ToLowerInvariant() + "|" + p.LayerKey;
-            var hit = layers.FirstOrDefault(l => l is not null && !matched.Contains(l) && Key(l) == key);
+            var hit = Find(layers, matched, p);
             if (hit is not null) { matched.Add(hit); kept.Add((string?)hit["title"] ?? p.Title); continue; }
             var built = (JsonObject)JsonSerializer.SerializeToNode(MapBuilder.Build(new[] { p }, centerLng, centerLat, zoom))!["layers"]![0]!.DeepClone();
             var id = (string)built["id"]!;
@@ -89,7 +99,7 @@ public static class MapUpdate
         {
             if (l is null) continue;
             var id = (string?)l["id"];
-            if (id is null || !removeEntryIds.Contains(id) || Key(l) is null || matched.Contains(l)) continue;
+            if (id is null || !removeEntryIds.Contains(id) || Source(l) is null || matched.Contains(l)) continue;
             var title = (string?)l["title"] ?? id;
             removed.Add(title);
             if (Marked(l)) marksRemoved.Add(title);
