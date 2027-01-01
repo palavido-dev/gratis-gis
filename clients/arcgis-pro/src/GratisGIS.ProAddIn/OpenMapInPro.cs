@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// UNVERIFIED against ArcGIS Pro: compiled only by the Windows build.
+using ArcGIS.Desktop.Framework;
+using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.Mapping;
+using ArcGIS.Core.Geometry;
+using GratisGIS.Client;
+using ProMessageBox = ArcGIS.Desktop.Framework.Dialogs.MessageBox;
+
+namespace GratisGIS.ProAddIn;
+
+/// <summary>
+/// Opens a portal map as a new map in Pro: its data layers in the portal's order and groups, visibility and opacity, and the camera.
+/// Styling is not read back from the portal, and the window says so. The map on the portal is only read.
+/// </summary>
+internal static class OpenMapInPro
+{
+    public static async Task RunAsync(PortalSession session, ItemSummary item, Action<string> status, CancellationToken ct)
+    {
+        var client = session.Client ?? throw new PortalException("You are not signed in.");
+        status($"Reading {item.Title}...");
+        var stored = await new MapUpdateApi(client).ReadAsync(item.Id, ct);
+        var plan = MapOpen.Plan(stored.Title, stored.Data);
+        status("Finding the layers...");
+        var (resolved, unresolved) = await MapOpenResolver.ResolveAsync(client, plan, ct);
+        var skipped = plan.Skipped.Concat(unresolved).ToList();
+        if (resolved.Count == 0)
+            throw new PortalException("None of this map's layers could be opened in Pro.\n" + string.Join("\n", skipped.Select(s => $"{s.Title}: {s.Reason}")));
+
+        status("Opening the map...");
+        var map = await QueuedTask.Run(() => MapFactory.Instance.CreateMap(stored.Title, MapType.Map, MapViewingMode.Map, Basemap.None));
+        var pane = await FrameworkApplication.Panes.CreateMapPaneAsync(map);
+        var failed = new List<SkippedLayer>();
+        await QueuedTask.Run(() =>
+        {
+            // Layers are added at the top, so the bottom one goes first and the portal's top layer ends up on top.
+            var groups = new Dictionary<string, GroupLayer>(StringComparer.Ordinal);
+            foreach (var r in Enumerable.Reverse(resolved))
+            {
+                ct.ThrowIfCancellationRequested();
+                ILayerContainerEdit container = map;
+                if (r.Layer.Group is { Length: > 0 } g)
+                {
+                    if (!groups.TryGetValue(g, out var gl)) groups[g] = gl = LayerFactory.Instance.CreateGroupLayer(map, 0, g);
+                    container = gl;
+                }
+                // A plain address: no token in the project file. Pro asks for a sign-in the first time.
+                var made = LayerFactory.Instance.CreateLayer<FeatureLayer>(
+                    new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container, LayerPosition.AddToTop);
+                if (!CatalogViewModel.CanOpen(made))
+                {
+                    try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
+                    failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was cancelled or refused."));
+                    continue;
+                }
+                if (r.Layer.Opacity < 1) made.SetTransparency((1 - r.Layer.Opacity) * 100);
+            }
+        });
+        if (failed.Count == resolved.Count)
+        {
+            throw new PortalException("Pro could not open any layer of this map, most likely because the sign-in box was cancelled or refused. Try again and sign in with your user name and a personal API key.");
+        }
+        if (plan.View is { } v && pane?.MapView is { } view)
+        {
+            await QueuedTask.Run(() =>
+            {
+                if (view.Map.SpatialReference is not { } sr) return;
+                if (GeometryEngine.Instance.Project(MapPointBuilderEx.CreateMapPoint(v.Longitude, v.Latitude, SpatialReferences.WGS84), sr) is not MapPoint pt) return;
+                var cam = view.Camera;
+                cam.X = pt.X; cam.Y = pt.Y; cam.Scale = v.Scale;
+                view.SetCamera(cam);
+            });
+        }
+        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failed.Any(f => f.Title == l.Title)).ToList(), skipped.Concat(failed).ToList(), plan.View);
+        ProMessageBox.Show(all.Report(), "GratisGIS");
+    }
+}
