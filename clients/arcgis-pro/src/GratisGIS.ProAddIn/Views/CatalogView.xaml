@@ -117,12 +117,13 @@
         <DockPanel>
           <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Foreground="{DynamicResource Gg.Text2}" VerticalAlignment="Center" Margin="8,0,0,0" />
           <StackPanel>
-          <StackPanel Orientation="Horizontal">
+          <WrapPanel>
             <Button Content="Add to map" Command="{Binding AddCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
             <Button Content="Open in portal" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
             <Button Content="Sharing..." Command="{Binding SharingCommand}" Margin="0,0,6,0" />
+            <Button Content="Used by..." Command="{Binding UsageCommand}" Margin="0,0,6,0" />
             <Button Content="More" Command="{Binding MoreCommand}" />
-          </StackPanel>
+          </WrapPanel>
           <TextBlock Text="{Binding AddHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,5,0,0" TextWrapping="Wrap" />
           <TextBlock Text="{Binding CredentialHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,3,0,0" TextWrapping="Wrap" />
           </StackPanel>

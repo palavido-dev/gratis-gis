@@ -902,3 +902,54 @@ public class ShareNewTests
         Assert.Empty(await new SharingApi(Client(h)).ShareNewAsync("l1", false, Array.Empty<string>(), new Dictionary<string, string>()));
     }
 }
+
+public class UsageTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    [Fact]
+    public async Task A_maps_users_and_collections_are_listed()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1/dependents", _ => FakeHandler.Json("[{\"id\":\"c1\",\"type\":\"data_collection\",\"title\":\"Hydrant survey\"},{\"id\":\"d1\",\"type\":\"dashboard\",\"title\":\"Ops\"}]"))
+            .On(HttpMethod.Get, "/api/items/m1/collection-use", _ => FakeHandler.Json("{\"count\":12,\"collections\":[{\"id\":\"c1\",\"title\":\"Hydrant survey\"}]}"));
+        var r = await new UsageApi(Client(h)).GetAsync("m1", true);
+        var text = r.Describe("Water", true);
+        Assert.Contains("used by 2 items you can open", text);
+        Assert.Contains("Data collections: Hydrant survey", text);
+        Assert.Contains("12 data collections follow this map", text);
+        Assert.Contains("and more", text);
+    }
+
+    [Fact]
+    public async Task A_collection_lookup_that_fails_says_so_and_is_never_read_as_none()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1/dependents", _ => FakeHandler.Json("[]"))
+            .On(HttpMethod.Get, "/api/items/m1/collection-use", _ => FakeHandler.Json("{\"message\":\"You need edit access\"}", HttpStatusCode.Forbidden));
+        var r = await new UsageApi(Client(h)).GetAsync("m1", true);
+        Assert.False(r.Collections.Known);
+        var text = r.Describe("Water", true);
+        Assert.Contains("could not be checked", text);
+        Assert.Contains("You need edit access", text);
+        Assert.DoesNotContain("No data collection", text);
+        Assert.Contains("Items you cannot open may still use it", text);
+    }
+
+    [Fact]
+    public async Task A_layer_asks_nothing_about_collections()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/l1/dependents", _ => FakeHandler.Json("[{\"id\":\"m1\",\"type\":\"map\",\"title\":\"Water\"}]"));
+        var r = await new UsageApi(Client(h)).GetAsync("l1", false);
+        Assert.Single(h.Calls);
+        Assert.Contains("Maps: Water", r.Describe("Pipes", false));
+    }
+
+    [Fact]
+    public async Task An_answer_without_a_count_is_unknown()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/m1/collection-use", _ => FakeHandler.Json("{\"collections\":[]}"));
+        Assert.False((await new UsageApi(Client(h)).CollectionUseAsync("m1")).Known);
+    }
+}

@@ -37,6 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         SharingCommand = new RelayCommand(async () => await ShareSelectedAsync(), () => IsSignedIn && !Busy && Selected is not null);
+        UsageCommand = new RelayCommand(async () => await RunAsync(ShowUsageAsync), () => IsSignedIn && !Busy && Selected is { Item: { IsDataLayer: true } or { IsMap: true } });
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
         ClearSearchCommand = new RelayCommand(async () => { Query = ""; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
@@ -96,11 +97,21 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand AddCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand SharingCommand { get; }
+    public ICommand UsageCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ClearSearchCommand { get; }
 
     private string? _next;
     private string? _myId;
+
+    private async Task ShowUsageAsync(CancellationToken ct)
+    {
+        if (Selected is not { } row || Session.Client is not { } client) return;
+        Status = $"Looking up what uses {row.Item.Title}...";
+        var report = await new UsageApi(client).GetAsync(row.Item.Id, row.Item.IsMap, ct);
+        Status = "";
+        ArcGIS.Desktop.Framework.Dialogs.MessageBox.Show(report.Describe(row.Item.Title, row.Item.IsMap), "What uses this");
+    }
 
     private async Task ShareSelectedAsync()
     {
