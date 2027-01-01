@@ -1109,3 +1109,132 @@ public class UsageTests
         Assert.False((await new UsageApi(Client(h)).CollectionUseAsync("m1")).Known);
     }
 }
+
+public class MapUpdateTests
+{
+    private static System.Text.Json.JsonElement Stored(string layers, string extra = "") =>
+        System.Text.Json.JsonDocument.Parse("{\"version\":1,\"basemap\":\"streets\",\"center\":[1,2],\"zoom\":5," + extra + "\"layers\":[" + layers + "]}").RootElement.Clone();
+
+    private static string L(string id, string item, string key, bool mark, string title = "T") =>
+        $"{{\"id\":\"{id}\",\"title\":\"{title}\",\"source\":{{\"kind\":\"data-layer\",\"itemId\":\"{item}\",\"layerKey\":\"{key}\"}},\"interactions\":{{\"editingEnabled\":{(mark ? "true" : "false")}}},\"editableSetBy\":\"someone\",\"access\":{{\"policy\":\"custom\"}},\"style\":{{\"x\":1}}}}";
+
+    private static MapBuilder.MapLayer P(string title, string item, string key) => new(title, item, key);
+
+    [Fact]
+    public void A_layer_that_is_in_both_is_sent_back_exactly_as_stored_with_its_mark_id_and_access()
+    {
+        var stored = Stored(L("my-own-id", "I1", "a", true, "Roads"), "\"drawings\":[{\"k\":1}],\"search\":{\"enabled\":true},");
+        var plan = MapUpdate.Plan(stored, new[] { P("Roads in Pro", "i1", "a") }, 0, 0, 5);
+        var layer = plan.Data["layers"]![0]!;
+        Assert.Equal("my-own-id", (string?)layer["id"]);
+        Assert.True(layer["interactions"]!["editingEnabled"]!.GetValue<bool>());
+        Assert.Equal("someone", (string?)layer["editableSetBy"]);
+        Assert.Equal("custom", (string?)layer["access"]!["policy"]);
+        Assert.Equal("Roads", (string?)layer["title"]);
+        Assert.Equal(new[] { "Roads" }, plan.Kept.ToArray());
+        Assert.Empty(plan.Added);
+        Assert.True(plan.Data["search"]!["enabled"]!.GetValue<bool>());
+        Assert.Equal("streets", (string?)plan.Data["basemap"]);
+        Assert.Single(plan.Data["drawings"]!.AsArray());
+    }
+
+    [Fact]
+    public void A_new_layer_goes_on_top_unmarked_with_an_id_that_clashes_with_nothing()
+    {
+        var stored = Stored(L("pro-0-parks", "i1", "a", true, "Roads"));
+        var plan = MapUpdate.Plan(stored, new[] { P("Parks", "i2", "b"), P("Roads", "i1", "a") }, 0, 0, 5);
+        Assert.Equal(2, plan.Data["layers"]!.AsArray().Count);
+        var top = plan.Data["layers"]![0]!;
+        Assert.Equal("Parks", (string?)top["title"]);
+        Assert.NotEqual("pro-0-parks", (string?)top["id"]);
+        Assert.False(top["interactions"]!["editingEnabled"]!.GetValue<bool>());
+        Assert.Equal("pro-0-parks", (string?)plan.Data["layers"]![1]!["id"]);
+        Assert.Equal(new[] { "Parks" }, plan.Added.ToArray());
+    }
+
+    [Fact]
+    public void A_portal_layer_missing_from_pro_stays_unless_the_person_takes_it_out_and_a_marked_one_is_called_out()
+    {
+        var stored = Stored(L("e1", "i1", "a", false, "Roads") + "," + L("e2", "i2", "b", true, "Hydrants") + ",{\"id\":\"tiles\",\"title\":\"Tiles\",\"source\":{\"kind\":\"tile\"}}");
+        var pro = new[] { P("Roads", "i1", "a") };
+        Assert.Equal(3, MapUpdate.Plan(stored, pro, 0, 0, 5).Data["layers"]!.AsArray().Count);
+        var notIn = MapUpdate.NotInPro(stored, pro);
+        Assert.Equal(new[] { "e2" }, notIn.Select(n => n.EntryId).ToArray());
+        Assert.True(notIn[0].FieldMark);
+        var plan = MapUpdate.Plan(stored, pro, 0, 0, 5, new HashSet<string> { "e2", "tiles" });
+        Assert.Equal(new[] { "Hydrants" }, plan.Removed.ToArray());
+        Assert.Equal(new[] { "Hydrants" }, plan.MarksRemoved.ToArray());
+        Assert.Contains(plan.Data["layers"]!.AsArray(), l => (string?)l!["id"] == "tiles");
+        Assert.Contains("crews lose them", plan.Summary());
+    }
+
+    [Fact]
+    public void The_same_layer_drawn_twice_is_matched_entry_by_entry()
+    {
+        var stored = Stored(L("e1", "i1", "a", true, "A1") + "," + L("e2", "i1", "a", false, "A2"));
+        var plan = MapUpdate.Plan(stored, new[] { P("A", "i1", "a") }, 0, 0, 5);
+        Assert.Equal(new[] { "A1" }, plan.Kept.ToArray());
+        Assert.Equal(new[] { "e2" }, MapUpdate.NotInPro(stored, new[] { P("A", "i1", "a") }).Select(n => n.EntryId).ToArray());
+    }
+
+    [Fact]
+    public void A_stored_entry_with_no_layer_key_is_matched_by_its_item_and_not_added_again()
+    {
+        var entry = "{\"id\":\"old\",\"title\":\"Roads\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"I1\"},\"interactions\":{\"editingEnabled\":true}}";
+        var stored = Stored(entry);
+        var pro = new[] { P("Roads", "i1", "a") };
+        var plan = MapUpdate.Plan(stored, pro, 0, 0, 5);
+        Assert.Single(plan.Data["layers"]!.AsArray());
+        Assert.Empty(plan.Added);
+        Assert.Equal(new[] { "Roads" }, plan.Kept.ToArray());
+        Assert.Empty(MapUpdate.NotInPro(stored, pro));
+    }
+
+    [Fact]
+    public void An_exact_layer_match_wins_over_an_entry_with_no_layer_key()
+    {
+        var stored = Stored("{\"id\":\"nokey\",\"title\":\"A\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i1\"}}," + L("exact", "i1", "b", false, "B"));
+        var plan = MapUpdate.Plan(stored, new[] { P("B", "i1", "b") }, 0, 0, 5);
+        Assert.Equal(new[] { "B" }, plan.Kept.ToArray());
+        Assert.Equal(new[] { "nokey" }, MapUpdate.NotInPro(stored, new[] { P("B", "i1", "b") }).Select(n => n.EntryId).ToArray());
+    }
+
+    [Fact]
+    public void A_field_mark_that_is_not_a_true_or_false_is_not_a_mark_and_does_not_throw()
+    {
+        var stored = Stored("{\"id\":\"e\",\"title\":\"T\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i9\",\"layerKey\":\"a\"},\"interactions\":{\"editingEnabled\":\"yes\"}}");
+        var notIn = MapUpdate.NotInPro(stored, new[] { P("X", "i1", "a") });
+        Assert.False(notIn[0].FieldMark);
+    }
+
+    [Fact]
+    public void A_map_with_no_readable_layer_list_is_refused()
+    {
+        var bad = System.Text.Json.JsonDocument.Parse("{\"version\":1}").RootElement.Clone();
+        Assert.Throws<PortalException>(() => MapUpdate.Plan(bad, new[] { P("A", "i1", "a") }, 0, 0, 5));
+    }
+
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    [Fact]
+    public async Task The_write_carries_the_time_it_was_read_and_a_409_says_nothing_was_written()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"id\":\"m1\",\"type\":\"map\",\"title\":\"Water\",\"updatedAt\":\"2027-01-01T10:00:00.123Z\",\"data\":{\"layers\":[]}}"))
+            .On(new HttpMethod("PATCH"), "/api/items/m1", r => FakeHandler.Json("{\"message\":\"This item changed\"}", HttpStatusCode.Conflict));
+        var api = new MapUpdateApi(Client(h));
+        var stored = await api.ReadAsync("m1");
+        Assert.Equal("2027-01-01T10:00:00.123Z", stored.UpdatedAt);
+        var ex = await Assert.ThrowsAsync<PortalException>(() => api.WriteAsync("m1", new System.Text.Json.Nodes.JsonObject { ["layers"] = new System.Text.Json.Nodes.JsonArray() }, stored.UpdatedAt));
+        Assert.Contains("nothing was written", ex.Message);
+        Assert.Contains("\"expectedUpdatedAt\":\"2027-01-01T10:00:00.123Z\"", h.Calls.Last().Body);
+    }
+
+    [Fact]
+    public async Task A_map_without_an_updated_time_is_not_updated()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"id\":\"m1\",\"type\":\"map\",\"data\":{\"layers\":[]}}"));
+        await Assert.ThrowsAsync<PortalException>(() => new MapUpdateApi(Client(h)).ReadAsync("m1"));
+    }
+}

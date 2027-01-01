@@ -105,7 +105,7 @@ internal static class PublishDialog
 {
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
         Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null,
-        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0, IReadOnlyList<GroupSummary>? groups = null, string? groupsNote = null)
+        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0, IReadOnlyList<GroupSummary>? groups = null, string? groupsNote = null, bool updating = false)
     {
         var win = new ProWindow { Title = heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
@@ -175,15 +175,18 @@ internal static class PublishDialog
         form.Children.Add(new TextBlock { Text = heading, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4), TextWrapping = TextWrapping.Wrap });
         if (warning is not null) { warning.Margin = new Thickness(0, 6, 0, 0); form.Children.Add(warning); }
         if (note.Length > 0) form.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), Margin = new Thickness(0, 6, 0, 0) });
-        form.Children.Add(Label("Title")); form.Children.Add(title);
-        form.Children.Add(Label("Who can see it"));
-        foreach (var r in accessRadios) form.Children.Add(r);
-        if (groupBoxes.Count > 0)
+        if (!updating)
+        {
+            form.Children.Add(Label("Title")); form.Children.Add(title);
+            form.Children.Add(Label("Who can see it"));
+            foreach (var r in accessRadios) form.Children.Add(r);
+        }
+        if (groupBoxes.Count > 0 && !updating)
         {
             form.Children.Add(Label("Also share with your groups"));
             foreach (var (_, box) in groupBoxes) form.Children.Add(box);
         }
-        else if (groupsNote is { Length: > 0 }) form.Children.Add(new TextBlock { Text = groupsNote, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
+        else if (!updating && groupsNote is { Length: > 0 }) form.Children.Add(new TextBlock { Text = groupsNote, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
         if (selectedCount > 0)
         {
             form.Children.Add(Label("What to publish"));
@@ -347,7 +350,14 @@ internal sealed class PublishMapButton : ProButton
         catch (Exception ex) { ProMessageBox.Show("Could not publish the map: " + ex.Message, "GratisGIS"); }
     }
 
-    private static async Task RunAsync()
+    /// <summary>Updates a map that is already on the portal from the map open in Pro. Nothing about it is rebuilt: see <see cref="MapUpdate"/>.</summary>
+    internal static async Task UpdateAsync(ItemSummary target)
+    {
+        try { await RunAsync(target); }
+        catch (Exception ex) { ProMessageBox.Show("Could not update the map: " + ex.Message, "GratisGIS"); }
+    }
+
+    private static async Task RunAsync(ItemSummary? update = null)
     {
         var session = GratisModule.Current.Session;
         if (session.Client is null || session.PortalUrl is null) { CatalogViewModel.Show(); ProMessageBox.Show("Sign in to your GratisGIS portal first, in the GratisGIS Catalog pane."); return; }
@@ -380,11 +390,29 @@ internal sealed class PublishMapButton : ProButton
         var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "");
         note = note.Trim();
 
-        var (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
-        await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
+        IReadOnlyList<GroupSummary> myGroups = Array.Empty<GroupSummary>();
+        string? groupsNote = null;
+        if (update is null) (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
+        if (update is not null)
+            note = ($"This updates \"{update.Title}\" on the portal with the layers of this Pro map. Layers that are on both stay exactly as they are on the portal, including their styling, pop-ups and field marks. New layers are added at the top. Nothing is taken out, and what Pro cannot see is not touched. " + note).Trim();
+        await PublishDialog.RunAsync(update is null ? $"Publish map \"{view.Map.Name}\"" : $"Update \"{update.Title}\"", note, update?.Title ?? view.Map.Name, 0, async (choice, progress, ct) =>
         {
             var (title, access) = (choice.Title, choice.Access);
             var api = new ItemsApi(session.Client!);
+            MapUpdateApi.StoredMap? storedMap = null;
+            if (update is not null)
+            {
+                // Everything that can stop an update is asked BEFORE anything is uploaded, so a stop leaves nothing behind.
+                progress.Report((1, "Reading the map on the portal"));
+                storedMap = await new MapUpdateApi(session.Client!).ReadAsync(update.Id, ct);
+                var use = await new UsageApi(session.Client!).CollectionUseAsync(update.Id, ct);
+                if (!use.Known) throw new PortalException("Data collections that use this map could not be checked" + (use.Why is { Length: > 0 } w ? " (" + w + ")" : "") + ", so nothing was changed.");
+                if (use.Count > 0 && ProMessageBox.Show(
+                        $"{use.Count} data collection{(use.Count == 1 ? "" : "s")} follow{(use.Count == 1 ? "s" : "")} this map: {string.Join(", ", use.Titles)}{(use.Count > use.Titles.Count ? " and more" : "")}.\n\nLayers already on the map keep their field marks. New layers are added without one. Update the map?",
+                        "GratisGIS", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                    throw new OperationCanceledException();
+                access = update.Access;
+            }
             var pipeline = new PublishPipeline(session.Client!);
             // Layers that are already on the portal are never opened up to a group without asking. This is asked BEFORE anything is uploaded or
             // created, and the default answer is No. Layers uploaded in this same publish follow the map's groups.
@@ -486,6 +514,48 @@ internal sealed class PublishMapButton : ProButton
                     done++;
                 }
 
+                if (storedMap is not null)
+                {
+                    progress.Report((90, "Updating the map"));
+                    var plan = MapUpdate.Plan(storedMap.Data, mapLayers, lng, lat, zoom);
+                    await new MapUpdateApi(session.Client!).WriteAsync(storedMap.Id, plan.Data, storedMap.UpdatedAt, ct);
+                    // The written map draws the uploaded layers now: from here a cancel or a failure must never delete them.
+                    var madeForUpdate = created.ToList();
+                    created.Clear();
+                    // Layers uploaded for this update follow the map's current groups, so those groups see the updated map whole.
+                    if (madeForUpdate.Count > 0)
+                    {
+                        try
+                        {
+                            var sharingApi = new SharingApi(session.Client!);
+                            var me = (await new UsersApi(session.Client!).MeAsync(ct)).Id;
+                            var now = await sharingApi.GetAsync(storedMap.Id, me, ct);
+                            var live = now.Groups.Where(g => !g.Expired).Select(g => g.GroupId).ToList();
+                            if (!now.GroupsKnown) notes.Add("Not done: the portal does not show how the map is shared, so the layers uploaded now are not shared with its groups: " + string.Join(", ", uploaded) + ". Use Sharing... on them.");
+                            else if (live.Count > 0)
+                            {
+                                IReadOnlyDictionary<string, string> gnames;
+                                try { gnames = PublishGroups.Names(await new GroupsApi(session.Client!).MineAsync(ct)); } catch (PortalException) { gnames = new Dictionary<string, string>(); }
+                                var allShared = true;
+                                foreach (var layerId in madeForUpdate)
+                                {
+                                    var r = await sharingApi.ApplyAsync(layerId, "", "", new ShareChange(live, Array.Empty<string>()), gnames, "view", ct);
+                                    if (!r.AllDone) allShared = false;
+                                    notes.AddRange(r.Failed.Select(f => $"Not done: {f.What}: {f.Why}"));
+                                }
+                                if (allShared) notes.Add($"New layers ({string.Join(", ", uploaded)}) were shared with the groups the map is shared with.");
+                            }
+                        }
+                        catch (PortalException ex) { notes.Add("Not done: could not share the new layers with the map's groups: " + ex.Message + ". Use Sharing... on them."); }
+                    }
+                    notes.Insert(0, plan.Summary());
+                    var left = MapUpdate.NotInPro(storedMap.Data, mapLayers);
+                    if (left.Count > 0) notes.Add($"On the portal map but not in this Pro map, so left in place: {string.Join(", ", left.Take(8).Select(l => l.Title))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}.");
+                    notes.Add("Styling on the portal was kept for every layer that was already there. Restyling in Pro does not change it.");
+                    progress.Report((100, "Updated."));
+                    PublishReportWindow.Show($"\"{storedMap.Title}\" was updated on the portal.", storedMap.Title, styled, reused, notes, uploaded);
+                    return;
+                }
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 // The map exists and draws these layers now: from here a cancel or a failure must never delete them.
@@ -503,7 +573,7 @@ internal sealed class PublishMapButton : ProButton
                     try { await api.DeleteAsync(id, CancellationToken.None); } catch (PortalException) { /* the portal trash keeps it */ }
                 throw;
             }
-        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null), myGroups, groupsNote);
+        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null), myGroups, groupsNote, update is not null);
     }
 }
 

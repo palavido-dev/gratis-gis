@@ -37,6 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         SharingCommand = new RelayCommand(async () => await ShareSelectedAsync(), () => IsSignedIn && !Busy && Selected is not null);
+        UpdateMapCommand = new RelayCommand(async () => { if (Selected is { Item.IsMap: true } r) await PublishMapButton.UpdateAsync(r.Item); }, () => IsSignedIn && !Busy && Selected is { Item.IsMap: true });
         UsageCommand = new RelayCommand(async () => await RunAsync(ShowUsageAsync), () => IsSignedIn && !Busy && Selected is { Item: { IsDataLayer: true } or { IsMap: true } });
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
         ClearSearchCommand = new RelayCommand(async () => { Query = ""; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
@@ -98,6 +99,7 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand OpenCommand { get; }
     public ICommand SharingCommand { get; }
     public ICommand UsageCommand { get; }
+    public ICommand UpdateMapCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ClearSearchCommand { get; }
 
