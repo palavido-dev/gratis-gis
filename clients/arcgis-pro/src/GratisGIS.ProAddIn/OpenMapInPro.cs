@@ -53,7 +53,7 @@ internal static class OpenMapInPro
                 }
                 // A plain address: no token in the project file. Pro asks for a sign-in the first time.
                 var made = LayerFactory.Instance.CreateLayer<FeatureLayer>(
-                    new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container, 0);
+                    new FeatureLayerCreationParams(new Uri(r.Url)) { Name = r.Layer.Title, IsVisible = r.Layer.Visible }, container);
                 if (!CatalogViewModel.CanOpen(made))
                 {
                     try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
