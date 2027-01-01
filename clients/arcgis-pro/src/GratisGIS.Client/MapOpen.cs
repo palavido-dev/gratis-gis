@@ -4,7 +4,9 @@ using System.Text.Json;
 namespace GratisGIS.Client;
 
 /// <summary>A data layer of a portal map that Pro can draw, in the map's order (first is the top).</summary>
-public sealed record OpenLayer(string Title, string ItemId, string LayerKey, bool Visible, double Opacity, string? Group);
+/// <param name="LayerKey">The layer's id inside the dataset, or null when an older map does not say (then the portal's numbering decides, and only when that is certain).</param>
+/// <param name="GroupId">The id of the group entry the layer sits in, or null.</param>
+public sealed record OpenLayer(string Title, string ItemId, string? LayerKey, bool Visible, double Opacity, string? Group, string? GroupId = null, bool GroupVisible = true);
 
 /// <summary>A layer of the portal map that is not opened, with the reason in plain words.</summary>
 public sealed record SkippedLayer(string Title, string Reason);
@@ -41,13 +43,13 @@ public static class MapOpen
     {
         var layers = new List<OpenLayer>();
         var skipped = new List<SkippedLayer>();
-        var groups = new Dictionary<string, string>();
+        var groups = new Dictionary<string, (string Title, bool Visible)>();
         JsonElement list = default;
         var hasList = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("layers", out list) && list.ValueKind == JsonValueKind.Array;
         if (hasList)
             foreach (var e in list.EnumerateArray())
                 if (e.ValueKind == JsonValueKind.Object && Source(e) is { } s && Str(s, "kind") == "group")
-                    groups[Str(e, "id") ?? ""] = Str(e, "title") ?? "Group";
+                    groups[Str(e, "id") ?? ""] = (Str(e, "title") ?? "Group", !(e.TryGetProperty("visible", out var gv) && gv.ValueKind == JsonValueKind.False));
         if (hasList)
             foreach (var e in list.EnumerateArray())
             {
@@ -70,11 +72,12 @@ public static class MapOpen
                 }
                 var item = Str(src, "itemId");
                 var key = Str(src, "layerKey");
-                if (item is null || string.IsNullOrEmpty(key)) { skipped.Add(new SkippedLayer(name, "The map does not say which layer of the dataset this is, so it is not guessed.")); continue; }
+                if (item is null) { skipped.Add(new SkippedLayer(name, "The map does not say which dataset this layer is from.")); continue; }
                 var opacity = e.TryGetProperty("opacity", out var o) && o.ValueKind == JsonValueKind.Number ? Math.Clamp(o.GetDouble(), 0, 1) : 1.0;
                 var visible = !(e.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False);
                 var gid = Str(e, "groupId");
-                layers.Add(new OpenLayer(name, item, key, visible, opacity, gid is not null && groups.TryGetValue(gid, out var gt) ? gt : null));
+                var known = gid is not null && groups.TryGetValue(gid, out var gt);
+                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible));
             }
         OpenView? view = null;
         if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("center", out var c) && c.ValueKind == JsonValueKind.Array && c.GetArrayLength() == 2
@@ -112,7 +115,7 @@ public static class MapOpenResolver
     {
         var resolved = new List<ResolvedLayer>();
         var skipped = new List<SkippedLayer>();
-        var byItem = new Dictionary<string, (string Title, IReadOnlyList<ServiceLayer> Numbering)?>(StringComparer.OrdinalIgnoreCase);
+        var byItem = new Dictionary<string, (string Title, IReadOnlyList<ServiceLayer> Numbering, JsonElement Item)?>(StringComparer.OrdinalIgnoreCase);
         foreach (var l in plan.Layers)
         {
             if (!byItem.TryGetValue(l.ItemId, out var info))
@@ -121,13 +124,15 @@ public static class MapOpenResolver
                 {
                     var item = await client.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(l.ItemId)}", null, null, ct).ConfigureAwait(false);
                     var t = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("title", out var tt) && tt.ValueKind == JsonValueKind.String ? tt.GetString()! : "";
-                    info = (t, await LayerNumbering.FetchAsync(client, l.ItemId, t, ct).ConfigureAwait(false));
+                    info = (t, await LayerNumbering.FetchAsync(client, l.ItemId, t, ct).ConfigureAwait(false), item);
                 }
                 catch (PortalException) { info = null; }
                 byItem[l.ItemId] = info;
             }
             if (info is null) { skipped.Add(new SkippedLayer(l.Title, "The dataset is not reachable. It may have been deleted, or your account may not have access to it.")); continue; }
-            var number = LayerNumbering.NumberFor(info.Value.Numbering, l.LayerKey);
+            // A map that names no layer is resolved only when the portal's numbering leaves exactly one possibility.
+            var key = l.LayerKey ?? LayerNumbering.Resolve(info.Value.Numbering, null, info.Value.Item);
+            var number = key is null ? (int?)null : LayerNumbering.NumberFor(info.Value.Numbering, key);
             if (number is null) { skipped.Add(new SkippedLayer(l.Title, "The portal did not give this layer a number, so it is not guessed.")); continue; }
             resolved.Add(new ResolvedLayer(l, FeatureServer.LayerUrl(client.PortalUrl, l.ItemId, info.Value.Title, number.Value), info.Value.Title));
         }

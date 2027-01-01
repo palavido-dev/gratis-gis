@@ -1254,13 +1254,14 @@ public class MapOpenTests
     public void Layers_come_in_order_with_group_visibility_and_opacity_and_the_rest_is_skipped_with_a_reason()
     {
         var plan = MapOpen.Plan("Water", J(Doc));
-        Assert.Equal(new[] { "Hydrants", "Roads" }, plan.Layers.Select(l => l.Title).ToArray());
+        Assert.Equal(new[] { "Hydrants", "Roads", "No key" }, plan.Layers.Select(l => l.Title).ToArray());
+        Assert.Null(plan.Layers[2].LayerKey);
+        Assert.Equal("g1", plan.Layers[0].GroupId);
         Assert.Equal("Utilities", plan.Layers[0].Group);
         Assert.False(plan.Layers[0].Visible);
         Assert.Equal(0.5, plan.Layers[0].Opacity);
         Assert.Null(plan.Layers[1].Group);
-        Assert.Equal(new[] { "Aerial", "No key" }, plan.Skipped.Select(s => s.Title).ToArray());
-        Assert.Contains("not guessed", plan.Skipped[1].Reason);
+        Assert.Equal(new[] { "Aerial" }, plan.Skipped.Select(s => s.Title).ToArray());
         Assert.NotNull(plan.View);
         Assert.Equal(-80.1, plan.View!.Longitude);
     }
@@ -1269,7 +1270,7 @@ public class MapOpenTests
     public void The_report_always_says_what_was_not_brought_across()
     {
         var r = MapOpen.Plan("Water", J(Doc)).Report();
-        Assert.Contains("Opened \"Water\" with 2 layers.", r);
+        Assert.Contains("Opened \"Water\" with 3 layers.", r);
         Assert.Contains("Aerial: Image layers are not opened in Pro yet.", r);
         Assert.Contains("Not brought across: symbols and colours, labels, pop-ups, layer filters, scale limits, field marks, drawings and the basemap.", r);
         Assert.Contains("Not brought across", MapOpen.Plan("Empty", J("{\"layers\":[]}")).Report());
@@ -1304,8 +1305,7 @@ public class MapOpenTests
         var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), plan);
         Assert.Single(ok);
         Assert.Equal($"https://portal.test/api/geoservices/rest/services/{name1}/FeatureServer/7", ok[0].Url);
-        Assert.Equal("Roads", skipped.Single().Title);
-        Assert.Contains("not reachable", skipped.Single().Reason);
+        Assert.Contains(skipped, s => s.Title == "Roads" && s.Reason.Contains("not reachable"));
     }
 
     [Fact]
@@ -1317,6 +1317,20 @@ public class MapOpenTests
             .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name1}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":0,\"name\":\"Other\",\"gratisLayerId\":\"zzz\"}]}"));
         var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), MapOpen.Plan("W", J(Doc.Replace("\"itemId\":\"i2\"", "\"itemId\":\"i1\""))));
         Assert.Empty(ok);
-        Assert.All(skipped, s => Assert.Contains("not guessed", s.Reason));
+        Assert.All(skipped, s => Assert.True(s.Reason.Contains("not guessed") || s.Reason.Contains("not reachable"), s.Reason));
+        Assert.Equal(3, skipped.Count);
+    }
+
+    [Fact]
+    public async Task A_layer_with_no_key_is_opened_only_when_the_portal_leaves_one_possibility()
+    {
+        var name = FeatureServer.ServiceName("i3", "Solo");
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/i3", _ => FakeHandler.Json("{\"title\":\"Solo\",\"data\":{\"layers\":[{\"id\":\"only\"}]}}"))
+            .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":4,\"name\":\"Solo\",\"gratisLayerId\":\"only\"}]}"));
+        var plan = MapOpen.Plan("W", J("{\"layers\":[{\"id\":\"d\",\"title\":\"No key\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i3\"}}]}"));
+        var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), plan);
+        Assert.Empty(skipped);
+        Assert.EndsWith("/FeatureServer/4", ok.Single().Url);
     }
 }

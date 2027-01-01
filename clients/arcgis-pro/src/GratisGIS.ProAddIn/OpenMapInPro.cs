@@ -31,6 +31,7 @@ internal static class OpenMapInPro
         var map = await QueuedTask.Run(() => MapFactory.Instance.CreateMap(stored.Title, MapType.Map, MapViewingMode.Map, Basemap.None));
         var pane = await FrameworkApplication.Panes.CreateMapPaneAsync(map);
         var failed = new List<SkippedLayer>();
+        var failedKeys = new List<OpenLayer>();
         await QueuedTask.Run(() =>
         {
             // Layers are added at the top, so the bottom one goes first and the portal's top layer ends up on top.
@@ -39,9 +40,13 @@ internal static class OpenMapInPro
             {
                 ct.ThrowIfCancellationRequested();
                 ILayerContainerEdit container = map;
-                if (r.Layer.Group is { Length: > 0 } g)
+                if (r.Layer.GroupId is { Length: > 0 } gid)
                 {
-                    if (!groups.TryGetValue(g, out var gl)) groups[g] = gl = LayerFactory.Instance.CreateGroupLayer(map, 0, g);
+                    if (!groups.TryGetValue(gid, out var gl))
+                    {
+                        groups[gid] = gl = LayerFactory.Instance.CreateGroupLayer(map, 0, r.Layer.Group ?? "Group");
+                        if (!r.Layer.GroupVisible) gl.SetVisibility(false);
+                    }
                     container = gl;
                 }
                 // A plain address: no token in the project file. Pro asks for a sign-in the first time.
@@ -50,7 +55,7 @@ internal static class OpenMapInPro
                 if (!CatalogViewModel.CanOpen(made))
                 {
                     try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
-                    failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was cancelled or refused."));
+                    failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was cancelled or refused."));
                     continue;
                 }
                 if (r.Layer.Opacity < 1) made.SetTransparency((1 - r.Layer.Opacity) * 100);
@@ -60,7 +65,8 @@ internal static class OpenMapInPro
         {
             throw new PortalException("Pro could not open any layer of this map, most likely because the sign-in box was cancelled or refused. Try again and sign in with your user name and a personal API key.");
         }
-        if (plan.View is { } v && pane?.MapView is { } view)
+        var view = pane?.MapView ?? MapView.Active;
+        if (plan.View is { } v && view is not null)
         {
             await QueuedTask.Run(() =>
             {
@@ -71,7 +77,7 @@ internal static class OpenMapInPro
                 view.SetCamera(cam);
             });
         }
-        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failed.Any(f => f.Title == l.Title)).ToList(), skipped.Concat(failed).ToList(), plan.View);
+        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View);
         ProMessageBox.Show(all.Report(), "GratisGIS");
     }
 }
