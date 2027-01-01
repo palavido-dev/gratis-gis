@@ -208,7 +208,7 @@ public class PortalClientTests
         var page = await new ItemsApi(Client(h)).ListAsync("par cels", new[] { "data_layer", "map" }, limit: 20);
         Assert.Equal("Bearer ggk_abc", h.Calls[0].Auth);
         Assert.Contains("q=par%20cels", h.Calls[0].Url);
-        Assert.Contains("type=data_layer&type=map", h.Calls[0].Url);
+        Assert.Contains("type=data_layer,map", h.Calls[0].Url.Replace("%2C", ","));
         Assert.Equal("c2", page.NextCursor);
         Assert.Equal("Pat Lee", page.Items[0].OwnerName);
         Assert.True(page.Items[0].IsDataLayer);

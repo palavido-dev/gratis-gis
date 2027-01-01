@@ -34,7 +34,8 @@ public sealed class ItemsApi
     {
         var q = new List<KeyValuePair<string, string>> { new("limit", limit.ToString()) };
         if (!string.IsNullOrWhiteSpace(query)) q.Add(new("q", query!.Trim()));
-        foreach (var t in types ?? Array.Empty<string>()) q.Add(new("type", t));
+        var typeList = types?.ToList();
+        if (typeList is { Count: > 0 }) q.Add(new("type", string.Join(",", typeList)));
         if (!string.IsNullOrEmpty(ownerId)) q.Add(new("ownerId", ownerId!));
         if (!string.IsNullOrEmpty(access)) q.Add(new("access", access!));
         if (!string.IsNullOrEmpty(groupId)) q.Add(new("sharedWithGroupId", groupId!));
