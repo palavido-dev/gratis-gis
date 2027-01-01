@@ -386,6 +386,34 @@ internal sealed class PublishMapButton : ProButton
             var (title, access) = (choice.Title, choice.Access);
             var api = new ItemsApi(session.Client!);
             var pipeline = new PublishPipeline(session.Client!);
+            // Layers that are already on the portal are never opened up to a group without asking. This is asked BEFORE anything is uploaded or
+            // created, and the default answer is No. Layers uploaded in this same publish follow the map's groups.
+            var shareExistingFor = new List<string>();
+            if (choice.GroupIds.Count > 0)
+            {
+                var existing = new List<(string Id, string Title)>();
+                var oi = 0;
+                for (var i = 0; i < plan.Count; i++)
+                {
+                    var (pl, psrc, _, pfound) = plan[i];
+                    if (choice.Left.Contains(i)) { if (pfound.Count > 0) oi++; continue; }
+                    if (psrc is { } ps) existing.Add((ps.ItemId, pl.Name));
+                    else if (pfound.Count > 0 && choice.Reuse[oi++] is { } pe) existing.Add((pe.Id, pl.Name));
+                }
+                existing = existing.DistinctBy(e => e.Id, StringComparer.OrdinalIgnoreCase).ToList();
+                var groupNames = PublishGroups.Names(myGroups);
+                foreach (var gid in choice.GroupIds)
+                {
+                    var gname = groupNames.TryGetValue(gid, out var gn) ? gn : "the group";
+                    if (existing.Count == 0) break;
+                    IReadOnlyList<UnreadableLayer> closed;
+                    try { closed = await new SharingApi(session.Client!).ClosedToGroupAsync(existing, gid, ct); }
+                    catch (PortalException ex) { throw new PortalException($"Could not check whether {gname} can open the layers already on the portal ({ex.Message}), so nothing was published."); }
+                    if (closed.Count == 0) continue;
+                    if (ProMessageBox.Show(SharingApi.ExistingLayerQuestion(gname, closed), "GratisGIS", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                        shareExistingFor.Add(gid);
+                }
+            }
             var created = new List<string>(); // items this run made, removed again if it does not finish
             try
             {
@@ -461,7 +489,7 @@ internal sealed class PublishMapButton : ProButton
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 // The map exists now, so a refusal here is reported, never rolled back: the person can fix sharing from the catalog.
-                var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct, access);
+                var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct, access, created, shareExistingFor);
                 notes.AddRange(shared);
                 progress.Report((100, "Published."));
                 PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes, uploaded);
