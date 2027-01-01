@@ -133,6 +133,7 @@ internal sealed class MovePaneViewModel : DockPane
         {
             var facts = await MoveCheckReader.ReadAsync(layer, progressor);
             facts = await WithCopiesAsync(facts, progressor.CancellationToken);
+            facts = await WithPickListsAsync(facts, progressor.CancellationToken);
             // A new look starts with no choices: the data may have changed, so every earlier yes is asked again.
             var choices = keep ?? new LayerChoices();
             choices.KnownFields = facts.Fields.Select(f => f.Name).ToList();
@@ -155,6 +156,29 @@ internal sealed class MovePaneViewModel : DockPane
             matches = await new SourceApi(client).TryFindAllAsync(facts.SourceIdentity!, ct);
         var (copies, why) = ExistingCopy.FromLookup(facts.SourceIdentity, client is not null, matches);
         return facts with { ExistingCopies = copies, CopiesNotLookedUpBecause = why };
+    }
+
+    /// <summary>
+    /// Compares each coded domain with the portal's pick list of the same name. Read only. Any failure, or two lists with one name, leaves the
+    /// layer "not compared" with the reason; a domain is never reported as new because the portal could not be asked.
+    /// </summary>
+    private static async Task<LayerFacts> WithPickListsAsync(LayerFacts facts, CancellationToken ct)
+    {
+        var coded = facts.Domains.Where(d => d.Kind == DomainKind.Coded).ToList();
+        if (coded.Count == 0) return facts with { PortalListsCompared = true };
+        var client = GratisModule.Current.Session.Client;
+        if (client is null) return facts with { PortalListsCompared = false, PickListsNotComparedBecause = "You are not signed in to a portal." };
+        var api = new PickListApi(client);
+        var domains = new List<DomainFacts>();
+        foreach (var d in facts.Domains)
+        {
+            if (d.Kind != DomainKind.Coded || d.Codes is null) { domains.Add(d); continue; }
+            var (compared, match) = PickListCompare.Compare(d.Name, d.Codes, await api.TryFindByNameAsync(d.Name, ct));
+            if (!compared)
+                return facts with { PortalListsCompared = false, PickListsNotComparedBecause = $"The portal's pick lists named \"{d.Name}\" could not be read, there is more than one, or one differs only in capital letters." };
+            domains.Add(d with { PortalList = match });
+        }
+        return facts with { Domains = domains, PortalListsCompared = true };
     }
 
     /// <summary>One layer again, in place, after the person changed something.</summary>

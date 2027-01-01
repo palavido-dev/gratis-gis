@@ -281,7 +281,7 @@ public static class MoveCheck
                 Warn("pick-list-new", $"A new pick list called {d.Name} will be created", $"It is shared by the whole organization and used by {Plural(d.UsedByFields, "field", "fields")}.", "Confirm that the organization may get this list.");
         }
         if (f.Domains.Count > 0 && !f.PortalListsCompared)
-            NotChecked("pick-lists-not-compared", "Pick lists were not compared with the portal's", "Whether the portal already holds each list, or would get a new one, is not known.");
+            NotChecked("pick-lists-not-compared", "Pick lists were not compared with the portal's", "Whether the portal already holds each list, or would get a new one, is not known." + (string.IsNullOrWhiteSpace(f.PickListsNotComparedBecause) ? "" : " " + f.PickListsNotComparedBecause));
         if (f.Fields.Any(x => x.Kind == FieldKind.Text && x.OverLongText is null))
             NotChecked("text-length-not-read", "Text length was not checked", "Text longer than the portal field allows was not looked for, and a move never cuts text.");
         if (f.SubtypeFields.Count > 0)
