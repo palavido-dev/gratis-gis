@@ -98,6 +98,7 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["curves"] = new(FixKind.Yes, "Use straight segments", "Curves are cut into short straight segments in the copy. " + CopyOnly),
         ["chunked-upload"] = new(FixKind.Info, null, null),
         ["count"] = new(FixKind.Info, null, null),
+        ["copies-local"] = new(FixKind.Info, null, null),
     };
 
     /// <summary>The advice for a finding. A "not read" finding is always NotChecked, whatever its code, and an unknown code is "you fix it".</summary>

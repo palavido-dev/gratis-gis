@@ -108,7 +108,11 @@ public static class MoveCheck
             Stop("read-failed", $"{fail.What} could not be read", fail.Message, "Fix the connection or the permission and run the check again.");
 
         // A copy that is already there comes first: it is what stops a second map from starting a second move.
-        if (f.ExistingCopies is null)
+        if (f.ExistingCopies is null && f.SourceIsLocal)
+            // A local source cannot be named the same way for everyone, so the portal cannot be asked. That is not a failed check: say what to do.
+            Info("copies-local", "The portal cannot be asked about copies of a local source",
+                "A local file geodatabase or shapefile cannot be matched on the portal. Before moving, look in the GratisGIS catalog for a layer you already made from it.");
+        else if (f.ExistingCopies is null)
             NotChecked("copies-not-looked-up", "Copies already on the portal were not looked up",
                 "Whether this layer was moved before is not known, so a second move could start." + (string.IsNullOrWhiteSpace(f.CopiesNotLookedUpBecause) ? "" : " " + f.CopiesNotLookedUpBecause));
         foreach (var c in f.ExistingCopies ?? Array.Empty<ExistingCopy>())
@@ -157,7 +161,7 @@ public static class MoveCheck
             Stop("definition-query-not-read", "The definition query of the layer was not read", "The map may show only some rows. The copy would hold every row, so it could differ from what the map shows.", "Run the check again from the map, so the add-in can read the query from the layer.");
         else if (!string.IsNullOrWhiteSpace(f.DefinitionQuery))
             Stop("definition-query", "The layer has a definition query", $"The map shows only the rows that match the active definition query: {ReportText.Clean(f.DefinitionQuery)}. A move copies every row of the feature class, including the rows the map hides. The query stays on your layer in Pro.", "Choose to move all rows, or leave this layer out. Moving only the rows the map shows is not available in this version.");
-        if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known.");
+        if (f.InTopology is null) NotChecked("topology-not-read", "Topology was not read", "Whether the layer is part of a topology is not known. Ask your geodatabase administrator, or check the layer in Catalog, before moving it. The check does not read topology for this kind of data source in this version.");
         if (f.InNetwork is null) NotChecked("network-not-read", "Network membership was not read", "Whether the layer is part of a utility or geometric network is not known. Ask your geodatabase administrator, or check the layer in Catalog, before moving it. The check does not read network membership in this version.");
         if (f.IsArchiveClass is null) NotChecked("archive-not-read", "Archiving was not read", "Whether the layer keeps its history as an archive class is not known. Ask your geodatabase administrator, or check the layer's properties in Catalog, before moving it. The check does not read archiving in this version.");
         if (f.InTopology == true)
@@ -322,7 +326,7 @@ public static class MoveCheck
             if (f.Disk is { } d)
             {
                 if (d.FreeBytes < d.EstimatedExportBytes)
-                    Warn("disk-estimate", "This computer may not have enough room", $"The export is roughly {Size(d.EstimatedExportBytes)} (an estimate) and {Size(d.FreeBytes)} is free.", "Free some space, or pick another drive for the export.");
+                    Warn("disk-estimate", "This computer may not have enough room", $"The export is roughly {Size(d.EstimatedExportBytes)} (an estimate of rows and shapes only; attachments are not counted) and {Size(d.FreeBytes)} is free.", "Free some space, or pick another drive for the export.");
                 Info("room-at-start", "Storage and the upload limit are checked when the move starts",
                     "Storage in your organization and the upload limit are checked when the move starts. If there is not enough room, or it cannot be read, nothing is moved.");
             }
