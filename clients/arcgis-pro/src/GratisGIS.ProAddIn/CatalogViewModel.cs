@@ -26,7 +26,7 @@ internal sealed class CatalogViewModel : DockPane
         {
             NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(CredentialHint));
             NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
-            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1); }
+            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); }
             Recount();
         };
         PortalAddress = PortalSession.LastPortalUrl ?? "";
