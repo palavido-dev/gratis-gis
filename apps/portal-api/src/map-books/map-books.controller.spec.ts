@@ -5,6 +5,23 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { MapBookJobsService } from './map-book-jobs.service.js';
 import { fileStem, MapBooksController } from './map-books.controller.js';
 
+// The preview limit (250 ms of real time) trips on a slow CI runner and gave a
+// random "too much to preview" (#2511). These tests run the planner with a
+// generous limit instead; the limit itself is still proved below, with a limit
+// of -1 (which always runs out) and by checking what the controller passes.
+const mockPlanLimits: number[] = [];
+let mockForceLimit: number | null = null;
+jest.mock('./map-book-request.js', () => {
+  const actual = jest.requireActual('./map-book-request.js');
+  return {
+    ...actual,
+    planMapBook: (req: unknown, max: unknown, ms: number) => {
+      mockPlanLimits.push(ms);
+      return actual.planMapBook(req, max, mockForceLimit ?? (ms === 250 ? 60_000 : ms));
+    },
+  };
+});
+
 const MAP = '11111111-1111-4111-8111-111111111111';
 const LAYER = '22222222-2222-4222-8222-222222222222';
 const JOB = '33333333-3333-4333-8333-333333333333';
@@ -180,6 +197,21 @@ describe('MapBooksController', () => {
     const { controller, jobs } = make({ basemap: 'bm-osm' });
     await expect(controller.create(user, body)).rejects.toThrow(/does not allow that/);
     expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('keeps a 250 ms limit on the preview and answers 400 when it runs out', async () => {
+    mockPlanLimits.length = 0;
+    const { controller } = make();
+    await controller.plan(user, body);
+    expect(mockPlanLimits).toEqual([250]);
+    // A limit that always runs out: the person gets the plain sentence (400), not a 500.
+    mockForceLimit = -1;
+    try {
+      await expect(controller.plan(user, body)).rejects.toThrow(/too much to preview/);
+      await expect(controller.plan(user, body)).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      mockForceLimit = null;
+    }
   });
 
   it('says so at the preview too, before the person fills anything in', async () => {
