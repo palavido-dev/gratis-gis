@@ -534,3 +534,50 @@ public class ClassMembershipTests
         Assert.Contains("archive", r.Findings.Where(f => f.Severity == Severity.Stop).Select(f => f.Code));
     }
 }
+
+public class LocalSourceCopiesTests
+{
+    [Fact]
+    public void A_local_source_gives_a_note_not_an_unchecked_item_and_does_not_block_ready()
+    {
+        var facts = MoveCheckTests.CleanFacts() with
+        {
+            ExistingCopies = null, SourceIsLocal = true,
+            Fields = new[] { new FieldFacts("NAME", FieldKind.Text, 40) { OverLongText = 0 } },
+        };
+        var r = MoveCheck.Evaluate(facts);
+        Assert.DoesNotContain(r.Findings, x => x.Code == "copies-not-looked-up");
+        Assert.Contains(r.Findings, x => x.Code == "copies-local" && x.Severity == Severity.Info);
+    }
+
+    [Fact]
+    public void A_lookup_that_failed_for_another_reason_stays_unchecked()
+    {
+        var r = MoveCheck.Evaluate(MoveCheckTests.CleanFacts() with { ExistingCopies = null, SourceIsLocal = false });
+        Assert.Contains(r.Findings, x => x.Code == "copies-not-looked-up" && x.Severity == Severity.NotChecked);
+    }
+}
+
+public class SourceIsLocalTests
+{
+    [Theory]
+    [InlineData("Shapefile", "DATABASE=C:\\data", true)]
+    [InlineData("SQLite", "DATABASE=C:\\data\\a.geodatabase", true)]
+    [InlineData("FileGDB", "DATABASE=C:\\data\\a.gdb", true)]
+    [InlineData("FileGDB", "DATABASE=\\\\server\\share\\a.gdb", false)]
+    [InlineData("FileGDB", "", false)]
+    [InlineData("SDE", "SERVER=s;INSTANCE=sde:sqlserver:s;DATABASE=d;VERSION=dbo.Edits", false)]
+    [InlineData("SDE", "DATABASE=d", false)]
+    [InlineData("FeatureService", "URL=https://example.com/FeatureServer", false)]
+    [InlineData(null, null, false)]
+    public void Only_a_file_on_this_computer_is_local(string? factory, string? conn, bool local) =>
+        Assert.Equal(local, SourceKey.IsLocal(factory, conn));
+
+    [Fact]
+    public void A_named_sde_version_has_no_identity_and_is_still_not_local()
+    {
+        const string conn = "SERVER=s;INSTANCE=sde:sqlserver:s;DATABASE=d;VERSION=dbo.Edits";
+        Assert.Null(SourceKey.Identity("SDE", conn, "parcels"));
+        Assert.False(SourceKey.IsLocal("SDE", conn));
+    }
+}

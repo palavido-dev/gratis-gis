@@ -47,6 +47,24 @@ public static class SourceKey
         return null;
     }
 
+    /// <summary>
+    /// True only when the source is a file on this computer, which no one else could name the same way: a shapefile, a mobile geodatabase,
+    /// or a file geodatabase that is not on a network path. A named SDE version, an SDE connection with no server, a service or any other
+    /// source is not local: it is just not looked up, and says so.
+    /// </summary>
+    public static bool IsLocal(string? workspaceFactory, string? connectionString)
+    {
+        var factory = (workspaceFactory ?? "").Trim().ToLowerInvariant();
+        if (factory is "shapefile" or "sqlite" or "mobile" or "mobile geodatabase") return true;
+        if (factory is "filegdb" or "file gdb" or "file geodatabase")
+        {
+            if (string.IsNullOrWhiteSpace(connectionString)) return false;
+            return Parse(connectionString!).TryGetValue("DATABASE", out var path) && !string.IsNullOrWhiteSpace(path)
+                && !path.TrimStart().StartsWith(@"\\", StringComparison.Ordinal);
+        }
+        return false;
+    }
+
     private static string Clean(string? s) => (s ?? "").Trim().ToLowerInvariant();
 
     private static string NormalizePath(string p) => p.Trim().Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();

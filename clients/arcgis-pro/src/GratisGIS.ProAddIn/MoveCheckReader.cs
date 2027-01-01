@@ -31,12 +31,25 @@ internal static class MoveCheckReader
     public const string ConnectionNote =
         "The check reads every row of the layer with one database connection for as long as it takes. It takes only short read locks and does not block anyone who is editing, but it keeps that connection busy. You can cancel at any time.";
 
+    /// <summary>The factory, connection string and dataset of a layer's own data source (a plain class, or one inside a feature dataset), or null for anything else.</summary>
+    internal static (string Factory, string Connection, string Dataset)? Source(CIMDataConnection? c) => c switch
+    {
+        CIMStandardDataConnection s => (s.WorkspaceFactory.ToString(), s.WorkspaceConnectionString, s.Dataset),
+        CIMFeatureDatasetDataConnection f => (f.WorkspaceFactory.ToString(), f.WorkspaceConnectionString, f.Dataset),
+        _ => null,
+    };
+
     public static Task<LayerFacts> ReadAsync(FeatureLayer layer, CancelableProgressor progressor) =>
         QueuedTask.Run(() =>
         {
             // A join or a query layer gives a virtual class, not the feature class itself: say so instead of checking the wrong thing.
-            if (layer.GetDataConnection() is not CIMStandardDataConnection)
+            // A class inside a feature dataset has its own connection type and is an ordinary class, so it is not turned away here.
+            var connection = layer.GetDataConnection();
+            var src = Source(connection);
+            if (connection is CIMSqlQueryDataConnection or CIMRelQueryTableDataConnection)
                 throw new InvalidOperationException($"\"{layer.Name}\" is a joined or query layer. Check the feature class itself, not a layer built on it.");
+            if (src is null)
+                throw new InvalidOperationException($"\"{layer.Name}\" has a kind of data source the add-in does not recognise, so it cannot tell what to check.");
             // The check reads the whole table on purpose: a move copies the feature class, not the filtered view. The query the map applies is read
             // from the layer itself (the saved layer definition does not hold it) and handed on, so a layer with a query is stopped, never missed.
             // Untested in Pro: see the Pro test list, item 9.
@@ -46,8 +59,11 @@ internal static class MoveCheckReader
             using var fc = layer.GetFeatureClass();
             using var def = fc.GetDefinition();
             var fields = def.GetFields();
-            var subtypes = def.GetSubtypes();
-            var subtypeField = def.GetSubtypeField();
+            // A shapefile and some other tables do not support subtypes: they have none.
+            IReadOnlyList<Subtype> subtypes;
+            string? subtypeField;
+            try { subtypes = def.GetSubtypes(); subtypeField = def.GetSubtypeField(); }
+            catch (Exception ex) when (ex is NotSupportedException or ArcGIS.Core.Data.Exceptions.GeodatabaseException) { subtypes = Array.Empty<Subtype>(); subtypeField = null; }
             var failures = new List<ReadFailure>();
 
             // Each domain's code set is built once, not once per value. A subtype can have its own.
@@ -143,7 +159,8 @@ internal static class MoveCheckReader
                 DefinitionQuery = definitionQuery,
                 DefinitionQueryRead = true,
                 // A move copies the whole feature class, so the source is named by the class, whatever filter or hidden fields the layer has.
-                SourceIdentity = layer.GetDataConnection() is CIMStandardDataConnection sc ? SourceKey.Identity(sc.WorkspaceFactory.ToString(), sc.WorkspaceConnectionString, sc.Dataset) : null,
+                SourceIdentity = src is { } srcId ? SourceKey.Identity(srcId.Factory, srcId.Connection, srcId.Dataset) : null,
+                SourceIsLocal = src is { } srcLoc && SourceKey.IsLocal(srcLoc.Factory, srcLoc.Connection),
                 FeatureCount = rows,
                 Fields = fieldFacts,
                 Domains = domainFacts,

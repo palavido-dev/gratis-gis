@@ -56,15 +56,19 @@ final class SketchRedrawTests: FieldUITestCase {
         let bottom = add.frame.minY - 53
         let middle = (top + bottom) / 2
         let region = CGRect(x: window.midX - 60, y: middle - 100, width: 120, height: 200)
-        let tapArea = CGRect(x: 0, y: top, width: window.width * 0.8, height: bottom - top)
         var worst = 0.0
         for n in 1...count {
             if n > 1 {
-                // A tap on the map brings that spot under the cross (a camera move). Let it settle, so the map stands still again
-                // and the new vertex is a different spot than the last.
-                let x = tapArea.width * (0.2 + 0.6 * Double((n * 7) % 10) / 10)
-                let y = tapArea.minY + tapArea.height * (0.25 + 0.5 * Double((n * 3) % 10) / 10)
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+                // A tap on the map brings that spot under the cross (a camera move). Let it settle, so the map stands still again.
+                // Every tap is the same 30 points to the right of the cross (at the cross's own height), so each new vertex lands 30
+                // points from the last and the map only ever moves one way. The test map opens at world zoom on 0,0, so every
+                // vertex is on latitude 0 and the map cannot pan up or down. The scale there is about 47.6 degrees per 100 points
+                // on the iPhone and 27.9 on the iPad, so 9 steps of 30 points are about 129 and 75 degrees: no wrap past the
+                // antimeridian (100 points would wrap, and an edge on the equator would then cover the cross). Reason for all
+                // this: Add vertex snaps to an earlier vertex or edge within 12 points of the cross, and a snapped vertex draws
+                // no new dot. A wandering pattern of taps put the tenth vertex on the first one on the iPad (Dec 31 log:
+                // "committed at 0,0, snapped to vertex, 9 vertices so far"), and the pixel check correctly saw nothing new.
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX + 30, dy: middle)).tap()
                 idle(pause)
             }
             logMarker("vertex \(n): before the tap")
@@ -76,6 +80,8 @@ final class SketchRedrawTests: FieldUITestCase {
             // The pixels below can change for other reasons, so this is what is asserted: the app must hand the new vertex to the map
             // at once. (Dec 30: the first screen update to see a new vertex came about four seconds after the tap, on a map that
             // stood still, until something else, such as moving the map, made the screen update.)
+            // The vertex must have been placed where the cross was, not snapped onto something: a snapped vertex draws no new dot.
+            XCTAssertNotNil(secondsUntilAppLogs("snapped to nothing, \(n - 1) vertices so far", since: tapStart, timeout: 4), "vertex \(n): Add vertex did not commit at the cross (it snapped to an earlier vertex or edge, or placed nothing)")
             let handed = secondsUntilAppLogs("sketch: source shape set", since: tapStart, timeout: 8)
             logMarker("vertex \(n): the map was given the vertex \(handed.map { "\(Int($0 * 1000)) ms" } ?? "never") after the tap began (the tap itself took \(Int(tapped.timeIntervalSince(tapStart) * 1000)) ms)")
             XCTAssertNotNil(handed, "vertex \(n): the map was never given the new vertex")
