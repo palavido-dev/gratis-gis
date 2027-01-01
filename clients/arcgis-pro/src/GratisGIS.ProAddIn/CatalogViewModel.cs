@@ -36,6 +36,7 @@ internal sealed class CatalogViewModel : DockPane
         MoreCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(_next)), () => IsSignedIn && !Busy && _next is not null);
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
+        SharingCommand = new RelayCommand(async () => await ShareSelectedAsync(), () => IsSignedIn && !Busy && Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
         ClearSearchCommand = new RelayCommand(async () => { Query = ""; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
@@ -94,11 +95,27 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand MoreCommand { get; }
     public ICommand AddCommand { get; }
     public ICommand OpenCommand { get; }
+    public ICommand SharingCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ClearSearchCommand { get; }
 
     private string? _next;
     private string? _myId;
+
+    private async Task ShareSelectedAsync()
+    {
+        if (Selected is not { } row) return;
+        try
+        {
+            var client = Session.Client;
+            if (client is null) return;
+            string? me = null;
+            try { me = _myId ??= (await new UsersApi(client).MeAsync(default)).Id; } catch (PortalException) { /* without it the list of groups is shown as unknown, never as empty */ }
+            await SharingDialog.RunAsync(Session, row.Item, me);
+            await RunAsync(_ => SearchAsync(null));
+        }
+        catch (Exception ex) { ErrorText = "Something went wrong: " + ex.Message; }
+    }
 
     private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); NotifyPropertyChanged(nameof(CredentialHint)); }
 

@@ -137,4 +137,38 @@ public sealed class SharingApi
         layers.Count == 0 ? "" :
         $"People in {groupName} cannot open {(layers.Count == 1 ? "this layer" : "these layers")} the map uses, so they would see the map without {(layers.Count == 1 ? "it" : "them")}: "
         + string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "") + ".";
+
+    /// <summary>
+    /// Shares a just-published item with the groups the person ticked. For a map the layers it uses are shared too, since a group that
+    /// cannot open them sees an empty map. Never throws for a refusal: the publish has happened, so what did not work comes back as lines to show.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ShareNewAsync(string itemId, bool isMap, IReadOnlyCollection<string> groupIds,
+        IReadOnlyDictionary<string, string> groupNames, CancellationToken ct = default)
+    {
+        var lines = new List<string>();
+        if (groupIds.Count == 0) return lines;
+        string Name(string id) => groupNames.TryGetValue(id, out var n) ? n : "a group";
+        var main = await ApplyAsync(itemId, "", "", new ShareChange(groupIds.ToList(), Array.Empty<string>()), groupNames, "view", ct).ConfigureAwait(false);
+        lines.AddRange(main.Done);
+        lines.AddRange(main.Failed.Select(f => $"Not done: {f.What}: {f.Why}"));
+        if (!isMap) return lines;
+        foreach (var gid in groupIds)
+        {
+            if (main.Failed.Any(f => f.What == "Share with " + Name(gid))) continue;
+            try
+            {
+                var missing = await UnreadableByGroupAsync(itemId, gid, ct).ConfigureAwait(false);
+                var still = new List<UnreadableLayer>();
+                foreach (var layer in missing)
+                {
+                    var r = await ApplyAsync(layer.Id, "", "", new ShareChange(new[] { gid }, Array.Empty<string>()), groupNames, "view", ct).ConfigureAwait(false);
+                    if (r.AllDone) lines.Add($"Shared {layer.Title} with {Name(gid)}");
+                    else still.Add(layer);
+                }
+                if (still.Count > 0) lines.Add("Not done: " + UnreadableNote(Name(gid), still));
+            }
+            catch (PortalException ex) { lines.Add($"Not done: could not check the layers for {Name(gid)}: {ex.Message}"); }
+        }
+        return lines;
+    }
 }

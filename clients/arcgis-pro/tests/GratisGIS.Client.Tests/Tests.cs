@@ -870,3 +870,35 @@ public class SharingTests
         Assert.Contains("Parks, Trails", SharingApi.UnreadableNote("Randolph", bad));
     }
 }
+
+public class ShareNewTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    [Fact]
+    public async Task A_new_map_is_shared_and_so_are_the_layers_the_group_could_not_open_and_a_refused_layer_is_said()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/api/items/m1/share", _ => FakeHandler.Json("{}"))
+            .On(HttpMethod.Post, "/api/items/l2/share", _ => FakeHandler.Json("{}"))
+            .On(HttpMethod.Post, "/api/items/l3/share", _ => FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"title\":\"Roads\",\"type\":\"data_layer\"},{\"id\":\"l2\",\"title\":\"Parks\",\"type\":\"data_layer\"},{\"id\":\"l3\",\"title\":\"Trails\",\"type\":\"data_layer\"}]"))
+            .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false},\"l3\":{\"group:g\":false}}"));
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("m1", true, new[] { "g" }, new Dictionary<string, string> { ["g"] = "Randolph" });
+        Assert.Contains("Shared with Randolph", lines);
+        Assert.Contains("Shared Parks with Randolph", lines);
+        Assert.Contains(lines, l => l.StartsWith("Not done:") && l.Contains("Trails"));
+        Assert.DoesNotContain(lines, l => l.Contains("Roads"));
+    }
+
+    [Fact]
+    public async Task A_layer_is_shared_alone_and_a_refusal_comes_back_as_a_line_not_an_error()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/api/items/l1/share", _ => FakeHandler.Json("{\"message\":\"no\"}", HttpStatusCode.Forbidden));
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("l1", false, new[] { "g" }, new Dictionary<string, string> { ["g"] = "Randolph" });
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: Share with Randolph", lines[0]);
+        Assert.Empty(await new SharingApi(Client(h)).ShareNewAsync("l1", false, Array.Empty<string>(), new Dictionary<string, string>()));
+    }
+}
