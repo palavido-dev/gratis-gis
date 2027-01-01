@@ -701,3 +701,77 @@ public class RestoreLinkTests
         Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
     }
 }
+
+public class CatalogScopeTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("ggk_abc"));
+
+    private static string Items(int n) => "[" + string.Join(",", Enumerable.Range(0, n).Select(i => $"{{\"id\":\"i{i}\",\"type\":\"data_layer\",\"title\":\"T{i}\"}}")) + "]";
+
+    [Fact]
+    public async Task A_full_page_gives_the_offset_of_the_next_and_a_short_page_is_the_end()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json(Items(50)));
+        var p1 = await new ItemsApi(Client(h)).ListAsync();
+        Assert.Equal("50", p1.NextCursor);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json(Items(7)));
+        var p2 = await new ItemsApi(Client(h2)).ListAsync(cursor: "50");
+        Assert.Contains("offset=50", h2.Calls[0].Url);
+        Assert.Null(p2.NextCursor);
+    }
+
+    [Fact]
+    public async Task A_group_is_asked_for_with_the_portals_own_parameter_and_the_chosen_types()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h), CatalogScope.Group("g-1", "Randolph County"), TypeFilter.Maps, "roads", null, _ => Task.FromResult("me"), default);
+        var url = h.Calls[0].Url;
+        Assert.Contains("sharedWithGroupId=g-1", url);
+        Assert.Contains("type=map", url);
+        Assert.DoesNotContain("type=data_layer", url);
+        Assert.Contains("q=roads", url);
+        Assert.DoesNotContain("ownerId", url);
+    }
+
+    [Fact]
+    public async Task Only_mine_adds_the_owner_and_everything_adds_nothing()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h), CatalogScope.Mine, TypeFilter.Layers, null, null, _ => Task.FromResult("me-1"), default);
+        Assert.Contains("ownerId=me-1", h.Calls[0].Url);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h2), CatalogScope.Everything, TypeFilter.LayersAndMaps, null, null, _ => throw new InvalidOperationException("no id needed"), default);
+        Assert.DoesNotContain("ownerId", h2.Calls[0].Url);
+        Assert.DoesNotContain("sharedWithGroupId", h2.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task Shared_with_me_keeps_only_the_chosen_types_and_text_and_has_no_next_page()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json(
+            "[{\"id\":\"a\",\"type\":\"data_layer\",\"title\":\"Roads\"},{\"id\":\"b\",\"type\":\"map\",\"title\":\"Roads map\"},{\"id\":\"c\",\"type\":\"form\",\"title\":\"Roads form\"},{\"id\":\"d\",\"type\":\"map\",\"title\":\"Parcels\"}]"));
+        var page = await CatalogSearch.RunAsync(Client(h), CatalogScope.SharedWithMe, TypeFilter.LayersAndMaps, "roads", null, _ => Task.FromResult("me"), default);
+        Assert.Equal(new[] { "a", "b" }, page.Items.Select(i => i.Id).ToArray());
+        Assert.Null(page.NextCursor);
+    }
+
+    [Fact]
+    public async Task My_groups_are_the_listed_groups_whose_ids_are_on_my_record_by_title()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"u\",\"groupIds\":[\"g1\",\"g3\"]}"))
+            .On(HttpMethod.Get, "/api/groups", _ => FakeHandler.Json("[{\"id\":\"g1\",\"title\":\"Randolph County\"},{\"id\":\"g2\",\"title\":\"Open data\"},{\"id\":\"g3\",\"title\":\"  \"}]"));
+        var mine = await new GroupsApi(Client(h)).MineAsync();
+        Assert.Equal(new[] { "Randolph County" }, mine.Select(g => g.Title).ToArray());
+        Assert.Equal("g1", mine[0].Id);
+    }
+
+    [Fact]
+    public async Task No_groups_on_my_record_asks_for_no_list()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"u\"}"));
+        Assert.Empty(await new GroupsApi(Client(h)).MineAsync());
+        Assert.Single(h.Calls);
+    }
+}

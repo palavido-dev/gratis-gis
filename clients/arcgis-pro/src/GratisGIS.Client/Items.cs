@@ -30,20 +30,44 @@ public sealed class ItemsApi
     public ItemsApi(PortalClient c) => _c = c;
 
     public async Task<ItemPage> ListAsync(string? query = null, IEnumerable<string>? types = null, string? ownerId = null,
-        string? access = null, int limit = 50, string? cursor = null, CancellationToken ct = default)
+        string? access = null, int limit = 50, string? cursor = null, CancellationToken ct = default, string? groupId = null)
     {
         var q = new List<KeyValuePair<string, string>> { new("limit", limit.ToString()) };
         if (!string.IsNullOrWhiteSpace(query)) q.Add(new("q", query!.Trim()));
         foreach (var t in types ?? Array.Empty<string>()) q.Add(new("type", t));
         if (!string.IsNullOrEmpty(ownerId)) q.Add(new("ownerId", ownerId!));
         if (!string.IsNullOrEmpty(access)) q.Add(new("access", access!));
-        if (!string.IsNullOrEmpty(cursor)) q.Add(new("cursor", cursor!));
+        if (!string.IsNullOrEmpty(groupId)) q.Add(new("sharedWithGroupId", groupId!));
+        // The portal pages by offset and answers a bare array, so the "cursor" the add-in keeps is the offset of the next page.
+        var offset = int.TryParse(cursor, out var o) && o > 0 ? o : 0;
+        if (offset > 0) q.Add(new("offset", offset.ToString()));
+        else if (!string.IsNullOrEmpty(cursor) && !int.TryParse(cursor, out _)) q.Add(new("cursor", cursor!));
         var body = await _c.JsonAsync(HttpMethod.Get, "/items", null, q, ct).ConfigureAwait(false);
         // The portal sends a bare array or a paged object.
-        if (body.ValueKind == JsonValueKind.Array) return new ItemPage(body.EnumerateArray().Select(ItemSummary.FromJson).ToList(), null);
+        if (body.ValueKind == JsonValueKind.Array)
+        {
+            var all = body.EnumerateArray().Select(ItemSummary.FromJson).ToList();
+            // A full page may have more behind it. An empty last page is then the end, and says so.
+            return new ItemPage(all, all.Count >= limit ? (offset + all.Count).ToString() : null);
+        }
         var rows = body.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array ? arr.EnumerateArray().Select(ItemSummary.FromJson).ToList() : new();
         var next = body.TryGetProperty("nextCursor", out var nc) && nc.ValueKind == JsonValueKind.String ? nc.GetString() : null;
         return new ItemPage(rows, next);
+    }
+
+    /// <summary>
+    /// What other people shared with this person, directly or through a group (the portal's own list, at most 200, newest first).
+    /// The portal sends titles and types only, so the text and type filters are applied here.
+    /// </summary>
+    public async Task<IReadOnlyList<ItemSummary>> SharedWithMeAsync(string? query, IReadOnlyCollection<string>? types, CancellationToken ct = default)
+    {
+        var body = await _c.JsonAsync(HttpMethod.Get, "/items/shared-with-me", null, null, ct).ConfigureAwait(false);
+        if (body.ValueKind != JsonValueKind.Array) return Array.Empty<ItemSummary>();
+        var q = query?.Trim();
+        return body.EnumerateArray().Select(ItemSummary.FromJson)
+            .Where(i => types is null || types.Count == 0 || types.Contains(i.Type))
+            .Where(i => string.IsNullOrEmpty(q) || i.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || (i.Summary ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     public async Task<JsonElement> GetAsync(string itemId, CancellationToken ct = default) =>

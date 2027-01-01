@@ -26,7 +26,7 @@ internal sealed class CatalogViewModel : DockPane
         {
             NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(CredentialHint));
             NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
-            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; }
+            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; }
             Recount();
         };
         PortalAddress = PortalSession.LastPortalUrl ?? "";
@@ -37,7 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
-        ClearSearchCommand = new RelayCommand(async () => { Query = ""; _onlyMine = false; NotifyPropertyChanged(nameof(OnlyMine)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
+        ClearSearchCommand = new RelayCommand(async () => { Query = ""; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
     }
 
@@ -63,9 +63,15 @@ internal sealed class CatalogViewModel : DockPane
         NotifyPropertyChanged(nameof(EmptyTitle)); NotifyPropertyChanged(nameof(CountText));
     }
     private ItemRow? _selected; public ItemRow? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
-    // A real click, the space bar and a screen reader all end here, so the list follows the two tick boxes without pressing Search.
-    private bool _onlyMine; public bool OnlyMine { get => _onlyMine; set { if (SetProperty(ref _onlyMine, value)) SearchAgain(); } }
-    private bool _maps; public bool IncludeMaps { get => _maps; set { if (SetProperty(ref _maps, value)) SearchAgain(); } }
+    // A real click, the space bar and a screen reader all end here, so the list follows the two drop-downs without pressing Search.
+    public ObservableCollection<CatalogScope> Scopes { get; } = new() { CatalogScope.Everything, CatalogScope.Mine, CatalogScope.SharedWithMe };
+    private CatalogScope _scope = CatalogScope.Everything;
+    public CatalogScope Scope { get => _scope; set { if (value is not null && SetProperty(ref _scope, value)) SearchAgain(); } }
+    public IReadOnlyList<TypeChoice> TypeChoices => TypeChoice.All;
+    private TypeChoice _type = TypeChoice.All[0];
+    public TypeChoice TypeChoice { get => _type; set { if (value is not null && SetProperty(ref _type, value)) SearchAgain(); } }
+    private string _groupsNote = ""; public string GroupsNote { get => _groupsNote; private set { SetProperty(ref _groupsNote, value); NotifyPropertyChanged(nameof(HasGroupsNote)); } }
+    public bool HasGroupsNote => _groupsNote.Length > 0;
     private void SearchAgain()
     {
         // The two boxes are switched off while anything runs (see NotBusy), so this is never called mid-run:
@@ -144,16 +150,44 @@ internal sealed class CatalogViewModel : DockPane
         var client = Session.Client ?? throw new PortalException("You are not signed in.");
         Status = $"Searching {PortalHost}...";
         _searching = true; Recount();
-        string? owner = null;
-        if (OnlyMine) owner = _myId ??= (await new UsersApi(client).MeAsync(ct)).Id;
-        var types = IncludeMaps ? new[] { "data_layer", "map" } : new[] { "data_layer" };
-        var page = await new ItemsApi(client).ListAsync(Query, types, owner, null, 50, cursor, ct);
+        if (cursor is null) await LoadGroupsAsync(client, ct);
+        var page = await CatalogSearch.RunAsync(client, Scope, TypeChoice.Filter, Query, cursor,
+            async c => _myId ??= (await new UsersApi(client).MeAsync(c)).Id, ct);
         if (cursor is null) Items.Clear();
         foreach (var i in page.Items) Items.Add(new ItemRow(i));
         _next = page.NextCursor;
         _searched = true; _searching = false;
         Status = "";
         Recount();
+    }
+
+    private string? _groupsFor;
+
+    /// <summary>
+    /// Puts the person's groups in the scope list, once for each sign-in. A failure leaves the three fixed choices and says so, and the list
+    /// is never guessed. The chosen group stays chosen if it is still there.
+    /// </summary>
+    private async Task LoadGroupsAsync(PortalClient client, CancellationToken ct)
+    {
+        var key = Session.PortalUrl + "|" + Session.Username;
+        if (_groupsFor == key) return;
+        try
+        {
+            var groups = await new GroupsApi(client).MineAsync(ct);
+            var keep = Scope;
+            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+            {
+                while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1);
+                foreach (var g in groups) Scopes.Add(CatalogScope.Group(g.Id, g.Title));
+            });
+            GroupsNote = groups.Count == 0 ? "You are not in any groups." : "";
+            _groupsFor = key;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            GroupsNote = "Your groups could not be read, so only the first three choices are shown.";
+        }
     }
 
     /// <summary>True when the layer's data can be opened. A layer Pro made without a working sign-in has no feature class.</summary>
