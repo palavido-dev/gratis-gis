@@ -65,10 +65,14 @@
             <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchCommand}" Margin="6,0,0,0" IsDefault="True" />
             <TextBox AutomationProperties.Name="Search the catalog" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
           </DockPanel>
-          <WrapPanel Margin="0,8,0,0">
-            <CheckBox Content="Only mine" IsEnabled="{Binding NotBusy}" IsChecked="{Binding OnlyMine}" Margin="0,0,14,0" />
-            <CheckBox Content="Include maps" IsEnabled="{Binding NotBusy}" IsChecked="{Binding IncludeMaps}" />
-          </WrapPanel>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <ComboBox Grid.Column="0" AutomationProperties.Name="Show items from" IsEnabled="{Binding NotBusy}"
+                      ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}" />
+            <ComboBox Grid.Column="2" AutomationProperties.Name="Type of item" IsEnabled="{Binding NotBusy}" MinWidth="120"
+                      ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding TypeChoice}" />
+          </Grid>
+          <TextBlock Text="{Binding GroupsNote}" Visibility="{Binding HasGroupsNote, Converter={StaticResource B2V}}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
         </StackPanel>
 
         <Border Grid.Row="1" BorderBrush="{DynamicResource Gg.Border}" BorderThickness="0,1,0,0">
@@ -116,6 +120,7 @@
           <StackPanel Orientation="Horizontal">
             <Button Content="Add to map" Command="{Binding AddCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
             <Button Content="Open in portal" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
+            <Button Content="Sharing..." Command="{Binding SharingCommand}" Margin="0,0,6,0" />
             <Button Content="More" Command="{Binding MoreCommand}" />
           </StackPanel>
           <TextBlock Text="{Binding AddHint}" Foreground="{DynamicResource Gg.Text2}" FontSize="11" Margin="2,5,0,0" TextWrapping="Wrap" />

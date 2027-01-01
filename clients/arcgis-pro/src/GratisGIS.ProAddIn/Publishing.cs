@@ -95,7 +95,7 @@ internal sealed record ReuseOffer(string LayerName, IReadOnlyList<SourceMatch> O
 
 /// <param name="Reuse">For each offer, the portal layer chosen to use, or null to upload a new copy.</param>
 /// <param name="Left">Positions (in the map's layer list) of layers the person unticked: they are not uploaded and are not in the portal map.</param>
-internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, IReadOnlyList<SourceMatch?> Reuse, IReadOnlySet<int> Left);
+internal sealed record PublishChoices(string Title, string Access, bool OnlySelected, IReadOnlyList<SourceMatch?> Reuse, IReadOnlySet<int> Left, IReadOnlyList<string> GroupIds);
 
 /// <summary>
 /// The publish window: title, who can see it, what to publish (when something is selected), progress.
@@ -105,7 +105,7 @@ internal static class PublishDialog
 {
     public static Task RunAsync(string heading, string note, string defaultTitle, int selectedCount,
         Func<PublishChoices, IProgress<(double, string)>, CancellationToken, Task> publish, FrameworkElement? warning = null, IReadOnlyList<ReuseOffer>? offers = null,
-        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0)
+        IReadOnlyList<(int PlanIndex, string Name)>? uploads = null, int portalLayers = 0, IReadOnlyList<GroupSummary>? groups = null, string? groupsNote = null)
     {
         var win = new ProWindow { Title = heading.StartsWith("Publish map", StringComparison.Ordinal) ? "Publish map to GratisGIS" : "Publish layer to GratisGIS", Width = 440, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
         win.Resources.MergedDictionaries.Add(Theme.Palette());
@@ -147,6 +147,14 @@ internal static class PublishDialog
             System.Windows.Automation.AutomationProperties.SetName(box, "Publish " + name);
             uploadBoxes.Add((planIndex, box));
         }
+        // Groups the person belongs to. Ticking one shares the new item with it (and, for a map, the layers it uses), so the group sees it at once.
+        var groupBoxes = new List<(GroupSummary Group, CheckBox Box)>();
+        foreach (var g in groups ?? Array.Empty<GroupSummary>())
+        {
+            var box = new CheckBox { Content = new TextBlock { Text = g.Title, TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 2, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Share with " + g.Title);
+            groupBoxes.Add((g, box));
+        }
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, Margin = new Thickness(0, 12, 0, 4) };
         var msg = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 18, Foreground = B("Text2") };
         var go = new WpfButton { Content = "Publish", Style = (Style)win.FindResource("Gg.PrimaryButton"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -170,6 +178,12 @@ internal static class PublishDialog
         form.Children.Add(Label("Title")); form.Children.Add(title);
         form.Children.Add(Label("Who can see it"));
         foreach (var r in accessRadios) form.Children.Add(r);
+        if (groupBoxes.Count > 0)
+        {
+            form.Children.Add(Label("Also share with your groups"));
+            foreach (var (_, box) in groupBoxes) form.Children.Add(box);
+        }
+        else if (groupsNote is { Length: > 0 }) form.Children.Add(new TextBlock { Text = groupsNote, TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
         if (selectedCount > 0)
         {
             form.Children.Add(Label("What to publish"));
@@ -233,6 +247,7 @@ internal static class PublishDialog
                 foreach (var (_, box) in uploadBoxes) box.IsEnabled = on;
                 foreach (var box in reuseBoxes) box.IsEnabled = on;
                 foreach (var r in accessRadios) r.IsEnabled = on;
+                foreach (var (_, box) in groupBoxes) box.IsEnabled = on;
             }
             var left = uploadBoxes.Where(u => u.Box.IsChecked != true).Select(u => u.PlanIndex).ToHashSet();
             if (left.Count == uploadBoxes.Count && portalLayers == 0 && uploadBoxes.Count > 0) { msg.Foreground = B("Text2"); msg.Text = "Tick at least one layer to publish."; return; }
@@ -241,7 +256,8 @@ internal static class PublishDialog
             msg.Foreground = B("Text2");
             var progress = new Progress<(double Percent, string Message)>(p => { try { if (!closed) { bar.Value = p.Percent; msg.Text = p.Message; } } catch (Exception) { /* a closed window must never take Pro down: the UI thread has no one above it to catch */ } });
             var choice = new PublishChoices(title.Text.Trim(), new[] { "private", "org", "public" }[Array.FindIndex(accessRadios, r => r.IsChecked == true)], selectedCount > 0 && onlySelected.IsChecked == true,
-                reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList(), left);
+                reuseBoxes.Select((box, i) => box.SelectedIndex >= 0 && box.SelectedIndex < offers![i].Options.Count ? offers[i].Options[box.SelectedIndex] : null).ToList(), left,
+                groupBoxes.Where(b => b.Box.IsChecked == true).Select(b => b.Group.Id).ToList());
             try
             {
                 await publish(choice, progress, cts.Token);
@@ -261,6 +277,18 @@ internal static class PublishDialog
         win.ShowDialog();
         return Task.CompletedTask;
     }
+}
+
+internal static class PublishGroups
+{
+    /// <summary>The person's groups for the publish window. A failure gives no groups and a line that says why, never a guess.</summary>
+    public static async Task<(IReadOnlyList<GroupSummary> Groups, string? Note)> LoadAsync(PortalClient client)
+    {
+        try { return (await new GroupsApi(client).MineAsync(), null); }
+        catch (PortalException ex) { return (Array.Empty<GroupSummary>(), "Your groups could not be read, so the item is not shared with any: " + ex.Message); }
+    }
+
+    public static Dictionary<string, string> Names(IEnumerable<GroupSummary> groups) => groups.ToDictionary(g => g.Id, g => g.Title, StringComparer.OrdinalIgnoreCase);
 }
 
 internal sealed class PublishLayerButton : ProButton
@@ -289,6 +317,7 @@ internal sealed class PublishLayerButton : ProButton
                        ". Publishing again makes another copy that will not follow edits to those. To use an existing layer, cancel and add it from the catalog instead.",
                 TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold,
             };
+            var (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
             await PublishDialog.RunAsync($"Publish \"{layer.Name}\"", note, layer.Name, selected, async (choice, progress, ct) =>
             {
                 progress.Report((2, "Exporting from Pro"));
@@ -299,11 +328,12 @@ internal sealed class PublishLayerButton : ProButton
                     var outcome = await new PublishPipeline(session.Client!).PublishFileAsync(file, choice.Title, null, choice.Access, progress, null, ct);
                     // Only a whole-layer publish records its source, so a partial copy is never mistaken for the layer.
                     if (identity is not null && !choice.OnlySelected) await sources.TrySetAsync(outcome.ItemId, identity, ct);
+                    var shared = await new SharingApi(session.Client!).ShareNewAsync(outcome.ItemId, false, choice.GroupIds, PublishGroups.Names(myGroups), ct);
                     progress.Report((100, "Published."));
-                    ProMessageBox.Show($"\"{outcome.Title}\" is on the portal." + (restoreNotes.Count > 0 ? "\n\n" + string.Join("\n", restoreNotes) : ""), "GratisGIS");
+                    ProMessageBox.Show($"\"{outcome.Title}\" is on the portal." + (shared.Count > 0 ? "\n\n" + string.Join("\n", shared) : "") + (restoreNotes.Count > 0 ? "\n\n" + string.Join("\n", restoreNotes) : ""), "GratisGIS");
                 }
                 finally { try { File.Delete(file); } catch (IOException) { } }
-            }, warning);
+            }, warning, null, null, 0, myGroups, groupsNote);
         }
         catch (Exception ex) { ProMessageBox.Show("Could not publish: " + ex.Message, "GratisGIS"); }
     }
@@ -350,11 +380,40 @@ internal sealed class PublishMapButton : ProButton
         var note = (filtered.Count > 0 ? $"{string.Join(", ", filtered)} {(filtered.Count == 1 ? "has a filter" : "have filters")} on {(filtered.Count == 1 ? "it" : "them")}, so only matching features are published. " : "");
         note = note.Trim();
 
+        var (myGroups, groupsNote) = await PublishGroups.LoadAsync(session.Client);
         await PublishDialog.RunAsync($"Publish map \"{view.Map.Name}\"", note, view.Map.Name, 0, async (choice, progress, ct) =>
         {
             var (title, access) = (choice.Title, choice.Access);
             var api = new ItemsApi(session.Client!);
             var pipeline = new PublishPipeline(session.Client!);
+            // Layers that are already on the portal are never opened up to a group without asking. This is asked BEFORE anything is uploaded or
+            // created, and the default answer is No. Layers uploaded in this same publish follow the map's groups.
+            var shareExistingFor = new List<string>();
+            if (choice.GroupIds.Count > 0)
+            {
+                var existing = new List<(string Id, string Title)>();
+                var oi = 0;
+                for (var i = 0; i < plan.Count; i++)
+                {
+                    var (pl, psrc, _, pfound) = plan[i];
+                    if (choice.Left.Contains(i)) { if (pfound.Count > 0) oi++; continue; }
+                    if (psrc is { } ps) existing.Add((ps.ItemId, pl.Name));
+                    else if (pfound.Count > 0 && choice.Reuse[oi++] is { } pe) existing.Add((pe.Id, pl.Name));
+                }
+                existing = existing.DistinctBy(e => e.Id, StringComparer.OrdinalIgnoreCase).ToList();
+                var groupNames = PublishGroups.Names(myGroups);
+                foreach (var gid in choice.GroupIds)
+                {
+                    var gname = groupNames.TryGetValue(gid, out var gn) ? gn : "the group";
+                    if (existing.Count == 0) break;
+                    IReadOnlyList<UnreadableLayer> closed;
+                    try { closed = await new SharingApi(session.Client!).ClosedToGroupAsync(existing, gid, ct); }
+                    catch (PortalException ex) { throw new PortalException($"Could not check whether {gname} can open the layers already on the portal ({ex.Message}), so nothing was published."); }
+                    if (closed.Count == 0) continue;
+                    if (ProMessageBox.Show(SharingApi.ExistingLayerQuestion(gname, closed), "GratisGIS", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                        shareExistingFor.Add(gid);
+                }
+            }
             var created = new List<string>(); // items this run made, removed again if it does not finish
             try
             {
@@ -429,6 +488,12 @@ internal sealed class PublishMapButton : ProButton
 
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
+                // The map exists and draws these layers now: from here a cancel or a failure must never delete them.
+                var madeHere = created.ToList();
+                created.Clear();
+                // The map exists now, so a refusal here is reported, never rolled back: the person can fix sharing from the catalog.
+                var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct, access, madeHere, shareExistingFor);
+                notes.AddRange(shared);
                 progress.Report((100, "Published."));
                 PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes, uploaded);
             }
@@ -438,7 +503,7 @@ internal sealed class PublishMapButton : ProButton
                     try { await api.DeleteAsync(id, CancellationToken.None); } catch (PortalException) { /* the portal trash keeps it */ }
                 throw;
             }
-        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null));
+        }, null, offers, plan.Select((p, i) => (p, i)).Where(x => x.p.Source is null).Select(x => (x.i, x.p.Layer.Name)).ToList(), plan.Count(p => p.Source is not null), myGroups, groupsNote);
     }
 }
 

@@ -208,7 +208,7 @@ public class PortalClientTests
         var page = await new ItemsApi(Client(h)).ListAsync("par cels", new[] { "data_layer", "map" }, limit: 20);
         Assert.Equal("Bearer ggk_abc", h.Calls[0].Auth);
         Assert.Contains("q=par%20cels", h.Calls[0].Url);
-        Assert.Contains("type=data_layer&type=map", h.Calls[0].Url);
+        Assert.Contains("type=data_layer,map", h.Calls[0].Url.Replace("%2C", ","));
         Assert.Equal("c2", page.NextCursor);
         Assert.Equal("Pat Lee", page.Items[0].OwnerName);
         Assert.True(page.Items[0].IsDataLayer);
@@ -699,5 +699,362 @@ public class RestoreLinkTests
     {
         var (c, _) = Portal("""{"available":false}""", HttpStatusCode.OK);
         Assert.Equal(RestoreLink.NotAvailableMessage, await RestoreLink.CheckAsync(c, "item-1", "pumps", "Pumps"));
+    }
+}
+
+public class CatalogScopeTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("ggk_abc"));
+
+    private static string Items(int n) => "[" + string.Join(",", Enumerable.Range(0, n).Select(i => $"{{\"id\":\"i{i}\",\"type\":\"data_layer\",\"title\":\"T{i}\"}}")) + "]";
+
+    [Fact]
+    public async Task A_full_page_gives_the_offset_of_the_next_and_a_short_page_is_the_end()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json(Items(50)));
+        var p1 = await new ItemsApi(Client(h)).ListAsync();
+        Assert.Equal("50", p1.NextCursor);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json(Items(7)));
+        var p2 = await new ItemsApi(Client(h2)).ListAsync(cursor: "50");
+        Assert.Contains("offset=50", h2.Calls[0].Url);
+        Assert.Null(p2.NextCursor);
+    }
+
+    [Fact]
+    public async Task A_group_is_asked_for_with_the_portals_own_parameter_and_the_chosen_types()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h), CatalogScope.Group("g-1", "Randolph County"), TypeFilter.Maps, "roads", null, _ => Task.FromResult("me"), default);
+        var url = h.Calls[0].Url;
+        Assert.Contains("sharedWithGroupId=g-1", url);
+        Assert.Contains("type=map", url);
+        Assert.DoesNotContain("type=data_layer", url);
+        Assert.Contains("q=roads", url);
+        Assert.DoesNotContain("ownerId", url);
+    }
+
+    [Fact]
+    public async Task Only_mine_adds_the_owner_and_everything_adds_nothing()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h), CatalogScope.Mine, TypeFilter.Layers, null, null, _ => Task.FromResult("me-1"), default);
+        Assert.Contains("ownerId=me-1", h.Calls[0].Url);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items", _ => FakeHandler.Json("[]"));
+        await CatalogSearch.RunAsync(Client(h2), CatalogScope.Everything, TypeFilter.LayersAndMaps, null, null, _ => throw new InvalidOperationException("no id needed"), default);
+        Assert.DoesNotContain("ownerId", h2.Calls[0].Url);
+        Assert.DoesNotContain("sharedWithGroupId", h2.Calls[0].Url);
+    }
+
+    [Fact]
+    public async Task Shared_with_me_keeps_only_the_chosen_types_and_text_and_has_no_next_page()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json(
+            "[{\"id\":\"a\",\"type\":\"data_layer\",\"title\":\"Roads\"},{\"id\":\"b\",\"type\":\"map\",\"title\":\"Roads map\"},{\"id\":\"c\",\"type\":\"form\",\"title\":\"Roads form\"},{\"id\":\"d\",\"type\":\"map\",\"title\":\"Parcels\"}]"));
+        var page = await CatalogSearch.RunAsync(Client(h), CatalogScope.SharedWithMe, TypeFilter.LayersAndMaps, "roads", null, _ => Task.FromResult("me"), default);
+        Assert.Equal(new[] { "a", "b" }, page.Items.Select(i => i.Id).ToArray());
+        Assert.Null(page.NextCursor);
+    }
+
+    [Fact]
+    public async Task My_groups_are_the_listed_groups_whose_ids_are_on_my_record_by_title()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"u\",\"groupIds\":[\"g1\",\"g3\"]}"))
+            .On(HttpMethod.Get, "/api/groups", _ => FakeHandler.Json("[{\"id\":\"g1\",\"title\":\"Randolph County\"},{\"id\":\"g2\",\"title\":\"Open data\"},{\"id\":\"g3\",\"title\":\"  \"}]"));
+        var mine = await new GroupsApi(Client(h)).MineAsync();
+        Assert.Equal(new[] { "Randolph County" }, mine.Select(g => g.Title).ToArray());
+        Assert.Equal("g1", mine[0].Id);
+    }
+
+    [Fact]
+    public async Task No_groups_on_my_record_asks_for_no_list()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"u\"}"));
+        Assert.Empty(await new GroupsApi(Client(h)).MineAsync());
+        Assert.Single(h.Calls);
+    }
+}
+
+public class SharedWithMeCapTests
+{
+    [Fact]
+    public async Task Two_hundred_raw_rows_are_capped_even_when_the_filter_keeps_few()
+    {
+        var rows = string.Join(",", Enumerable.Range(0, 200).Select(i => $"{{\"id\":\"i{i}\",\"type\":\"{(i < 5 ? "data_layer" : "form")}\",\"title\":\"T{i}\"}}"));
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json("[" + rows + "]"));
+        var api = new ItemsApi(new PortalClient(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        var page = await api.SharedWithMeAsync(null, new[] { "data_layer" });
+        Assert.Equal(5, page.Items.Count);
+        Assert.True(page.Capped);
+        var h2 = new FakeHandler().On(HttpMethod.Get, "/api/items/shared-with-me", _ => FakeHandler.Json("[{\"id\":\"a\",\"type\":\"map\",\"title\":\"M\"}]"));
+        var api2 = new ItemsApi(new PortalClient(new HttpClient(h2), "https://portal.test", T.Info, new ApiKeyCredential("k")));
+        Assert.False((await api2.SharedWithMeAsync(null, null)).Capped);
+    }
+}
+
+public class SharingTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    private static System.Text.Json.JsonElement J(string s) => System.Text.Json.JsonDocument.Parse(s).RootElement.Clone();
+
+    [Fact]
+    public void The_owners_empty_list_means_nobody_but_someone_elses_empty_list_means_unknown()
+    {
+        var mine = SharingApi.Parse(J("{\"access\":\"org\",\"ownerId\":\"me\",\"shares\":[]}"), "me");
+        Assert.True(mine.GroupsKnown);
+        Assert.Empty(mine.Groups);
+        var other = SharingApi.Parse(J("{\"access\":\"org\",\"ownerId\":\"someone\",\"shares\":[]}"), "me");
+        Assert.False(other.GroupsKnown);
+        var noSession = SharingApi.Parse(J("{\"access\":\"private\",\"ownerId\":\"me\"}"), null);
+        Assert.False(noSession.GroupsKnown);
+    }
+
+    [Fact]
+    public void Group_shares_are_read_and_user_shares_are_left_alone()
+    {
+        var s = SharingApi.Parse(J("{\"access\":\"private\",\"ownerId\":\"me\",\"shares\":[{\"principalType\":\"group\",\"principalId\":\"g1\",\"permission\":\"edit\"},{\"principalType\":\"user\",\"principalId\":\"u1\",\"permission\":\"view\"}]}"), "x");
+        Assert.True(s.GroupsKnown);
+        Assert.Equal(new[] { new GroupShare("g1", "edit") }, s.Groups.ToArray());
+    }
+
+    [Fact]
+    public void A_change_adds_missing_groups_and_removes_unticked_ones_and_leaves_the_rest()
+    {
+        var c = ShareChange.Plan(new[] { new GroupShare("a", "edit"), new GroupShare("b", "view") }, new[] { "A", "c" });
+        Assert.Equal(new[] { "c" }, c.Add.ToArray());
+        Assert.Equal(new[] { "b" }, c.Remove.ToArray());
+        Assert.True(ShareChange.Plan(new[] { new GroupShare("a", "view") }, new[] { "a" }).IsEmpty);
+    }
+
+    [Fact]
+    public void Only_a_shown_group_is_removed_and_a_group_with_no_box_is_never_touched()
+    {
+        var current = new[] { new GroupShare("mine", "view"), new GroupShare("other", "edit") };
+        var c = ShareChange.Plan(current, Array.Empty<string>(), new[] { "mine" });
+        Assert.Equal(new[] { "mine" }, c.Remove.ToArray());
+        Assert.Empty(c.Add);
+    }
+
+    [Fact]
+    public void When_the_groups_could_not_be_read_nothing_is_removed()
+    {
+        var current = new[] { new GroupShare("a", "view"), new GroupShare("b", "view") };
+        var c = ShareChange.Plan(current, Array.Empty<string>(), Array.Empty<string>());
+        Assert.Empty(c.Remove);
+        Assert.Empty(c.Add);
+        Assert.True(c.IsEmpty);
+    }
+
+    [Fact]
+    public async Task One_refused_step_is_reported_and_the_others_still_run()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Post, "/api/items/i1/share", r => r.Content!.ReadAsStringAsync().Result.Contains("g-bad")
+                ? FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden) : FakeHandler.Json("{}"))
+            .On(HttpMethod.Delete, "/api/items/i1/share", _ => FakeHandler.Json("{}"))
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+            .On(new HttpMethod("PATCH"), "/api/items/i1", _ => FakeHandler.Json("{}"));
+        var names = new Dictionary<string, string> { ["g-ok"] = "Roads", ["g-bad"] = "Parks", ["g-old"] = "Old" };
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "org", new ShareChange(new[] { "g-bad", "g-ok" }, new[] { "g-old" }), names);
+        Assert.False(res.AllDone);
+        Assert.Single(res.Failed);
+        Assert.Equal("Share with Parks", res.Failed[0].What);
+        Assert.Contains("Only the owner", res.Failed[0].Why);
+        Assert.Contains("Shared with Roads", res.Done);
+        Assert.Contains("Stopped sharing with Old", res.Done);
+        Assert.Contains("Who can see it is now org", res.Done);
+        Assert.Contains(h.Calls, c => c.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task A_group_that_already_has_edit_is_never_sent_a_lower_share()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[{\"principalType\":\"group\",\"principalId\":\"g\",\"permission\":\"edit\"}]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.True(res.AllDone);
+        Assert.Contains("Roads already had access, left as it was", res.Done);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task An_expired_share_is_said_to_be_expired_and_nothing_is_sent()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[{\"principalType\":\"group\",\"principalId\":\"g\",\"permission\":\"edit\",\"expiresAt\":\"2020-01-01T00:00:00Z\"}]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.Contains("has expired", res.Failed[0].Why);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.DoesNotContain("already had access", string.Join("|", res.Done));
+    }
+
+    [Fact]
+    public async Task When_the_portal_does_not_show_how_it_is_shared_nothing_is_sent()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"someone-else\",\"shares\":[]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.Contains("does not show how this is shared now", res.Failed[0].Why);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task If_who_I_am_cannot_be_read_nothing_is_sent_either()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"message\":\"no\"}", HttpStatusCode.InternalServerError))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task No_change_calls_nothing()
+    {
+        var h = new FakeHandler();
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "org", "ORG", new ShareChange(Array.Empty<string>(), Array.Empty<string>()), new Dictionary<string, string>());
+        Assert.True(res.AllDone);
+        Assert.Empty(h.Calls);
+    }
+
+    [Fact]
+    public async Task A_layer_the_group_cannot_open_and_one_the_portal_did_not_answer_for_both_count_as_unreadable()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"type\":\"data_layer\",\"title\":\"Roads\"},{\"id\":\"l2\",\"type\":\"data_layer\",\"title\":\"Parks\"},{\"id\":\"l3\",\"type\":\"data_layer\",\"title\":\"Trails\"}]"))
+            .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false}}"));
+        var bad = await new SharingApi(Client(h)).UnreadableByGroupAsync("m1", "g");
+        Assert.Equal(new[] { "l2", "l3" }, bad.Select(b => b.Id).ToArray());
+        Assert.Contains("ids=l1%2Cl2%2Cl3", h.Calls.Last().Url.Replace(",", "%2C"));
+        Assert.Contains("Parks, Trails", SharingApi.UnreadableNote("Randolph", bad));
+    }
+
+    [Fact]
+    public async Task A_layer_the_map_names_but_the_portal_did_not_list_is_one_this_person_cannot_open()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"hidden\"}}]}}"))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"type\":\"data_layer\",\"title\":\"Roads\",\"access\":\"org\"}]"))
+            .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true}}"));
+        var bad = await new SharingApi(Client(h)).UnreadableByGroupAsync("m1", "g");
+        Assert.Equal(new[] { "hidden" }, bad.Select(b => b.Id).ToArray());
+        Assert.Contains("a layer you cannot open yourself", SharingApi.UnreadableNote("Randolph", bad));
+    }
+
+    [Fact]
+    public async Task A_map_opened_to_the_organization_or_the_public_names_the_layers_that_would_not_open()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"a\"}},{\"source\":{\"itemId\":\"b\"}},{\"source\":{\"itemId\":\"c\"}}]}}"))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"a\",\"title\":\"Roads\",\"type\":\"data_layer\",\"access\":\"public\"},{\"id\":\"b\",\"title\":\"Parks\",\"type\":\"data_layer\",\"access\":\"org\"}]"));
+        var api = new SharingApi(Client(h));
+        var org = await api.UnreadableForAccessAsync("m1", "org");
+        Assert.Equal(new[] { "c" }, org.Select(x => x.Id).ToArray());
+        var pub = await api.UnreadableForAccessAsync("m1", "public");
+        Assert.Equal(new[] { "b", "c" }, pub.Select(x => x.Id).ToArray());
+        Assert.Empty(await api.UnreadableForAccessAsync("m1", "private"));
+        Assert.StartsWith("Anyone on the internet cannot open these layers", SharingApi.UnreadableAccessNote("public", pub));
+        Assert.StartsWith("Everyone in your organization cannot open this layer", SharingApi.UnreadableAccessNote("org", org));
+        var lines = await api.AccessLinesAsync("m1", "public");
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: Anyone on the internet", lines[0]);
+        Assert.Empty(await api.AccessLinesAsync("m1", "private"));
+    }
+
+    [Fact]
+    public async Task If_the_layer_check_fails_for_an_opened_map_it_says_so()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"message\":\"boom\"}", HttpStatusCode.InternalServerError));
+        var lines = await new SharingApi(Client(h)).AccessLinesAsync("m1", "org");
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: could not check the layers of the map", lines[0]);
+    }
+}
+
+public class ShareNewTests
+{
+    private static PortalClient Client(FakeHandler h) =>
+        new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    private static FakeHandler MapHandler() => new FakeHandler()
+        .On(HttpMethod.Post, "/api/items/m1/share", _ => FakeHandler.Json("{}"))
+        .On(HttpMethod.Post, "/api/items/l2/share", _ => FakeHandler.Json("{}"))
+        .On(HttpMethod.Post, "/api/items/l3/share", _ => FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden))
+        .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+        .On(HttpMethod.Get, "/api/items/l2", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+        .On(HttpMethod.Get, "/api/items/l3", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+        .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[],\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
+        .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"title\":\"Roads\",\"type\":\"data_layer\"},{\"id\":\"l2\",\"title\":\"Parks\",\"type\":\"data_layer\"},{\"id\":\"l3\",\"title\":\"Trails\",\"type\":\"data_layer\"}]"))
+        .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false},\"l3\":{\"group:g\":false}}"));
+
+    private static readonly Dictionary<string, string> Randolph = new() { ["g"] = "Randolph" };
+
+    [Fact]
+    public async Task Saying_no_shares_the_map_and_changes_nothing_on_the_layers_already_on_the_portal()
+    {
+        var h = MapHandler();
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("m1", true, new[] { "g" }, Randolph);
+        Assert.Contains("Shared with Randolph", lines);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post && (c.Url.Contains("/items/l2/") || c.Url.Contains("/items/l3/") || c.Url.Contains("/items/l1/")));
+        Assert.DoesNotContain(h.Calls, c => c.Method.Method == "PATCH" || c.Method == HttpMethod.Delete);
+        Assert.Contains(lines, l => l.StartsWith("Left as they were, as you chose:") && l.Contains("Parks, Trails"));
+        Assert.DoesNotContain(lines, l => l.Contains("Roads"));
+    }
+
+    [Fact]
+    public async Task Layers_uploaded_in_the_same_publish_follow_the_maps_groups_and_the_others_stay()
+    {
+        var h = MapHandler();
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("m1", true, new[] { "g" }, Randolph, default, "private", new[] { "l2" });
+        Assert.Contains("Shared Parks with Randolph", lines);
+        Assert.Contains(h.Calls, c => c.Url.Contains("/items/l2/share"));
+        Assert.DoesNotContain(h.Calls, c => c.Url.Contains("/items/l3/share"));
+        Assert.Contains(lines, l => l.StartsWith("Left as they were") && l.Contains("Trails") && !l.Contains("Parks"));
+    }
+
+    [Fact]
+    public async Task Yes_for_a_group_shares_the_existing_layers_and_a_refusal_is_said()
+    {
+        var h = MapHandler();
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("m1", true, new[] { "g" }, Randolph, default, "private", null, new[] { "g" });
+        Assert.Contains("Shared Parks with Randolph", lines);
+        Assert.Contains(lines, l => l.StartsWith("Not done:") && l.Contains("Trails"));
+    }
+
+    [Fact]
+    public async Task The_question_is_asked_before_anything_exists_from_the_layers_alone()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false}}"));
+        var closed = await new SharingApi(Client(h)).ClosedToGroupAsync(new[] { ("l1", "Roads"), ("l2", "Parks"), ("l3", "Trails") }, "g");
+        Assert.Equal(new[] { "l2", "l3" }, closed.Select(c => c.Id).ToArray());
+        var q = SharingApi.ExistingLayerQuestion("Randolph", closed);
+        Assert.StartsWith("People in Randolph cannot open these layers that are already on the portal: Parks, Trails.", q);
+        Assert.Contains("If you say No, they stay as they are and the group sees the map without them.", q);
+        Assert.StartsWith("People in Randolph cannot open this layer that is already on the portal: Parks.", SharingApi.ExistingLayerQuestion("Randolph", closed.Take(1).ToList()));
+    }
+
+    [Fact]
+    public async Task A_layer_is_shared_alone_and_a_refusal_comes_back_as_a_line_not_an_error()
+    {
+        var h = new FakeHandler().On(HttpMethod.Post, "/api/items/l1/share", _ => FakeHandler.Json("{\"message\":\"no\"}", HttpStatusCode.Forbidden));
+        var lines = await new SharingApi(Client(h)).ShareNewAsync("l1", false, new[] { "g" }, new Dictionary<string, string> { ["g"] = "Randolph" });
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: Share with Randolph", lines[0]);
+        Assert.Empty(await new SharingApi(Client(h)).ShareNewAsync("l1", false, Array.Empty<string>(), new Dictionary<string, string>()));
     }
 }
