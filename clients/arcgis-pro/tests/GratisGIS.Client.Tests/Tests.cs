@@ -855,6 +855,8 @@ public class SharingTests
             .On(HttpMethod.Post, "/api/items/i1/share", r => r.Content!.ReadAsStringAsync().Result.Contains("g-bad")
                 ? FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden) : FakeHandler.Json("{}"))
             .On(HttpMethod.Delete, "/api/items/i1/share", _ => FakeHandler.Json("{}"))
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
             .On(new HttpMethod("PATCH"), "/api/items/i1", _ => FakeHandler.Json("{}"));
         var names = new Dictionary<string, string> { ["g-ok"] = "Roads", ["g-bad"] = "Parks", ["g-old"] = "Old" };
         var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "org", new ShareChange(new[] { "g-bad", "g-ok" }, new[] { "g-old" }), names);
@@ -866,6 +868,44 @@ public class SharingTests
         Assert.Contains("Stopped sharing with Old", res.Done);
         Assert.Contains("Who can see it is now org", res.Done);
         Assert.Contains(h.Calls, c => c.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task A_group_that_already_has_edit_is_never_sent_a_lower_share()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[{\"principalType\":\"group\",\"principalId\":\"g\",\"permission\":\"edit\"}]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.True(res.AllDone);
+        Assert.Contains("Roads already had access, left as it was", res.Done);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task When_the_portal_does_not_show_how_it_is_shared_nothing_is_sent()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"someone-else\",\"shares\":[]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.Contains("does not show how this is shared now", res.Failed[0].Why);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task If_who_I_am_cannot_be_read_nothing_is_sent_either()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"message\":\"no\"}", HttpStatusCode.InternalServerError))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
     }
 
     [Fact]
@@ -941,7 +981,10 @@ public class ShareNewTests
         .On(HttpMethod.Post, "/api/items/m1/share", _ => FakeHandler.Json("{}"))
         .On(HttpMethod.Post, "/api/items/l2/share", _ => FakeHandler.Json("{}"))
         .On(HttpMethod.Post, "/api/items/l3/share", _ => FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden))
-        .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
+        .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+        .On(HttpMethod.Get, "/api/items/l2", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+        .On(HttpMethod.Get, "/api/items/l3", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[]}"))
+        .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[],\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
         .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"title\":\"Roads\",\"type\":\"data_layer\"},{\"id\":\"l2\",\"title\":\"Parks\",\"type\":\"data_layer\"},{\"id\":\"l3\",\"title\":\"Trails\",\"type\":\"data_layer\"}]"))
         .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false},\"l3\":{\"group:g\":false}}"));
 

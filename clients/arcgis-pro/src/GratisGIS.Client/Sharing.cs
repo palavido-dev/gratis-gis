@@ -43,7 +43,17 @@ public sealed record UnreadableLayer(string Id, string Title, string Type);
 public sealed class SharingApi
 {
     private readonly PortalClient _c;
-    public SharingApi(PortalClient c) => _c = c;
+    private string? _me; private bool _meRead;
+    public SharingApi(PortalClient c, string? myUserId = null) { _c = c; _me = myUserId; _meRead = myUserId is not null; }
+
+    /// <summary>Who is signed in, read once. Null when it cannot be read, which makes every roster "unknown" and so nothing is re-sent.</summary>
+    private async Task<string?> MeAsync(CancellationToken ct)
+    {
+        if (_meRead) return _me;
+        _meRead = true;
+        try { _me = (await new UsersApi(_c).MeAsync(ct).ConfigureAwait(false)).Id; } catch (PortalException) { _me = null; }
+        return _me;
+    }
 
     public async Task<ItemSharing> GetAsync(string itemId, string? myUserId, CancellationToken ct = default)
     {
@@ -85,7 +95,15 @@ public sealed class SharingApi
         string Name(string id) => groupNames.TryGetValue(id, out var n) ? n : "a group";
         foreach (var g in change.Add)
         {
-            try { await new ItemsApi(_c).ShareWithGroupAsync(itemId, g, permission, ct).ConfigureAwait(false); done.Add("Shared with " + Name(g)); }
+            try
+            {
+                // The portal replaces the level a group already has, so a share that exists is never sent again: that could lower it from edit to view.
+                // When the portal does not show how the item is shared now, nothing is sent blindly either.
+                var now = await GetAsync(itemId, await MeAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                if (!now.GroupsKnown) { failed.Add(("Share with " + Name(g), "The portal does not show how this is shared now, so it was not changed.")); continue; }
+                if (now.Groups.Any(x => string.Equals(x.GroupId, g, StringComparison.OrdinalIgnoreCase))) { done.Add(Name(g) + " already had access, left as it was"); continue; }
+                await new ItemsApi(_c).ShareWithGroupAsync(itemId, g, permission, ct).ConfigureAwait(false); done.Add("Shared with " + Name(g));
+            }
             catch (PortalException ex) { failed.Add(("Share with " + Name(g), ex.Message)); }
         }
         foreach (var g in change.Remove)
