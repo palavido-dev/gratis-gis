@@ -31,6 +31,20 @@ internal static class MoveCheckReader
     public const string ConnectionNote =
         "The check reads every row of the layer with one database connection for as long as it takes. It takes only short read locks and does not block anyone who is editing, but it keeps that connection busy. You can cancel at any time.";
 
+    /// <summary>Free space on the drive the export goes to (the temporary folder by default) and a rough estimate of the export. Null when the drive cannot be read.</summary>
+    private static DiskFacts? ReadDisk(long rows, IReadOnlyList<FieldFacts> fields, GeometryType shape)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetTempPath());
+            if (string.IsNullOrEmpty(root)) return null;
+            var free = new DriveInfo(root).AvailableFreeSpace;
+            var hasGeometry = shape != GeometryType.Unknown;
+            return new DiskFacts(free, ExportEstimate.Bytes(rows, fields, hasGeometry, shape == GeometryType.Point));
+        }
+        catch (Exception) { return null; }
+    }
+
     public static Task<LayerFacts> ReadAsync(FeatureLayer layer, CancelableProgressor progressor) =>
         QueuedTask.Run(() =>
         {
@@ -145,6 +159,7 @@ internal static class MoveCheckReader
                 // A move copies the whole feature class, so the source is named by the class, whatever filter or hidden fields the layer has.
                 SourceIdentity = layer.GetDataConnection() is CIMStandardDataConnection sc ? SourceKey.Identity(sc.WorkspaceFactory.ToString(), sc.WorkspaceConnectionString, sc.Dataset) : null,
                 FeatureCount = rows,
+                Disk = ReadDisk(rows, fieldFacts, def.GetShapeType()),
                 Fields = fieldFacts,
                 Domains = domainFacts,
                 HasGeometry = def.GetShapeType() != GeometryType.Unknown,

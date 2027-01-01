@@ -341,8 +341,11 @@ public class MoveCheckTests
         var open = Codes(r, Severity.NotChecked);
         foreach (var code in new[] { "copies-not-looked-up", "topology-not-read", "network-not-read", "archive-not-read", "relationships-not-read",
                      "versioning-not-read", "pick-lists-not-compared", "text-length-not-read", "attachments-not-read", "attachment-sizes-not-read",
-                     "curves-not-read", "room-not-read" })
+                     "curves-not-read" })
             Assert.Contains(code, open);
+        // Room is not an unchecked item: the start gate refuses to move when it cannot be read.
+        Assert.DoesNotContain("room-not-read", open);
+        Assert.Contains(r.Infos, i => i.Code == "room-at-start");
         // No "ok" information about things that were never read, and no invented new pick list.
         Assert.DoesNotContain(r.Infos, i => i.Code is "date-ok");
         Assert.DoesNotContain(r.Infos, i => i.Code is "curves");
@@ -532,5 +535,60 @@ public class ClassMembershipTests
         var r = Ev(MoveCheckTests.CleanFacts() with { InTopology = m.InTopology, InNetwork = m.InNetwork, IsArchiveClass = m.IsArchive, Versioning = m.Versioning });
         Assert.False(r.Ready);
         Assert.Contains("archive", r.Findings.Where(f => f.Severity == Severity.Stop).Select(f => f.Code));
+    }
+}
+
+
+public class RoomAtStartTests
+{
+    private static LayerFacts Plain() => MoveCheckTests.CleanFacts() with { Environment = null, Fields = new[] { new FieldFacts("NAME", FieldKind.Text, 40) { OverLongText = 0 } } };
+
+    [Fact]
+    public void Disk_space_clearly_too_small_is_warned_and_an_estimate_says_so()
+    {
+        var r = MoveCheck.Evaluate(Plain() with { Disk = new DiskFacts(1L << 20, 5L << 30) });
+        var w = Assert.Single(r.Findings, x => x.Code == "disk-estimate");
+        Assert.Equal(Severity.Warning, w.Severity);
+        Assert.Contains("estimate", w.Detail);
+    }
+
+    [Fact]
+    public void Enough_disk_space_gives_only_the_note_and_the_layer_can_be_ready()
+    {
+        var r = MoveCheck.Evaluate(Plain() with { Disk = new DiskFacts(100L << 30, 1L << 30) });
+        Assert.DoesNotContain(r.Findings, x => x.Code == "disk-estimate");
+        var note = Assert.Single(r.Findings, x => x.Code == "room-at-start");
+        Assert.Equal(Severity.Info, note.Severity);
+        Assert.Contains("nothing is moved", note.Detail);
+        Assert.True(r.Ready);
+    }
+
+    [Fact]
+    public void An_unreadable_drive_still_gives_the_note_naming_all_three()
+    {
+        var r = MoveCheck.Evaluate(Plain() with { Disk = null });
+        Assert.Contains("Free space on this computer", Assert.Single(r.Findings, x => x.Code == "room-at-start").Detail);
+    }
+
+    [Fact]
+    public void The_estimate_grows_with_rows_and_is_never_negative()
+    {
+        var fields = new[] { new FieldFacts("A", FieldKind.Text, 40), new FieldFacts("B", FieldKind.Double) };
+        Assert.True(ExportEstimate.Bytes(1_000_000, fields, true, false) > ExportEstimate.Bytes(1_000, fields, true, false));
+        Assert.True(ExportEstimate.Bytes(1000, fields, true, false) > ExportEstimate.Bytes(1000, fields, true, true));
+        Assert.Equal(0, ExportEstimate.Bytes(-5, fields, true, true));
+    }
+}
+
+public class StartGateRefusesWhenAnyRoomSizeIsUnreadTests
+{
+    private static SizeFacts Ok() => new(1L << 30, 1L << 30, 5L << 30, 100L << 30, QuotaFacts.Free(50L << 30));
+
+    [Fact]
+    public void Each_of_the_three_unread_on_its_own_stops_the_move()
+    {
+        Assert.Contains(MoveSizes.Check(Ok() with { FreeDiskBytes = null }), x => x.Code == "disk-unread" && x.Stops);
+        Assert.Contains(MoveSizes.Check(Ok() with { Quota = QuotaFacts.Unread }), x => x.Code == "quota-unread" && x.Stops);
+        Assert.Contains(MoveSizes.Check(Ok() with { UploadLimitBytes = null }), x => x.Code == "upload-limit-unread" && x.Stops);
     }
 }
