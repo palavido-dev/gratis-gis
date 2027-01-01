@@ -186,16 +186,54 @@ public sealed class SharingApi
         + string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "") + ".";
 
     /// <summary>
-    /// Shares a just-published item with the groups the person ticked. For a map the layers it uses are shared too, since a group that
-    /// cannot open them sees an empty map. Never throws for a refusal: the publish has happened, so what did not work comes back as lines to show.
+    /// Which of these items (layers already on the portal) the group could not open. Asked BEFORE a map is published, so the person decides first.
+    /// An item the portal did not answer for counts as closed.
+    /// </summary>
+    public async Task<IReadOnlyList<UnreadableLayer>> ClosedToGroupAsync(IReadOnlyList<(string Id, string Title)> layers, string groupId, CancellationToken ct = default)
+    {
+        var closed = new List<UnreadableLayer>();
+        foreach (var chunk in layers.Chunk(40))
+        {
+            var res = await _c.JsonAsync(HttpMethod.Get, "/items/principal-access", null, new[]
+            {
+                new KeyValuePair<string, string>("ids", string.Join(",", chunk.Select(l => l.Id))),
+                new KeyValuePair<string, string>("principals", "group:" + groupId),
+            }, ct).ConfigureAwait(false);
+            foreach (var l in chunk)
+            {
+                var ok = res.ValueKind == JsonValueKind.Object && res.TryGetProperty(l.Id, out var per) && per.ValueKind == JsonValueKind.Object
+                         && per.TryGetProperty("group:" + groupId, out var yes) && yes.ValueKind == JsonValueKind.True;
+                if (!ok) closed.Add(new UnreadableLayer(l.Id, l.Title, "data_layer"));
+            }
+        }
+        return closed;
+    }
+
+    /// <summary>The question asked for each group before layers that are already on the portal are opened to it. The default answer is No.</summary>
+    public static string ExistingLayerQuestion(string groupName, IReadOnlyList<UnreadableLayer> layers)
+    {
+        var one = layers.Count == 1;
+        return $"People in {groupName} cannot open {(one ? "this layer" : "these layers")} that {(one ? "is" : "are")} already on the portal: "
+            + string.Join(", ", layers.Take(5).Select(l => l.Title)) + (layers.Count > 5 ? $" and {layers.Count - 5} more" : "")
+            + $".\n\nShare {(one ? "it" : "them")} with {groupName}? If you say No, {(one ? "it stays" : "they stay")} as {(one ? "it is" : "they are")} and the group sees the map without {(one ? "it" : "them")}.";
+    }
+
+    /// <summary>
+    /// Shares a just-published item with the groups the person ticked. For a map, a layer the group cannot open is shared only when it was created in
+    /// this same publish (<paramref name="newLayerIds"/>), or when the person said yes for that group (<paramref name="shareExistingFor"/>).
+    /// A layer that was already on the portal is never opened up otherwise: it is named in a line instead. Never throws for a refusal: the publish has
+    /// happened, so what did not work comes back as lines to show.
     /// </summary>
     public async Task<IReadOnlyList<string>> ShareNewAsync(string itemId, bool isMap, IReadOnlyCollection<string> groupIds,
-        IReadOnlyDictionary<string, string> groupNames, CancellationToken ct = default, string access = "private")
+        IReadOnlyDictionary<string, string> groupNames, CancellationToken ct = default, string access = "private",
+        IReadOnlyCollection<string>? newLayerIds = null, IReadOnlyCollection<string>? shareExistingFor = null)
     {
         var lines = new List<string>();
         if (isMap) lines.AddRange(await AccessLinesAsync(itemId, access, ct).ConfigureAwait(false));
         if (groupIds.Count == 0) return lines;
         string Name(string id) => groupNames.TryGetValue(id, out var n) ? n : "a group";
+        var fresh = new HashSet<string>(newLayerIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        var yes = new HashSet<string>(shareExistingFor ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var main = await ApplyAsync(itemId, "", "", new ShareChange(groupIds.ToList(), Array.Empty<string>()), groupNames, "view", ct).ConfigureAwait(false);
         lines.AddRange(main.Done);
         lines.AddRange(main.Failed.Select(f => $"Not done: {f.What}: {f.Why}"));
@@ -206,14 +244,17 @@ public sealed class SharingApi
             try
             {
                 var missing = await UnreadableByGroupAsync(itemId, gid, ct).ConfigureAwait(false);
-                var still = new List<UnreadableLayer>();
+                var left = new List<UnreadableLayer>();
+                var refused = new List<UnreadableLayer>();
                 foreach (var layer in missing)
                 {
+                    if (!fresh.Contains(layer.Id) && !yes.Contains(gid)) { left.Add(layer); continue; }
                     var r = await ApplyAsync(layer.Id, "", "", new ShareChange(new[] { gid }, Array.Empty<string>()), groupNames, "view", ct).ConfigureAwait(false);
                     if (r.AllDone) lines.Add($"Shared {layer.Title} with {Name(gid)}");
-                    else still.Add(layer);
+                    else refused.Add(layer);
                 }
-                if (still.Count > 0) lines.Add("Not done: " + UnreadableNote(Name(gid), still));
+                if (left.Count > 0) lines.Add("Left as they were, as you chose: " + UnreadableNote(Name(gid), left));
+                if (refused.Count > 0) lines.Add("Not done: " + UnreadableNote(Name(gid), refused));
             }
             catch (PortalException ex) { lines.Add($"Not done: could not check the layers for {Name(gid)}: {ex.Message}"); }
         }

@@ -75,7 +75,7 @@ internal static class SharingDialog
         if (item.IsMap)
             form.Children.Add(new TextBlock
             {
-                Text = "A group sees only the layers of a map that are also shared with it. After you save, the window says which layers are not.",
+                Text = "A group sees only the layers of a map that are also shared with it. Before it saves, the window asks about layers a group cannot open. The default answer is No, which leaves them as they are.",
                 TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0),
             });
         form.Children.Add(msg);
@@ -103,32 +103,39 @@ internal static class SharingDialog
                 var change = state.GroupsKnown
                     ? ShareChange.Plan(state.Groups, wanted)
                     : new ShareChange(wanted.ToList(), Array.Empty<string>());
-                var result = await api.ApplyAsync(item.Id, state.Access, newAccess, change, names);
-                var lines = new List<string>(result.Done);
-                var problems = result.Failed.Select(f => $"{f.What}: {f.Why}").ToList();
-
+                // Before anything changes: which layers the new groups cannot open, and whether to open them. The default answer is No.
+                var openFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var closedNow = new Dictionary<string, IReadOnlyList<UnreadableLayer>>(StringComparer.OrdinalIgnoreCase);
+                var checkProblems = new List<string>();
                 if (item.IsMap)
-                    foreach (var gid in change.Add.Where(g => !result.Failed.Any(f => f.What == "Share with " + (names.TryGetValue(g, out var n) ? n : "a group"))))
+                    foreach (var gid in change.Add)
                     {
                         var name = names.TryGetValue(gid, out var nm) ? nm : "the group";
                         try
                         {
                             var missing = await api.UnreadableByGroupAsync(item.Id, gid);
                             if (missing.Count == 0) continue;
-                            var ask = SharingApi.UnreadableNote(name, missing) + "\n\nShare " + (missing.Count == 1 ? "it" : "them") + " with " + name + " too?";
-                            if (ProMessageBox.Show(ask, "GratisGIS", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                            {
-                                foreach (var layer in missing)
-                                {
-                                    var r2 = await api.ApplyAsync(layer.Id, "", "", new ShareChange(new[] { gid }, Array.Empty<string>()), names);
-                                    problems.AddRange(r2.Failed.Select(f => $"{layer.Title}: {f.Why}"));
-                                    if (r2.AllDone) lines.Add($"Shared {layer.Title} with {name}");
-                                }
-                            }
-                            else problems.Add(SharingApi.UnreadableNote(name, missing));
+                            closedNow[gid] = missing;
+                            if (ProMessageBox.Show(SharingApi.ExistingLayerQuestion(name, missing), "GratisGIS", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) openFor.Add(gid);
                         }
-                        catch (PortalException ex) { problems.Add($"Could not check the layers for {name}: {ex.Message}"); }
+                        catch (PortalException ex) { checkProblems.Add($"Could not check the layers for {name}: {ex.Message}"); }
                     }
+                var result = await api.ApplyAsync(item.Id, state.Access, newAccess, change, names);
+                var lines = new List<string>(result.Done);
+                var problems = result.Failed.Select(f => $"{f.What}: {f.Why}").ToList();
+                problems.AddRange(checkProblems);
+                foreach (var (gid, missing) in closedNow)
+                {
+                    var name = names.TryGetValue(gid, out var nm) ? nm : "the group";
+                    if (result.Failed.Any(f => f.What == "Share with " + name)) continue;
+                    if (!openFor.Contains(gid)) { lines.Add("Left as they were, as you chose: " + SharingApi.UnreadableNote(name, missing)); continue; }
+                    foreach (var layer in missing)
+                    {
+                        var r2 = await api.ApplyAsync(layer.Id, "", "", new ShareChange(new[] { gid }, Array.Empty<string>()), names);
+                        problems.AddRange(r2.Failed.Select(f => $"{layer.Title}: {f.Why}"));
+                        if (r2.AllDone) lines.Add($"Shared {layer.Title} with {name}");
+                    }
+                }
 
                 if (item.IsMap && !string.Equals(newAccess, "private", StringComparison.OrdinalIgnoreCase))
                     problems.AddRange((await api.AccessLinesAsync(item.Id, newAccess)).Select(l => l.StartsWith("Not done: ", StringComparison.Ordinal) ? l.Substring("Not done: ".Length) : l));
