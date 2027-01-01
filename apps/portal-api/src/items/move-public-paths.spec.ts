@@ -33,6 +33,8 @@ const REVIEWED = [
   'src/admin/admin-branding.controller.ts',
   'src/admin/admin-users.controller.ts',
   'src/area-of-interest/area-of-interest.service.ts',
+  // Reads only boundary items (their geometry), never a layer.
+  'src/data-layer/collection-setter-limits.ts',
   'src/export-ago/export-extras.ts',
   'src/expressions/expression-data.ts',
   'src/featureserver/featureserver-access.service.ts',
@@ -70,6 +72,8 @@ const REVIEWED = [
   'src/public/public-proxy.controller.ts',
   'src/public/public.controller.ts',
   'src/public/stac/stac.controller.ts',
+  // Reads a public form's definition only to check that a question is a route question; never a layer's features.
+  'src/routing/routing.service.ts',
   'src/storage/storage.controller.ts',
   'src/tile-layer/tile-layer.service.ts',
   'src/tools/recipe-runner.service.ts',

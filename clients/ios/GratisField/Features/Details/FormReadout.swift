@@ -37,6 +37,14 @@ struct ReadoutWords {
     let notSet: String
     /// What a stored file with no name is called.
     var unnamedFile = "File"
+    /// An image hotspot's answer: how many points are placed, and how many the question allows.
+    var points: (Int, Int) -> String = { n, max in "\(n) / \(max)" }
+    /// A sketch's answer is a picture, so the readout says only that there is one.
+    var drawing = "Drawing"
+    /// A path or area in words ("12 points, 124 m"), or nil when the answer holds no shape this phone can read.
+    var shape: (_ type: String, _ answer: JSONValue) -> String? = { _, _ in nil }
+    /// What stands for a path or area saved in a way this phone cannot read.
+    var shapeUnreadable = "Saved"
     let photos: (Int) -> String
 }
 
@@ -62,7 +70,7 @@ enum FormReadout {
         case .photo:
             let n = photoCount(response[q.id])
             return [ReadoutRow(id: q.id, label: q.label, value: n == 0 ? words.notSet : words.photos(n), photoCount: n)]
-        case .audio, .file, .signature:
+        case .audio, .video, .file, .signature:
             let shown = fileNames(response[q.id], names, words.unnamedFile)
             return [ReadoutRow(id: q.id, label: q.label, value: shown.isEmpty ? words.notSet : shown.joined(separator: ", "),
                                files: files(response[q.id], names, words.unnamedFile))]
@@ -125,6 +133,15 @@ enum FormReadout {
             shown = addressOrder.compactMap { parts[$0] }.joined(separator: ", ")
         case .selectOne:
             shown = label(q, AnswerCodec.toText(answer))
+        case .matrixSingle, .matrixRating, .matrixMulti, .matrixDropdown:
+            shown = matrixText(q, answer)
+        case .imageHotspot:
+            let placed = HotspotPoints.read(answer)
+            shown = placed.isEmpty ? "" : words.points(placed.count, HotspotPoints.limit(q))
+        case .geotrace, .geoshape, .areaBuffer, .pickFeature, .route:
+            shown = words.shape(q.type, answer) ?? words.shapeUnreadable
+        case .sketch:
+            if case .string(let url) = answer, !url.isEmpty { shown = words.drawing } else { shown = "" }
         case .imageChoice:
             shown = q.multi ? AnswerCodec.toChoices(answer).map { label(q, $0) }.joined(separator: ", ") : label(q, AnswerCodec.toText(answer))
         case .selectMany, .ranking:
@@ -134,6 +151,37 @@ enum FormReadout {
             if case .object = answer { shown = answer.jsonString } else { shown = AnswerCodec.toText(answer) }
         }
         return shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? words.notSet : shown
+    }
+
+    /// A grid answer as "Row: choice" lines, in the form's own row order, then rows the form no longer has by their id.
+    static func matrixText(_ q: FormQuestion, _ answer: JSONValue) -> String {
+        let stored = AnswerCodec.toRows(answer)
+        let known = Set(q.rows.map(\.id))
+        let ordered = q.rows.map { ($0.id, $0.label) } + stored.keys.filter { !known.contains($0) }.sorted().map { ($0, $0) }
+        return ordered.compactMap { id, rowLabel -> String? in
+            guard let cell = stored[id] else { return nil }
+            let shown: String
+            switch cell {
+            case .string(let s):
+                shown = q.kind == .matrixSingle ? (q.columns.first(where: { $0.value == s })?.label ?? s) : s
+            case .number(let n):
+                shown = n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+            case .array(let items):
+                // Several choices: the column labels in the order they were chosen.
+                shown = items.compactMap { $0.stringValue }.map { v in q.columns.first(where: { $0.value == v })?.label ?? v }.joined(separator: ", ")
+            case .object(let cells):
+                // A dropdown per column: "Column: choice" for each column that has one, in the form's column order, then others by value.
+                let known = Set(q.columns.map(\.value))
+                let order = q.columns.map(\.value) + cells.keys.filter { !known.contains($0) }.sorted()
+                shown = order.compactMap { cv -> String? in
+                    guard let chosen = cells[cv]?.stringValue, !chosen.isEmpty else { return nil }
+                    let col = q.columns.first(where: { $0.value == cv })
+                    return "\(col?.label ?? cv): \(col?.choices.first(where: { $0.value == chosen })?.label ?? chosen)"
+                }.joined(separator: "; ")
+            default: return nil
+            }
+            return shown.isEmpty ? nil : "\(rowLabel): \(shown)"
+        }.joined(separator: "\n")
     }
 
     /// The parts of a name and of an address in the order a person reads them, as the web lays them out.

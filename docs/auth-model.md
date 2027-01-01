@@ -156,7 +156,7 @@ be revoked on its own and never stands for the account password.
 - Native clients (`qgis-plugin`, `field-app`) request `offline_access`
   and get Keycloak offline sessions instead. By default they idle out
   after 30 days of not being used and have no hard maximum. An admin
-  changes both in Admin > Security ("Phone and plugin sign-ins"): the
+  changes both in Admin > Sign-in ("Phone and plugin sign-ins"): the
   idle limit (1 to 365 days) and an optional maximum from the first
   sign-in (up to 730 days, off by default). The realm template starts
   new installs at 30 days idle. Deploys no longer reset the value.
@@ -215,10 +215,137 @@ Keycloak account so token refreshes fail.
 Practical rule for an organization that signs in through a provider:
 when someone leaves, disable them at the provider **and** in Admin >
 Users. If that second step might be forgotten, shorten the phone and
-plugin idle limit, and set a maximum, in Admin > Security. There is no
+plugin idle limit, and set a maximum, in Admin > Sign-in. There is no
 automatic sync of provider-side disables yet; it would need group or
 user events from the provider (SCIM or a periodic check) and is not
 built.
+
+### Provider account check (off by default)
+
+The fix for the gap above: when a person who signed in through a provider
+uses the portal, the portal redeems the refresh token their own provider gave
+at sign-in and acts on the answer. An admin switches it on for one sign-in
+method in Admin, Sign-in (it needs the sign-in app's client secret, entered
+once). `GRATIS_PROVIDER_CHECK=off` forces it off everywhere; the variable
+cannot turn it on. It is built for Microsoft Entra, so only Entra is
+supported. The first real Entra test (Dec 29, 2026) failed and the cause was fixed;
+run the real test again (disable a user, revoke sessions, expire the client
+secret) on the fixed release before relying on it.
+
+- A good answer within the last 2 minutes is served at once. Between 2 and 15
+  minutes the request is served and the provider is asked in the background.
+  After 15 minutes, or for a person never asked, the provider is asked first.
+  After a try that could not tell, the same person is not asked again for a
+  minute; requests are served from the last state meanwhile.
+- The check goes by the person. Someone with a stored provider token for a
+  method that is on is checked on every kind of access: a Keycloak sign-in by
+  any method, an API key, an Esri token, an assistant or AI credential, a
+  custom-address session. The emergency admin's password sessions and keys are
+  the one exception, so they work when the provider is down.
+- **Disabled or deleted** at the provider: the account is turned off the way an
+  admin does it (API keys revoked, Keycloak account off), and the request is
+  refused with `account_disabled`. Turning the person back on at the provider
+  does not turn the portal account back on; an admin does that in Users.
+- **Sessions ended** (Revoke sessions), **sign in again** (MFA, a sign-in
+  frequency rule, a policy block): the person's Keycloak sessions end (browser
+  and phone) and the request is refused with `provider_signin_required`. The
+  account stays on and API keys stay valid, so someone who only lost a phone
+  is not cut off for good. Phones read this as signed out, never as removed,
+  and keep unsent work.
+- **Provider unreachable, or an answer not understood**: the last state stands
+  until the per-person limit, which an admin sets per method (12 hours to 14
+  days, default 72 hours, or none). The limit counts from the later of the
+  last good answer and the person's last real sign-in at the provider
+  (`auth_time`); single sign-on with an old session does not move it, and a
+  fresh sign-in always does, so a check that cannot work never locks out
+  someone who is still on. At the limit the person's sessions end once, so a
+  phone asks them to sign in again, and a key owner's keys are refused until
+  their next good check. Only a real token answer counts as "account on".
+- **Signing in again after a revoke or a password reset**: the portal keeps its
+  own copy of the provider token, taken for the person's sign-in at the time
+  (Keycloak's `auth_time`). When someone signs in through the method again, a
+  fresh copy is taken before the check uses it, so an old, revoked token cannot
+  sign out the new sign-in. Before the old copy is replaced it is asked about
+  once. If the provider says the account is disabled, it is turned off. If it
+  says the sessions were ended (or asks for a sign-in after a good answer), only
+  the person's sessions that began before the newest sign-in are ended, online
+  and offline, so a lost phone is cut off and the new sign-in stays; if Keycloak
+  cannot do that one by one, or if the old copy has no recorded sign-in (stored
+  by an earlier release), all sessions end and every access token already issued
+  is refused too. While the check itself is not working (a wrong secret), the
+  old copy is kept; an "expired" answer is treated like "sessions ended". An access token a cut-off phone
+  already holds is refused from then on, not left to run out (at most five
+  minutes by default). If the provider cannot be asked about the old copy, it
+  is kept and asked again at the next try (every five minutes). If a fresh copy
+  cannot be taken,
+  an answer about the older copy does not end the newer sign-in; it is held. A
+  phone that signed in earlier is checked with the newest copy and stays signed
+  in as long as the provider says the account is on. Each "off", "sessions ended"
+  and "sign in again" answer is written to the server log (the AADSTS number, no
+  names).
+- **"Sign in again" when no good answer has followed the person's sign-in**:
+  the sessions are not ended. The refresh comes from the server's address with
+  no device, so a conditional access rule (trusted locations, compliant
+  device) can refuse it while the person's own sign-in passes; ending sessions
+  would then sign everyone out again and again. The answer is held (state
+  "held", the provider is asked about that person at most every 15 minutes)
+  until the time limit, a warning is logged and the card shows the answer. A
+  "sign in again" after a good answer (sign-in frequency, MFA asked again)
+  still ends the sessions. A disabled account answers "off", which is never
+  held.
+- **A check that is switched on but never works** (the provider answers
+  something the portal does not understand, or the client secret or address
+  is wrong): the person keeps access only until the same limit, then signs in
+  again; a working sign-in resets it. The check does not lock anyone out
+  sooner, because a wrong setting would then lock out everyone. Instead it is
+  loud. The card is red from the first try that gets no good answer, it shows
+  the provider's last answer (status, error word and AADSTS number, never a
+  token, a secret or the description text), admins are emailed with the same
+  reason (the client secret is named only when the answer is about it), and the
+  server log has a warning naming the reason. If the portal cannot read the method from Keycloak at all
+  (the admin call fails), that counts as the provider being unreachable, is
+  not remembered, and is tried again after a minute. Until it works, a disabled
+  person is not cut off quickly, so do not rely on it.
+- Someone with no stored token yet (they only use an API key, ArcGIS Pro or a
+  password since the switch went on) is tied to the method of their last
+  accepted provider sign-in, and their limit counts from when the switch was
+  turned on. The card lists key owners with no captured token. Tell them to
+  sign in with the provider once within the limit; their next provider sign-in
+  captures a token and the background checks then keep their keys working.
+  A password sign-in never extends the limit, only a sign-in through the checked
+  method does.
+- The deploy script (`infra/keycloak/reconcile-sign-in.py`, also run by the NAS
+  start) puts the broker `read-token` role into the realm's default role, so
+  people can read their own stored token. The portal's own Keycloak account
+  cannot (no manage-clients, on purpose), so the switch refuses with "Run the
+  deploy script once, then try again" until it has run. Keycloak keeps no
+  provider token for a method until an admin switches the check on for it, so
+  the role gives nobody anything before then.
+- If the check itself is not working (the client secret expired, the endpoint
+  cannot be read) the panel shows it in red and the admins get one email.
+- To cut someone off, disable them at the provider and select Revoke sessions.
+  A password reset alone does not end refresh tokens from passwordless or
+  federated sign-ins (Microsoft's refresh token page lists which sign-ins a
+  password change or admin reset revokes).
+- A phone that stays offline keeps showing the data it already downloaded until
+  it reconnects. Use the device manager's wipe for a phone that must be cleared
+  at once, or `clear_on_revoke` (docs/mobile-device-management.md).
+- The portal keeps each person's provider refresh token and the sign-in app's
+  client secret encrypted with the credential key, in `provider_token` and
+  `provider_check_secret`, both covered by key rotation. Turning the check on
+  also means Keycloak's own database holds the providers' tokens for the people
+  who sign in (stored tokens must be on for the portal to capture them), so
+  encrypt Keycloak's disk and its backups. Switching the check off turns Keycloak's
+  token storage off for the method and can delete the portal's own copies; tokens
+  Keycloak already stored are not deleted by the portal. Switching off also
+  turns "Store tokens" off for the method, so if someone turned it on by hand in
+  Keycloak for another purpose, it goes off too. If Keycloak cannot be reached
+  at that moment the panel says so, and saving again tries again. Keep the method's scopes
+  minimal (openid, email, profile and offline_access): any extra scope, such as
+  mail access, would end up in a token every signed-in person can read.
+- People who own an API key but have no captured token cannot be checked; the
+  panel counts them. Reaching one of them needs the person to sign in once
+  through the provider after the check is on.
 
 ## Offline Auth (field app)
 
@@ -258,17 +385,21 @@ every client at once:
   until revoked or expired; the Admin panel counts them and can revoke them.
 - The exemption of the emergency account holds only while it is still an
   active admin (checked when the policy is read, not only when saved).
-- Keycloak's own routes to a provider identity are closed while on:
-  `manage-account-links` is taken out of the `manage-account` role, and the
-  method's first-login flow is replaced by one that only creates new users
-  (it fails for an existing user instead of linking after a password). The
-  default role is read from the realm, since a templated install names it
-  `viewer`. Turning on is refused while anyone holds the account role
-  directly or through a group, and fails (rather than skips) if the role
-  cannot be removed. The manage-account role is put back on the default
-  role when it is turned off.
-- Turning it on also sets the realm's `resetPasswordAllowed` to false and
-  the portal's sign-in page sends `kc_idp_hint=<alias>` (from
+- Keycloak's own routes to a provider identity are closed while on. The
+  account page is switched off for users at install and upgrade time (not
+  by the switch): `manage-account-links` is taken out of the
+  `manage-account` role and `manage-account` out of the realm's default
+  role, by `infra/keycloak/reconcile-sign-in.py` using the Keycloak master
+  admin, because the portal's own Keycloak account is deliberately not
+  allowed to change roles. The default role is read from the realm, since
+  a templated install names it `viewer`. The switch itself replaces the
+  method's first-login flow with one that only creates new users (it
+  fails for an existing user instead of linking after a password), sets
+  `resetPasswordAllowed` to false, and checks the account page is already
+  off: if not, it refuses with a message naming `./infra/deploy.sh`.
+  Turning on is also refused while anyone holds the account role directly
+  or through a group, and the same holders are logged when the requirement is forced by the environment. Turning it off puts back only the flows. Password users keep Change password and Set up an authenticator app on their Profile page (Keycloak's built-in actions, which need neither role).
+- The portal's sign-in page sends `kc_idp_hint=<alias>` (from
   `portal-info` `auth.providerOnly`). It never changes the realm's browser
   flow. Operators can force it with `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>`,
   `GRATIS_BREAK_GLASS_USER` and `GRATIS_BREAK_GLASS_IPS`, or force it off

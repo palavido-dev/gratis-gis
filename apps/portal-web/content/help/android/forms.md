@@ -34,12 +34,14 @@ between **Half height** and **Full height**. A form with pages shows
 
 ![A form with pages](/help/android/form-mode-page-1.png)
 
-The form's header has **Back** (leave the form; it is kept as a draft) and
-**Discard** (delete it, photos included, after asking).
+The form's header has **Close** (leave the form; it is kept as a draft and
+the phone says "Draft saved") and **Discard** (delete it, photos included,
+after asking). On a form with pages, **Back** along the bottom goes to the
+previous page.
 
 The buttons along the bottom are **Submit** and **Save draft**.
 **Submit** puts the feature in the Outbox. **Save draft** keeps it
-on the phone, unsent. A required question left empty is marked
+on the phone, unsent, closes the form and says "Draft saved". A required question left empty is marked
 **Required**, and **Submit** will not go until it is answered.
 
 ## Question types
@@ -76,14 +78,17 @@ Also supported:
 - **Repeating groups.** **Add an entry** adds a block of questions, and
   **Remove entry** deletes one (it asks first, since it deletes the
   photos inside).
+- **Image hotspots.** Tap the picture to place a point. A single-point question moves the point with each tap; one that allows more adds points in order and drops the oldest past the limit. Drag a point to fine-tune it, **Undo last point** takes the last one off, and **Clear** removes them all. With TalkBack, each point has actions to move or remove it, and the picture has **Add a point at the centre**.
+- **Sketches.** **Draw** opens a screen of its own: draw with a finger or a stylus, **Undo last stroke** takes off the last stroke, **Clear** wipes the strokes, and **Done** saves the picture. Back asks before dropping strokes you have not saved. **Edit drawing** goes back to a saved drawing and adds to it. Opening it and tapping **Done** without drawing leaves the saved picture exactly as it was. A drawing that came from the web is saved again at up to 1024 pixels wide once you edit it. If the author set a size limit for the drawing, the phone keeps to it while the drawing is still open. A drawing from the web that is too large for the phone is shown as "Sketch too large to show here": it stays on the portal as it is, you can clear it but not draw over it, and editing other answers never sends it. A repeating section holding one cannot be edited on the phone, so change that section on the web.
+- **Videos.** **Record** opens the camera on a screen of its own: **Record** starts a clip, **Stop** ends it, and **Play** shows a clip you took. The phone records only; it does not pick a video from the gallery. A clip is saved as soon as it stops, up to the length the form allows (60 seconds when the form sets none) and never over 25 MB, and it is sent with the record. If the microphone is not allowed the clip has no sound, and the screen says so. A phone call, locking the screen, switching to another app, turning the phone or pressing Back stops the recording and keeps what was recorded. A phone without room for a whole clip says so instead of starting. If the question holds one video, **Record video again** replaces it once the new clip is saved.
+- **Grids (all four kinds).** Each row is a card with its name and its choices: one choice per row, several choices per row (boxes, in the order you tick them, stopping at the form's maximum), a dropdown for each column, or stars, hearts or thumbs. **Clear** takes a row's answer out again (it is not offered where every row must be answered). Once the form complains, rows still to answer say **Required**. A row the form no longer has keeps its answer untouched, and a saved answer the form no longer offers is named.
 - **Location questions.** **Use my location** fills the latitude and
   longitude from your GPS position, or type them.
 
 ![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
 
-A few question types cannot be answered on the phone yet: grids
-(matrix questions), video, sketch, image hotspot, and the path, area, area (buffer), route and feature-pick
-questions (the last five cannot be answered on the web either). They say **Fill this
+A few question types cannot be answered on the phone yet: the path, area, area (buffer), route and feature-pick
+questions (the web cannot answer them yet either). They say **Fill this
 question on the web**. If one of them is required, the form cannot be
 sent from the phone yet, and a note at the top of the form names the
 question as soon as you open it. If an optional one is skipped, the
@@ -116,8 +121,8 @@ already on it. New photos are added to them.
 
 ## Drafts
 
-Leave a form with the phone's Back button and nothing is lost: it is
-kept as a draft. It shows under **Drafts** on the collection's page, and
+Leave a form with **Close**, **Save draft** or the phone's Back button and
+nothing is lost: it is kept as a draft, and the phone says "Draft saved". It shows under **Drafts** on the collection's page, and
 a drafts chip appears on the collection's card. Tap it to carry on, or
 **Discard** it.
 

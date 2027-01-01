@@ -9,6 +9,9 @@ import {
   QUESTION_TYPES,
   QUESTION_TYPE_ENGINE_VERSION,
   CURRENT_FORM_SCHEMA_VERSION,
+  REQUIRED_MAP_CAPTURE_BY_TYPE,
+  REQUIRED_MAP_CAPTURE_ENGINE_VERSION,
+  UNCAPTURABLE_QUESTION_TYPES,
   engineRequirement,
   engineSupports,
   requiredEngineVersion,
@@ -199,5 +202,51 @@ describe('requiredEngineVersion', () => {
       engineRequirement({ questions: [null, 5, { type: 7 }] } as unknown as FormSchema),
     ).not.toThrow();
     expect(() => engineRequirement(undefined as unknown as FormSchema)).not.toThrow();
+  });
+});
+
+describe('a required map question', () => {
+  // While a type is in UNCAPTURABLE_QUESTION_TYPES the engine never asks for it, so a required one stamps nothing. Once
+  // it has left the set (path and area have) a required one needs engine 10, at any depth. An optional one never does.
+  it('stamps only the types that can be captured, at any depth', () => {
+    for (const type of ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const) {
+      const live = !UNCAPTURABLE_QUESTION_TYPES.has(type);
+      const want = live ? REQUIRED_MAP_CAPTURE_BY_TYPE[type] : 1;
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(want);
+      expect(
+        requiredEngineVersion(
+          form([q({ id: 'g', type: 'group', repeat: {}, children: [q({ id: 'm', type, required: true })] })]),
+        ),
+      ).toBe(want);
+      expect(requiredEngineVersion(form([q({ id: 'm', type })]))).toBe(1);
+    }
+  });
+
+  it('is on for path, area, area buffer, pick a feature and route, each at the version it was switched on', () => {
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geotrace')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('geoshape')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('area-buffer')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('pick-feature')).toBe(false);
+    expect(UNCAPTURABLE_QUESTION_TYPES.has('route')).toBe(false);
+    expect(REQUIRED_MAP_CAPTURE_BY_TYPE).toEqual({ geotrace: 10, geoshape: 10, 'area-buffer': 11, 'pick-feature': 12, route: 13 });
+    expect(ENGINE_VERSION).toBe(13);
+  });
+});
+
+describe('switching on the required map question rule', () => {
+  const MAP_TYPES = ['geotrace', 'geoshape', 'route', 'area-buffer', 'pick-feature'] as const;
+
+  // Taking a type off the uncapturable set makes the engine ask for it. A phone on an older engine would then capture a
+  // form with a required one, skip it, and be refused at send, and forms saved before keep their old stamp. So the same
+  // change must raise the engine version, register the behaviour and let the restamp pass run again.
+  it('needs the engine version raised and the behaviour registered as soon as any map type is capturable', () => {
+    const capturable = MAP_TYPES.filter((t) => !UNCAPTURABLE_QUESTION_TYPES.has(t));
+    if (capturable.length === 0) return;
+    expect(ENGINE_VERSION).toBeGreaterThanOrEqual(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+    expect((BEHAVIOUR_ENGINE_VERSION as Record<string, number>)['required-map-capture']).toBe(REQUIRED_MAP_CAPTURE_ENGINE_VERSION);
+    for (const type of capturable) {
+      expect(requiredEngineVersion(form([q({ id: 'm', type, required: true })]))).toBe(REQUIRED_MAP_CAPTURE_BY_TYPE[type]);
+      expect(REQUIRED_MAP_CAPTURE_BY_TYPE[type]).toBeLessThanOrEqual(ENGINE_VERSION);
+    }
   });
 });

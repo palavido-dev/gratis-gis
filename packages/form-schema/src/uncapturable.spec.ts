@@ -28,14 +28,8 @@ const q = (over: Partial<Question>): Question =>
   ({ id: 'q1', type: 'text', label: 'Q', ...over }) as Question;
 
 describe('uncapturable question types', () => {
-  it('names the five the runtime cannot collect', () => {
-    expect([...UNCAPTURABLE_QUESTION_TYPES].sort()).toEqual([
-      'area-buffer',
-      'geoshape',
-      'geotrace',
-      'pick-feature',
-      'route',
-    ]);
+  it('is empty now that every question type can be answered on the web and both phones', () => {
+    expect([...UNCAPTURABLE_QUESTION_TYPES]).toEqual([]);
   });
 
   it('does not include the spatial type that DOES work', () => {
@@ -47,13 +41,16 @@ describe('uncapturable question types', () => {
     expect(isUncapturable('signature')).toBe(false);
   });
 
-  it('a required uncapturable question does not block submission', () => {
-    const r = validate(
-      form([q({ id: 'trace', type: 'geotrace', required: true })]),
-      {} as Response,
-    );
-    expect(r.errors).toEqual([]);
-    expect(r.ok).toBe(true);
+  it('now enforces a required route, which the web and both phones can plan', () => {
+    const r = validate(form([q({ id: 'trace', type: 'route', required: true })]), {} as Response);
+    expect(r.ok).toBe(false);
+  });
+
+  it('now enforces a required path or area, which the web can draw', () => {
+    for (const type of ['geotrace', 'geoshape'] as const) {
+      const r = validate(form([q({ id: 'trace', type, required: true })]), {} as Response);
+      expect(r.ok).toBe(false);
+    }
   });
 
   it('still enforces required on everything else', () => {
@@ -76,10 +73,10 @@ describe('uncapturable question types', () => {
     expect(r.errors).toHaveLength(1);
   });
 
-  it('leaves the rest of the form validating normally around it', () => {
+  it('an optional route left empty is fine', () => {
     const r = validate(
       form([
-        q({ id: 'trace', type: 'geotrace', required: true }),
+        q({ id: 'trace', type: 'route' }),
         q({ id: 'name', type: 'text', required: true }),
       ]),
       { name: 'Ada' } as Response,

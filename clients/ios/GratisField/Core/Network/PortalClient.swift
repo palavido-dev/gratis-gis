@@ -6,12 +6,14 @@ protocol TokenProviding {
     func accessToken() async -> String?
     func refreshAccessToken() async -> String?
     /// Told about the portal's answers (status, and the body's `code` if any), so the session can notice the portal
-    /// saying the account was removed. Cheap, never throws. The default ignores it.
-    func noteResponse(status: Int, code: String?) async
+    /// saying the account was removed. `token` is the access token the request carried, so an answer to an old request is not
+    /// taken for the current session. Cheap, never throws. The default ignores it.
+    func noteResponse(status: Int, code: String?, token: String?) async
 }
 
 extension TokenProviding {
-    func noteResponse(status: Int, code: String?) async {}
+    func noteResponse(status: Int, code: String?, token: String?) async {}
+    func noteResponse(status: Int, code: String?) async { await noteResponse(status: status, code: code, token: nil) }
 }
 
 extension AuthSession: TokenProviding {}
@@ -257,7 +259,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         if http.statusCode == 304 { return .notModified }
         guard http.statusCode < 400 else {
             let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
-            throw await failed(data, http)
+            throw await failed(data, http, token: token)
         }
         var last = ""
         var tooLargeLimit: Int?
@@ -352,7 +354,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         guard result.response.statusCode < 400 else {
             let body = (try? Data(contentsOf: result.file)) ?? Data()
             try? FileManager.default.removeItem(at: result.file)
-            throw await failed(body, result.response)
+            throw await failed(body, result.response, token: token)
         }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: result.file, to: destination)
@@ -377,6 +379,24 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
                                        query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])
         return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint)
+    }
+
+    /// The layer's head cursor and what this person may read of it (`access=fingerprint`).
+    func layerHeadWithAccess(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        struct Head: Decodable { let syncVersion: Int64; let clipFingerprint: String?; let accessFingerprint: String? }
+        let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
+                                       query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1"),
+                                               URLQueryItem(name: "access", value: "fingerprint")])
+        return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint, accessFingerprint: head.accessFingerprint)
+    }
+
+    /// A change page that also carries the access fingerprint.
+    func layerDeltaWithAccess(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        var query = [URLQueryItem(name: "since", value: String(since)), URLQueryItem(name: "access", value: "fingerprint")]
+        if let bbox { query.append(URLQueryItem(name: "bbox", value: bbox.map { String($0) }.joined(separator: ","))) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        return try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta", query: query)
     }
 
     /// `POST /api/items/{id}/offline-requests`: choose an area on this phone. The portal snaps the box, queues the
@@ -504,6 +524,22 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                        headers: collectionId.map { ["x-data-collection-id": $0] } ?? [:]).0
     }
 
+    /// `GET .../features-search` (for a `query`) or `.../features-page` (with none) of one sublayer: at most `limit` features the
+    /// caller's own scope lets them read. A search answers `results` (with `id`, `properties`, `point`); a page answers
+    /// `features` (with `id`, `properties`; no places).
+    func searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int, bbox: String? = nil) async throws -> Data {
+        let base = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))"
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            // Only the features around the person, so a first list can be nearest first.
+            // A page carries no places unless asked: one point each is enough to say which is nearest.
+            var items = [URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "geometry", value: "centroid")]
+            if let bbox { items.append(URLQueryItem(name: "bbox", value: bbox)) }
+            return try await send(path: base + "/features-page", query: items).0
+        }
+        return try await send(path: base + "/features-search", query: [URLQueryItem(name: "q", value: trimmed), URLQueryItem(name: "limit", value: String(limit))]).0
+    }
+
     /// `GET .../features/{globalId}/attachments`: the attachments the portal holds for the feature.
     func listAttachments(dataLayerId: String, layerKey: String, globalId: String) async throws -> [AttachmentSummary] {
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
@@ -529,7 +565,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             token = fresh
             (data, response) = try await get()
         }
-        guard response.statusCode < 400 else { throw await failed(data, response) }
+        guard response.statusCode < 400 else { throw await failed(data, response, token: token) }
         await tokens.noteResponse(status: response.statusCode, code: nil)
         return data
     }
@@ -613,6 +649,19 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         guard http.statusCode < 400 else { throw await failed(body, http) }
     }
 
+    /// The same, sending a file from disk as a stream. The token never goes with it, as above.
+    func putPresignedFile(uploadUrl: String, file: URL, contentType: String) async throws {
+        guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
+            throw PortalError.validation(status: 400, message: "Bad upload address")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 120)
+        request.httpMethod = "PUT"
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (body, response) = try await session.upload(for: request, fromFile: file, delegate: RedirectTokenGuard(apiBase: apiBaseUrl, onBytes: uploadProgress))
+        guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+        guard http.statusCode < 400 else { throw await failed(body, http) }
+    }
+
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }
@@ -655,7 +704,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             if ignoreCache { again.cachePolicy = .reloadIgnoringLocalCacheData }
             (data, response) = try await perform(again)
         }
-        guard response.statusCode < 400 else { throw await failed(data, response) }
+        guard response.statusCode < 400 else { throw await failed(data, response, token: token) }
         await tokens.noteResponse(status: response.statusCode, code: nil)
         return (data, response)
     }
@@ -670,11 +719,11 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     }
 
     /// The error for a refused answer, after telling the session about it (see `TokenProviding.noteResponse`).
-    private func failed(_ data: Data, _ response: HTTPURLResponse) async -> PortalError {
+    private func failed(_ data: Data, _ response: HTTPURLResponse, token: String? = nil) async -> PortalError {
         let err = Self.error(from: data, response: response)
         var code: String?
         if case .auth(_, _, let c) = err { code = c }
-        await tokens.noteResponse(status: response.statusCode, code: code)
+        await tokens.noteResponse(status: response.statusCode, code: code, token: token)
         return err
     }
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
+  Globe,
   Activity,
   Archive,
   ArrowRightLeft,
@@ -17,6 +18,7 @@ import {
   Mail,
   MessageSquarePlus,
   Paintbrush,
+  Building2,
   RefreshCw,
   Rocket,
   ScrollText,
@@ -32,6 +34,8 @@ import {
 import {
   ADMIN_GROUPS,
   searchSections,
+  searchSettings,
+  ADMIN_SETTINGS,
   visibleSections,
   type AdminSection,
 } from '@/lib/admin-sections';
@@ -41,9 +45,12 @@ import { StorageUsageBar } from './storage-usage-bar';
 
 const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   users: UserCog,
+  serviceAccounts: Bot,
   sharing: ListChecks,
   audit: ScrollText,
   signIn: KeyRound,
+  organization: Building2,
+  addresses: Globe,
   landing: Paintbrush,
   ai: Bot,
   feedback: MessageSquarePlus,
@@ -94,6 +101,12 @@ export function AdminHome({ operator, multiTenant = false }: { operator: boolean
   const title = (s: AdminSection) => t(`adminHome.cards.${s.id}.title`);
   const desc = (s: AdminSection) => t(`adminHome.cards.${s.id}.desc`);
   const matches = searchSections(sections, query, (s) => `${title(s)} ${desc(s)}`);
+  const settingMatches = searchSettings(
+    ADMIN_SETTINGS,
+    sections,
+    query,
+    (st) => `${t(`adminHome.settings.${st.id}.title`)} ${t(`adminHome.settings.${st.id}.desc`)}`,
+  );
   const searching = query.trim() !== '';
 
   return (
@@ -114,7 +127,10 @@ export function AdminHome({ operator, multiTenant = false }: { operator: boolean
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             // Enter opens the page when the search has narrowed to one.
-            if (e.key === 'Enter' && matches.length === 1) router.push(matches[0]!.href);
+            if (e.key === 'Enter') {
+              if (settingMatches.length === 1 && matches.length <= 1) router.push(settingMatches[0]!.href);
+              else if (matches.length === 1 && settingMatches.length === 0) router.push(matches[0]!.href);
+            }
           }}
           placeholder={t('adminHome.searchPlaceholder')}
           className="h-10 w-full rounded-md border border-border bg-surface-1 pl-9 pr-3 text-sm shadow-card focus:outline-none focus:ring-1 focus:ring-accent"
@@ -138,9 +154,33 @@ export function AdminHome({ operator, multiTenant = false }: { operator: boolean
         </Link>
       ) : null}
 
-      {matches.length === 0 ? (
+      {settingMatches.length > 0 ? (
+        <section className="mb-8" aria-labelledby="admin-settings-results">
+          <h2 id="admin-settings-results" className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">
+            {t('adminHome.settingsHeading')}
+          </h2>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {settingMatches.map((st) => (
+              <li key={st.id}>
+                <Link
+                  href={st.href}
+                  className="block h-full rounded-lg border border-border bg-surface-1 p-4 shadow-card transition-colors hover:bg-surface-2"
+                >
+                  <span className="block font-medium text-ink-0">{t(`adminHome.settings.${st.id}.title`)}</span>
+                  <span className="mt-1 block text-sm text-ink-1">{t(`adminHome.settings.${st.id}.desc`)}</span>
+                  <span className="mt-1 block text-2xs text-muted">
+                    {t('adminHome.settingsOn', { page: t(`adminHome.cards.${st.sectionId}.title`) })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {matches.length === 0 && settingMatches.length === 0 ? (
         <p className="text-sm text-muted">{t('adminHome.noMatch', { query: query.trim() })}</p>
-      ) : (
+      ) : matches.length === 0 ? null : (
         ADMIN_GROUPS.map((group) => {
           const cards = matches.filter((s) => s.group === group);
           if (cards.length === 0) return null;

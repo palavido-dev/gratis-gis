@@ -103,7 +103,7 @@ Mapping:
 | AGO field             | Status / decision                                     |
 |-----------------------|-------------------------------------------------------|
 | Basemap gallery group | Tied to #73 (Map-as-basemap). Lands with that.        |
-| Default basemap       | Already in `/admin/branding`                          |
+| Default basemap       | Already in `/admin/organization`                      |
 | **Default extent**    | **BUILD**: org-wide default map view                  |
 | **Default units**     | **BUILD**: US Standard vs Metric, used by measure     |
 | Web styles groups     | SKIP (Esri-specific symbol library concept)           |

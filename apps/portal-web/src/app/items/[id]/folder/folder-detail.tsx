@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useLogicShareGuard } from '@/lib/logic-share-check';
 import { useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
 import { mergeFolderChildIds } from '@/lib/folder-child-ids';
@@ -826,6 +827,8 @@ function ShareAllItemsDialog({
     return `Group ${share.principalId.slice(0, 8)}`;
   }
 
+  const logicGuard = useLogicShareGuard();
+
   async function commit() {
     if (liveShares.length === 0) return;
     setBusy(true);
@@ -867,6 +870,7 @@ function ShareAllItemsDialog({
       setProgress({ done, failed, errored });
     }
     setBusy(false);
+    if (done > 0) void logicGuard.noticeAbout(items.map((i) => i.id));
     if (errored > 0) {
       setError(
         `${errored} item${errored === 1 ? '' : 's'} could not be updated because the server was busy or failed. Run this again to finish them.`,

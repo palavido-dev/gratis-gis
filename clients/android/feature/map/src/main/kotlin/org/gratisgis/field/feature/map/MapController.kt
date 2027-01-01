@@ -487,6 +487,23 @@ object MapSketch {
     return collection(shape + vertices.mapIndexed { i, v -> point(v, selected = i == selected) })
   }
 
+  /** A buffer being placed: the circle's outline [ring] filled lightly, and one dot on its [center]. */
+  fun circle(center: LatLon, ring: List<LatLon>): String =
+    collection(listOfNotNull(if (ring.size >= 3) polygonFeature(ring) else null) + point(center))
+
+  /**
+   * A route being planned: a dotted straight line through the [stops], or, once the portal has drawn the road, that
+   * [road] as a solid line; a dot on each stop, the one at [selected] ringed.
+   */
+  fun route(stops: List<LatLon>, road: List<LatLon>?, selected: Int?): String {
+    val lineFeature = when {
+      road != null && road.size >= 2 -> listOf(lineString(road, solid = true))
+      stops.size >= 2 -> listOf(lineString(stops))
+      else -> emptyList()
+    }
+    return collection(lineFeature + stops.mapIndexed { i, v -> point(v, selected = i == selected) })
+  }
+
   private fun collection(features: List<kotlinx.serialization.json.JsonElement>): String =
     buildJsonObject {
       put("type", "FeatureCollection")
@@ -495,9 +512,9 @@ object MapSketch {
 
   private fun position(p: LatLon): JsonArray = buildJsonArray { add(JsonPrimitive(p.lon)); add(JsonPrimitive(p.lat)) }
 
-  private fun feature(geometry: kotlinx.serialization.json.JsonObject, selected: Boolean = false) = buildJsonObject {
+  private fun feature(geometry: kotlinx.serialization.json.JsonObject, selected: Boolean = false, solid: Boolean = false) = buildJsonObject {
     put("type", "Feature")
-    put("properties", buildJsonObject { if (selected) put("selected", true) })
+    put("properties", buildJsonObject { if (selected) put("selected", true); if (solid) put("solid", true) })
     put("geometry", geometry)
   }
 
@@ -506,8 +523,9 @@ object MapSketch {
     selected,
   )
 
-  private fun lineString(v: List<LatLon>) = feature(
+  private fun lineString(v: List<LatLon>, solid: Boolean = false) = feature(
     buildJsonObject { put("type", "LineString"); put("coordinates", JsonArray(v.map(::position))) },
+    solid = solid,
   )
 
   private fun polygonFeature(v: List<LatLon>): kotlinx.serialization.json.JsonObject {

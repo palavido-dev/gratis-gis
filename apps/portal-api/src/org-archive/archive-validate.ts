@@ -134,6 +134,9 @@ export function parseUsers(raw: unknown): ArchiveUser[] {
       lastSeenAt: dateOrNull(r.lastSeenAt, `${w} lastSeenAt`),
       disabledAt: dateOrNull(r.disabledAt, `${w} disabledAt`),
       deletedAt: dateOrNull(r.deletedAt, `${w} deletedAt`),
+      kind: r.kind === undefined || r.kind === null ? 'person' : oneOf(r.kind, ['person', 'service'] as const, `${w} kind`),
+      serviceNote: strOrNull(r.serviceNote ?? null, `${w} serviceNote`, 2000),
+      serviceContactId: r.serviceContactId === undefined || r.serviceContactId === null ? null : id(r.serviceContactId, `${w} serviceContactId`),
       capabilityOverrides: arr(r.capabilityOverrides ?? [], `${w} capabilityOverrides`, 1000).map(
         (c, j) => {
           const cr = rec(c, `${w} capabilityOverrides[${j}]`);

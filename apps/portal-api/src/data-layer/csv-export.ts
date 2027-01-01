@@ -207,7 +207,7 @@ function pointCoords(g: unknown): [number, number] | null {
  * their Multi- variants). Unknown types fall back to JSON, which
  * is at least non-lossy in a CSV cell.
  */
-function geometryToWkt(g: unknown): string | null {
+export function geometryToWkt(g: unknown): string | null {
   if (!g || typeof g !== 'object') return null;
   const obj = g as { type?: string; coordinates?: unknown };
   const t = obj.type;

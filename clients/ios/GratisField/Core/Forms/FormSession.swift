@@ -37,7 +37,7 @@ struct BlobFacts: Equatable {
 /// One open form: the cached schema, the engine, and the operations the screen needs. Immutable snapshots in,
 /// snapshots out, so the view model owns the only mutable state. Mirrors Android's `FormSession`.
 final class FormSession {
-    private static let blobKinds: Set<QuestionKind> = [.photo, .signature, .audio, .file]
+    private static let blobKinds: Set<QuestionKind> = [.photo, .signature, .audio, .video, .file]
 
     /// The schema the engine evaluates: the map supplies the geometry, so the form's own location question is
     /// removed, as the web field app does (`withoutMapGeometryQuestion`).
@@ -45,6 +45,10 @@ final class FormSession {
     /// The schema as saved, for the version gate (it walks everything, the location question included).
     private var fullSchema: JSONObject
     private(set) var model: FormModel
+    /// The answers the record holds, for a record being edited. A path or area that is exactly the stored one is not held
+    /// to the shape rules again (see `withoutUnchangedShapes`), so a record whose stored shape the form would no longer
+    /// accept can still be saved with other changes.
+    var stored: JSONObject?
     private let keepGeometryQuestion: Bool
     private let engine: FormEngine
 
@@ -75,7 +79,7 @@ final class FormSession {
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
         entryBlobQuestionIds = Set(Self.collectInRepeats(model.questions, inside: false) { Self.blobKinds.contains($0.kind) })
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
-        standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
+        standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .video || $0.kind == .file })
     }
 
     /// The pick lists the form still refers to that have no choices in it yet (the phone did not hold them).
@@ -217,17 +221,35 @@ final class FormSession {
         next.states = Dictionary(states.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         // Once the respondent has tried to submit, messages follow edits.
         if snap.submitAttempted {
-            let issues = try await engine.validate(form: engineSchema, response: engineView(calculated))
+            let issues = withoutUnchangedShapes(try await engine.validate(form: engineSchema, response: engineView(calculated)), response: calculated)
             next.errors = Self.messages(issues)
         }
         return next
+    }
+
+    /// `issues` without those for a path or area equal to the one the record already holds. An answer that is missing is
+    /// never "unchanged", so a required path or area still has to be there.
+    /// The engine's message for a required question left empty. Must stay in step with packages/form-schema `REQUIRED_MESSAGE`; the issues are filtered before they are translated.
+    static let requiredMessage = "This field is required."
+
+    func withoutUnchangedShapes(_ issues: [ValidationIssue], response: JSONObject) -> [ValidationIssue] {
+        guard let before = stored else { return issues }
+        return issues.filter { issue in
+            // "Required" is never an unchanged-shape error: an answer that counts as empty still has to be given.
+            if issue.message == Self.requiredMessage { return true }
+            var leaf = issue.path.split(separator: ".").last.map(String.init) ?? issue.path
+            if let bracket = leaf.firstIndex(of: "[") { leaf = String(leaf[..<bracket]) }
+            guard let type = model.find(leaf)?.type, type == "geotrace" || type == "geoshape" || type == "area-buffer" || type == "pick-feature" || type == "route" else { return true }
+            guard let now = ResponsePath.get(response, issue.path), now != .null else { return true }
+            return now != ResponsePath.get(before, issue.path)
+        }
     }
 
     func submit(_ snap: FormSnapshot) async throws -> SubmitOutcome {
         var start = snap
         start.submitAttempted = false
         let settled = try await refresh(start)
-        let issues = try await engine.validate(form: engineSchema, response: engineView(settled.response))
+        let issues = withoutUnchangedShapes(try await engine.validate(form: engineSchema, response: engineView(settled.response)), response: settled.response)
         if !issues.isEmpty {
             var invalid = settled
             invalid.submitAttempted = true
@@ -266,7 +288,7 @@ final class FormSession {
         var out = response
         for slot in blobSlots(out) {
             let kind = slot.question.kind
-            guard kind == .signature || kind == .audio || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }
+            guard kind == .signature || kind == .audio || kind == .video || kind == .file, let current = ResponsePath.get(out, slot.path) else { continue }
             var items: [JSONValue] = []
             if case .array(let ids) = current {
                 for el in ids {

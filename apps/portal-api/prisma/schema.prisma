@@ -249,6 +249,11 @@ model Organization {
   /// Provider groups mapped to portal roles, keyed by sign-in method alias
   /// (see auth/idp-group-roles.ts). Null means no mapping.
   idpGroupMappings Json? @map("idp_group_mappings")
+  /// Per sign-in method alias: when its client ID, addresses or secret last changed, and when the portal last
+  /// accepted a sign-in through it (the sign-in's own time). Null means nothing recorded.
+  providerSignIns Json? @map("provider_sign_ins")
+  /// Provider account check settings per sign-in method alias: { enabled, limitHours (null = no limit) }.
+  providerChecks Json? @map("provider_checks")
   /// When set, people sign in only through this sign-in method (its alias).
   /// A token from any other method, a portal password included, is refused
   /// by the API. Single-organization installs only. Null means off.
@@ -365,6 +370,7 @@ model Organization {
   provisioningSteps     OrgProvisioning[]
   orgInvites            OrgInvite[]
   itemSourceFingerprints ItemSourceFingerprint[]
+  providerGroupsSeen ProviderGroupSeen[]
 
   @@map("organization")
 }
@@ -713,7 +719,9 @@ model BackupRestoreTest {
 }
 
 model User {
+  providerToken   ProviderToken?
   restoreSearches RestoreSearch[]
+  offlineRequests OfflineRequest[]
   restoreRuns     RestoreRun[]
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
@@ -751,6 +759,8 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// The sign-in method (alias) this person last signed in through; null for a password sign-in.
+  lastProviderAlias String? @map("last_provider_alias")
   /// Set for a person an organization import created, who has no
   /// Keycloak account yet. The Keycloak sync leaves such a row alone
   /// (no account is not "removed from the realm"), and the invite
@@ -776,12 +786,24 @@ model User {
   /// PORTAL_LOCK_ADMIN_TIER which separately forbids the creation
   /// of NEW admin accounts during testing mode.
   isProtected   Boolean   @default(false) @map("is_protected")
+  /// 'person' (the default) or 'service': an account made by an admin for a script or an integration. A service
+  /// account has no sign-in at all (subject stays null, no Keycloak user), only keys an admin makes for it, and
+  /// never holds the admin role. The database refuses a service row with a subject, the admin role or the
+  /// protected flag, so a missed code path cannot turn it into a login.
+  kind          String    @default("person")
+  /// The person answerable for a service account. Metadata only: it never signs in for the account and
+  /// nothing is mailed to it as the account.
+  serviceContactId String? @map("service_contact_id") @db.Uuid
+  /// What the account is for, in the admin's words.
+  serviceNote   String?   @map("service_note")
 
   org                 Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
   ownedGroups         Group[]                  @relation("GroupOwner")
   groupMembers        GroupMember[]
   ownedItems          Item[]                   @relation("ItemOwner")
   capabilityOverrides UserCapabilityOverride[]
+  serviceContact      User?                    @relation("ServiceContact", fields: [serviceContactId], references: [id], onDelete: SetNull)
+  serviceAccounts     User[]                   @relation("ServiceContact")
   apiKeys             ApiKey[]
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
@@ -794,6 +816,7 @@ model User {
   @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
+  @@index([serviceContactId])
   customLoginCodes CustomLoginCode[]
   customSessions   CustomSession[]
   oauthGrants      OauthGrant[]
@@ -875,6 +898,8 @@ model ApiKey {
   /// so a busy script does not turn every read into a write.
   lastUsedAt DateTime? @map("last_used_at")
   createdAt  DateTime  @default(now()) @map("created_at")
+  /// The admin who made this key for a service account. Null for a person's own key.
+  createdById String?  @map("created_by_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1027,6 +1052,7 @@ model Item {
   shares          ItemShare[]
   attachments     FeatureAttachment[]
   attachmentTrash FeatureAttachmentTrash[]
+  routeFillJobs   RouteFillJob[]
   snapshots       ItemDataSnapshot[]
   credential      ItemCredential?
   feedRefreshes   FeedRefresh[]
@@ -1543,6 +1569,29 @@ model ItemShare {
 /// when an item is purged — app-level cleanup handles feature deletes.
 /// A file a move's clean-up removed, kept for 7 days so the removal can be undone. The stored object stays
 /// until the sweep deletes the row; every "is this key still used" check counts these rows.
+/// A road line waiting to be drawn for a route question's answer (see data-layer/route-fill). One row per record and
+/// route (the stops and way of travelling, as `routeKey`).
+model RouteFillJob {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  itemId      String    @map("item_id") @db.Uuid
+  layerId     String    @map("layer_id")
+  featureId   String    @map("feature_id") @db.Uuid
+  routeKey    String    @map("route_key")
+  tries       Int       @default(0)
+  waits       Int       @default(0)
+  nextTryAt   DateTime  @default(now()) @map("next_try_at")
+  lockedUntil DateTime? @map("locked_until")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, layerId, featureId, routeKey], map: "route_fill_job_unique")
+  @@index([nextTryAt], map: "route_fill_job_due_idx")
+  @@index([orgId], map: "route_fill_job_org_idx")
+  @@map("route_fill_job")
+}
+
 model FeatureAttachmentTrash {
   id         String   @id @db.Uuid
   orgId      String   @map("org_id") @db.Uuid
@@ -1806,6 +1855,11 @@ model FormSubmission {
   /// submission was stored. The mirror repair pass re-registers only
   /// these without a live grant (finding 10-2).
   verifiedAttachmentKeys String[] @default([]) @map("verified_attachment_keys")
+  /// Set once the paired layer holds the submission's row and every
+  /// repeat entry row. Null means the mirror has not finished, so the
+  /// repair pass still owns it. Rows from before this column existed
+  /// are null and get one check (see reconcileFormMirrors).
+  mirroredAt             DateTime? @map("mirrored_at") @db.Timestamptz(6)
 
   // The migration created these foreign keys; declaring them keeps a
   // future `migrate diff` from proposing to drop them. Deleting a form
@@ -2538,9 +2592,11 @@ model OfflineRequest {
   lastUsedAt DateTime @default(now()) @map("last_used_at")
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "offline_request_item_fkey")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "offline_request_user_id_fkey")
 
   @@unique([itemId, userId, areaId], map: "offline_request_item_user_area_key")
   @@index([itemId, areaId], map: "offline_request_item_area_idx")
+  @@index([userId], map: "offline_request_user_idx")
   @@map("offline_request")
 }
 
@@ -3461,4 +3517,163 @@ model ItemSourceFingerprint {
 
   @@index([orgId, fingerprint])
   @@map("item_source_fingerprint")
+}
+
+/// The refresh token a person's own identity provider gave at sign-in, kept
+/// so the portal can ask the provider whether the account is still on
+/// (docs/auth-model.md, "When an identity provider turns someone off").
+/// Encrypted with the credential key; AAD is `provider-token:<user id>:<alias>`.
+model ProviderToken {
+  userId     String    @id @map("user_id") @db.Uuid
+  orgId      String    @map("org_id") @db.Uuid
+  alias      String
+  /// Null for a person with no captured token yet; the row's created time then starts their 72 hour clock.
+  ciphertext String?
+  iv         String?
+  /// Last time the provider accepted the token.
+  lastOkAt   DateTime? @map("last_ok_at") @db.Timestamptz(6)
+  lastTryAt  DateTime? @map("last_try_at") @db.Timestamptz(6)
+  /// none, ok, off, revoked, reauth, expired, unreachable, misconfigured
+  lastState  String    @default("new") @map("last_state")
+  /// A short lease so one server at a time asks the provider about this person. Holds no database connection.
+  checkingUntil DateTime? @map("checking_until") @db.Timestamptz(6)
+  /// A short plain summary of the last answer that was not a plain yes (status, error word, AADSTS code), never a token or secret. Null after a good answer.
+  lastAnswer String?   @map("last_answer")
+  /// The provider sign-in (its auth_time, Keycloak's clock) the stored token was taken for. A newer sign-in gets a fresh copy first.
+  capturedSignInAt DateTime? @map("captured_sign_in_at") @db.Timestamptz(6)
+  /// Sessions that began before this time were ended after the provider revoked them; their access tokens are refused until they expire.
+  sessionsCutBefore DateTime? @map("sessions_cut_before") @db.Timestamptz(6)
+  /// The person's last sign-in that was not through this SAML method (a password sign-in; Keycloak's auth_time). Counts toward the window of their keys only, never toward the SAML sign-in age.
+  otherSignInAt DateTime? @map("other_sign_in_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, map: "provider_token_user_fkey")
+
+  @@index([orgId], map: "provider_token_org_idx")
+  @@map("provider_token")
+}
+
+/// The sign-in app's client secret for one sign-in method, needed to redeem
+/// a provider refresh token. Encrypted; AAD is `provider-check-secret:<org id>:<alias>`.
+model ProviderCheckSecret {
+  orgId      String   @map("org_id") @db.Uuid
+  alias      String
+  ciphertext String
+  iv         String
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_check_secret_pkey")
+  @@map("provider_check_secret")
+}
+
+/// When a sign-in app's client secret ends, as the admin entered it (the portal cannot read it from the
+/// provider). `kind` is "signin" for the secret the sign-in itself uses and "check" for the copy the provider
+/// check keeps. The warned_* columns hold the end date a notice was last sent for, so each notice goes once per
+/// date and starts again when the date changes.
+model ProviderSecretExpiry {
+  orgId            String    @map("org_id") @db.Uuid
+  alias            String
+  kind             String
+  expiresOn        DateTime  @map("expires_on") @db.Date
+  warned30For      DateTime? @map("warned_30_for") @db.Date
+  warned7For       DateTime? @map("warned_7_for") @db.Date
+  warnedExpiredFor DateTime? @map("warned_expired_for") @db.Date
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias, kind], map: "provider_secret_expiry_pkey")
+  @@map("provider_secret_expiry")
+}
+
+/// When an admin last signed everyone out of a SAML method. A token of the method issued before it is refused, whether
+/// or not the person has a portal row yet. Kept apart from the trust record (provider_saml_pin) on purpose: a method
+/// that was never pinned can still be signed out, and writing this never makes or changes a pin.
+model ProviderSamlSignOut {
+  orgId       String   @map("org_id") @db.Uuid
+  alias       String
+  signedOutAt DateTime @map("signed_out_at") @db.Timestamptz(6)
+  /// The background sign-out that follows it: when a worker took it, when it finished, and its counts so far. Waiting
+  /// means finished is empty or older than signed_out_at. A worker that took it and went quiet is replaced after ten minutes.
+  signOutStartedAt  DateTime? @map("sign_out_started_at") @db.Timestamptz(6)
+  signOutFinishedAt DateTime? @map("sign_out_finished_at") @db.Timestamptz(6)
+  signOutTotal      Int?      @map("sign_out_total")
+  signOutDone       Int?      @map("sign_out_done")
+  signOutFailed     Int?      @map("sign_out_failed")
+  /// Which worker holds the request, so a slow worker is not taken for dead and an old one cannot write over a new one.
+  signOutWorker     String?   @map("sign_out_worker") @db.Uuid
+  /// Why it ended badly, apart from people who could not be signed out: stopped (an error) or lookup (the list of people
+  /// linked to the method could not be read). Null otherwise.
+  signOutError      String?   @map("sign_out_error")
+
+  @@id([orgId, alias], map: "provider_saml_sign_out_pkey")
+  @@map("provider_saml_sign_out")
+}
+
+/// What the portal expects a SAML sign-in method to be (the provider's entity ID), kept here and not only in
+/// Keycloak so that a change made in Keycloak is noticed by the nightly check. One row per method.
+model ProviderSamlPin {
+  orgId     String   @map("org_id") @db.Uuid
+  alias     String
+  entityId  String   @map("entity_id")
+  /// The preset the method was added with (entra or other), so its preset-only rules are checked later.
+  preset    String   @default("other")
+  /// Set when the method was removed. The row stays so the short name is never reused.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Where the metadata was fetched from when it was added or replaced (https), so a daily pass can look for a new
+  /// signing certificate. Null when it came from a file.
+  /// The attribute people are identified by instead of the NameID, chosen when the method was added. Null: the NameID.
+  identifyAttribute   String?   @map("identify_attribute")
+  metadataUrl         String?   @map("metadata_url")
+  /// The last day the address answered with usable metadata.
+  fetchOkAt           DateTime? @map("fetch_ok_at") @db.Timestamptz(6)
+  /// Since when the address has not answered usable metadata, and whether the one notice about it went.
+  unreachableSince    DateTime? @map("unreachable_since") @db.Timestamptz(6)
+  unreachableMailedAt DateTime? @map("unreachable_mailed_at") @db.Timestamptz(6)
+  /// A certificate change seen in the metadata that no admin has trusted yet (see saml-certificates.ts).
+  pendingCerts        Json?     @map("pending_certs")
+  pendingSeenAt       DateTime? @map("pending_seen_at") @db.Timestamptz(6)
+  pendingMailedAt     DateTime? @map("pending_mailed_at") @db.Timestamptz(6)
+  pendingRemindedAt   DateTime? @map("pending_reminded_at") @db.Timestamptz(6)
+  /// Metadata the address answered with that the checks refuse (a weak key, no valid certificate): why, since when, and
+  /// whether the one notice about it went.
+  refusedReason       String?   @map("refused_reason")
+  refusedSeenAt       DateTime? @map("refused_seen_at") @db.Timestamptz(6)
+  refusedMailedAt     DateTime? @map("refused_mailed_at") @db.Timestamptz(6)
+
+  @@id([orgId, alias], map: "provider_saml_pin_pkey")
+  @@map("provider_saml_pin")
+}
+
+/// A group a sign-in provider reported for someone who signed in through it. Fed from sign-in
+/// claims so Admin > Sign-in can offer a pick list; `label` is the friendly name an admin gave
+/// the group id. Provider group ids are the key because names change and Microsoft sends ids.
+model ProviderGroupSeen {
+  orgId     String   @map("org_id") @db.Uuid
+  alias     String
+  groupId   String   @map("provider_group_id")
+  label     String?
+  firstSeen DateTime @default(now()) @map("first_seen") @db.Timestamptz(6)
+  lastSeen  DateTime @default(now()) @map("last_seen") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, alias, groupId])
+  @@map("provider_group_seen")
+}
+
+/// Tickets for live connections (presence and shared drawing). Kept here,
+/// not in memory, so the instance that hands one out and the instance that
+/// receives the connection can differ (#2472). Only a hash of the ticket is
+/// stored. Consuming is a DELETE, which is the single-use guarantee when two
+/// instances are asked at once. Short lived, swept when the next is made.
+model RealtimeTicket {
+  tokenHash String   @id @map("token_hash")
+  kind      String
+  payload   Json
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("realtime_ticket")
 }

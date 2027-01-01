@@ -14,7 +14,7 @@ console.
 
 Any provider that speaks **OpenID Connect** works: Authentik,
 Microsoft Entra ID, Okta, Google Workspace, Authelia, another Keycloak,
-and most others. SAML is not offered in the admin page.
+and most others. SAML is not available yet.
 
 ## What you need first
 
@@ -40,7 +40,7 @@ and most others. SAML is not offered in the admin page.
 ## The five steps, for any provider
 
 1. **Pick an alias.** A short lowercase name that starts with a letter, such as `authentik` or
-   `entra`. It becomes part of the redirect address below, so choose it
+   `microsoft` (the name Admin > Sign-in uses for Microsoft Entra ID). It becomes part of the redirect address below, so choose it
    before you register anything.
 2. **Register GratisGIS in your provider** as a new confidential web
    application (sometimes called a client, an app registration or a
@@ -80,7 +80,16 @@ Someone who signs in this way for the first time gets a GratisGIS
 account in your organization with the role you pick in **Role for new
 people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
-addresses you control.
+addresses you control. A person whose provider reports no email address
+(for example a Microsoft Entra account that has a sign-in name but no
+mailbox) goes straight in and has no address on their account. Nothing is
+made up for them: they get no emails from the portal until an administrator
+adds one in **Admin -> Users**. Invitations and local accounts made in
+**Admin -> Users** still need an email address. Upgrading makes the email
+optional in the sign-in realm for you, and the first and last name too (a
+one-word display name has no last name); nobody has to do anything. A rule
+you set in Keycloak to make email or the names required again is removed at
+each deploy.
 
 Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first
@@ -97,7 +106,7 @@ By default everyone who signs in through a method gets the one role chosen
 above. If your provider already knows who should be a viewer, contributor
 or admin, you can let its groups decide instead.
 
-1. In **Admin -> Security**, find the sign-in method and choose **Set roles
+1. In **Admin -> Sign-in**, find the sign-in method and choose **Set roles
    from provider groups**.
 2. Enter the name of the groups entry in your provider's token. It is
    usually `groups`. Then list each group and the role it gives.
@@ -114,6 +123,7 @@ The rules:
 - Someone in several listed groups gets the highest of their roles.
 - Admin is never given by accident. To map a group to Admin you must tick a
   confirmation, and the role for people in no group can never be Admin.
+- Admin given by hand (Admin -> Users, or by the installer) stays when no group is mapped to Admin. Once a group is mapped to Admin, only people in that group are admins when they sign in through the provider; saving the mapping lists the admins who are not confirmed through it (including people whose groups are not known yet) and asks you to confirm. Groups never take admin from the last working admin, and the emergency admin does not count as that one. Saving, or turning the mapping off, also lists who would gain admin (an admin given by hand whom groups had lowered comes back when no group maps to Admin any more) and asks you to confirm. It is refused, with no override, if it would leave nobody who can run the organization: give someone admin by hand in **Admin -> Users** first.
 - The built-in administrator account is not changed by a mapping.
 - Only people who sign in through the provider are mapped. Someone who signs in with a portal password (for example after a password reset) keeps the role set in **Admin -> Users**.
 - On a hosted install, the mapping applies to people in the operator organization only.
@@ -125,9 +135,46 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping. Limit the claim to groups
-  assigned to the application: Entra sends no groups at all for a person in
-  more than about 200, and that person would get the default role.
+  setting, so enter the IDs in the mapping, or pick the groups by name (see
+  "Pick Entra groups by name" below). Choose which groups the claim
+  carries: **Security groups** needs no group assignment and is the choice
+  on a free Entra plan. **Groups assigned to the application** keeps the
+  list short, but it only sends groups that are assigned to the app, and
+  Microsoft says assigning groups to an app needs Entra ID P1 or P2 (see
+  "Assign users and groups to an application" on Microsoft Learn). Entra
+  sends no groups at all for a person in more than about 200 (and points to
+  them instead). GratisGIS notices that:
+  the person keeps the role they already have, someone new gets the default
+  role, and administrators see a note in the audit log (once a day per
+  person). The upgrade adds this notice to every method that has a group
+  mapping; nobody has to save the mapping again. One trade-off: an
+  administrator with too many groups to list, who is then removed from
+  the admin group at the provider, keeps admin until someone lowers them
+  by hand in **Admin -> Users**, because the portal cannot see the
+  groups. On a plan that has it, the fix is Entra's "Groups assigned to the
+  application" setting, which keeps the list short enough to be sent. The group
+  mapping preview shows such a person as "groups unknown (too many),
+  role kept".
+- **Microsoft Entra, picking groups by name (optional):** in the roles step,
+  **Look up groups from Microsoft** lists the directory's security groups by
+  name, with a search box and **Show more** for a large directory. Choosing one
+  puts its ID in the mapping and keeps its name, so the list shows the name
+  instead of the code. Pasting an ID still works, and nothing else changes if
+  you skip this. It needs two things:
+  1. The method's client secret saved under **Keep checking with the provider**
+     on its page. The portal reads it on the server only. The browser is
+     never sent the secret, nor the token Microsoft gives back.
+  2. In the Entra app registration, **API permissions**, **Add a permission**,
+     **Microsoft Graph**, **Application permissions**, **Group.ReadBasic.All**,
+     then **Grant admin consent**. It lets the app read the basic details of every
+     group in the directory (such as name, description and email), but not who
+     is in a group. It is the smallest Graph permission for listing groups, per
+     [Microsoft's list groups page](https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0).
+     If your organization already grants
+     **Group.Read.All** or **GroupMember.Read.All**, either also works, but
+     they allow more than this needs.
+  When the permission or the secret is missing, the button says so in plain
+  words and you can carry on by pasting IDs. Only security groups are listed.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim
@@ -135,9 +182,57 @@ Where to set up the groups entry:
 
 If a person already has a GratisGIS account with the same email address,
 they are shown "Account already exists" the first time they use the new
-button and must confirm the link, by signing in with their old portal
-password or by an email link (the email link works only when email
-sending is set up). Tell people to expect it.
+button and must confirm the link. Keycloak's own sign-in steps decide how:
+when email sending is set up and the existing account has an email address,
+they are sent a link at that address and must open it (this is what a live
+Azure test showed with Microsoft Entra). When no mail server is set up, or the
+existing account has no email address, they confirm with their old portal
+password instead (or a second step or another linked provider, if the account
+has one). Another provider that marks the address as verified may link
+without a mail. Tell
+people to expect it. If the first sign-in is a fresh install with no mail
+server, the password is the only way.
+
+### When the same email comes back with a new identity
+
+A provider can send the same email address for someone Keycloak has not seen before: a person whose
+provider account was deleted and made again, a name change that gave them a new permanent id, or a
+new hire given a former employee's mailbox. GratisGIS never links that new identity to the existing
+account on the email alone. The person sees "Account already exists" and can only go on by proving
+they own the old account: through the email link sent to the old account's address, or with the old
+account's password (or its other linked provider). So:
+
+- **Same person, new id, mail set up.** They choose "Add to existing account" and open the link sent
+  to the old address. Their work stays on the account.
+- **Same person, new id, no mail server, or an old account with no password** (it was only ever used
+  through the provider). They are stuck on that page, and changing only the email on the old account
+  does not free them: the old account's username is also the email, and Keycloak checks both. Do this
+  instead:
+  0. Before anything else, ask the person to open the phone app and send all waiting work, and note
+     down what the old account has that will not carry over (see below).
+  1. In **Admin -> Items**, change the owner of everything the old account owns (items and groups,
+     including items in the trash) to someone else. Removing an account that still owns any is refused.
+  2. In **Admin -> Users**, remove the old account.
+  3. Ask the person to sign in again. They get a fresh account. Items you reassigned stay with the
+     person you gave them to, and an admin can reassign them to the new account. Records the old
+     account created remain, labelled as from a removed user.
+  A removed account takes more with it than its items: group memberships, role, direct shares, API
+  keys, connected apps and notification settings. Note the groups, role and shares first and add them
+  to the new account, and have the person make new API keys (the old ones stop working). In rare
+  cases the person's phone shows "account deleted" if it still holds unsent work from the old account.
+  Signing out and in does not clear it. The operator has to clear the leftover record on the server,
+  and the unsent work has to be entered again, which is why sending first matters.
+  Do not rename the old address to something like `-old` and leave the account in place. The username
+  cannot be changed in **Admin -> Users**. If you only want to keep an old account out of the way,
+  give it an address that cannot receive mail, such as `jdoe@example.org.invalid`, and leave it
+  disabled. That does not unblock the person's new sign-in, so it is not a fix for the case above.
+- **Someone who is not the same person** and was given a former employee's address. Whoever can open
+  that mailbox can finish the email link and take over the old account. When someone leaves, change or
+  remove the email on their account in **Admin -> Users** (or disable the account) before their
+  address is given to anyone else. This applies to every provider.
+- **A mailbox that was renamed.** When a person's address changes at your organization, update the
+  address on their account in **Admin -> Users** at the same time. Otherwise the old address, once
+  given to someone else, lets that person finish the email link for the account.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
@@ -167,14 +262,30 @@ who may sign in.
 
 ### Microsoft Entra ID
 
+Running the whole install on Azure? See [cloud/azure.md](cloud/azure.md).
+
 In the Entra admin center, go to **App registrations -> New
 registration**.
 
 - Supported account types: usually **single tenant**.
 - Redirect URI: platform **Web**, with the address from step 2.
 - Under **Certificates & secrets**, create a client secret and copy its
-  **value** straight away. It is shown once.
+  **value** (not the Secret ID) straight away. It is shown once. Write down
+  its expiry date: when it passes, nobody can sign in through the method.
+  Entra's longest choice is 24 months, and your organization may allow
+  less. Enter that date in Admin > Sign-in when you add the method (see
+  "Client secret end dates" below), so GratisGIS can warn you.
+- Under **API permissions**, a new registration has only Microsoft Graph
+  `User.Read`. Add the delegated permissions `openid`, `email`, `profile`
+  and `offline_access`, then select **Grant admin consent** so people are
+  not asked. If your organization does not let users consent to apps, admin
+  consent is required.
 - The client ID is the **Application (client) ID**.
+  The tenant ID in the addresses below is the **Directory (tenant) ID**, a
+  different value on the same Overview page. When you add Microsoft Entra
+  in Admin > Sign-in, the portal checks both with Microsoft before saving
+  and says if they are the same, swapped, or if the secret is a secret ID
+  (copy the **Value**, not the ID) or is not accepted.
 - Discovery address:
   `https://login.microsoftonline.com/<tenant-id>/v2.0`
 - Authorize URL:
@@ -182,9 +293,33 @@ registration**.
 - Token URL:
   `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`
 
+When you test the new button, sign out of Microsoft in that browser first,
+or use a private window. A browser that is already signed in to Microsoft
+goes straight through with that account and never offers a choice, so the
+portal can show "Account already exists" for the wrong person.
+
 The tenant ID is on the app registration's overview page. Do not use
 `common` or `organizations` in the addresses unless you mean to accept
 accounts from any tenant.
+
+#### Client secret end dates
+
+A client secret stops working on its end date, and then nobody can sign in
+through that method (with "Require it" on, only the emergency admin can).
+GratisGIS cannot read the date from Microsoft, so you enter it: the **Client
+secret ends** box when you add a Microsoft method, in the box that appears
+when you replace the secret, or on the method's page (**Enter the end date**).
+The provider check keeps its own copy of the secret, with its own date box.
+
+From 30 days before the date, the method shows an amber badge in the list.
+Every admin is emailed 30 days before, 7 days before, and once when it has
+ended. The subject says what stops and when. Each email goes once per end
+date. Enter the new date when you replace the secret and the notices start
+again for it. Replacing a secret without entering a new date removes the old
+date, because it no longer applies. A method with no date recorded is never
+blocked or warned about. The date is a note you keep in GratisGIS: if you
+enter the wrong one, the warnings follow it. The day is counted in UTC, and a
+secret counts as working through its end date.
 
 ### Okta
 
@@ -293,7 +428,9 @@ Link them **before** you turn it on:
 2. Choose it under **Require your identity provider**. Below the choice
    GratisGIS lists who has not signed in through it yet.
 3. Ask each of them to open the portal, use the provider's button once,
-   and confirm their portal password if Keycloak asks. That links the
+   and confirm the link if Keycloak asks: by the email link sent to their
+   existing account's address, or by their portal password when no mail
+   server is set up or the account has no email address. That links the
    provider to their existing account and keeps everything they own. Their
    provider sign-in name should match their portal username, or the portal
    will treat them as a new person with an empty account.
@@ -325,8 +462,9 @@ Then:
 1. Choose **Turn off**.
 2. In **Admin -> Users**, find the duplicate and remove it. That also
    removes its link to the provider.
-3. Have the person sign in once through the provider and confirm their
-   original portal password when asked. This links the provider to their
+3. Have the person sign in once through the provider and confirm the link when asked
+   (email link, or the original portal password when no mail is set up).
+   This links the provider to their
    original account. Their provider email or sign-in name must match the
    original account's email or username, otherwise the same thing happens
    again; change the original account's email first if it differs. Their
@@ -341,8 +479,10 @@ Then:
    that each token says which method it came through. Tokens issued
    before that do not say, so you will be asked to **sign out and sign in
    again with your provider**, then turn it on.
-3. Optionally name an **emergency admin**. This is one local admin who can
-   still use a password if your provider is down. You can also limit that
+3. Choose an **emergency admin**. This is one local admin who can
+   still use a password if your provider is down. The server refuses to turn
+   the requirement on without one, unless the server operator named one with
+   `GRATIS_BREAK_GLASS_USER`. You can also limit that
    account to some addresses (one address or range per line, such as
    `203.0.113.7` or `10.0.0.0/8`).
 4. Choose **Turn on**.
@@ -391,7 +531,7 @@ An operator can force the setting with environment variables on the
 `portal-api` service, which also stops admins changing it in the app:
 
 - `GRATIS_SIGN_IN_PROVIDER_ONLY=<alias>` of the method everyone must use, or `off` to force the requirement off.
-- `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (optional).
+- `GRATIS_BREAK_GLASS_USER=<username>` of the emergency admin (without it, an admin must choose one in the app).
 - `GRATIS_BREAK_GLASS_IPS=<address or range>,<address or range>` limiting
   that account (optional).
 

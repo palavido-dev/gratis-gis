@@ -5,6 +5,23 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { MapBookJobsService } from './map-book-jobs.service.js';
 import { fileStem, MapBooksController } from './map-books.controller.js';
 
+// The preview limit (250 ms of real time) trips on a slow CI runner and gave a
+// random "too much to preview" (#2511). These tests run the planner with a
+// generous limit instead; the limit itself is still proved below, with a limit
+// of -1 (which always runs out) and by checking what the controller passes.
+const mockPlanLimits: number[] = [];
+let mockForceLimit: number | null = null;
+jest.mock('./map-book-request.js', () => {
+  const actual = jest.requireActual('./map-book-request.js');
+  return {
+    ...actual,
+    planMapBook: (req: unknown, max: unknown, ms: number) => {
+      mockPlanLimits.push(ms);
+      return actual.planMapBook(req, max, mockForceLimit ?? (ms === 250 ? 60_000 : ms));
+    },
+  };
+});
+
 const MAP = '11111111-1111-4111-8111-111111111111';
 const LAYER = '22222222-2222-4222-8222-222222222222';
 const JOB = '33333333-3333-4333-8333-333333333333';
@@ -70,6 +87,8 @@ function make(
     basemap?: string;
     center?: [number, number];
     listed?: unknown[];
+    layers?: unknown[];
+    readableLayers?: string[];
   } = {},
 ) {
   const jobs = {
@@ -90,10 +109,25 @@ function make(
         ? { type: 'basemap', data: { tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' } }
         : {
             type: opts.itemType ?? 'map',
-            data: { basemap: opts.basemap ?? '', center: opts.center ?? [0, 0] },
+            data: {
+              basemap: opts.basemap ?? '',
+              center: opts.center ?? [0, 0],
+              layers: opts.layers ?? [],
+            },
           },
     ),
     list: jest.fn(async () => opts.listed ?? []),
+    // The map as the caller may read it; the default reads everything.
+    filterMapForViewer: jest.fn(async (_u: unknown, data: unknown) =>
+      opts.readableLayers
+        ? {
+            ...(data as object),
+            layers: ((data as { layers?: Array<{ id: string }> }).layers ?? []).filter((l) =>
+              opts.readableLayers!.includes(l.id),
+            ),
+          }
+        : data,
+    ),
   };
   const storage = {
     presignDownload: jest.fn(async () => 'https://files.example/book.pdf'),
@@ -163,6 +197,21 @@ describe('MapBooksController', () => {
     const { controller, jobs } = make({ basemap: 'bm-osm' });
     await expect(controller.create(user, body)).rejects.toThrow(/does not allow that/);
     expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('keeps a 250 ms limit on the preview and answers 400 when it runs out', async () => {
+    mockPlanLimits.length = 0;
+    const { controller } = make();
+    await controller.plan(user, body);
+    expect(mockPlanLimits).toEqual([250]);
+    // A limit that always runs out: the person gets the plain sentence (400), not a 500.
+    mockForceLimit = -1;
+    try {
+      await expect(controller.plan(user, body)).rejects.toThrow(/too much to preview/);
+      await expect(controller.plan(user, body)).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      mockForceLimit = null;
+    }
   });
 
   it('says so at the preview too, before the person fills anything in', async () => {
@@ -287,5 +336,29 @@ describe('fileStem', () => {
   it('keeps letters and digits, drops accents, never empty', () => {
     expect(fileStem('Café du Nord / 2026')).toBe('Cafe-du-Nord-2026');
     expect(fileStem('???')).toBe('map-book');
+  });
+
+  it('never names a layer the caller cannot read in the zoom range warning', async () => {
+    const layer = (id: string, title: string) => ({
+      id,
+      title,
+      visible: true,
+      source: { kind: 'data-layer', itemId: id, layerKey: 'k' },
+      scale: {
+        minZoom: null,
+        maxZoom: 5,
+        scaleWithZoom: true,
+        labelsMinZoom: null,
+        labelsMaxZoom: null,
+      },
+    });
+    const layers = [layer('a', 'Public trees'), layer('b', 'Private wells')];
+    const open = make({ layers });
+    const all = await open.controller.plan(user, body);
+    expect(all.warnings.outOfRangeLayers).toEqual(['Public trees', 'Private wells']);
+    const limited = make({ layers, readableLayers: ['a'] });
+    const some = await limited.controller.plan(user, body);
+    expect(some.warnings.outOfRangeLayers).toEqual(['Public trees']);
+    expect(JSON.stringify(some)).not.toContain('Private wells');
   });
 });

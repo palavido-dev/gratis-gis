@@ -128,6 +128,8 @@ class RevokeClear(
     }
     // The account's pick lists that no collection it still holds names go too (a held collection keeps its own).
     org.gratisgis.field.feature.sync.PickListRefs.dropUnused(db, scope)
+    // Recorded tracks are never sent, so there is nothing to hold: they go with the rest of the account's data.
+    db.tracks().deleteFor(scope.userId, scope.portal)
     val held = HeldWork(scope.userId, scope.portal, portalHost, now, edits, drafts, photos, clearUnsent)
     return held.takeIf { it.any }
   }

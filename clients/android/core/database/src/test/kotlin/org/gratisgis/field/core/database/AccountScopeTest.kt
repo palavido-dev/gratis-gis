@@ -98,4 +98,16 @@ class AccountScopeTest {
   fun newQueueRowsStartNotSent() {
     assertFalse(queued("user-a", null).mayHaveReachedServer)
   }
+
+  @Test
+  fun cachedRecordsAndParentsAreReadOnlyFromTheAccountsOwnDownloadedCopy() {
+    val own = collection("user-a", "https://one.example/api")
+    assertTrue(a.hasDownloadedCopy(own))
+    // Another person's copy: its records are not shown here and its parents are never linked to a new record.
+    assertFalse(a.hasDownloadedCopy(collection("user-b", "https://one.example/api")))
+    assertFalse(a.hasDownloadedCopy(collection("user-a", "https://two.example/api")))
+    assertFalse(a.hasDownloadedCopy(collection(null, null)))
+    assertFalse(a.hasDownloadedCopy(own.copy(downloadedAt = null)))
+    assertFalse(a.hasDownloadedCopy(null))
+  }
 }

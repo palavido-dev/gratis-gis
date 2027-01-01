@@ -17,7 +17,7 @@ enum PictureAccount {
     static func key(userId: String, portal: String) -> String { "\(userId)|\(portal)" }
 }
 
-/// The picture addresses a form's questions name: an image display's picture and each image choice's picture.
+/// The picture addresses a form's questions name: an image display's or hotspot's picture and each image choice's picture.
 enum PictureRefs {
     static func fromQuestions(_ questions: JSONValue?) -> [String] {
         var out: [String] = []
@@ -27,7 +27,8 @@ enum PictureRefs {
         func walk(_ el: JSONValue?) {
             for q in el?.arrayValue ?? [] {
                 switch q["type"]?.stringValue {
-                case "image-display": add(q["imageUrl"])
+                case "image-display", "image-hotspot": add(q["imageUrl"])
+                case "sketch": add(q["backgroundImageUrl"])
                 case "image-choice": for c in q["choices"]?.arrayValue ?? [] { add(c["imageUrl"]) }
                 default: break
                 }

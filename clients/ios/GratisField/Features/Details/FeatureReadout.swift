@@ -25,6 +25,14 @@ enum FeatureReadout {
 
     static var words: ReadoutWords {
         ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"), unnamedFile: String(localized: "form_stored_unnamed"),
+                     points: { n, max in String(format: String(localized: max == 1 ? "form_hotspot_count_one" : "form_hotspot_count_other"), n, max) },
+                     drawing: String(localized: "form_sketch_desc"),
+                     shape: { type, answer in
+                         if type == "pick-feature" { return PickAnswer.describe(answer) }
+                         if type == "route" { return RouteAnswer.describe(answer) }
+                         return type == "area-buffer" ? BufferAnswer.describe(answer) : ShapeAnswer.describe(type: type, answer: answer)
+                     },
+                     shapeUnreadable: String(localized: "form_shape_unreadable"),
                      photos: { n in String.localizedStringWithFormat(NSLocalizedString("details_photos", comment: ""), n) })
     }
 }

@@ -232,6 +232,37 @@ final class AttachmentTests: XCTestCase {
         XCTAssertNil(gone, "it can be taken off")
     }
 
+    /// The sign-in screen replaces the form when the session ends: the form's `onDisappear` runs `leave()`, which saves under the
+    /// account the form was opened for (not the live session), so the same person gets answers and photo back after signing in.
+    func testASessionThatEndsUnderAHalfFilledFormKeepsItsAnswersAndHeldPhoto() async throws {
+        let (db, c, l, store) = try await world(attachments: true)
+        let setup = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "f1",
+                                     geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
+        let open = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        open.controller.answer("name", .string("kept"), raw: "kept")
+        let kept = try await photo(store, state: "held")
+        await open.leave()
+
+        let draft = try await db.draft(id: "f1")
+        XCTAssertNotNil(draft, "the answers were saved as a draft when the form went away")
+        XCTAssertEqual(draft?.ownerUserId, scope.userId)
+        let heldPhoto = try await db.blob(id: kept.id)
+        XCTAssertEqual(heldPhoto?.state, "held", "the photo is still held for the draft")
+
+        // The same person signs in again and opens the draft.
+        let again = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), draft: draft, blobs: store)
+        XCTAssertEqual(again.controller.snapshot.response["name"], .string("kept"))
+        XCTAssertEqual(again.attachments?.ids, [kept.id])
+
+        // A different person is not offered it: the draft and the photo stay the first person's.
+        let other = AccountScope(userId: "u2", portal: scope.portal)
+        if let draft { XCTAssertFalse(other.ownsDraft(draft)) }
+        let theirs = try await db.blobs(scope: other)
+        XCTAssertTrue(theirs.isEmpty, "the first person's photo is not the other person's")
+        let mine = try await db.blobs(scope: scope)
+        XCTAssertEqual(mine.map(\.id), [kept.id])
+    }
+
     // MARK: editing an existing record
 
     private func editSetup(_ c: CollectionRecord, _ l: LayerRecord) -> FormCaptureSetup {

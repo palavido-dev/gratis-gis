@@ -7,6 +7,17 @@ import XCTest
 final class LateClipTests: XCTestCase {
     private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
 
+    /// Wait for what the app does in the background (a debounced write, a message) instead of for a fixed time, with a
+    /// generous limit so a slow runner does not fail a test that would pass.
+    private func eventually(seconds: Double = 30, _ condition: () async throws -> Bool) async rethrows -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if try await condition() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return try await condition()
+    }
+
     private func answers(_ json: String) -> JSONObject { JSONValue.parse(json)?.objectValue ?? [:] }
 
     private func draft(_ json: String) -> DraftRecord {
@@ -218,8 +229,8 @@ final class LateClipTests: XCTestCase {
         let (m, _) = try await open(db)
         OpenRecords.shared.clipStarted(m.openKey)
         let leaving = Task { await m.leave() }
-        try await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(m.message, String(localized: "photo_saving"))
+        let saying = await eventually { m.message == String(localized: "photo_saving") }
+        XCTAssertTrue(saying, "leaving says it is saving while it waits for the clip")
         OpenRecords.shared.clipEnded(m.openKey)
         await leaving.value
         XCTAssertNotEqual(m.message, String(localized: "photo_saving"))
@@ -232,7 +243,8 @@ final class LateClipTests: XCTestCase {
         OpenRecords.shared.clipStarted(m.openKey)
         // The form is waiting for a different clip when this one ends: it is still open, so it takes this one itself.
         let leaving = Task { await m.leave() }
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let waiting = await eventually { m.message == String(localized: "photo_saving") }
+        XCTAssertTrue(waiting, "the form is waiting for the other clip")
         let added = await support.addLateClip(id, facts: facts, path: "memo")
         XCTAssertTrue(added)
         OpenRecords.shared.clipEnded(m.openKey)
@@ -282,7 +294,12 @@ final class LateClipTests: XCTestCase {
         m.clearLeaveFailed()
         try await allowDraftWrites(db)
         m.controller.answer("name", .string("second"))
-        try await Task.sleep(nanoseconds: 900_000_000)
+        // The answer is written after a short pause in typing; wait for that write itself.
+        let written = try await eventually {
+            let row = try await db.draft(id: "g1")
+            return JSONValue.parse(row?.responseJson ?? "")?.objectValue?["name"] == .string("second")
+        }
+        XCTAssertTrue(written, "what is typed after staying is written")
         let stored = try await db.draft(id: "g1")
         let json = JSONValue.parse(stored?.responseJson ?? "")?.objectValue ?? [:]
         XCTAssertEqual(json["name"], .string("second"))
@@ -291,5 +308,17 @@ final class LateClipTests: XCTestCase {
         let leftAgain = await m.saveBeforeLeaving()
         XCTAssertTrue(leftAgain)
         XCTAssertFalse(m.leaveFailed)
+    }
+
+    /// Save draft closes the form through the same write as Back, and the screen says "Draft saved" only when a draft stays (this form has a placed point, so one does).
+    func testALeaveThatKeepsTheDraftSaysSo() async throws {
+        let db = try FieldDatabase()
+        let (m, _) = try await open(db)
+        m.controller.answer("name", .string("kept"))
+        let left = await m.saveBeforeLeaving()
+        XCTAssertTrue(left)
+        XCTAssertTrue(m.draftKept)
+        let stored = try await db.draft(id: "g1")
+        XCTAssertNotNil(stored)
     }
 }

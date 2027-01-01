@@ -92,3 +92,11 @@ describe('helpers', () => {
     expect(code(() => tileCoords('L', '0', '1', '0'))).toBe('TileOutOfRange');
   });
 });
+
+describe('capabilities of a cut list', () => {
+  it('says in the service description that the list is cut', () => {
+    const xml = buildCapabilities({ endpoint: 'https://x/ogc/wmts', title: 'T', layers: [], truncated: true });
+    expect(xml).toContain('Showing the 1,000 most recently updated layers.');
+    expect(buildCapabilities({ endpoint: 'https://x/ogc/wmts', title: 'T', layers: [] })).not.toContain('Showing the 1,000');
+  });
+});

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsDefined,
   IsEmail,
   IsIn,
@@ -82,4 +83,9 @@ export class UpdateOrgDto {
 /** The Keycloak subject of a login. */
 export class LoginSubjectDto {
   @Transform(trim) @IsString() @Matches(/^[A-Za-z0-9-]{8,128}$/) subject!: string;
+}
+
+/** Turning a login off. `force` is needed when it would leave an organization with no admin who can get in. */
+export class DeactivateLoginDto extends LoginSubjectDto {
+  @IsOptional() @IsBoolean() force?: boolean;
 }

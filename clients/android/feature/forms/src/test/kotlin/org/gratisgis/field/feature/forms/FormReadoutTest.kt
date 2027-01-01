@@ -117,6 +117,36 @@ class FormReadoutTest {
   }
 
   @Test
+  fun aGridReadsAsRowAndChoiceLinesAndKeepsARemovedRowByItsId() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"A","questions":[
+          {"id":"g","type":"matrix-single","label":"Grid","rows":[{"id":"r1","label":"Pump"},{"id":"r2","label":"Valve"}],
+           "columns":[{"value":"ok","label":"Working"},{"value":"bad","label":"Broken"}]}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"g":{"r2":"bad","r1":"ok","old":"ok"}}""").jsonObject
+    // A row the form no longer has reads by its id, with the label of the column it holds (here "ok" is "Working").
+    assertEquals("Pump: Working\nValve: Broken\nold: Working", FormReadout.rows(form.questions, response, emptyMap(), words).single().value)
+  }
+
+  @Test
+  fun severalChoiceAndDropdownGridsReadAsLabelsInTheOrderTheyWereChosen() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"A","questions":[
+          {"id":"m","type":"matrix-multi","label":"Tools","rows":[{"id":"r1","label":"Crew"}],"columns":[{"value":"s","label":"Shovel"},{"value":"p","label":"Pick"}]},
+          {"id":"d","type":"matrix-dropdown","label":"State","rows":[{"id":"r1","label":"Pump"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"}]},{"value":"goal","label":"Goal","choices":[{"value":"b","label":"Better"}]}]}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"m":{"r1":["p","s"]},"d":{"r1":{"goal":"b","now":"g"}}}""").jsonObject
+    val rows = FormReadout.rows(form.questions, response, emptyMap(), words)
+    assertEquals("Crew: Pick, Shovel", rows.first { it.id == "m" }.value)
+    assertEquals("Pump: Now: Good; Goal: Better", rows.first { it.id == "d" }.value)
+  }
+
+  @Test
   fun aStoredFileWithNoNameUsesTheTranslatedFallback() {
     val answer = Json.parseToJsonElement("""[{"url":"/u/x"}]""")
     assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
@@ -138,5 +168,28 @@ class FormReadoutTest {
     ).jsonObject
     val rows = FormReadout.rows(m.questions, response, emptyMap(), words)
     assertEquals(listOf("Yes", "Ana Ruiz", "1 Main St, Reston, 20190"), rows.map { it.value })
+  }
+
+  @Test
+  fun anAnswerThatIsOnlyTheStandInForATooLargePictureReadsAsTooLargeInAnyQuestion() {
+    val response = Json.parseToJsonElement("""{"name":"${org.gratisgis.field.core.engine.OversizedInline.MARKER}","flag":true}""").jsonObject
+    val rows = FormReadout.rows(model.questions, response, emptyMap(), words)
+    assertEquals("Too large for this phone", rows.first { it.id == "name" }.value)
+    assertEquals(false, rows.any { it.value.contains("gratisgis:") })
+  }
+
+  @Test
+  fun aPathAndAnAreaReadInWordsNotAsGeoJson() {
+    val shapes = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"T","questions":[{"id":"walk","type":"geotrace","label":"Walk"},{"id":"area","type":"geoshape","label":"Area"}]}""",
+      ).jsonObject,
+    )
+    val said = ReadoutWords("Yes", "No", "Not set", shape = { type, _ -> if (type == "geotrace") "3 points, 120 m" else null }, shapeUnreadable = "Saved") { "$it photos" }
+    val response = Json.parseToJsonElement(
+      """{"walk":{"type":"LineString","coordinates":[[0,0],[0,1],[0,2]]},"area":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]],[[0,0],[1,0],[1,1],[0,0]]]}}""",
+    ).jsonObject
+    val rows = FormReadout.rows(shapes.questions, response, emptyMap(), said)
+    assertEquals(listOf("walk" to "3 points, 120 m", "area" to "Saved"), rows.map { it.id to it.value })
   }
 }

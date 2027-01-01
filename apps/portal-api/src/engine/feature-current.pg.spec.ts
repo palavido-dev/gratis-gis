@@ -608,4 +608,60 @@ d('feature_current', () => {
       expect(r.groups[0]!.values.sum3).toBe(10 + 20 + 4 + 7 + 60);
     });
   });
+  describe('a shape with a height or a measure', () => {
+    // The log takes Z and M (migration 20260510140000). The table was 2D only, so one such row made the
+    // write fail and the rebuild fail. It now cuts the extra ordinates on the way in and leaves the log alone.
+    const scope = `data_layer:${itemA}:flat-shapes`;
+    const legacy = randomUUID();
+    const wkt = (e: string) =>
+      owner.query(`SELECT ST_AsText(geom) AS t, ST_Zmflag(geom)::int AS zm FROM feature_current WHERE scope = $1 AND entity = $2`, [scope, e]);
+    const log = (e: string, ewkt: string, kind = 'create') =>
+      owner.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         VALUES (gen_random_uuid(), now(), now() - interval '1 second', $1, $2, $3, '{}'::jsonb, $4::geometry, 'a', '{}'::jsonb)`,
+        [scope, e, kind, ewkt],
+      );
+
+    beforeAll(async () => {
+      // Written before the layer is registered, as every layer's first rows were before Dec 10.
+      await log(legacy, 'SRID=4326;LINESTRING Z (0 0 5, 1 1 6)');
+      expect((await register(scope)).rows[0].r).toBe(true);
+      await owner.query('SELECT gg_feature_current_fill($1)', [scope]);
+    });
+
+    it('rebuilds from a log that already holds a shape with heights', async () => {
+      expect((await wkt(legacy)).rows[0]).toEqual({ t: 'LINESTRING(0 0,1 1)', zm: 0 });
+      expect((await verify(scope)).same).toBe(true);
+    });
+
+    it.each([
+      ['a height', 'SRID=4326;POINT Z (1 2 3)', 'POINT(1 2)'],
+      ['a height on every vertex', 'SRID=4326;POLYGON Z ((0 0 1, 1 0 1, 1 1 1, 0 0 1))', 'POLYGON((0 0,1 0,1 1,0 0))'],
+      ['a measure', 'SRID=4326;POINTM (1 2 9)', 'POINT(1 2)'],
+      ['both', 'SRID=4326;LINESTRING ZM (0 0 5 7, 1 1 6 8)', 'LINESTRING(0 0,1 1)'],
+    ])('keeps a write with %s as a flat shape and does not fail it', async (_name, ewkt, flat) => {
+      const e = randomUUID();
+      await log(e, ewkt);
+      expect((await wkt(e)).rows[0]).toEqual({ t: flat, zm: 0 });
+    });
+
+    it('cuts them on an edit too, and leaves the log as it was written', async () => {
+      const e = randomUUID();
+      await log(e, 'SRID=4326;POINT(1 1)');
+      await log(e, 'SRID=4326;POINT Z (2 2 20)', 'update');
+      expect((await wkt(e)).rows[0]).toEqual({ t: 'POINT(2 2)', zm: 0 });
+      const inLog = await owner.query(`SELECT count(*)::int AS n FROM observation WHERE scope = $1 AND ST_Zmflag(geom) <> 0`, [scope]);
+      expect(inLog.rows[0].n).toBe(6);
+    });
+
+    it('still refuses a shape that is not in WGS 84', async () => {
+      await expect(
+        owner.query(
+          `INSERT INTO feature_current (org_id, scope, entity, attrs, geom, valid_from, tx_time, obs_id, creator_sub, created_at, author_sub)
+           VALUES ($1, $2, gen_random_uuid(), '{}'::jsonb, 'SRID=3857;POINT(1 1)'::geometry, now(), now(), gen_random_uuid(), 'a', now(), 'a')`,
+          [orgA, scope],
+        ),
+      ).rejects.toThrow(/feature_current_geom_srid_4326_check/);
+    });
+  });
 });

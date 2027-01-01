@@ -18,6 +18,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.CollectionEntity
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.sync.CollectionEntryRules
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
@@ -27,8 +28,11 @@ import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
 import org.gratisgis.field.feature.auth.SignInTrust
 
-/** The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal. */
-data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?)
+/**
+ * The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal.
+ * [fromLink]: the address came from a link or QR code for a portal this phone has not used before, with nothing else to show.
+ */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?, val fromLink: Boolean = false)
 
 /**
  * Connect to a portal, sign in, list data_collection items.
@@ -53,6 +57,8 @@ data class HomeState(
   val portal: PortalInfo? = null,
   val busy: Boolean = false,
   val signedInAs: String? = null,
+  /** A different person signed in over open screens: the activity starts again so none of their view models carry on. */
+  val restartForNewPerson: Boolean = false,
   val collections: List<ItemSummary> = emptyList(),
   /** The sharing groups the person is in that hold collections, for the group chips. */
   val groups: List<org.gratisgis.field.core.network.CollectionGroup> = emptyList(),
@@ -134,6 +140,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     applyManagedConfig()
+    viewModelScope.launch {
+      app.providerSignInEnded.collect { ended ->
+        if (!ended) return@collect
+        app.providerSignInEnded.value = false
+        _state.update { it.copy(signedInAs = null, error = app.getString(org.gratisgis.field.R.string.signin_provider_ended)) }
+      }
+    }
     viewModelScope.launch { app.heldWork.collect { h -> _state.update { it.copy(held = h.filter { x -> !x.dismissed }) } } }
     viewModelScope.launch {
       try {
@@ -177,7 +190,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
       return
     }
-    if (!signedIn && !same) _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    if (!signedIn && !same) {
+      addressFromLink = SignInAddress.normalize(link.portal).lowercase()
+      _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    }
     _state.update { it.copy(pendingLink = link, error = null) }
     if (signedIn) loadCollections()
   }
@@ -308,6 +324,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { showSwitch(ms.sendAndRetry(), reopen = false) }
   }
 
+  /** Unsent work filed under another address that the current one accepts, waiting for the person's answer. */
+  val addressOffer get() = app.addressOffer
+
+  fun sendWorkHere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    viewModelScope.launch { app.moveWorkHere(offer) }
+  }
+
+  fun keepWorkThere(offer: org.gratisgis.field.feature.sync.AddressMove.Offer) {
+    viewModelScope.launch { app.keepWorkWhereItIs(offer) }
+  }
+
   fun dismissSwitchNotice() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(dismissed = true, confirming = false)) }
   fun askSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = true)) }
   fun cancelSwitchAnyway() = _state.update { it.copy(pendingSwitch = it.pendingSwitch?.copy(confirming = false)) }
@@ -386,6 +413,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setPortalUrl(url: String) {
     if (_state.value.portalLocked) return
+    // Typing or picking an address is the person's own choice, so it is no longer "from a link".
+    if (SignInAddress.normalize(url).lowercase() != addressFromLink) addressFromLink = null
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
@@ -399,12 +428,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   private var held: HeldSignIn? = null
 
+  /** The portal address a link or QR code filled in, until the person changes it or signs in. */
+  private var addressFromLink: String? = null
+
   /**
    * Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first.
    * When the portal requires its identity provider the page opens straight at it. [local] skips that, for the emergency local
    * admin (the same way in as `/signin?local=1` on the web).
    */
+  /** Who the open screens belong to when sign-in was started from the "please sign in again" banner (the session was already gone). */
+  private var signingInOver: String? = null
+
+  /** The account the list on screen was built for, kept after the session ends so the sign-out warning can still count its waiting work. */
+  val lastScope: org.gratisgis.field.core.database.AccountScope? get() = shownFor
+
   fun signIn(local: Boolean = false) {
+    // A second tap while the portal is still being looked up would start a second sign-in and replace the first one's state.
+    if (startingSignIn) return
+    // Started from the "please sign in again" banner, the first person's screens are still open: remember whose they are.
+    signingInOver = if (_state.value.signedInAs != null) shownFor?.userId ?: app.auth.tokens.value?.subject else null
     applyManagedConfig(reopen = false)
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
@@ -416,15 +458,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(error = problemText(SignInProblem.HTTPS_ONLY)) }
       return
     }
+    startingSignIn = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val info = app.discover(url)
         val config = app.auth.discover(info.auth.issuer)
-        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
+        // A managed phone is pointed at its portal by the organization, so a link adds no step there.
+        val fromLink = addressFromLink == url.lowercase() && app.managedConfig().portalUrl == null
+        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url), fromLink)) {
           held = HeldSignIn(url, info, config, local)
           val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
-          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
+          val issuerHost = SignInTrust.host(info.auth.issuer)
+          val onlyNew = apiHost == null && issuerHost == SignInTrust.host(url)
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), issuerHost, apiHost, fromLink = onlyNew)) }
         } else {
           open(url, info, config, local)
         }
@@ -436,15 +483,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update { it.copy(error = message) }
       } finally {
+        startingSignIn = false
         _state.update { it.copy(busy = false) }
       }
     }
   }
 
+  /** True only while the portal is being looked up for a sign-in; it is not held while the browser is open (the person may close it). */
+  private var startingSignIn = false
+
   /** The person accepted the hosts shown by [IssuerConfirm]. Signs in with what they were shown. */
   fun confirmSignIn() {
     val h = held ?: return
     held = null
+    addressFromLink = null
     _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
     viewModelScope.launch {
       try {
@@ -462,13 +514,64 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(confirmIssuer = null) }
   }
 
-  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
+  private suspend fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig, local: Boolean) {
     app.settings.portalUrl = url
     app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
     app.rememberFieldPolicy(info)
     app.connect(info)
     _state.update { it.copy(portal = info, portalUrl = url) }
-    AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly))
+    // The last person's sign-in server session may not have ended (no connection at sign-out). If it did not, the browser may
+    // still hold their sign-in, and the next person would meet an error page instead of a password form.
+    val signIn = { privateTab: Boolean ->
+      AuthLauncher.open(app, app.auth.beginSignIn(config, providerHint = if (local) null else info.auth.providerOnly), privateTab)
+    }
+    when {
+      app.auth.prepareSignIn() -> signIn(false)
+      AuthLauncher.privateTabSupported(app) -> signIn(true)
+      else -> {
+        // Any browser: end the browser's own sign-in on the server's sign-out page first, then open the sign-in page.
+        val coming = afterBrowserSignOut
+        afterBrowserSignOut = null
+        if (browserSignedOut) {
+          // The plain sign-out page was shown last time: the browser's earlier sign-in is gone.
+          browserSignedOut = false
+          signIn(false)
+        } else if (coming != null) {
+          // The last try never came back (the page was closed, or the server did not accept its return address). Ask for the
+          // plain page, which any server accepts, and say what to do next.
+          val plain = app.auth.browserSignOutUrl(config, withReturn = false)
+          if (plain == null) {
+            signIn(false)
+          } else {
+            browserSignedOut = true
+            _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_signed_out_close)) }
+            AuthLauncher.open(app, plain)
+          }
+        } else {
+          val signOutPage = app.auth.browserSignOutUrl(config)
+          if (signOutPage == null) {
+            signIn(false)
+          } else {
+            afterBrowserSignOut = { signIn(false) }
+            AuthLauncher.open(app, signOutPage)
+          }
+        }
+      }
+    }
+  }
+
+  /** Set once the plain sign-out page has been opened, so the next try goes straight to the sign-in page. */
+  private var browserSignedOut = false
+
+  /** Opens the sign-in page once the browser's earlier sign-in has been ended on the server's sign-out page. */
+  private var afterBrowserSignOut: (() -> Unit)? = null
+
+  /** The sign-out page came back to the app: go on to the sign-in page. False when nothing was waiting for it. */
+  fun continueAfterBrowserSignOut(): Boolean {
+    val next = afterBrowserSignOut ?: return false
+    afterBrowserSignOut = null
+    next()
+    return true
   }
 
   fun completeSignIn(redirect: String) {
@@ -477,6 +580,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
         _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
+        val before = signingInOver
+        signingInOver = null
+        if (PersonChange.differs(before, tokens.subject)) {
+          // A different person signed in over the first person's open screens (the form sheet, the map, their view models). Nothing of
+          // theirs may carry on: start the app afresh. Work waiting to send stays under its owner.
+          app.clearSessionCaches()
+          org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
+          org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+          previews.clear()
+          rememberPortal(tokens.username ?: tokens.subject)
+          _state.update { it.copy(restartForNewPerson = true) }
+          return@launch
+        }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
@@ -543,10 +659,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
           val scope = app.accountScope()
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
-          val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
+          val layers = if (row != null) CollectionFieldAccess.lowerAdd(app.db, item.id, scope, app.db.layers().forCollection(item.id)) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
-          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data)
+          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data) &&
+            // A board where no button can add opens on the map instead: a page of unavailable buttons is no place to land.
+            org.gratisgis.field.ui.tap.TapBoard.buttons(data).any { b -> layers.firstOrNull { it.dataLayerId == b.dataLayerId && it.layerKey == b.layerKey }?.addable ?: true }
           Triple(
             row?.downloadedAt != null,
             CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
@@ -602,6 +720,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun signOut() {
+    app.endTrackRecording()
+    // A walk of a path or area ends too, even with the phone locked: nothing more is recorded for the person who left.
+    org.gratisgis.field.feature.capture.ShapeWalker.stopAll()
     app.auth.signOut()
     app.clearSessionCaches()
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()

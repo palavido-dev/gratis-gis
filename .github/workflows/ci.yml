@@ -11,13 +11,22 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the older run. A push to
-# main gets a group per commit instead: publish-images.yml needs this
-# workflow to pass on the exact release commit, and a shared group let
-# the next merge cancel that run, so the release tag failed its gate.
+# Pull requests: a newer push cancels the older run.
+# Pushes to main (only refs/heads/main): one group, a run already in
+# progress finishes, and a newer push replaces the one waiting behind
+# it, so a burst of merges does not queue one full run per commit. The
+# newest commit is never dropped. Release branches, schedules and
+# manual runs keep a group per commit and are never replaced. So does a
+# re-run (run_attempt > 1): the publish gate re-runs a cancelled run, and
+# in the main group that re-run could replace the tip's waiting run.
+# publish-images.yml reads this workflow's result for the exact commit
+# it publishes. A commit whose waiting run was replaced has none and
+# publishes no :sha-<12> image; the tip of
+# main always runs. A release tag whose commit lost its run makes the
+# gate re-run it once (infra/publish-gate.sh).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1') && 'main' || format('{0}-{1}-{2}', github.event_name, github.sha, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which slow jobs this change can affect. A job skipped by
@@ -167,6 +176,12 @@ jobs:
       # a check cannot run before the effect it is about.
       - name: Android Compose rule guard
         run: node scripts/check-android-compose-rule.mjs --self-test
+
+      # A function or constant exported from a 'use client' module cannot be
+      # used by server code: the page throws when it renders, while the
+      # type check and the build pass. Components and hooks are fine.
+      - name: Client boundary guard
+        run: node scripts/check-client-boundary.mjs --self-test
 
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
@@ -347,6 +362,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
         run: bash infra/init-external-db.pg.test.sh
 
+      - name: Missing-objects check finds per-organisation keys
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
+        run: bash infra/pitr-missing-objects.pg.test.sh
+
       - name: Moving an existing install (dump, restore list, restore as the owner)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:adminpw@127.0.0.1:5432/postgres
@@ -474,7 +494,7 @@ jobs:
   recovery-integration:
     name: Keycloak reset and maintenance gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -521,6 +541,27 @@ jobs:
       - name: Disabled user refresh text against a real Keycloak
         run: bash infra/user-disabled.kc.test.sh
 
+      - name: Set up pnpm for the portal account check
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Portal account and install step against a real Keycloak
+        run: |
+          pnpm install --frozen-lockfile --filter @gratis-gis/portal-api...
+          pnpm --filter "@gratis-gis/portal-api^..." build
+          pnpm --filter @gratis-gis/portal-api exec prisma generate
+          bash infra/portal-account.kc.test.sh
+
+      - name: Replace SAML metadata against a real Keycloak
+        run: bash infra/saml-replace.kc.test.sh
+
+      # Forged, tampered, expired and replayed SAML sign-ins: a correct response must get in and every wrong one must
+      # be refused. The script plays the identity provider (needs cryptography and lxml, installed here).
+      - name: Refuse wrong SAML sign-ins against a real Keycloak
+        run: |
+          python3 -m venv "$RUNNER_TEMP/saml-negative-venv"
+          "$RUNNER_TEMP/saml-negative-venv/bin/pip" install --quiet cryptography==50.0.1 lxml==6.1.3
+          KC_PYTHON="$RUNNER_TEMP/saml-negative-venv/bin/python" bash infra/saml-negative.kc.test.sh
+
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This
   # runs portal-web under `next dev` with the UX fixture on, no API
@@ -528,7 +569,7 @@ jobs:
   ux-journeys:
     name: Playwright UX journeys
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -547,8 +588,16 @@ jobs:
       - name: Build portal-web's workspace dependencies
         run: pnpm --filter "@gratis-gis/portal-web^..." run build
 
-      - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-webkit-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-webkit-
+
+      - name: Install Playwright chromium and webkit
+        run: infra/ci/playwright-install.sh chromium webkit
 
       - name: Start portal-web with the UX fixture
         env:
@@ -570,6 +619,19 @@ jobs:
 
       - name: Run the journeys
         run: pnpm -C e2e exec playwright test tests/ux-journeys.spec.ts
+
+      # Typing in the popup text editor and the field chip input, in Chromium and in WebKit (desktop and iPhone size).
+      - name: Run the editor typing checks
+        env:
+          E2E_EDITORS_WEBKIT: "1"
+        run: |
+          set -o pipefail
+          pnpm -C e2e exec playwright test tests/editors-typing.spec.ts --reporter=list | tee "$RUNNER_TEMP/editors.txt"
+          # Playwright exits 0 when every test is skipped, so insist on passes in all three browsers, and on nothing
+          # skipped, failed or flaky. Adding a test does not change this check.
+          for p in chromium webkit-editors webkit-iphone-editors; do grep -q "✓.*\[$p\]" "$RUNNER_TEMP/editors.txt"; done
+          grep -Eq "^ +[0-9]+ passed" "$RUNNER_TEMP/editors.txt"
+          if grep -Eq "^ +[0-9]+ (skipped|failed|flaky|did not run)" "$RUNNER_TEMP/editors.txt"; then exit 1; fi
 
       # The landing page renders here without the API. Its version badge comes from the API, so that one test is left
       # out; the What's new card and the keyboard skip link (a focused link must be visible) run.
@@ -596,7 +658,7 @@ jobs:
   duckdb-spatial:
     name: DuckDB spatial under the page policy
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -629,8 +691,16 @@ jobs:
       - name: Build portal-web
         run: pnpm --filter @gratis-gis/portal-web run build
 
-      - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-firefox-webkit-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-firefox-webkit-
+
+      - name: Install Playwright browsers
+        run: infra/ci/playwright-install.sh chromium firefox webkit
 
       - name: Start the production server
         env:
@@ -653,8 +723,40 @@ jobs:
           E2E_DUCKDB_CHECK: "1"
         run: |
           # Playwright exits 0 when every test is skipped, so insist on a pass.
-          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=chromium --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial.txt"
           grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial.txt"
+
+      - name: Check that spatial loads in Firefox
+        env:
+          E2E_DUCKDB_CHECK: "1"
+        run: |
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=firefox --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-firefox.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial-firefox.txt"
+
+      # WebKit is the closest engine to Safari that runs here. It reports
+      # without gating until it has run clean a few times.
+      - name: Check that spatial loads in WebKit
+        id: webkit
+        continue-on-error: true
+        env:
+          E2E_DUCKDB_CHECK: "1"
+        run: |
+          # Its own output folder: each Playwright run empties the default one.
+          pnpm -C e2e exec playwright test tests/duckdb-spatial.spec.ts --project=webkit --output=webkit-results --reporter=list | tee "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/duckdb-spatial-webkit.txt"
+
+      # A failed step that continues stays green, so say so where the PR shows it.
+      - name: Say that WebKit failed
+        if: steps.webkit.outcome == 'failure'
+        run: echo "::warning title=WebKit::DuckDB spatial failed in WebKit (reported only, the job still passes)"
+
+      - name: Upload WebKit traces
+        if: steps.webkit.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: duckdb-spatial-webkit-report
+          path: e2e/webkit-results/
+          retention-days: 7
 
       - name: Upload traces on failure
         if: failure()
@@ -672,7 +774,7 @@ jobs:
   hosts-journeys:
     name: Playwright hosted-mode journeys
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     services:
       postgres:
         image: mirror.gcr.io/postgis/postgis:17-3.6
@@ -710,8 +812,16 @@ jobs:
       - name: Generate the Prisma client
         run: pnpm --filter @gratis-gis/portal-api exec prisma generate
 
+      - name: Cache the Playwright browsers
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-
+
       - name: Install Playwright chromium
-        run: pnpm -C e2e exec playwright install --with-deps chromium
+        run: infra/ci/playwright-install.sh chromium
 
       - name: Run the journeys
         env:
@@ -1065,12 +1175,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  android-emulator:
-    name: Android emulator
+  android-emulator-shard:
+    name: Android emulator shard ${{ matrix.shard }} of 2
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: changes
     if: needs.changes.outputs.android == 'true'
+    # The instrumented tests are split over two runners with AndroidJUnitRunner's numShards and shardIndex, so a
+    # slow runner has half the work to finish inside the limit. Shards are disjoint by construction. The required
+    # check "Android emulator" is the job after this one (android-emulator): it is green only when both shards
+    # passed and together they ran every test.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      GG_SHARD_COUNT: 2
+      GG_SHARD_INDEX: ${{ matrix.shard }}
     permissions:
       # Only to push the collection page pictures to the ci-screenshots branch (see the last step). A pull request
       # from a fork gets a read-only token whatever is asked here, and skips that step.
@@ -1085,7 +1206,7 @@ jobs:
     # map in software (SwiftShader), so the app, the renderer and the
     # test thread starved each other and a camera shot or a form submit
     # randomly took longer than a test would wait (#1000). The timeout is
-    # a ceiling for a slow runner, not a target: a normal run is ~12 min.
+    # a ceiling for a slow runner, not a target. Before sharding a whole run took 25 to 30 min of the 40.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -1115,14 +1236,17 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Cache the emulator image
+      # Restore only. The image is saved by the step after the one that creates it, never by this job's end: a save
+      # at the end of the job stored the image with the app and the test run's leftovers already on it, and a later
+      # run that restored it either found the app signed with another key or started from a used device.
+      - name: Restore the emulator image
         id: avd-cache
-        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api34-x86_64-emulated-camera-4core-v2
+          key: avd-api34-x86_64-emulated-camera-4core-v3
 
       - name: Create the emulator and save its boot snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -1138,6 +1262,25 @@ jobs:
           ram-size: 4096M
           heap-size: 1024M
           script: echo "Generated the AVD snapshot"
+
+      - name: Wait for the emulator to exit
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        # The image is saved only once the emulator has stopped writing to it, so a half written snapshot is never stored.
+        run: |
+          for _ in $(seq 1 30); do
+            pgrep -f 'qemu-system|emulator64' > /dev/null || { echo "The emulator has exited."; exit 0; }
+            sleep 2
+          done
+          echo "::warning::The emulator was still running after 60 seconds; saving the image anyway."
+
+      - name: Save the clean emulator image
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-emulated-camera-4core-v3
 
       - name: Instrumented tests
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
@@ -1178,12 +1321,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-screenshots
+          name: android-emulator-screenshots-${{ matrix.shard }}
           path: clients/android/build/emulator-screenshots/
           if-no-files-found: warn
 
       # A cloud thread cannot download Actions artifacts, but it can read a branch. Small JPEGs of the collection page
-      # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/, replacing the last run's.
+      # pictures go to ci-screenshots/android-emulator/<pr-N or branch>/shard-<0 or 1>/, replacing the last run's.
       - name: Publish the collection page pictures to the ci-screenshots branch
         continue-on-error: true
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1199,6 +1342,7 @@ jobs:
           files=(clients/android/build/emulator-screenshots/collection-page-*.png)
           [ "${#files[@]}" -gt 0 ] || { echo "No collection page pictures in this run."; exit 0; }
           if [ "$EVENT" = pull_request ]; then dest="android-emulator/pr-$PR_NUMBER"; else dest="android-emulator/$(echo "$REF_NAME" | tr '/' '-')"; fi
+          dest="$dest/shard-$GG_SHARD_INDEX"
           out="$RUNNER_TEMP/shots-out"
           rm -rf "$out"; mkdir -p "$out"
           for f in "${files[@]}"; do
@@ -1238,11 +1382,74 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-test-reports
+          name: android-emulator-test-reports-${{ matrix.shard }}
           path: |
             clients/android/**/build/reports/androidTests/
             clients/android/**/build/outputs/androidTest-results/
           if-no-files-found: warn
+
+  android-emulator:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [changes, android-emulator-shard]
+    # Skipped (as before) when nothing under Android changed; otherwise it runs even after a failed or cancelled
+    # shard, so the required check can never pass by being skipped.
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android == 'true')
+    steps:
+      - name: Both shards must have passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SHARDS: ${{ needs.android-emulator-shard.result }}
+        run: |
+          echo "Change detection: $CHANGES, shard jobs: $SHARDS"
+          [ "$CHANGES" = success ] || { echo "::error::Change detection did not succeed ($CHANGES), so it is unknown whether the emulator tests had to run."; exit 1; }
+          [ "$SHARDS" = success ] || { echo "::error::A shard did not pass ($SHARDS), so the emulator tests did not pass."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: clients/android
+
+      - name: Download the shards' test results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: android-emulator-test-reports-*
+          path: shard-results
+
+      - name: Every test ran, in exactly one shard
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, sys, xml.etree.ElementTree as ET
+          ran = {}
+          for shard in (0, 1):
+              for f in glob.glob(f"shard-results/android-emulator-test-reports-{shard}/**/*.xml", recursive=True):
+                  try:
+                      root = ET.parse(f).getroot()
+                  except ET.ParseError:
+                      print(f"::warning::Could not read {f}")
+                      continue
+                  module = f.split(f"android-emulator-test-reports-{shard}/", 1)[1].split("/androidTest-results/")[0]
+                  for case in root.iter("testcase"):
+                      ran.setdefault((module, case.get("classname"), case.get("name")), set()).add(shard)
+          both = [k for k, v in ran.items() if len(v) > 1]
+          per = [sum(1 for v in ran.values() if s in v) for s in (0, 1)]
+          # What the runner would list without sharding: every @Test in the androidTest sources.
+          listed = 0
+          for root_dir, _, files in os.walk("clients/android"):
+              if "src/androidTest" not in root_dir.replace(os.sep, "/"):
+                  continue
+              for name in files:
+                  if name.endswith(".kt"):
+                      with open(os.path.join(root_dir, name), encoding="utf-8") as fh:
+                          listed += len(re.findall(r"^\s*@Test\b", fh.read(), re.M))
+          print(f"shard 0 ran {per[0]}, shard 1 ran {per[1]}, together {len(ran)}; the sources list {listed}")
+          if both:
+              print("::error::Ran in both shards: " + ", ".join(f"{c}.{n}" for _, c, n in both[:10])); sys.exit(1)
+          if per[0] == 0 or per[1] == 0:
+              print("::error::A shard ran no tests."); sys.exit(1)
+          if len(ran) != listed:
+              print(f"::error::The shards ran {len(ran)} tests but the sources list {listed}."); sys.exit(1)
+          PY
 
   android-release-smoke:
     name: Android release smoke
@@ -1291,14 +1498,17 @@ jobs:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: ./gradlew --no-daemon --console=plain -PreleaseSmoke :app:assembleRelease
 
-      - name: Cache the emulator image
+      # Restore only. The image is saved by the step after the one that creates it, never by this job's end: a save
+      # at the end of the job stored the image with the app and the test run's leftovers already on it, and a later
+      # run that restored it either found the app signed with another key or started from a used device.
+      - name: Restore the emulator image
         id: avd-cache
-        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api34-x86_64-nocamera-v1
+          key: avd-api34-x86_64-nocamera-v2
 
       - name: Create the emulator and save its boot snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -1311,6 +1521,25 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: echo "Generated the AVD snapshot"
+
+      - name: Wait for the emulator to exit
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        # The image is saved only once the emulator has stopped writing to it, so a half written snapshot is never stored.
+        run: |
+          for _ in $(seq 1 30); do
+            pgrep -f 'qemu-system|emulator64' > /dev/null || { echo "The emulator has exited."; exit 0; }
+            sleep 2
+          done
+          echo "::warning::The emulator was still running after 60 seconds; saving the image anyway."
+
+      - name: Save the clean emulator image
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-nocamera-v2
 
       - name: Install and start the release APK
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0

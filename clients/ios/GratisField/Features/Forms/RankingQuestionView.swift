@@ -54,6 +54,8 @@ struct RankingQuestionView: View {
                 }
             }
         }
+        // A container keeps its own id and lets the ids inside it through (a bare identifier here replaced all of them).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("form.input.\(path)")
     }
 

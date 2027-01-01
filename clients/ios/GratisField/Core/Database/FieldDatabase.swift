@@ -38,6 +38,49 @@ final class FieldDatabase {
         return dir
     }
 
+    /// A folder for the app's own files under `supportDirectory()`, so it stays out of iCloud and computer backups with
+    /// the rest. Earlier builds kept some of these folders directly in Application Support, which is backed up: whatever
+    /// is still there under the same name is moved in (nothing is deleted), so a phone that already has files keeps them.
+    static func dataFolder(named name: String) -> URL {
+        let fm = FileManager.default
+        guard let support = try? supportDirectory() else {
+            return (fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
+                .appendingPathComponent(name, isDirectory: true)
+        }
+        let target = support.appendingPathComponent(name, isDirectory: true)
+        if let old = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent(name, isDirectory: true),
+           fm.fileExists(atPath: old.path) {
+            moveContents(of: old, into: target)
+        }
+        return target
+    }
+
+    /// Move `old` to `target`, or into it when it already exists. A file already at the target wins and the old one is
+    /// dropped when it is the same; when it differs it moves in beside it under another name, so nothing is lost and
+    /// nothing is left in the folder that is backed up.
+    static func moveContents(of old: URL, into target: URL) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: target.path) {
+            if (try? fm.moveItem(at: old, to: target)) != nil { return }
+        }
+        try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+        for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] {
+            let from = old.appendingPathComponent(name), to = target.appendingPathComponent(name)
+            if !fm.fileExists(atPath: to.path) {
+                try? fm.moveItem(at: from, to: to)
+            } else if fm.contentsEqual(atPath: from.path, andPath: to.path) {
+                try? fm.removeItem(at: from)
+            } else {
+                var n = 1
+                var alt = target.appendingPathComponent("\(name).moved-\(n)")
+                while fm.fileExists(atPath: alt.path) { n += 1; alt = target.appendingPathComponent("\(name).moved-\(n)") }
+                try? fm.moveItem(at: from, to: alt)
+            }
+        }
+        // Only an empty folder is removed here; anything that could not be moved stays where it was.
+        if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty { try? fm.removeItem(at: old) }
+    }
+
     static var migrator: DatabaseMigrator {
         var m = DatabaseMigrator()
         m.registerMigration("v1-collections-layers-features-forms") { db in
@@ -249,6 +292,19 @@ final class FieldDatabase {
             }
             try db.create(index: "index_track_point_trackId_fixAtMs", on: "track_point", columns: ["trackId", "fixAtMs"])
         }
+        // A count of writes per layer, kept by triggers so it goes up for every write whoever makes it and never for a write
+        // to another layer: the pick list's search index is current only while its layer's count has not moved. The first count
+        // row is a guarded plain insert, never INSERT OR IGNORE: a row saved with INSERT OR REPLACE would make SQLite apply
+        // REPLACE to the trigger's own insert and reset the count to 0.
+        m.registerMigration("v11-feature-writes") { db in
+            try db.execute(sql: "CREATE TABLE feature_writes (collectionId TEXT NOT NULL, dataLayerId TEXT NOT NULL, layerKey TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (collectionId, dataLayerId, layerKey))")
+            for (event, rows) in [("INSERT", ["NEW"]), ("UPDATE", ["NEW", "OLD"]), ("DELETE", ["OLD"])] {
+                let body = rows.map { r in
+                    "INSERT INTO feature_writes (collectionId, dataLayerId, layerKey, n) SELECT \(r).collectionId, \(r).dataLayerId, \(r).layerKey, 0 WHERE NOT EXISTS (SELECT 1 FROM feature_writes WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey); UPDATE feature_writes SET n = n + 1 WHERE collectionId = \(r).collectionId AND dataLayerId = \(r).dataLayerId AND layerKey = \(r).layerKey;"
+                }.joined(separator: " ")
+                try db.execute(sql: "CREATE TRIGGER feature_writes_\(event.lowercased()) AFTER \(event) ON feature BEGIN \(body) END")
+            }
+        }
         return m
     }
 
@@ -340,6 +396,7 @@ final class FieldDatabase {
                 let prefix = RuleLists.layerPrefix(layer.dataLayerId, layer.layerKey)
                 try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
             }
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [AccessCheck.prefix(id).count, AccessCheck.prefix(id)])
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }
@@ -467,6 +524,13 @@ final class FieldDatabase {
         }
     }
 
+    /// Every form record whose id starts with `prefix` (a collection's unfinished access checks).
+    func deleteForms(withPrefix prefix: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+        }
+    }
+
     func deleteForm(id: String) async throws {
         try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
     }
@@ -499,6 +563,13 @@ final class FieldDatabase {
 
     func deleteLayers(collectionId: String) async throws {
         try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func deleteLayer(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                       && Column("layerKey") == layerKey).deleteAll(db)
+        }
     }
 
     func insertFeatures(_ rows: [FeatureRecord]) async throws {
@@ -550,6 +621,30 @@ final class FieldDatabase {
         try await queue.read { db in
             try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                      && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
+
+    /// How many writes this layer's rows have had (it only goes up). Android `FeatureWrites.of`.
+    func featureWrites(collectionId: String, dataLayerId: String, layerKey: String) async -> Int64 {
+        (try? await queue.read { db in
+            try Int64.fetchOne(db, sql: "SELECT n FROM feature_writes WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?",
+                               arguments: [collectionId, dataLayerId, layerKey])
+        }).flatMap { $0 } ?? 0
+    }
+
+    /// Whether a layer holds any row (reads no JSON). Android `hasRows`.
+    func featureHasRows(collectionId: String, dataLayerId: String, layerKey: String) async throws -> Bool {
+        try await queue.read { db in
+            try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?)",
+                              arguments: [collectionId, dataLayerId, layerKey]) ?? false
+        }
+    }
+
+    /// The next `limit` rows of a layer after `after`, in id order, for reading a big layer a page at a time. Android `page`.
+    func featurePage(collectionId: String, dataLayerId: String, layerKey: String, after: String, limit: Int) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.fetchAll(db, sql: "SELECT * FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId > ? ORDER BY globalId LIMIT ?",
+                                       arguments: [collectionId, dataLayerId, layerKey, after, limit])
         }
     }
 
@@ -778,6 +873,17 @@ final class FieldDatabase {
                 UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
                 UNION SELECT collectionId FROM blob WHERE state IN ('pending', 'uploading', 'failed', 'insert-sent')
                 """)
+        }
+    }
+
+    /// The collections with something this person can still send, for the access check at the start of a sync.
+    func collectionsToCheck(scope: AccountScope) async throws -> [String] {
+        try await queue.read { db in
+            FieldAccessRefresh.collectionsWithWork(
+                scope: scope,
+                queue: try QueueRecord.fetchAll(db),
+                blobs: try BlobRecord.fetchAll(db),
+                deletes: try AttachmentDeleteRecord.fetchAll(db))
         }
     }
 
@@ -1227,7 +1333,8 @@ extension FieldDatabase {
     /// (same status and attempt time). Returns false when they moved, so the caller reads again.
     @discardableResult
     func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
-                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil) async throws -> Bool {
+                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil, clearingForm: String? = nil,
+                   clearingGuard: DraftGuard? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
                 guard let now = try QueueRecord.fetchOne(db, sql: "SELECT * FROM queue WHERE collectionId = ? AND id = ?", arguments: [row.collectionId, row.id]),
@@ -1241,7 +1348,13 @@ extension FieldDatabase {
                 if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true, only: r.only) }
             }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
-            if let clearingForm { try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm]) }
+            if let clearingForm {
+                if let g = clearingGuard {
+                    _ = try Self.placeEditDraft(db, key: clearingForm, tail: g.tail, mine: g.mine, draft: nil, at: ISO8601DateFormatter().string(from: Date()))
+                } else {
+                    try db.execute(sql: "DELETE FROM form WHERE id = ?", arguments: [clearingForm])
+                }
+            }
             if let edit {
                 // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
                 try db.execute(sql: "DELETE FROM submission WHERE id = ?",
@@ -1298,3 +1411,4 @@ extension FieldDatabase {
         }
     }
 }
+

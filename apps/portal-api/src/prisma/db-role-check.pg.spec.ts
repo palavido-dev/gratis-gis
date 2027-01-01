@@ -173,7 +173,7 @@ d('database role split', () => {
       try {
         await svc.onModuleInit();
       } finally {
-        await svc.onModuleDestroy();
+        await svc.onApplicationShutdown();
       }
     }
 
@@ -283,9 +283,13 @@ d('role bypasses and the script, with a table owner that is not a superuser', ()
     await admin.query(
       `CREATE ROLE ${superMemberRole} LOGIN PASSWORD '${pw}' IN ROLE ${superGroup}`,
     );
+    // The script takes CONNECT away from PUBLIC, so a login that gets no right from a role must be given
+    // it here: these cases test the role check, not the connect right.
+    await admin.query(`GRANT CONNECT ON DATABASE ${db} TO ${superMemberRole}`);
     if (serverVersion >= 160000) {
       await admin.query(`CREATE ROLE ${quietMemberRole} LOGIN PASSWORD '${pw}'`);
       await admin.query(`GRANT ${ownerRole} TO ${quietMemberRole} WITH INHERIT FALSE`);
+      await admin.query(`GRANT CONNECT ON DATABASE ${db} TO ${quietMemberRole}`);
     }
   });
 

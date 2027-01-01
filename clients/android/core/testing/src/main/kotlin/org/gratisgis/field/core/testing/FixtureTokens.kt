@@ -12,14 +12,14 @@ object FixtureTokens {
   const val USERNAME = "fixture.user"
 
   /** An unsigned JWT the app can read claims from, with `iss` set so refresh finds discovery. */
-  fun accessToken(issuer: String, expiresAtSeconds: Long = FAR_FUTURE_SECONDS): String {
+  fun accessToken(issuer: String, expiresAtSeconds: Long = FAR_FUTURE_SECONDS, subject: String = SUBJECT): String {
     val enc = Base64.getUrlEncoder().withoutPadding()
     fun part(json: String) = enc.encodeToString(json.toByteArray(Charsets.UTF_8))
     val header = part("""{"alg":"none","typ":"JWT"}""")
     val payload = part(
       buildJsonObject {
         put("iss", issuer)
-        put("sub", SUBJECT)
+        put("sub", subject)
         put("preferred_username", USERNAME)
         put("org_role", "editor")
         put("exp", expiresAtSeconds)

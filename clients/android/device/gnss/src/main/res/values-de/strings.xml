@@ -25,6 +25,7 @@
     <string name="loc_track_subtitle">Zeichnet Ihre Route bei ausgeschaltetem Bildschirm auf</string>
     <string name="loc_track_recording">Aufzeichnung: %1$d Punkte, %2$s</string>
     <string name="loc_track_need_location">Erlauben Sie den Standort, um eine Strecke aufzuzeichnen.</string>
+    <string name="loc_track_need_signin">Melden Sie sich an, um eine Strecke aufzuzeichnen.</string>
     <string name="loc_tracks_recent">Letzte Strecken</string>
     <string name="loc_tracks_none">Noch keine Strecken.</string>
     <string name="loc_track_summary">%1$d Punkte · %2$s</string>
@@ -39,8 +40,8 @@
     <string name="loc_usb_denied">Der USB-Zugriff wurde nicht erlaubt.</string>
     <string name="loc_untested">Die Unterstützung externer Empfänger wurde noch nicht mit echter Hardware getestet.</string>
     <string name="stream_channel_name">Streaming-Erfassung</string>
-    <string name="stream_notification_title">Linie wird gestreamt</string>
-    <string name="stream_notification_text">Stützpunkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu pausieren oder zu beenden.</string>
+    <string name="stream_notification_title">Pfad oder Fläche wird aufgezeichnet</string>
+    <string name="stream_notification_text">Punkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu beenden oder abzuschließen.</string>
     <string name="track_default_name">Track</string>
     <string name="link_bt_permission">Erlaube Geräten in der Nähe, einen Bluetooth-Empfänger zu verwenden.</string>
     <string name="link_bt_none">Dieses Gerät hat kein Bluetooth.</string>

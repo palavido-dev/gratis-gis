@@ -157,7 +157,9 @@ export class MapBookRenderService {
             // A basemap that forbids bulk tile downloads is swapped for one
             // that allows it, the same choice the plan made (#1489).
             const current = { id: item.id, title: item.title, data: basemap };
-            if (chooseBookBasemap(current, [], (map.data as MapData | null)?.center).kind !== 'as-is') {
+            if (
+              chooseBookBasemap(current, [], (map.data as MapData | null)?.center).kind !== 'as-is'
+            ) {
               const choice = chooseBookBasemap(
                 current,
                 await loadBookBasemapCandidates(this.items, this.basemapKeys, authUser),
@@ -232,7 +234,12 @@ export class MapBookRenderService {
         adjacentLabels: params.adjacentLabels ?? true,
         locale: params.locale ?? 'en',
         index,
-        map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
+        // The map as this person may read it, so a layer they cannot open is never drawn or named.
+        map: {
+          id: map.id,
+          title: map.title,
+          data: (await this.items.filterMapForViewer(authUser, map.data)) as MapData,
+        },
         basemap,
         publicOrigins: [...origins],
       };

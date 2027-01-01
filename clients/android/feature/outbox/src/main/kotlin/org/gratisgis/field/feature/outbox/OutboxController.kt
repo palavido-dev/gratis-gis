@@ -28,6 +28,9 @@ import org.gratisgis.field.feature.sync.lostQuestions
  * (it owns the database, the signed-in account and the portal client);
  * the screen never reaches for them itself.
  */
+/** The host name of an earlier address and how many unsent items are still filed under it. */
+data class FiledUnderAnotherAddress(val host: String, val items: Int)
+
 interface OutboxEnvironment {
   val db: FieldDatabase
 
@@ -65,6 +68,21 @@ interface OutboxEnvironment {
 
   /** Where saved copies of unsent records are written before they are shared. The default is the system temp folder. */
   val rescueDir: java.io.File get() = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "gratisgis-rescue")
+
+  /** Unsent work the person chose to leave under an earlier address of this portal, for a quiet line. The default has none. */
+  suspend fun filedUnderAnotherAddress(): FiledUnderAnotherAddress? = null
+
+  /** Ask again about that work: the app looks, and offers to send it here if the current address accepts it. */
+  suspend fun reviewFiledUnderAnotherAddress() {}
+
+  /** Records whose unfinished edit exists in two versions, one made at an earlier address. Both are kept; the default has none. */
+  suspend fun otherVersionKept(): FiledUnderAnotherAddress? = null
+
+  /**
+   * Open the other version of those records instead (the two trade places; doing it again trades back). Returns how many were left
+   * alone because an edit screen has them open; the Outbox tells the person to close it first.
+   */
+  suspend fun switchToOtherVersion(): Int = 0
 
   /** Hand the saved copies to the system share sheet (nothing else: no cloud picker, no schedule). The default does nothing. */
   fun shareRescueFiles(files: List<java.io.File>) {}
@@ -134,6 +152,8 @@ sealed interface OutboxNotice {
   data object StillInConflict : OutboxNotice
   /** A re-apply could not read the portal's current version of the record: the record was not changed. */
   data object LiveRecordUnreadable : OutboxNotice
+  /** The write holds a picture too big for this phone and was not sent. */
+  data object StandInHeld : OutboxNotice
   data class Problem(val text: String) : OutboxNotice
 }
 
@@ -390,6 +410,8 @@ class OutboxController(private val env: OutboxEnvironment) {
       throw e
     } catch (e: org.gratisgis.field.feature.sync.LiveRecordUnreadable) {
       _state.update { it.copy(notice = OutboxNotice.LiveRecordUnreadable) }
+    } catch (e: org.gratisgis.field.feature.sync.StandInNotSent) {
+      _state.update { it.copy(notice = OutboxNotice.StandInHeld) }
     } catch (t: Throwable) {
       problem(t)
     } finally {

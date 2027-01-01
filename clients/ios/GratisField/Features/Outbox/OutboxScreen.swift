@@ -9,6 +9,7 @@ struct OutboxScreen: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
     @State private var askRescue = false
+    @State private var versionOpen = 0
     /// Opened from a collection's page: its records and photos are listed first.
     var focusCollectionId: String?
 
@@ -121,7 +122,38 @@ struct OutboxScreen: View {
             Text(verbatim: summarySentence).font(FieldFont.body).foregroundStyle(Contour.ink)
                 .accessibilityIdentifier("outbox.summary")
             counts
+            // Work the person left under an earlier address stays where it is; this says so, quietly, with a way to send it here.
+            if let waiting = app.addressWaiting {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_filed_elsewhere"), waiting.items,
+                                          URL(string: waiting.from)?.host ?? waiting.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.filed_elsewhere")
+                    Spacer()
+                    Button("outbox_filed_elsewhere_review") { Task { await app.lookForMovedWork(includeKept: true) } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.filed_elsewhere_review")
+                }
+            }
+            // A record edited at the earlier address and again at this one keeps both unfinished edits; the person decides which to open.
+            if let other = app.addressOtherVersion {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: String(format: String(localized: "outbox_other_version"), other.records,
+                                          URL(string: other.from)?.host ?? other.from))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("outbox.other_version")
+                    Spacer()
+                    Button("outbox_other_version_switch") { Task { versionOpen = await app.switchToOtherVersion() } }
+                        .font(FieldFont.secondary).foregroundStyle(Contour.accent)
+                        .accessibilityIdentifier("outbox.other_version_switch")
+                }
+                if versionOpen > 0 {
+                    Text("outbox_other_version_open").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                        .accessibilityIdentifier("outbox.other_version_open")
+                }
+            }
         }
+        .task { await app.refreshAddressWaiting() }
         .padding(.horizontal, Spacing.s12).padding(.top, Spacing.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

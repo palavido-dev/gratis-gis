@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { orderChartRows } from './chart-order';
 import { layerRendererOrDefault, layerStyleOrDefault } from '@/lib/map-layer-paint';
 import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
@@ -5172,13 +5173,17 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // The layer's field display names and number format, so axis captions
   // read "Condition" rather than the stored name.
   const [chartFields, setChartFields] = useState<PopupCodeLabels['fields']>({});
+  const [chartCodedFields, setChartCodedFields] = useState<Set<string>>(new Set());
   const chartItemId = target?.dataLayerId;
   const chartLayerKey = target?.layerKey;
   useEffect(() => {
     if (!chartItemId) return;
     let live = true;
     void loadPopupCodeLabels(chartItemId, chartLayerKey).then((info) => {
-      if (live) setChartFields(info.fields);
+      if (live) {
+        setChartFields(info.fields);
+        setChartCodedFields(new Set(Object.keys(info.codes)));
+      }
     });
     return () => {
       live = false;
@@ -5220,6 +5225,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
     error: string | null;
   }>({ loading: true, rows: [], truncated: false, error: null });
 
+
   const aggregate = cfg.aggregate ?? 'count';
   const valueField = cfg.valueField;
   const groupBy = cfg.groupBy;
@@ -5256,6 +5262,20 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // look like slowness rather than a missing dependency.
   const scopeViaKey = scope.via ? JSON.stringify(scope.via) : '';
   // A binned chart is selectable too: its category is the bucket.
+  // The order is worked out when drawing, from the rows as the server sent
+  // them and what is known about the field, so field info arriving late
+  // reorders the bars without asking the server again.
+  const { rows: chartRows, timeOrdered } = useMemo(() => {
+    if (binField) return { rows: state.rows, timeOrdered: false };
+    const f = groupBy ? chartFields[groupBy] : undefined;
+    return orderChartRows(state.rows, chartType, noValueLabel, {
+      type: f?.type,
+      label: f?.label,
+      name: groupBy,
+      coded: groupBy ? chartCodedFields.has(groupBy) : false,
+    });
+  }, [state.rows, binField, groupBy, chartFields, chartCodedFields, chartType, noValueLabel]);
+
   const selectable = Boolean(groupBy || binField);
   const selectField = binField ?? groupBy;
   // A widget's own published selection is identified by widgetId
@@ -5360,13 +5380,8 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         // ascending: sorting it by height would destroy the shape that
         // is the entire point. Bars and pies otherwise read best
         // largest-first; a line chart is usually ordinal.
-        if (binField) {
-          /* server order is the axis order */
-        } else if (chartType !== 'line') {
-          rows.sort((a, b) => b.value - a.value);
-        } else {
-          rows.sort((a, b) => a.name.localeCompare(b.name));
-        }
+        // Groups that name points on a line (years, decades, months) read in
+        // that order with "no value" last; other categories go by size.
         setState({
           loading: false,
           rows,
@@ -5424,7 +5439,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const onPick = useCallback(
     (name: string) => {
       if (!selectField || !source) return;
-      const row = state.rows.find((r) => r.name === name);
+      const row = chartRows.find((r) => r.name === name);
       // Publishing against another source: the clicked category is
       // re-expressed in THAT source's schema. This is how a chart
       // counted from a child layer filters the parent map, which the
@@ -5476,7 +5491,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
             : {}),
       });
     },
-    [selectField, binField, toggle, widget.id, source, xLabel, state.rows,
+    [selectField, binField, toggle, widget.id, source, xLabel, chartRows,
      target2, targetFieldType, chartFields, noValueLabel],
   );
 
@@ -5537,7 +5552,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
               {activeValue === null
                 ? noValueLabel
                 : (binField
-                    ? state.rows.find((r) => r.selectValue === activeValue)
+                    ? chartRows.find((r) => r.selectValue === activeValue)
                         ?.name
                     : undefined) || activeValue}
               {' ×'}
@@ -5545,11 +5560,11 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           ) : null}
         </p>
       ) : null}
-      {state.loading && state.rows.length === 0 ? (
+      {state.loading && chartRows.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">{t('customRuntime.common.loading')}</p>
       ) : state.error ? (
         <p className="p-2 text-xs text-[hsl(var(--app-danger))]">{state.error}</p>
-      ) : state.rows.length === 0 ? (
+      ) : chartRows.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">
           {t('customRuntime.chart.noDataHint')}
         </p>
@@ -5577,7 +5592,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
           <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0 p-2">
               <ChartPlot
-                rows={state.rows}
+                rows={chartRows}
                 kind={chartType}
                 xLabel={xLabel}
                 yLabel={yLabel}
@@ -5592,7 +5607,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
                   activeValue === null
                     ? noValueLabel
                     : binField
-                      ? state.rows.find((r) => r.selectValue === activeValue)
+                      ? chartRows.find((r) => r.selectValue === activeValue)
                           ?.name
                       : activeValue
                 }
@@ -5610,7 +5625,9 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
             <p className="px-2 pb-1 text-2xs text-[hsl(var(--app-muted))]">
               {binField
                 ? t('customRuntime.chart.truncatedBins')
-                : t('customRuntime.chart.truncatedGroups')}
+                : timeOrdered
+                  ? t('customRuntime.chart.truncatedTimeGroups')
+                  : t('customRuntime.chart.truncatedGroups')}
             </p>
           ) : null}
         </div>

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -129,7 +131,51 @@ class FormCaptureViewModel(
   private val scannedCode: String? = null,
   /** A class tapped in the Collect list: the styling field's value the new record starts with. A resumed draft brings its own. */
   classPreset: ClassPreset? = null,
-) : AndroidViewModel(application) {
+  /**
+   * The form was opened from a saved draft, so [existingDraftId] names a row that must be there. A new record also comes
+   * with an id that has no row yet, which is why the id alone cannot say. When the row is missing or is another
+   * account's the form does not open as an empty new record: it says so and writes nothing.
+   */
+  private val resumeDraft: Boolean = false,
+) : AndroidViewModel(application), ShapeHost {
+
+  /** Drawings in progress: kept here so a rotation never loses them (see SketchDrafts). */
+  val sketchDrafts = org.gratisgis.field.feature.forms.ui.SketchDrafts()
+
+  /** Paths and areas being drawn (see [ShapeDraftStore]). */
+  override val shapeDrafts = ShapeDraftStore(viewModelScope) { viewModelScope.launch { persist() } }
+
+  /** Walking a path or area: owned here, not by the map screen, so it goes on with the phone locked or another app open. */
+  override val shapeWalker = org.gratisgis.field.feature.capture.ShapeWalker(
+    scope = viewModelScope,
+    location = app.locationSource,
+    keepAlive = walkKeepAlive(getApplication()),
+    requiredAccuracyM = { runCatching { gpsRequiredM(app.engine.await()) }.getOrNull() },
+    policy = { walkPolicy(app) },
+    owner = app.accountScope()?.userId,
+    onStarted = { viewModelScope.launch { persist() } },
+    onPoints = { key, points -> shapeDrafts.hold(key, points) },
+  )
+
+  /** Where this form's drawings are saved, once its draft is known: a walk survives the app being killed. */
+  private fun attachShapeDrafts(id: String) {
+    val account = app.accountScope() ?: return
+    val dir = java.io.File(app.filesDir, "shape-drafts")
+    shapeDrafts.attach(ShapeDraftFile.forScope(dir, "new-$id") { "${account.userId}@${account.portal}" })
+  }
+
+  /** The finished path or area: it becomes the answer, and the kept points are let go. */
+  override fun shapeDrawn(questionKey: String, answer: JsonElement?) {
+    shapeDrafts.hold(questionKey, null)
+    setAnswer(questionKey, answer, null)
+  }
+
+  /** The receiver's position for a path or area, with the requirement it fails (see [ShapeHere]). It is not the Location answer's fix. */
+  override suspend fun here(): ShapeHere? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return ShapeHere(fix.lat, fix.lon, fix.accuracyM, looseRequirement(fix))
+  }
 
   private var classPreset: ClassPreset? = classPreset
 
@@ -304,8 +350,28 @@ class FormCaptureViewModel(
     viewModelScope.launch { load(existingDraftId) }
   }
 
+  /**
+   * True from the moment a load starts until it ends, whether it worked or not. While it is true and the session is not
+   * yet set, the form has no answers in it (the saved draft is still being read), so nothing may be written to the draft.
+   */
+  @Volatile private var opening = false
+  /** Answers given while the draft was still being opened, applied in order once it is open. */
+  private val lateAnswers = java.util.concurrent.ConcurrentLinkedQueue<Triple<String, JsonElement?, String?>>()
+  /** Something asked for a save while the draft was still being opened; it is made once the draft's answers are in. */
+  @Volatile private var persistWanted = false
+  /** The form was opened on a draft's saved answers (see [load]). */
+  @Volatile private var openedFromRow = false
+  /** This form has written its draft at least once. */
+  @Volatile private var wroteOnce = false
+
+  /** Set when a save met another draft's row under this form's id with something held: the id is not this form's to delete or send. */
+  @Volatile private var conflicted = false
+
   private suspend fun load(existingDraftId: String?) {
     _state.update { it.copy(busy = true, message = null) }
+    opening = true
+    // Completed true once the saved answers are in the form; false if the load ends any other way.
+    val opened = kotlinx.coroutines.CompletableDeferred<Boolean>()
     try {
       val account = scope ?: error("Signed out. Sign in to fill in this form.")
       val rawSchema: JsonObject
@@ -339,12 +405,15 @@ class FormCaptureViewModel(
         return
       }
       val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
-      session = s
+      // The session is set only once the saved answers are in the form (below): until then there is nothing to save, and a
+      // save would write the empty form over the draft that is being opened.
+      FormLoadHooks.beforeDraftRead?.invoke()
       // The rules' pick lists may take a moment on weak signal: the form does not wait for them.
       viewModelScope.launch {
         liveFill = org.gratisgis.field.feature.sync.LiveFill.create(app.db, app.portal, engine, collectionId, layer)
-        // A pick made while the lists were loading fills now.
-        if (liveFill != null) {
+        // A pick made while the lists were loading fills now, once the draft's answers are in the form: on the empty form
+        // it would be written over them.
+        if (liveFill != null && opened.await()) {
           try {
             answerLock.withLock {
               if (closed) return@withLock
@@ -363,10 +432,26 @@ class FormCaptureViewModel(
       }
       // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
+      // A form that was just closed on this draft may still be writing it: wait for that write, then read what it left.
+      // If it is not done in time the form does not open: reading the row now would give older answers, and the late write
+      // and this form's next one would write over each other.
+      val settled = TearDownWrites.settleDraft(_state.value.draftId, FormLoadHooks.settleTimeoutMs) &&
+        (existingDraftId?.let { TearDownWrites.settleDraft(it, FormLoadHooks.settleTimeoutMs) } ?: true)
+      if (!settled) error("This draft is still being saved. Try again in a moment. Nothing was changed.")
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
       val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
+      FormLoadHooks.afterDraftRead?.invoke()
       val draft = found?.takeIf(account::ownsDraft)
+      // Opened from a draft that cannot be used: never an empty new record in its place. Nothing is written (there is no
+      // session), and the row, if there is one, stays exactly as it is.
+      if (resumeDraft && found == null) {
+        error("This draft is no longer on the phone, so there is nothing to continue. Nothing was changed.")
+      }
+      if (resumeDraft && draft == null) {
+        error("This draft belongs to another account. Sign in as that account to continue it. Nothing was changed.")
+      }
+      openedFromRow = draft != null
       if (found != null && draft == null) {
         _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
       }
@@ -413,6 +498,20 @@ class FormCaptureViewModel(
       _state.update {
         it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
       }
+      attachShapeDrafts(_state.value.draftId)
+      // The answers are in: from here the form may save. What asked for a save while the draft was being read (a late
+      // location fix, a walk that began, a shape's points) is saved now, on top of the answers, not lost.
+      session = s
+      opened.complete(true)
+      // An answer given while the draft was being read goes in now, on top of what the draft held.
+      while (true) {
+        val late = lateAnswers.poll() ?: break
+        setAnswer(late.first, late.second, late.third)
+      }
+      if (persistWanted) {
+        persistWanted = false
+        runCatching { persist() }
+      }
       // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
       // the app being killed before then must not lose a line or polygon that took a long walk.
       if (draft == null && geometry != null) runCatching { persist() }
@@ -420,6 +519,8 @@ class FormCaptureViewModel(
       // blob ids live while the form is open: seed it from the restored
       // draft, then follow it (a photo taken or deleted in the camera
       // changes the answer here).
+      // Closed while it was opening (Back, or Discard): nothing more is opened for a form that is gone.
+      if (closed) return
       for (q in s.blobIds) {
         // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
@@ -459,8 +560,12 @@ class FormCaptureViewModel(
       }
       watchBlobs(s)
     } catch (t: Throwable) {
+      // A draft that could not be opened is left exactly as it is: nothing was written, and with no session nothing will
+      // be (the form is not shown, only this message).
       _state.update { it.copy(message = t.message ?: t.toString()) }
     } finally {
+      opening = false
+      opened.complete(false)
       _state.update { it.copy(busy = false) }
     }
   }
@@ -585,7 +690,13 @@ class FormCaptureViewModel(
   }
 
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
-    val s = session ?: return
+    val s = session
+    if (s == null) {
+      // The draft is still being opened: keep the answer and apply it once the saved ones are in, not before (it would be
+      // written over them) and not never.
+      if (opening && !closed) lateAnswers.add(Triple(id, value, raw))
+      return
+    }
     if (closed) return
     if (placeByForm && id == locationQuestionId) {
       latestLocationAnswer = value
@@ -612,7 +723,7 @@ class FormCaptureViewModel(
     layerKey = layer.layerKey,
     globalId = _state.value.draftId,
     questionKey = questionKey,
-    maxPhotos = _state.value.model?.photoCap(questionKey),
+    maxPhotos = _state.value.model?.let { it.photoCap(questionKey) ?: it.fileCap(questionKey) },
     entryKeys = if (questionKey.contains('[')) LateClips.entryKeysOn(_state.value.snapshot.entryIds, questionKey) else emptyMap(),
     entryLineage = _state.value.snapshot.entryLineage.ifEmpty { null },
   )
@@ -770,10 +881,18 @@ class FormCaptureViewModel(
     }
   }
 
+  /** How many more recordings or files question [questionKey] takes, or null for any. */
+  fun fileRoom(questionKey: String): Int? = _state.value.model?.fileCap(questionKey)
+
   /** A file the person picked for a file question: copy it into app-private storage. */
   fun addPickedFile(questionKey: String, uri: Uri) {
     viewModelScope.launch {
       try {
+        val room = fileRoom(questionKey)
+        if (room != null && app.photoResults.photos.value[questionKey].orEmpty().size >= room) {
+          _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_limit)) }
+          return@launch
+        }
         val owner = scope ?: error("Signed out")
         val resolver = getApplication<Application>().contentResolver
         var name: String? = null
@@ -812,7 +931,7 @@ class FormCaptureViewModel(
   }
 
   /** The receiver's latest position for a location question, or null with no fix. */
-  fun currentLocation(): Pair<Double, Double>? {
+  override fun currentLocation(): Pair<Double, Double>? {
     val fix = app.locationSource.state.value.fix ?: return null
     // An old fix is no fix: the form says there is none rather than using where the person was.
     if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
@@ -821,9 +940,11 @@ class FormCaptureViewModel(
   }
 
   /** What the pick-on-map sheet draws: the collection's map, as the main map does, cached for offline when downloaded. */
-  val mapRepository get() = app.mapRepository
-  val online get() = app.connectivity.online
-  val mapCollectionId: String get() = collectionId
+  override val mapRepository get() = app.mapRepository
+  override val pickNames get() = app.pickNames
+  override val pickAccount: String? get() = app.pickAccount()
+  override val online get() = app.connectivity.online
+  override val mapCollectionId: String get() = collectionId
 
   /** Where the pick-on-map sheet opens: the question's answer if it has one, else the receiver's fix, else null. */
   fun pickerStart(questionKey: String): Pair<Double, Double>? {
@@ -840,7 +961,10 @@ class FormCaptureViewModel(
   }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
-  fun question(id: String) = _state.value.model?.find(id)
+  override fun question(id: String) = _state.value.model?.find(id.substringAfterLast('.').substringBefore('['))
+
+  /** The answer held at an answer path (an entry of a repeating group included), or null. */
+  override fun answerAt(path: String): JsonElement? = org.gratisgis.field.feature.forms.model.ResponsePath.get(_state.value.snapshot.response, path)
 
   /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
   val saveScope get() = viewModelScope
@@ -856,12 +980,17 @@ class FormCaptureViewModel(
     viewModelScope.launch { runCatching { persist() } }
   }
 
-  /** Write the draft now. */
-  private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()) {
-    if (submitted || closed || session == null) return
-    val owner = scope ?: return
-    persistLock.withLock {
-      if (closed) return
+  /** Write the draft now. True only when this call left a draft on the phone (a skipped or emptied write is false). */
+  private suspend fun persist(arrived: Map<String, List<String>> = emptyMap()): Boolean {
+    if (submitted || closed) return false
+    if (session == null) {
+      // The form is still opening: there is nothing in it to save yet. Remember the ask, and make it once it is open.
+      if (opening) persistWanted = true
+      return false
+    }
+    val owner = scope ?: return false
+    return persistLock.withLock {
+      if (closed) return false
       val snap = _state.value.snapshot
       // Files that arrived after the screen was torn down belong to their questions.
       var response = snap.response
@@ -869,13 +998,39 @@ class FormCaptureViewModel(
         val have = AnswerCodec.toBlobIds(ResponsePath.get(response, path))
         response = ResponsePath.set(response, path, AnswerCodec.fromBlobIds(have + ids.filter { it !in have }))
       }
-      val id = _state.value.draftId
+      var id = _state.value.draftId
+      // The first write of a form that opened with no draft is an insert, never a replacement: if a row appeared under
+      // its id since it looked, that row is someone's work. Both are kept, and this form goes on under an id of its own.
+      // (This only happens in that race, before anything is attached to the id, such as a held photo.)
+      if (!openedFromRow && !wroteOnce && app.db.drafts().get(id) != null) {
+        // Anything held under the old id (a photo, a kept drawing) would stay behind with the other row, so then the form
+        // does not go on under a new id: it writes nothing and fails, so a close asks instead of dropping what was typed.
+        val held = _state.value.attachments.isNotEmpty() || shapeDrafts.keys.value.isNotEmpty() ||
+          app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, id).isNotEmpty()
+        if (held) {
+          conflicted = true
+          error(CONFLICT_MESSAGE)
+        }
+        val next = UUID.randomUUID().toString()
+        // The photo holder's record and the drawings' file follow the new id, so what is added from now on lands on this form.
+        val oldRecord = openedRecord
+        if (oldRecord != null) {
+          openedGeneration?.let { app.photoResults.closeRecord(oldRecord, it) }
+          val key = org.gratisgis.field.feature.camera.PhotoTarget.recordKey(collectionId, layer.dataLayerId, layer.layerKey, next)
+          app.photoResults.openRecord(key, ClipResolver { t -> LateClips.resolveOpen(_state.value.snapshot, t) })
+          openedRecord = key
+          openedGeneration = app.photoResults.generation(key)
+        }
+        attachShapeDrafts(next)
+        id = next
+        _state.update { it.copy(draftId = id) }
+      }
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
       // neither is not. Held photos count too: the draft is how they are found again.
-      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
+      if (response.isEmpty() && geometry == null && _state.value.attachments.isEmpty() && shapeDrafts.keys.value.isEmpty()) {
         app.db.drafts().delete(id)
-        return
+        return false
       }
       app.db.drafts().upsert(
         DraftEntity(
@@ -892,6 +1047,8 @@ class FormCaptureViewModel(
           gpsFixJson = gpsFix?.toEngineJson()?.toString(),
         ),
       )
+      wroteOnce = true
+      true
     }
   }
 
@@ -931,8 +1088,9 @@ class FormCaptureViewModel(
         }
         // Under answerLock, like submit(): an answer still in the engine call finishes first, so
         // the draft written on the way out holds the last thing typed.
+        var kept = false
         val saved = try {
-          answerLock.withLock { persist() }
+          kept = answerLock.withLock { persist() }
           true
         } catch (c: kotlinx.coroutines.CancellationException) {
           throw c
@@ -944,6 +1102,13 @@ class FormCaptureViewModel(
         if (!saved) {
           _state.update { it.copy(leaveFailed = true) }
           return@launch
+        }
+        // A draft that was kept says so where the person lands. A screen reader hears a toast too.
+        if (kept && !submitted) {
+          val ctx = getApplication<Application>()
+          runCatching {
+            android.widget.Toast.makeText(ctx, ctx.getString(org.gratisgis.field.R.string.draft_saved_note), android.widget.Toast.LENGTH_SHORT).show()
+          }
         }
         finishLeave(onDone)
       } finally {
@@ -991,14 +1156,19 @@ class FormCaptureViewModel(
       waitForShots()
       // Closed first, so nothing in flight writes the draft back.
       closed = true
+      shapeWalker.stop()
       photoWatch?.cancel()
       blobWatch?.cancel()
-      val id = _state.value.draftId
-      runCatching {
-        scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+      // In the conflict state the id is another draft's: closing deletes none of its row, photos or drawings.
+      if (!conflicted) {
+        shapeDrafts.discard()
+        val id = _state.value.draftId
+        runCatching {
+          scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+        }
+        // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
+        runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
       }
-      // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
-      runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
       clearHolder()
       onDone()
     }
@@ -1021,6 +1191,11 @@ class FormCaptureViewModel(
   fun submit(onDone: () -> Unit, onRefused: (errors: Map<String, String>, message: String?) -> Unit = { _, _ -> }) {
     val s = session ?: return
     if (submitting) return
+    if (conflicted) {
+      _state.update { it.copy(message = CONFLICT_MESSAGE) }
+      onRefused(emptyMap(), CONFLICT_MESSAGE)
+      return
+    }
     submitting = true
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
@@ -1128,10 +1303,16 @@ class FormCaptureViewModel(
             }
             submitted = true
             closed = true
+            sketchDrafts.clear()
+            // A walk still running would put its points back into the drawings that were just cleared.
+            shapeWalker.stop()
+            shapeDrafts.clear()
             photoWatch?.cancel()
             blobWatch?.cancel()
             clearHolder()
-            app.db.drafts().delete(featureId)
+            // Under the persist lock, so a save already under way cannot put the draft back after it is deleted. The delete
+            // is not cancelled with the screen: the record is already queued, so a draft left behind would show as unsent work.
+            withContext(NonCancellable) { persistLock.withLock { app.db.drafts().delete(featureId) } }
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
           }
@@ -1153,7 +1334,7 @@ class FormCaptureViewModel(
   private suspend fun linkToParent(engine: org.gratisgis.field.core.engine.FieldEngine, properties: JsonObject): JsonObject? {
     // An engine error must not block the save: the portal decides when the device could not.
     val result = try {
-      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry, app.accountScope())
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -1179,6 +1360,8 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
+    shapeWalker.stop()
+    shapeDrafts.flush()
     parentAnswer?.complete(null)
     // The answers are written after every change; this only covers a change still in flight when the screen is torn
     // down. Off the main thread: a slow disk must never hold the UI.
@@ -1192,7 +1375,21 @@ class FormCaptureViewModel(
     // What the form already saw is in its answers; only files arriving during the final wait are new.
     if (record != null && opening != null) org.gratisgis.field.feature.camera.TearDownHandOver.discardEarlier(holder, record, opening)
     clearHolder(closeRecord = false)
+    TearDownWrites.begin()
+    // The answers are written at once, not after the wait for a shot in flight below; a form opened on the same draft
+    // right after waits for this write (see TearDownWrites.settleDraft) and so reads what was typed.
+    val closingDraftId = _state.value.draftId
+    if (write) TearDownWrites.beginDraft(closingDraftId)
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      try {
+      if (write) {
+        try {
+          FormLoadHooks.beforeTearDownWrite?.invoke()
+          runCatching { persist() }
+        } finally {
+          TearDownWrites.endDraft(closingDraftId)
+        }
+      }
       if (record == null || opening == null) return@launch
       when (val outcome = org.gratisgis.field.feature.camera.TearDownHandOver.decide(holder, record, opening, write, PHOTO_WAIT_MS)) {
         // The record was reopened meanwhile: the new form owns its draft and its open state, and takes what arrived here.
@@ -1201,6 +1398,9 @@ class FormCaptureViewModel(
           if (write) runCatching { persist(outcome.arrived) }
           holder.closeRecord(record, opening)
         }
+      }
+      } finally {
+        TearDownWrites.end()
       }
     }
     super.onCleared()
@@ -1249,8 +1449,65 @@ class FormCaptureViewModel(
   }
 }
 
+private const val CONFLICT_MESSAGE = "Another draft already uses this record's place, so this form could not save. Nothing was written over the other draft."
+
 /** How long a form waits for a shot still being saved before it submits or closes anyway. */
 private const val PHOTO_WAIT_MS = 10_000L
 
+/**
+ * The saves a closed form still has to make (see onCleared). Tests that reset the database wait for them first, so a
+ * draft from the previous test's form is never written into the next test's empty database.
+ */
+object TearDownWrites {
+  private val open = java.util.concurrent.atomic.AtomicInteger()
+  private val byDraft = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+  internal fun beginDraft(id: String) { byDraft.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet() }
+  internal fun endDraft(id: String) { byDraft[id]?.decrementAndGet() }
+
+  /** Wait (at most [timeoutMs]) until a form closed on the draft [id] has written it. False when the time ran out. */
+  suspend fun settleDraft(id: String, timeoutMs: Long = 5_000L): Boolean {
+    val until = System.nanoTime() + timeoutMs * 1_000_000L
+    while ((byDraft[id]?.get() ?: 0) > 0) {
+      if (System.nanoTime() > until) return false
+      kotlinx.coroutines.delay(10)
+    }
+    return true
+  }
+
+  internal fun begin() { open.incrementAndGet() }
+  internal fun end() { open.decrementAndGet() }
+
+  /** True once none is left, or false after [timeoutMs]. */
+  suspend fun settle(timeoutMs: Long = 15_000L): Boolean {
+    val until = System.nanoTime() + timeoutMs * 1_000_000L
+    while (open.get() > 0) {
+      if (System.nanoTime() > until) return false
+      kotlinx.coroutines.delay(25)
+    }
+    return true
+  }
+}
+
 /** How long a leave writes the draft before it says it is still saving. */
 private const val STILL_SAVING_MS = 3_000L
+
+/**
+ * A test's way to hold a form's load still at the point where its saved draft has not been read yet (see
+ * [FormCaptureViewModel.load]). Nothing sets it in the app.
+ */
+internal object FormLoadHooks {
+  @Volatile var beforeDraftRead: (suspend () -> Unit)? = null
+
+  /** A closed form's write of its answers, held for a test (see [FormCaptureViewModel.onCleared]). */
+  @Volatile var beforeTearDownWrite: (suspend () -> Unit)? = null
+
+  /** How long a form being opened waits for the write of a form just closed on the same draft; shortened by a test. */
+  @Volatile var settleTimeoutMs: Long = 5_000L
+
+  /** The same, just after the draft row was read and before anything is done with what was found. */
+  @Volatile var afterDraftRead: (suspend () -> Unit)? = null
+
+  /** The same for an edit's load, once the record is read and before its form is built. */
+  @Volatile var beforeEditOpen: (suspend () -> Unit)? = null
+}

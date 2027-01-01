@@ -69,6 +69,14 @@ extension AppModel {
         }
         let drain = QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
                                sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
+        // What this account may do now, asked once per collection with this person's work to send, all inside one limit,
+        // before anything is sent. Only an answer changes what the phone holds; a slow or missing one changes nothing and never holds the sync (see FieldAccessRefresh).
+        let toCheck = (try? await database.collectionsToCheck(scope: scope)) ?? []
+        if !toCheck.isEmpty {
+            let database = self.database
+            _ = await FieldAccessRefresh.refreshAll(collectionIds: toCheck, check: { await client.checkFieldAccess(collectionId: $0) },
+                                                    keep: { id, access in try await FieldAccessRefresh.keepInDatabase(database, scope: scope, collectionId: id, access: access) })
+        }
         var total = SyncResult()
         var again = false
         var passManual = manual
@@ -209,8 +217,21 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// Whether this run's video recovery has run (once per launch).
+    @MainActor private static var recoveredVideos = false
+
     /// Once at launch: files that belong to nothing are removed.
-    func sweepBlobs() async { await blobStore?.sweep() }
+    func sweepBlobs() async {
+        await blobStore?.sweep()
+        // A video recording the app ended before it was kept: finished and delivered to its form now.
+        guard let store = blobStore else { return }
+        let environment = PhotoSupport.Environment(currentScope: { [weak self] in await self?.accountScope() },
+                                                   notify: { [weak self] text in self?.lateNotice = text })
+        // Once per launch.
+        guard !Self.recoveredVideos else { return }
+        Self.recoveredVideos = true
+        await VideoPending.recover(store: store, db: database, environment: environment)
+    }
 
     /// How many records of this account are waiting to go (or refused), for the badge on the home's Outbox button.
     func outboxBadgeCount() async -> Int {

@@ -109,6 +109,7 @@ describe('form mirror repair re-registers photos after the presign grant expires
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'sub-1' }]),
       formSubmission: {
+        updateMany: jest.fn(async () => ({ count: 1 })),
         findFirst: jest.fn(async () => ({
           id: 'sub-1',
           formId: 'form-1',

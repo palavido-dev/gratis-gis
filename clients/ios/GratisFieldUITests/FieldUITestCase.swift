@@ -218,12 +218,21 @@ class FieldUITestCase: XCTestCase {
         element("capture.add").tap()
         let pick = button(startingWith: "Sample points")
         XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
+        // The picker slides up; a tap on a row that is still moving can land on nothing. Wait for it to be still.
+        if !waitUntilStill(pick) { note("startPointForm: the layer picker was still moving after 10 s") }
         shot("picker")
         dismissLocationAlert()
-        pick.tap()
-        dismissLocationAlert()
+        // The app shows the placing bar as soon as the row is chosen, with nothing to wait for, so if it does not show
+        // within a few seconds the tap did not choose the row. Tap it once more (only while the picker is still up, so a
+        // slow first tap is never doubled), and say so in the notes, so a run that needed it is not silently green.
         let crosshair = app.buttons["Crosshair"]
-        XCTAssertTrue(waitFor(crosshair, 15), "the placing bar did not appear")
+        for attempt in 1...2 {
+            if pick.exists { pick.tap() }
+            dismissLocationAlert()
+            if crosshair.waitForExistence(timeout: attempt == 1 ? 8 : 15) { break }
+            if attempt == 1 { note("startPointForm: the layer row was tapped but the placing bar did not appear within 8 s (picker still up: \(pick.exists)); tapping it once more") }
+        }
+        XCTAssertTrue(crosshair.exists, "the placing bar did not appear after the layer row was tapped (twice if the picker stayed up)")
         shot("placing")
         crosshair.tap()
         XCTAssertTrue(waitFor(app.buttons["Submit"], 30), "the form did not open after placing")
@@ -233,14 +242,52 @@ class FieldUITestCase: XCTestCase {
     // MARK: evidence
 
     /// A line in `app.log`, between the app's own lines, so the log says which test each stretch belongs to.
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
+    /// When the app's log first says `needle` after `since`, in seconds after `since`; nil if it does not within `timeout`.
+    func secondsUntilAppLogs(_ needle: String, since: Date, timeout: TimeInterval) -> TimeInterval? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let text = try? String(contentsOfFile: "\(Self.shotsDir)/app.log", encoding: .utf8) {
+                for line in text.split(separator: "\n") where line.contains(needle) {
+                    guard let space = line.firstIndex(of: " "), let at = f.date(from: String(line[..<space])), at >= since else { continue }
+                    return at.timeIntervalSince(since)
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return nil
+    }
+
     func logMarker(_ text: String) {
         let url = URL(fileURLWithPath: "\(Self.shotsDir)/app.log")
-        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        let line = "\(Self.stamp(Date())) ==== \(text)\n"
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
         } else {
             try? line.write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+
+    /// Waits until the element's frame has not changed for `still` seconds. The element is checked again every 0.1 s; a frame
+    /// that keeps changing (a form coasting or bouncing back after a swipe) never passes. Returns whether it stopped.
+    func waitUntilStill(_ e: XCUIElement, still: TimeInterval = 0.75, timeout: TimeInterval = 10) -> Bool {
+        var last = e.frame
+        var since = Date()
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = e.frame
+            if now != last { last = now; since = Date() }
+            if now.height > 0, Date().timeIntervalSince(since) >= still { return true }
+        }
+        return false
     }
 
     /// A line for `result.txt` (the CI summary appends `notes.txt`), for things a green run should still show.
@@ -281,7 +328,27 @@ class FieldUITestCase: XCTestCase {
     override func tearDown() {
         // Whatever state the test ended in, keep one last picture of it.
         if app != nil, app.state == .runningForeground { shot("end") }
+        if let run = testRun, run.totalFailureCount > 0 { saveFailure() }
         super.tearDown()
+    }
+
+    /// For a test that failed: the screen, its element tree and this test's part of the app log, saved under the test's own
+    /// name (the numbered shots above are overwritten by the next test that has the same step names), and the end of that app
+    /// log in the notes, which the CI summary prints.
+    private func saveFailure() {
+        let method = name.split(separator: " ").last.map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "]")) } ?? "test"
+        let safe = String(method.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        if app != nil, app.state == .runningForeground {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/FAILED-\(safe).png"))
+            try? app.debugDescription.write(toFile: "\(Self.shotsDir)/FAILED-\(safe)-tree.txt", atomically: true, encoding: .utf8)
+        }
+        guard let log = try? String(contentsOfFile: "\(Self.shotsDir)/app.log", encoding: .utf8) else { return }
+        let lines = log.components(separatedBy: "\n")
+        let marker = "test starts: \(name)"
+        let from = lines.lastIndex(where: { $0.contains(marker) }) ?? max(0, lines.count - 150)
+        let mine = Array(lines[from...].suffix(150))
+        try? mine.joined(separator: "\n").write(toFile: "\(Self.shotsDir)/FAILED-\(safe)-app.log", atomically: true, encoding: .utf8)
+        note("FAILED \(method): its app log is in FAILED-\(safe)-app.log; the last 25 of \(mine.count) lines:\n" + mine.suffix(25).joined(separator: "\n"))
     }
 }
 
@@ -455,7 +522,7 @@ enum FixtureHooks {
     /// A line in the run's log (`app.log`, uploaded by CI) so a slow or failed hook call shows next to the test.
     private static func logLine(_ text: String) {
         let url = URL(fileURLWithPath: "\(FieldUITestCase.shotsDir)/app.log")
-        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        let line = "\(FieldUITestCase.stamp(Date())) ==== \(text)\n"
         try? FileManager.default.createDirectory(atPath: FieldUITestCase.shotsDir, withIntermediateDirectories: true)
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()

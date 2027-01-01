@@ -22,10 +22,13 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.feature.camera.AudioRecorderScreen
+import org.gratisgis.field.feature.camera.VideoRecorderScreen
 import org.gratisgis.field.feature.camera.BarcodeDecoder
 import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 import org.gratisgis.field.feature.camera.PhotoTarget
@@ -38,7 +41,9 @@ import org.gratisgis.field.feature.forms.ui.FormScreenContent
 private sealed interface FormOverlay {
   data class Scan(val questionKey: String) : FormOverlay
   data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
+  data class Video(val questionKey: String, val maxSeconds: Int?) : FormOverlay
   data class PickOnMap(val questionKey: String) : FormOverlay
+  data class DrawShape(val questionKey: String) : FormOverlay
 }
 
 /** Survives a rotation: the system file picker and a recording can both outlive the activity. */
@@ -47,7 +52,9 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (o) {
       is FormOverlay.Scan -> listOf("scan", o.questionKey)
       is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
+      is FormOverlay.Video -> listOf("video", o.questionKey, o.maxSeconds ?: -1)
       is FormOverlay.PickOnMap -> listOf("map", o.questionKey)
+      is FormOverlay.DrawShape -> listOf("shape", o.questionKey)
       null -> emptyList()
     }
   },
@@ -55,7 +62,9 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (l.firstOrNull()) {
       "scan" -> FormOverlay.Scan(l[1] as String)
       "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
+      "video" -> FormOverlay.Video(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
       "map" -> FormOverlay.PickOnMap(l[1] as String)
+      "shape" -> FormOverlay.DrawShape(l[1] as String)
       else -> null
     }
   },
@@ -90,7 +99,14 @@ fun FormCaptureScreen(
   var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
   var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
   // Back closes a capture screen, not the form under it (a recording stops and is kept).
-  BackHandler(enabled = overlay != null) { overlay = null }
+  BackHandler(enabled = overlay != null) {
+    // Leaving the map ends a walk (the points stay); the phone locking or another app opening does not.
+    if (overlay is FormOverlay.DrawShape) {
+      viewModel.shapeWalker.stop()
+      viewModel.shapeDrafts.flush()
+    }
+    overlay = null
+  }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     val key = pickingFor
     pickingFor = null
@@ -118,6 +134,7 @@ fun FormCaptureScreen(
 
   // Leaving could not write the draft: the form stays open and asks what to do.
   val context = androidx.compose.ui.platform.LocalContext.current
+  val shapeDraftKeys by viewModel.shapeDrafts.keys.collectAsStateWithLifecycle()
   if (s.leaveFailed) {
     org.gratisgis.field.ui.DraftNotSavedDialogs(
       onRetry = viewModel::retryLeave,
@@ -125,14 +142,57 @@ fun FormCaptureScreen(
       onLeave = viewModel::leaveWithoutSaving,
     )
   }
+  // The question a capture screen was opened from, kept until that screen closes so the question can take the focus back.
+  var openedFrom by remember { mutableStateOf<String?>(null) }
+  var focusBack by remember { mutableStateOf<String?>(null) }
+  // The photo camera is a screen of its own, so the form leaves the composition while it is open and comes back new:
+  // the question it was opened from is kept across that, and takes the focus back once the form is on screen again.
+  var cameraFrom by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(Unit) {
+    cameraFrom?.let {
+      focusBack = it
+      cameraFrom = null
+    }
+  }
+  // The question takes the focus in the frame after this is set. If it is not on screen (another page, a hidden or
+  // removed question) nothing answers, and the request is dropped, not kept for when that question shows up again.
+  LaunchedEffect(focusBack) {
+    if (focusBack != null) {
+      androidx.compose.runtime.withFrameNanos { }
+      androidx.compose.runtime.withFrameNanos { }
+      focusBack = null
+    }
+  }
+  LaunchedEffect(overlay) {
+    val now = when (val o = overlay) {
+      is FormOverlay.Scan -> o.questionKey
+      is FormOverlay.Audio -> o.questionKey
+      is FormOverlay.Video -> o.questionKey
+      is FormOverlay.PickOnMap -> o.questionKey
+      is FormOverlay.DrawShape -> o.questionKey
+      null -> null
+    }
+    if (now != null) {
+      openedFrom = now
+    } else if (openedFrom != null) {
+      focusBack = openedFrom
+      openedFrom = null
+    }
+  }
+  val isOnline by viewModel.online.collectAsStateWithLifecycle()
+  val pickMissing by produceState(emptyList<String>(), s.model, s.snapshot, isOnline) { value = viewModel.pickMissing(s.model, s.snapshot) }
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
+      pickMissing = pickMissing,
       model = s.model,
       snapshot = s.snapshot,
       callbacks = FormCallbacks(
         onAnswer = viewModel::setAnswer,
-        onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
+        onTakePhoto = { question ->
+          cameraFrom = question
+          onTakePhoto(viewModel.photoTarget(question))
+        },
         onPickPhoto = { question ->
           galleryFor = question
           gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -143,19 +203,29 @@ fun FormCaptureScreen(
         onSaveSignature = viewModel::saveSignature,
         onScanBarcode = { question -> overlay = FormOverlay.Scan(question) },
         onRecordAudio = { question -> overlay = FormOverlay.Audio(question, viewModel.question(question)?.maxDurationSec) },
+        fileRoom = viewModel::fileRoom,
+        onRecordVideo = { question -> overlay = FormOverlay.Video(question, viewModel.question(question)?.maxDurationSec) },
         onPickFile = { question, accept ->
           pickingFor = question
           picker.launch(AcceptFilter.mimeTypes(accept).toTypedArray())
         },
         currentLocation = viewModel::currentLocation,
         onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
+        onDrawShape = { question -> overlay = FormOverlay.DrawShape(question) },
+        describeShape = { type, answer -> ShapeWords.describe(context.resources, type, answer) },
+        describePick = { _, answer -> viewModel.pickName(answer) },
+        shapeDraftKept = { question -> question in shapeDraftKeys },
         loadPicture = { address, edge -> (context.applicationContext as org.gratisgis.field.FieldApplication).pictures.bitmap(address, edge) },
+        sketchDrafts = viewModel.sketchDrafts,
+        focusBack = focusBack,
+        onFocusBackDone = { focusBack = null },
       ),
       busy = s.busy,
       message = s.message,
       drainOnly = s.drainOnly,
       onBack = onBack,
-      onSaveDraft = viewModel::saveDraft,
+      // Save draft keeps the draft and closes the form (with "Draft saved"), as Close does.
+      onSaveDraft = onBack,
       onSubmit = { viewModel.submit(onSubmitted) },
       modifier = Modifier.fillMaxSize(),
       blobs = s.blobs,
@@ -179,6 +249,10 @@ fun FormCaptureScreen(
       voice = voice,
     )
     val open = overlay
+    // A screen over the form (scanner, recorder, map) takes the keyboard down: the field behind it keeps its focus
+    // otherwise, and the keyboard would sit over the new screen's buttons.
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(open != null) { if (open != null) focus.clearFocus() }
     if (open != null) {
       Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
         when (open) {
@@ -199,6 +273,11 @@ fun FormCaptureScreen(
             },
             onCancel = { overlay = null },
           )
+          is FormOverlay.DrawShape -> DrawShapeScreen(
+            viewModel = viewModel,
+            questionKey = open.questionKey,
+            onDone = { overlay = null },
+          )
           is FormOverlay.Audio -> {
             val account = viewModel.account()
             if (account == null) {
@@ -211,6 +290,23 @@ fun FormCaptureScreen(
                 results = viewModel.photoResults,
                 onDone = { overlay = null },
                 maxSeconds = open.maxSeconds,
+                late = viewModel.lateClips,
+              )
+            }
+          }
+          is FormOverlay.Video -> {
+            val account = viewModel.account()
+            if (account == null) {
+              LaunchedEffect(Unit) { overlay = null }
+            } else {
+              VideoRecorderScreen(
+                target = viewModel.photoTarget(open.questionKey),
+                account = account,
+                store = viewModel.blobStore,
+                results = viewModel.photoResults,
+                onDone = { overlay = null },
+                maxSeconds = open.maxSeconds,
+                maxBytes = viewModel.question(open.questionKey)?.maxBytes,
                 late = viewModel.lateClips,
               )
             }

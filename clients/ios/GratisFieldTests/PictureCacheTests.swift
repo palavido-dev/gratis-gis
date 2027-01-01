@@ -4,13 +4,22 @@ import XCTest
 @testable import GratisField
 
 final class PictureCacheTests: XCTestCase {
+    /// Fetches run in parallel, so every field is read and written under one lock.
     private final class Box: @unchecked Sendable {
-        var who: String? = "u1|portal"
-        var clock = 1_000.0
-        var plainCalls: [String] = []
-        var signedCalls: [String] = []
-        var plainAnswer: Data? = Data([1, 2, 3])
-        func tick() -> Date { clock += 1; return Date(timeIntervalSince1970: clock) }
+        private let lock = NSLock()
+        private var _who: String? = "u1|portal"
+        private var _clock = 1_000.0
+        private var _plainCalls: [String] = []
+        private var _signedCalls: [String] = []
+        private var _plainAnswer: Data? = Data([1, 2, 3])
+        var who: String? { get { lock.withLock { _who } } set { lock.withLock { _who = newValue } } }
+        var clock: Double { get { lock.withLock { _clock } } set { lock.withLock { _clock = newValue } } }
+        var plainCalls: [String] { get { lock.withLock { _plainCalls } } set { lock.withLock { _plainCalls = newValue } } }
+        var signedCalls: [String] { get { lock.withLock { _signedCalls } } set { lock.withLock { _signedCalls = newValue } } }
+        var plainAnswer: Data? { get { lock.withLock { _plainAnswer } } set { lock.withLock { _plainAnswer = newValue } } }
+        func addPlain(_ url: String) { lock.withLock { _plainCalls.append(url) } }
+        func addSigned(_ url: String) { lock.withLock { _signedCalls.append(url) } }
+        func tick() -> Date { lock.withLock { _clock += 1; return Date(timeIntervalSince1970: _clock) } }
     }
 
     private var root: URL!
@@ -25,8 +34,8 @@ final class PictureCacheTests: XCTestCase {
     private func cache(total: Int = 1000, one: Int = 100) -> PictureCache {
         let box = self.box
         return PictureCache(root: root, account: { box.who }, apiBaseUrl: { "https://portal.example/api" },
-                            signedIn: { url, _ in box.signedCalls.append(url); return Data([7, 7]) },
-                            plain: { url, _ in box.plainCalls.append(url); return box.plainAnswer },
+                            signedIn: { url, _ in box.addSigned(url); return Data([7, 7]) },
+                            plain: { url, _ in box.addPlain(url); return box.plainAnswer },
                             maxBytes: one, totalCap: total, now: { box.tick() })
     }
 
@@ -280,9 +289,11 @@ final class PictureCacheTests: XCTestCase {
         let schema = JSONValue.parse("""
         [{"type":"image-display","imageUrl":"https://x/1.png"},
          {"type":"group","children":[{"type":"image-choice","choices":[{"value":"a","imageUrl":"https://x/2.png"},{"value":"b","imageUrl":""},{"value":"c"}]}]},
-         {"type":"text","imageUrl":"https://x/ignored.png"}]
+         {"type":"text","imageUrl":"https://x/ignored.png"},
+         {"type":"image-hotspot","imageUrl":"https://x/3.png","maxPoints":2},
+         {"type":"sketch","backgroundImageUrl":"https://x/4.png"}]
         """)
-        XCTAssertEqual(PictureRefs.fromQuestions(schema), ["https://x/1.png", "https://x/2.png"])
+        XCTAssertEqual(PictureRefs.fromQuestions(schema), ["https://x/1.png", "https://x/2.png", "https://x/3.png", "https://x/4.png"])
     }
 
     func testARemovalForAnotherAccountEditsThatAccountsIndexNotTheSignedInOne() async {

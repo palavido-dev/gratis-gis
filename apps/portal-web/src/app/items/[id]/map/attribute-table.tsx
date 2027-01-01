@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { mapAnswerText } from '@/lib/map-answer-text';
+import { showLayerTotal } from './row-total';
 import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -46,6 +48,8 @@ import {
 import { formatDateTime, useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
 import { ExpressionBuilder } from '@/components/expression-builder';
+import { PickListFromValuesDialog } from './pick-list-from-values-dialog';
+import { PickListOutsideDialog } from './pick-list-outside-dialog';
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/i18n/locales';
 import {
   Dialog,
@@ -330,6 +334,11 @@ export function AttributeTable({
   // when the active layer is a v3 data_layer sublayer (serverMode);
   // we don't bother showing the menu for legacy geojson layers.
   const [calcFieldFor, setCalcFieldFor] = useState<string | null>(null);
+  // Right-click on a column header with more than one thing to offer opens
+  // this small menu at the pointer; "Convert to pick list" opens its dialog.
+  const [headerMenu, setHeaderMenu] = useState<{ field: string; x: number; y: number } | null>(null);
+  const [pickListFor, setPickListFor] = useState<string | null>(null);
+  const [outsideFor, setOutsideFor] = useState<string | null>(null);
 
   /**
    * "Records in map extent" toggle, default ON (#115 P13). When the
@@ -379,6 +388,9 @@ export function AttributeTable({
     count: number;
     truncated: boolean;
   } | null>(null);
+  // Rows in the whole layer (same filter, no map area) while the table is
+  // limited to the map area, so "155 of 188" can say what it is out of.
+  const [layerTotal, setLayerTotal] = useState<number | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -696,6 +708,63 @@ export function AttributeTable({
     debouncedQuery,
     sortBy,
     sortDir,
+    entityIdsForServer,
+    whereForServer,
+    viaForServer,
+    asOfTime,
+  ]);
+
+  // The count does not depend on where the map is, so panning does not ask
+  // again: only whether there is a map area at all, the filter and the data.
+  const hasMapBbox = mapBbox !== null && mapBbox !== undefined;
+  // The whole-layer count, asked only while the table is limited to the map
+  // area and nothing narrows it further that the count route cannot take.
+  useEffect(() => {
+    setLayerTotal(null);
+    if (
+      !open ||
+      !serverMode ||
+      !serverItemId ||
+      !serverLayerKey ||
+      !extentOnly ||
+      !hasMapBbox ||
+      debouncedQuery.trim().length > 0 ||
+      entityIdsForServer
+    ) {
+      return;
+    }
+    const ctrl = new AbortController();
+    const params = new URLSearchParams({ agg: 'count' });
+    if (whereForServer) params.set('where', whereForServer);
+    if (viaForServer) params.set('via', viaForServer);
+    if (asOfTime) params.set('at', asOfTime);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${encodeURIComponent(serverItemId)}/layers/${encodeURIComponent(serverLayerKey)}/aggregate?${params.toString()}`,
+          { signal: ctrl.signal, headers: { accept: 'application/json' } },
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          groups?: Array<{ values?: Record<string, number> }>;
+        };
+        const n = body.groups?.[0]?.values?.count;
+        if (typeof n === 'number') setLayerTotal(n);
+      } catch {
+        /* the plain count is shown instead */
+      }
+    })();
+    return () => ctrl.abort();
+  }, [
+    open,
+    serverMode,
+    serverItemId,
+    serverLayerKey,
+    reloadNonce,
+    reloadToken,
+    extentOnly,
+    hasMapBbox,
+    debouncedQuery,
     entityIdsForServer,
     whereForServer,
     viaForServer,
@@ -1117,6 +1186,35 @@ export function AttributeTable({
   }, [activeLayer, activeFields, editableFieldsByLayer, fieldsByLayer]);
 
   /**
+   * Text columns that can become a pick list: declared as text, no list or range yet, and the
+   * per-layer allowlist (if any) lets this person write them. The server decides who may change
+   * the layer's fields and says so in the dialog when the answer is no.
+   */
+  const pickListableFields = useMemo(() => {
+    const out = new Set<string>();
+    if (!activeLayer) return out;
+    const allow = editableFieldsByLayer?.[activeLayer.id];
+    for (const d of fieldsByLayer?.[activeLayer.id] ?? []) {
+      if (d.type !== 'string' || d.domain || d.name.startsWith('_')) continue;
+      if (allow && !allow.has(d.name)) continue;
+      if (activeFields.includes(d.name)) out.add(d.name);
+    }
+    return out;
+  }, [activeLayer, activeFields, editableFieldsByLayer, fieldsByLayer]);
+
+  /** Text columns whose pick list was built from their values: the owner can review values outside it. */
+  const reviewableFields = useMemo(() => {
+    const out = new Set<string>();
+    if (!activeLayer) return out;
+    for (const d of fieldsByLayer?.[activeLayer.id] ?? []) {
+      if (d.type === 'string' && d.domain?.type === 'coded-value' && d.domain.fromValues === true && activeFields.includes(d.name)) {
+        out.add(d.name);
+      }
+    }
+    return out;
+  }, [activeLayer, activeFields, fieldsByLayer]);
+
+  /**
    * Inline-edit predicate. A cell is editable iff:
    *   - the parent wired `onPatchFeature` (turns the feature on)
    *   - the active layer is in `editableLayerIds`
@@ -1396,8 +1494,8 @@ export function AttributeTable({
             ))}
           </select>
         ) : null}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <label className="relative block min-w-0 max-w-xs flex-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-md:w-full max-md:flex-none">
+          <label className="relative block min-w-[9rem] max-w-xs flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="text"
@@ -1407,12 +1505,23 @@ export function AttributeTable({
               className="h-7 w-full rounded border border-border bg-surface-1 pl-7 pr-2 text-xs text-ink-1 focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
             />
           </label>
-          <span className="text-2xs text-muted">
+          <span className="whitespace-nowrap text-2xs text-muted">
             {serverLoading
               ? t('mapAttributeTable.loading')
-              : t('mapAttributeTable.rows', {
-                  count: visibleIndexes.length,
-                })}
+              : showLayerTotal({
+                    serverMode,
+                    extentOnly,
+                    layerTotal,
+                    truncated: serverPage?.truncated === true,
+                    shown: visibleIndexes.length,
+                  })
+                ? t('mapAttributeTable.rowsOfLayer', {
+                    count: visibleIndexes.length,
+                    total: layerTotal ?? 0,
+                  })
+                : t('mapAttributeTable.rows', {
+                    count: visibleIndexes.length,
+                  })}
             {serverMode && serverPage?.truncated ? '+' : ''}
             {activeSelection.size > 0
               ? t('mapAttributeTable.selectedSuffix', {
@@ -1441,7 +1550,7 @@ export function AttributeTable({
                     ? t('mapAttributeTable.extentShowAll')
                     : t('mapAttributeTable.extentShowOnly')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 extentOnly
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1468,7 +1577,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.showAllRows')
                   : t('mapAttributeTable.showOnlySelected')
             }
-            className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               showOnlySelected
                 ? 'border-accent bg-accent/10 text-accent'
                 : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1497,7 +1606,7 @@ export function AttributeTable({
                   ? t('mapAttributeTable.hideEditHistory')
                   : t('mapAttributeTable.showEditHistory')
               }
-              className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-2xs transition-colors ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-2xs transition-colors ${
                 showEditorTracking
                   ? 'border-accent bg-accent/10 text-accent'
                   : 'border-border bg-surface-1 text-muted hover:text-ink-1'
@@ -1532,7 +1641,7 @@ export function AttributeTable({
             }
           }}
           aria-pressed={autoZoomOnSelect}
-          className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium transition-colors ${
+          className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 text-xs font-medium transition-colors ${
             autoZoomOnSelect
               ? 'border-accent bg-accent/10 text-accent'
               : 'border-border bg-surface-1 text-ink-1 hover:bg-surface-2'
@@ -1550,7 +1659,7 @@ export function AttributeTable({
           type="button"
           onClick={selectionToFilter}
           disabled={activeSelection.size === 0 || !activeLayer}
-          className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
           title={t('mapAttributeTable.useAsFilterTitle')}
         >
           <FilterIcon className="h-3.5 w-3.5" />
@@ -1565,7 +1674,7 @@ export function AttributeTable({
           <button
             type="button"
             onClick={() => setCalcFieldFor('')}
-            className="inline-flex h-7 items-center gap-1 rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
             title={t('mapAttributeTable.calculateTitle')}
           >
             <Calculator className="h-3.5 w-3.5" />
@@ -1590,6 +1699,7 @@ export function AttributeTable({
           dataLayerLayerKey={serverLayerKey}
           activeSelection={activeSelection}
           featureKeyAt={featureKeyAt}
+          extentOnly={extentOnly}
           disabled={activeFeatures.length === 0 || !activeLayer}
         />
         {/* The own close button is hidden when embedded: the parent
@@ -1663,23 +1773,29 @@ export function AttributeTable({
                     key={f}
                     onClick={() => onHeaderClick(f)}
                     onContextMenu={(e) => {
-                      // Right-click opens Calculate Field on this
-                      // column. Only for v3 data_layer sublayers
-                      // (serverMode); the legacy geojson client-cache
-                      // path cannot write back per-row.
+                      // Right-click on a column of a v3 data_layer sublayer
+                      // (serverMode; the legacy geojson client-cache path
+                      // cannot write back per-row). A column that can only
+                      // be calculated opens Calculate Field directly; one
+                      // that can also become a pick list gets a small menu.
                       //
                       // Gated on the LAYER's edit right, not the map's
                       // (map-builder editing): this writes rows in the data layer, so
                       // offering it to someone who merely owns the map
                       // is offering a 403.
                       if (!serverMode || !canEditActiveLayer) return;
-                      if (!calculableFields.includes(f)) return;
+                      const calc = calculableFields.includes(f);
+                      const pick = pickListableFields.has(f) || reviewableFields.has(f);
+                      if (!calc && !pick) return;
                       e.preventDefault();
-                      setCalcFieldFor(f);
+                      if (calc && !pick) setCalcFieldFor(f);
+                      else setHeaderMenu({ field: f, x: e.clientX, y: e.clientY });
                     }}
                     title={
-                      serverMode && canEditActiveLayer && calculableFields.includes(f)
-                        ? t('mapAttributeTable.sortAndCalculate')
+                      serverMode &&
+                      canEditActiveLayer &&
+                      (calculableFields.includes(f) || pickListableFields.has(f) || reviewableFields.has(f))
+                        ? t('mapAttributeTable.sortAndMenu')
                         : headerLabel(f) !== f
                           ? f
                           : undefined
@@ -1977,6 +2093,93 @@ export function AttributeTable({
           onClose={() => setAttachmentDrawer(null)}
         />
       ) : null}
+      {headerMenu ? (
+        <>
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => setHeaderMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setHeaderMenu(null);
+            }}
+          />
+          <div
+            role="menu"
+            className="fixed z-50 min-w-48 rounded-md border border-border bg-surface-1 py-1 text-xs shadow-raised"
+            style={{ left: headerMenu.x, top: headerMenu.y }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setHeaderMenu(null);
+            }}
+          >
+            {calculableFields.includes(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setCalcFieldFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuCalculate')}
+              </button>
+            ) : null}
+            {reviewableFields.has(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setOutsideFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuOutside')}
+              </button>
+            ) : null}
+            {pickListableFields.has(headerMenu.field) ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-1.5 text-left text-ink-1 hover:bg-surface-2"
+                onClick={() => {
+                  setPickListFor(headerMenu.field);
+                  setHeaderMenu(null);
+                }}
+              >
+                {t('mapAttributeTable.columnMenuPickList')}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {outsideFor !== null && serverItemId && serverLayerKey ? (
+        <PickListOutsideDialog
+          itemId={serverItemId}
+          layerKey={serverLayerKey}
+          field={outsideFor}
+          fieldLabel={headerLabel(outsideFor)}
+          onClose={() => setOutsideFor(null)}
+          onDone={() => {
+            setOutsideFor(null);
+            window.location.reload();
+          }}
+        />
+      ) : null}
+      {pickListFor !== null && serverItemId && serverLayerKey ? (
+        <PickListFromValuesDialog
+          itemId={serverItemId}
+          layerKey={serverLayerKey}
+          field={pickListFor}
+          fieldLabel={headerLabel(pickListFor)}
+          onClose={() => setPickListFor(null)}
+          onDone={() => {
+            setPickListFor(null);
+            // The table reads the layer's schema once; reload so the list is in effect.
+            window.location.reload();
+          }}
+        />
+      ) : null}
       {calcFieldFor !== null && serverItemId && serverLayerKey ? (
         <CalculateFieldModal
           itemId={serverItemId}
@@ -2054,11 +2257,15 @@ function AttrTableExportMenu({
   dataLayerLayerKey,
   activeSelection,
   featureKeyAt,
+  extentOnly,
   disabled,
 }: {
   features: GeoJSON.Feature[];
   fields: FeatureField[] | null;
   layerTitle: string;
+  /** True when the table is limited to the current map area, so the
+   *  export covers only those rows and the menu has to say so. */
+  extentOnly: boolean;
   /** When the active layer is sourced from a v3 data_layer item,
    *  these are populated and the Bundle option becomes available.
    *  External / inline / ArcGIS-REST sources don't support bundles
@@ -2281,7 +2488,9 @@ function AttrTableExportMenu({
           />
           <div className="absolute right-0 top-8 z-40 w-56 rounded-md border border-border bg-surface-0 py-1 text-xs shadow-lg">
             <div className="px-3 py-1 text-2xs uppercase tracking-wide text-muted">
-              {t('mapAttributeTable.exportAllRows', { count: features.length })}
+              {extentOnly
+                ? t('mapAttributeTable.exportExtentRows', { count: features.length })
+                : t('mapAttributeTable.exportAllRows', { count: features.length })}
             </div>
             <button
               type="button"
@@ -2896,9 +3105,9 @@ function CalculateFieldModal({
   );
 }
 
-function formatCellValue(v: unknown): string {
+function formatCellValue(v: unknown, locale?: SupportedLocale): string {
   if (v === null || v === undefined) return '∅';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale) ?? JSON.stringify(v);
   return String(v);
 }
 
@@ -3159,7 +3368,7 @@ function formatCell(
       .map((x) => String(x))
       .join(', ');
   }
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') return mapAnswerText(v, undefined, locale as SupportedLocale | undefined) ?? JSON.stringify(v);
   const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name

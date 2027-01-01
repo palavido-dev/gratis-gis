@@ -3,6 +3,9 @@ package org.gratisgis.field
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.unit.dp
@@ -102,6 +105,7 @@ class FormTypesTest {
   private val soilRequired = """{"id":"soil","type":"select-one","label":"Soil","required":true,"pickListId":"pl1","choices":[]}"""
   private val clip = """{"id":"clip","type":"audio","label":"Clip"}"""
   private val doc = """{"id":"doc","type":"file","label":"Document"}"""
+  private val film = """{"id":"film","type":"video","label":"Video"}"""
 
   /** Signed in, the collection on the device with [formJson] bound, offline, a point placed: the form is open. */
   private fun openForm(formJson: String, withPickList: Boolean = false) {
@@ -316,6 +320,110 @@ class FormTypesTest {
     flow.waitFor(what = "both values in the order they were picked") { draftHas("\"elm\",\"oak\"") }
     submit()
     assertEquals(listOf("elm", "oak"), properties()["trees"]!!.jsonArray.map { it.jsonPrimitive.content })
+  }
+
+  private val grid = """{"id":"grid","type":"matrix-single","label":"Grid","rows":[{"id":"pump","label":"Pump"},{"id":"valve","label":"Valve"}],
+    "columns":[{"value":"ok","label":"Working"},{"value":"bad","label":"Broken"}]}"""
+
+  @Test
+  fun aSingleChoiceGridStoresOneValuePerRowAndClearTakesARowOut() {
+    openForm(schema(grid))
+    click("form.matrix.cell.grid.pump.ok")
+    click("form.matrix.cell.grid.valve.bad")
+    click("form.matrix.cell.grid.pump.bad")
+    flow.waitFor(what = "both rows to be stored") { draftHas("\"pump\":\"bad\"") && draftHas("\"valve\":\"bad\"") }
+    click("form.matrix.clear.grid.valve")
+    flow.waitFor(what = "the valve row to be taken out") { draftHas("\"pump\":\"bad\"") && !draftHas("\"valve\"") }
+    submit()
+    assertEquals("bad", properties()["grid"]!!.jsonObject["pump"]!!.jsonPrimitive.content)
+    assertEquals(setOf("pump"), properties()["grid"]!!.jsonObject.keys)
+  }
+
+  @Test
+  fun aRatingGridStoresAWholeNumberPerRow() {
+    openForm(schema("""{"id":"rate","type":"matrix-rating","label":"Rate","max":4,"rows":[{"id":"staff","label":"Staff"},{"id":"site","label":"Site"}]}"""))
+    click("form.matrix.star.rate.staff.3")
+    click("form.matrix.star.rate.site.1")
+    click("form.matrix.star.rate.staff.4")
+    flow.waitFor(what = "the ratings to be stored") { draftHas("\"staff\":4") && draftHas("\"site\":1") }
+    submit()
+    assertEquals(4, properties()["rate"]!!.jsonObject["staff"]!!.jsonPrimitive.content.toDouble().toInt())
+  }
+
+  @Test
+  fun clearingTheLastRowOfAGridLeavesAnEmptyObjectLikeTheWeb() {
+    openForm(schema(grid))
+    click("form.matrix.cell.grid.pump.ok")
+    flow.waitFor(what = "the row to be stored") { draftHas("\"pump\":\"ok\"") }
+    click("form.matrix.clear.grid.pump")
+    flow.waitFor(what = "an empty object to be stored") { draftHas("\"grid\":{}") }
+  }
+
+  @Test
+  fun everyRowIsMarkedWhileItIsStillToAnswerAfterASendIsTried() {
+    openForm(schema("""{"id":"grid","type":"matrix-single","label":"Grid","required":true,"perRowRequired":true,
+      "rows":[{"id":"pump","label":"Pump"},{"id":"valve","label":"Valve"}],"columns":[{"value":"ok","label":"Working"}]}"""))
+    click("form.matrix.cell.grid.pump.ok")
+    submit()
+    flow.waitForTag("form.matrix.missing.grid.valve")
+    assertTrue(absent("form.matrix.missing.grid.pump"))
+  }
+
+  @Test
+  fun aSeveralChoiceGridKeepsTheOrderChosenAndStopsAtItsMaximum() {
+    openForm(
+      schema(
+        """{"id":"tools","type":"matrix-multi","label":"Tools","perRowMaxSelected":2,"rows":[{"id":"crew","label":"Crew"}],
+          "columns":[{"value":"s","label":"Shovel"},{"value":"p","label":"Pick"},{"value":"r","label":"Rake"}]}""",
+      ),
+    )
+    click("form.matrix.cell.tools.crew.p")
+    click("form.matrix.cell.tools.crew.s")
+    flow.waitFor(what = "both choices in the order picked") { draftHas("\"crew\":[\"p\",\"s\"]") }
+    flow.waitFor(what = "the third choice to be turned off") { !flow.isEnabledNow("form.matrix.cell.tools.crew.r") }
+    click("form.matrix.cell.tools.crew.p")
+    flow.waitFor(what = "the third choice to be turned on again") { flow.isEnabledNow("form.matrix.cell.tools.crew.r") }
+    click("form.matrix.cell.tools.crew.s")
+    flow.waitFor(what = "an empty object once the row has none left") { draftHas("\"tools\":{}") }
+  }
+
+  @Test
+  fun aDropdownGridStoresACellPerColumnAndAGridInARepeatKeepsEachEntrysOwn() {
+    openForm(
+      schema(
+        """{"id":"visits","type":"group","label":"Visits","repeat":{"min":0},"children":[
+          {"id":"state","type":"matrix-dropdown","label":"State","rows":[{"id":"pump","label":"Pump"}],
+           "columns":[{"value":"now","label":"Now","choices":[{"value":"g","label":"Good"},{"value":"b","label":"Broken"}]}]}]}""",
+      ),
+    )
+    addEntry()
+    flow.waitForTag("form.input.visits[0].state")
+    click("form.matrix.drop.visits[0].state.pump.now")
+    click("form.matrix.drop.item.visits[0].state.pump.now.g")
+    addEntry()
+    flow.waitForTag("form.input.visits[1].state")
+    click("form.matrix.drop.visits[1].state.pump.now")
+    click("form.matrix.drop.item.visits[1].state.pump.now.b")
+    flow.waitFor(what = "each entry to keep its own cell") { draftHas("\"now\":\"g\"") && draftHas("\"now\":\"b\"") }
+    submit()
+    val entries = properties()["visits"]!!.jsonArray
+    assertEquals("g", entries[0].jsonObject["state"]!!.jsonObject["pump"]!!.jsonObject["now"]!!.jsonPrimitive.content)
+    assertEquals("b", entries[1].jsonObject["state"]!!.jsonObject["pump"]!!.jsonObject["now"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun aHotspotWithNoPictureSaysItNeedsOneAndTheFormStillSavesItsOtherAnswers() {
+    openForm(
+      schema(
+        """{"id":"spot","type":"image-hotspot","label":"Spot","imageUrl":"https://pictures.invalid/plan.png","maxPoints":2}""",
+        """{"id":"note","type":"text","label":"Note"}""",
+      ),
+    )
+    // No connection to the picture host: no placing, and a line says why.
+    flow.waitForTag("form.hotspot.missing.spot")
+    flow.waitForTag("form.input.note")
+    type("form.input.note", "kept")
+    flow.waitFor(what = "the other answer to be saved in the draft") { draftHas("kept") }
   }
 
   @Test
@@ -548,10 +656,63 @@ class FormTypesTest {
     assertEquals(2, blobs().size)
   }
 
+  @Test
+  fun anAudioQuestionWithAMaxCountOfOneIsFullOnceItHoldsAClipAndEmptyAgainWhenItIsRemoved() {
+    openForm(schema(name, """{"id":"clip","type":"audio","label":"Clip","maxCount":1}"""))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    node("form.blob.add.clip").performScrollTo().assertIsEnabled()
+    val clipId = addBlob("clip", "m4a", "audio/mp4", "clip.m4a")
+    flow.waitForTag("form.blob.clip.$clipId")
+    // The author asked for one: a second recording would be refused when the record is sent.
+    node("form.blob.add.clip").assertIsNotEnabled()
+    flow.tap("form.blob.remove.clip.$clipId")
+    flow.tap("form.blob.discard.confirm.clip")
+    flow.waitFor(what = "the add button to come back") { runCatching { node("form.blob.add.clip").assertIsEnabled() }.isSuccess }
+  }
+
+  @Test
+  fun aQuestionTakesTheFocusBackWhenTheScreenItOpenedCloses() {
+    openForm(schema(name, film))
+    flow.tapUntil("form.blob.add.film", "the video screen to open", scroll = true) { flow.hasTag("screen.video") }
+    flow.tap("video.done")
+    flow.waitFor(what = "the question to hold the focus again") {
+      runCatching { compose.onNodeWithTag("form.q.film").assertIsFocused() }.isSuccess
+    }
+  }
+
+  @Test
+  fun aVideoClipIsListedAndSentAsAnAttachmentAndItsQuestionOpensTheRecorder() {
+    openForm(schema(name, film))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    flow.tapUntil("form.blob.add.film", "the video screen to open", scroll = true) { flow.hasTag("screen.video") }
+    // The clip a recording leaves, as it is stored: an MP4 named .mp4.
+    val clipId = addBlob("film", "mp4", "video/mp4", "video-20261226-120000-ab12.mp4")
+    flow.waitFor(what = "the clip to be listed") { flow.hasTag("video.clip.0") }
+    // Delete asks first: keeping it leaves the clip, confirming removes it from the question.
+    flow.tap("video.delete.0")
+    flow.waitForTag("video.delete.yes")
+    flow.tap("video.delete.no")
+    flow.waitFor(what = "the clip to stay") { flow.hasTag("video.clip.0") }
+    flow.tap("video.done")
+    flow.waitForTag("form.blob.film.$clipId")
+    flow.waitFor(what = "the answer to name the clip") { draftHas(clipId) }
+    submit()
+    flow.waitFor(what = "the record to be queued") { queued().isNotEmpty() }
+    assertFalse("a file is an attachment, not a column", "film" in properties())
+    val row = blobs().single { it.fieldKey == "film" }
+    assertEquals("video/mp4", row.mimeType)
+    assertTrue(row.fileName.endsWith(".mp4"))
+    assertTrue(blobs().none { it.state == BlobStates.HELD })
+  }
+
   /** A stored file for [question] of the feature being filled in, as the recorder or picker leaves one. */
   private fun addBlob(question: String, ext: String, mime: String, fileName: String): String = runBlocking(Dispatchers.IO) {
     val layer = app.db.layers().forCollection(collectionId).first { it.layerKey == "points" }
-    val draft = drafts().single()
+    // The draft this form is writing: the one holding what was typed. A form torn down at the end of the test before
+    // can still write its draft after the tables were cleared, and the collection id is the fixture's every time.
+    val draft = drafts().single { it.responseJson.contains("Mill Creek") }
     val target = PhotoTarget(collectionId, layer.dataLayerId, layer.layerKey, draft.id, question)
     val row = MediaSaver(app.blobStore).saveBytes(target, app.accountScope()!!, ByteArray(2048) { it.toByte() }, ext, mime, fileName)
     app.photoResults.add(question, row.id)
@@ -630,6 +791,58 @@ class FormTypesTest {
     val props = properties()
     assertEquals("Mill Creek", props["a"]!!.jsonPrimitive.content)
     assertEquals("gravel", props["b"]!!.jsonPrimitive.content)
+  }
+
+  /** True while the on-screen keyboard is shown over the app. */
+  private fun keyboardUp(): Boolean {
+    var up = false
+    scenario!!.onActivity { a ->
+      up = androidx.core.view.ViewCompat.getRootWindowInsets(a.window.decorView)
+        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+    }
+    return up
+  }
+
+  @Test
+  fun aQuestionOnPageTwoStaysInViewWhileTheKeyboardIsUp() = pageTwoStaysInViewWithTheKeyboardUp()
+
+  @Test
+  fun aQuestionOnPageTwoStaysInViewWithTheLargestFontAndTheKeyboardUp() {
+    val shell = { cmd: String ->
+      InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
+      Thread.sleep(500)
+    }
+    shell("settings put system font_scale 2.0")
+    try {
+      pageTwoStaysInViewWithTheKeyboardUp()
+    } finally {
+      shell("settings put system font_scale 1.0")
+    }
+  }
+
+  /** A small phone: the keyboard leaves little of the form, and the field being typed into must keep it. */
+  private fun pageTwoStaysInViewWithTheKeyboardUp() {
+    openForm(pagedForm)
+    flow.waitForTag("form.page.status")
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    flow.tap("form.page.next")
+    flow.waitForTag("form.input.b")
+    // Nothing from an earlier run may be offering to resume a shape over the form.
+    assertTrue("no resume offer over the form", absent("capture.resume"))
+    // Straight to the node, not through node(): that scrolls the field into view, which is what is being checked.
+    compose.onNodeWithTag("form.input.b").performClick()
+    flow.waitFor(what = "the keyboard to open") { keyboardUp() }
+    flow.settle()
+    compose.onNodeWithTag("form.input.b").assertIsDisplayed()
+    val box = compose.onNodeWithTag("form.input.b").getBoundsInRoot()
+    assertTrue("the field has room, was ${box.bottom - box.top}", box.bottom - box.top >= 40.dp)
+    // Its label is in view with it.
+    compose.onNodeWithText("Habitat note", substring = true).assertIsDisplayed()
+    compose.onNodeWithTag("form.input.b").performTextInput("gravel")
+    flow.settle()
+    compose.onNodeWithTag("form.input.b").assertIsDisplayed()
+    assertTrue("the keyboard is still up", keyboardUp())
+    Screenshots.captureScreen("form-mode-page-2-keyboard")
   }
 
   @Test

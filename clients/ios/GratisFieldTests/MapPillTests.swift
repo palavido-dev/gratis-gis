@@ -105,4 +105,26 @@ final class MapPillTests: XCTestCase {
         XCTAssertFalse(m.viewLive)
         XCTAssertTrue(m.lostConnection)
     }
+
+    /// A collection this phone holds, whose live map cannot be read (no portal answers a read): going Live goes back to the copy
+    /// on the phone with the notice, not a saved copy under a Live pill.
+    func testAHeldCollectionWhoseLiveMapCannotBeReadGoesBackToItsCopyWithTheNotice() async throws {
+        let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t",
+                                             ownerUserId: scope.userId, portal: scope.portal))
+        // Signed in (the repository has the portal's address) but nothing answers a read, and no saved descriptor of the map
+        // sits in the cache folder (a folder of its own, so no other test's saved map can answer). Without the address the
+        // map is never live, the phone's copy loads, and there is nothing to fall back from.
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("held-live-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let m = MapViewModel(collectionId: "c1", repository: MapRepository(
+            db: db, supportDir: FileManager.default.temporaryDirectory,
+            cacheDir: cache, scope: { scope }, portal: { nil }, apiBase: { scope.portal }),
+                             reachPortal: { _ in true })
+        await m.setViewLive(true)
+        XCTAssertFalse(m.viewLive, "back on the copy, not Live over a saved copy")
+        XCTAssertTrue(m.liveUnreachable, "and the person is told")
+    }
 }

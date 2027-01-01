@@ -36,8 +36,7 @@ final class NetworkHost {
     init(client: @escaping () -> PortalClient?, scope: @escaping () async -> AccountScope?, directory: URL? = nil) {
         self.client = client
         self.scope = scope
-        self.root = directory ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory).appendingPathComponent("networks", isDirectory: true)
+        self.root = directory ?? FieldDatabase.dataFolder(named: "networks")
     }
 
     static func key(userId: String, portal: String) -> String {
@@ -114,6 +113,16 @@ final class NetworkHost {
             return SavedCopy(id: id, title: titles[id] ?? id, bytes: size)
         }
         return copies.sorted { $0.bytes > $1.bytes }
+    }
+
+    /// Delete every saved copy this account has (the organization's clear of a removed account).
+    func removeAll(userId: String, portal: String) async {
+        let key = Self.key(userId: userId, portal: portal)
+        // A network being opened for this account finishes (or fails) first, under the loader's own lock, so it is not written back.
+        if let h = holder, h.key == key { await h.loader.forgetAll() }
+        if holder?.key == key { holder = nil }
+        if cached?.key == key { cached = nil }
+        try? FileManager.default.removeItem(at: directory(key))
     }
 
     /// Delete one saved copy by hand (the person asked). Nothing else is touched.

@@ -31,6 +31,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.util.cio.readChannel
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -116,7 +117,8 @@ class PortalClient(
           val text = runCatching { response.bodyAsText() }.getOrDefault("")
           val parsed = runCatching { defaultJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
           if (apiAnswer) {
-            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+            val sent = response.call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+            tokens.noteResponse(response.status.value, (parsed?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content, sent)
           }
           throw PortalError.forStatus(
             status = response.status.value,
@@ -265,6 +267,22 @@ class PortalClient(
     null
   }
 
+  /**
+   * [getFieldAccess] for a decision: tells apart an answer, the portal saying this account may not see the collection (or
+   * that it does not exist there), and no answer at all (no connection, a server fault, an expired session).
+   */
+  suspend fun checkFieldAccess(collectionId: String): FieldAccessCheck = try {
+    FieldAccessCheck.Answered(http.get("items/${collectionId.encodeURLPathPart()}/field-access").body<JsonObject>().toString())
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (e: PortalError.NotFound) {
+    FieldAccessCheck.Refused
+  } catch (e: PortalError.Auth) {
+    if (e.status == 403) FieldAccessCheck.Refused else FieldAccessCheck.NoAnswer
+  } catch (t: Throwable) {
+    FieldAccessCheck.NoAnswer
+  }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/${id.encodeURLPathPart()}").body()
 
@@ -386,12 +404,15 @@ class PortalClient(
     /** Only changes inside this box, `[west, south, east, north]`;
      *  used for a layer whose cache is limited to the offline areas. */
     bbox: List<Double>? = null,
+    /** Also ask for the access fingerprint (see [LayerDeltaResponse.accessFingerprint]). */
+    access: Boolean = false,
   ): LayerDeltaResponse =
     http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/delta") {
       parameter("since", since)
       if (bbox != null) parameter("bbox", bbox.joinToString(","))
       if (after != null) parameter("after", after)
       if (limit != null) parameter("limit", limit)
+      if (access) parameter("access", "fingerprint")
     }.body()
 
   /**
@@ -525,6 +546,29 @@ class PortalClient(
     if (!response.status.value.let { it in 200..299 }) return null
     val text = response.bodyAsText()
     return text.takeIf { runCatching { Json.parseToJsonElement(it) is JsonObject }.getOrDefault(false) }
+  }
+
+  /**
+   * `GET .../features-search` (for a [query]) or `.../features-page` (with none) of one sublayer, as text: at most [limit]
+   * features the caller's own scope lets them read. A search answers `results` (with `id`, `properties`, `point`); a page
+   * answers `features` (with `id`, `properties`; no places).
+   */
+  suspend fun searchLayerFeatures(dataLayerId: String, layerKey: String, query: String, limit: Int, bbox: String? = null): String {
+    val base = "items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}"
+    return if (query.isBlank()) {
+      http.get("$base/features-page") {
+        parameter("limit", limit)
+        // A page carries no places unless asked: one point each is enough to say which is nearest.
+        parameter("geometry", "centroid")
+        // Only the features around the person, so a first list can be nearest first.
+        if (bbox != null) parameter("bbox", bbox)
+      }.bodyAsText()
+    } else {
+      http.get("$base/features-search") {
+        parameter("q", query.trim())
+        parameter("limit", limit)
+      }.bodyAsText()
+    }
   }
 
   /**
@@ -676,6 +720,18 @@ class PortalClient(
       contentType(ContentType.parse(contentType))
       setBody(bytes)
       // Bytes leaving the phone count as progress for a send pass watching for a stall; each call brings its own hook.
+      if (onBytes != null) onUpload { _, _ -> onBytes() }
+    }
+  }
+
+  /**
+   * Like [putPresigned], but the body is read from [file] as it is sent, a block at a time, so a clip of 25 MB is never
+   * held in memory whole. The size is the file's size now, and is what the URL was signed for.
+   */
+  suspend fun putPresignedFile(uploadUrl: String, file: java.io.File, contentType: String, onBytes: (() -> Unit)? = null) {
+    http.put(uploadUrl) {
+      timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+      setBody(FileBody(file, ContentType.parse(contentType)))
       if (onBytes != null) onUpload { _, _ -> onBytes() }
     }
   }
@@ -893,3 +949,21 @@ class PortalClient(
 
 /** What `rule-lists` answers: layer key to (name to pick list item id or null), and the org's time zone when it sent one. */
 data class RuleListsAnswer(val lists: Map<String, Map<String, String?>>, val timeZone: String?)
+
+/** A file sent as a request body, read as it goes out. */
+private class FileBody(private val file: java.io.File, override val contentType: ContentType) :
+  io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+  override val contentLength: Long = file.length()
+  override fun readFrom(): io.ktor.utils.io.ByteReadChannel = file.readChannel()
+}
+
+/** What [PortalClient.checkFieldAccess] found. */
+sealed interface FieldAccessCheck {
+  data class Answered(val json: String) : FieldAccessCheck
+
+  /** The portal answered that this account has no access to the collection, or that it is not there. */
+  data object Refused : FieldAccessCheck
+
+  /** Nothing usable came back, so nothing is known. */
+  data object NoAnswer : FieldAccessCheck
+}
