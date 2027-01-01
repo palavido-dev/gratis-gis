@@ -11,7 +11,8 @@ public sealed class MoveSizesException : Exception
 
 /// <summary>
 /// The one way a copy starts. In this order: the gate, the Copy screen's own rules (checked, ready, warnings accepted, state allows it), then the sizes
-/// (<see cref="MoveSizes.Check"/>: free disk, the organization's storage, the upload limit, each read or else a stop), and only then the runner, whose
+/// (<see cref="MoveSizes.Check"/>: free disk, the organization's storage, the upload limit, each read or else a stop), then the caller's own check
+/// (the photo preflight), and only then the runner, whose
 /// own first step is the portal's state. Any refusal happens before the file is read, sent or recorded. The source is never written to: nothing here
 /// takes a connection to it, and the runner only reads the exported file.
 /// </summary>
@@ -29,14 +30,21 @@ public static class MoveStart
         if (stops.Count > 0) throw new MoveSizesException(stops);
     };
 
-    public static Task<CopyRunResult> StartAsync(MoveGate gate, CopyRunner runner, CopyScreenInputs screen, CopyRunRequest request,
+    /// <param name="beforeCopy">Another check to run after the sizes and before anything is read or sent (the photo preflight goes here). Throwing stops the move with nothing changed.</param>
+    public static async Task<CopyRunResult> StartAsync(MoveGate gate, CopyRunner runner, CopyScreenInputs screen, CopyRunRequest request,
         Func<CancellationToken, Task<SizeFacts>> readSizes, IProgress<(double Fraction, string Message)>? progress = null,
-        Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default)
+        Func<string, string, CancellationToken, Task>? afterCopy = null, CancellationToken ct = default,
+        Func<CancellationToken, Task>? beforeCopy = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
         gate.Require();
         var buttons = CopyScreen.Buttons(screen, gate);
         if (!buttons.CanStart) throw new CopyNotAllowedException(buttons.WhyNotStart ?? "The copy cannot start.");
-        return runner.RunAsync(request, progress, afterCopy, ct, SizeGate(readSizes));
+        var sizes = SizeGate(readSizes);
+        return await runner.RunAsync(request, progress, afterCopy, ct, async c =>
+        {
+            await sizes(c).ConfigureAwait(false);
+            if (beforeCopy is not null) await beforeCopy(c).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 }

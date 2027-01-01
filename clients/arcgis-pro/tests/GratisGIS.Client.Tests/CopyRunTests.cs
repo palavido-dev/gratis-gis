@@ -728,6 +728,26 @@ public class CopyRunTests
     }
 
     [Fact]
+    public async Task A_second_check_that_fails_also_leaves_nothing_and_runs_after_the_sizes()
+    {
+        var p = new Portal(); var rig = new Rig(p); var order = new List<string>();
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => MoveStart.StartAsync(new MoveGate(() => true), rig.Runner(), ReadyScreen(), Req(),
+            _ => { order.Add("sizes"); return Task.FromResult(RoomyFacts); }, beforeCopy: _ => { order.Add("photos"); throw new InvalidOperationException("a file is too big"); }));
+        Assert.Equal(new[] { "sizes", "photos" }, order);
+        await AssertNothingHappened(rig, p);
+    }
+
+    [Fact]
+    public async Task A_refusal_comes_back_as_a_faulted_task_not_a_throw_at_the_call()
+    {
+        var p = new Portal(); var rig = new Rig(p);
+        Task<CopyRunResult>? t = null;
+        var ex = Record.Exception((Action)(() => t = MoveStart.StartAsync(new MoveGate(), rig.Runner(), ReadyScreen(), Req(), Sizes(RoomyFacts))));
+        Assert.Null(ex);
+        await Assert.ThrowsAsync<MoveNotEnabledException>(() => t!);
+    }
+
+    [Fact]
     public async Task Start_treats_a_size_read_that_fails_as_not_read()
     {
         var p = new Portal(); var rig = new Rig(p);
