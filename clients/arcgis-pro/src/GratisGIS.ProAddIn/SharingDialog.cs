@@ -66,6 +66,13 @@ internal static class SharingDialog
         if (groupsProblem is not null) form.Children.Add(new TextBlock { Text = groupsProblem, TextWrapping = TextWrapping.Wrap, Foreground = B("ErrBorder") });
         else if (boxes.Count == 0) form.Children.Add(new TextBlock { Text = "You are not in any groups.", Foreground = B("Text2") });
         foreach (var (_, box) in boxes) form.Children.Add(box);
+        var hidden = current.Groups.Count(g => !boxes.Any(b => string.Equals(b.Group.Id, g.GroupId, StringComparison.OrdinalIgnoreCase)));
+        if (current.GroupsKnown && hidden > 0)
+            form.Children.Add(new TextBlock
+            {
+                Text = $"Also shared with {hidden} other group{(hidden == 1 ? "" : "s")} you are not in (or whose names could not be read). {(hidden == 1 ? "It is" : "They are")} not changed here.",
+                TextWrapping = TextWrapping.Wrap, Foreground = B("Text2"), FontSize = 11, Margin = new Thickness(0, 6, 0, 0),
+            });
         if (!current.GroupsKnown && boxes.Count > 0)
             form.Children.Add(new TextBlock
             {
@@ -101,7 +108,7 @@ internal static class SharingDialog
                 var wanted = boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Group.Id).ToList();
                 // Nothing is taken away when the portal did not say what is shared now.
                 var change = state.GroupsKnown
-                    ? ShareChange.Plan(state.Groups, wanted)
+                    ? ShareChange.Plan(state.Groups, wanted, boxes.Select(b => b.Group.Id))
                     : new ShareChange(wanted.ToList(), Array.Empty<string>());
                 // Before anything changes: which layers the new groups cannot open, and whether to open them. The default answer is No.
                 var openFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
