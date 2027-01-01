@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace GratisGIS.Client;
 
 /// <summary>One group an item is shared with, and the level it was given.</summary>
-public sealed record GroupShare(string GroupId, string Permission);
+public sealed record GroupShare(string GroupId, string Permission, bool Expired = false);
 
 /// <summary>
 /// How an item is shared now. <see cref="GroupsKnown"/> is false when the portal did not send the list of groups, which it does
@@ -75,7 +75,10 @@ public sealed class SharingApi
                 var type = row.TryGetProperty("principalType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
                 var id = row.TryGetProperty("principalId", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
                 var perm = row.TryGetProperty("permission", out var pm) && pm.ValueKind == JsonValueKind.String ? pm.GetString()! : "view";
-                if (type == "group" && id is not null) groups.Add(new GroupShare(id, perm));
+                // A share with an end time in the past grants nothing, so it is not "has access".
+                var expired = row.TryGetProperty("expiresAt", out var ex) && ex.ValueKind == JsonValueKind.String
+                              && DateTimeOffset.TryParse(ex.GetString(), out var endsAt) && endsAt <= DateTimeOffset.UtcNow;
+                if (type == "group" && id is not null) groups.Add(new GroupShare(id, perm, expired));
             }
         }
         // An empty list from someone who is not the owner may just be the portal hiding it, so only the owner's empty list counts as "nobody".
@@ -101,7 +104,12 @@ public sealed class SharingApi
                 // When the portal does not show how the item is shared now, nothing is sent blindly either.
                 var now = await GetAsync(itemId, await MeAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                 if (!now.GroupsKnown) { failed.Add(("Share with " + Name(g), "The portal does not show how this is shared now, so it was not changed.")); continue; }
-                if (now.Groups.Any(x => string.Equals(x.GroupId, g, StringComparison.OrdinalIgnoreCase))) { done.Add(Name(g) + " already had access, left as it was"); continue; }
+                if (now.Groups.FirstOrDefault(x => string.Equals(x.GroupId, g, StringComparison.OrdinalIgnoreCase)) is { } had)
+                {
+                    if (had.Expired) failed.Add(("Share with " + Name(g), $"The share for {Name(g)} has expired, so the group cannot open it. Nothing was changed."));
+                    else done.Add(Name(g) + " already had access, left as it was");
+                    continue;
+                }
                 await new ItemsApi(_c).ShareWithGroupAsync(itemId, g, permission, ct).ConfigureAwait(false); done.Add("Shared with " + Name(g));
             }
             catch (PortalException ex) { failed.Add(("Share with " + Name(g), ex.Message)); }

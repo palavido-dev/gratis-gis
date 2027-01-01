@@ -884,6 +884,20 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task An_expired_share_is_said_to_be_expired_and_nothing_is_sent()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/users/me", _ => FakeHandler.Json("{\"id\":\"me\"}"))
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"ownerId\":\"me\",\"shares\":[{\"principalType\":\"group\",\"principalId\":\"g\",\"permission\":\"edit\",\"expiresAt\":\"2020-01-01T00:00:00Z\"}]}"))
+            .On(HttpMethod.Post, "/api/items/i1/share", _ => FakeHandler.Json("{}"));
+        var res = await new SharingApi(Client(h)).ApplyAsync("i1", "private", "private", new ShareChange(new[] { "g" }, Array.Empty<string>()), new Dictionary<string, string> { ["g"] = "Roads" });
+        Assert.False(res.AllDone);
+        Assert.Contains("has expired", res.Failed[0].Why);
+        Assert.DoesNotContain(h.Calls, c => c.Method == HttpMethod.Post);
+        Assert.DoesNotContain("already had access", string.Join("|", res.Done));
+    }
+
+    [Fact]
     public async Task When_the_portal_does_not_show_how_it_is_shared_nothing_is_sent()
     {
         var h = new FakeHandler()

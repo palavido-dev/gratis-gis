@@ -50,7 +50,7 @@ internal static class SharingDialog
         foreach (var g in groups)
         {
             // A TextBlock, not a string: a string content treats the first underscore as an access key.
-            var box = new CheckBox { Content = new TextBlock { Text = g.Title, TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 2, 0, 0), IsChecked = current.Groups.Any(s => string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) };
+            var box = new CheckBox { Content = new TextBlock { Text = g.Title + (current.Groups.Any(s => s.Expired && string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) ? " (share has expired)" : ""), TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 2, 0, 0), IsChecked = current.Groups.Any(s => string.Equals(s.GroupId, g.Id, StringComparison.OrdinalIgnoreCase)) };
             System.Windows.Automation.AutomationProperties.SetName(box, "Share with " + g.Title);
             boxes.Add((g, box));
         }
