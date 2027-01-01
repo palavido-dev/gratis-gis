@@ -37,6 +37,7 @@ internal sealed class CatalogViewModel : DockPane
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         SharingCommand = new RelayCommand(async () => await ShareSelectedAsync(), () => IsSignedIn && !Busy && Selected is not null);
+        OpenMapCommand = new RelayCommand(async () => await RunAsync(OpenMapAsync), () => IsSignedIn && !Busy && Selected is { Item.IsMap: true });
         UpdateMapCommand = new RelayCommand(async () => { if (Selected is { Item.IsMap: true } r) await PublishMapButton.UpdateAsync(r.Item); }, () => IsSignedIn && !Busy && Selected is { Item.IsMap: true });
         UsageCommand = new RelayCommand(async () => await RunAsync(ShowUsageAsync), () => IsSignedIn && !Busy && Selected is { Item: { IsDataLayer: true } or { IsMap: true } });
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
@@ -100,11 +101,19 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand SharingCommand { get; }
     public ICommand UsageCommand { get; }
     public ICommand UpdateMapCommand { get; }
+    public ICommand OpenMapCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ClearSearchCommand { get; }
 
     private string? _next;
     private string? _myId;
+
+    private async Task OpenMapAsync(CancellationToken ct)
+    {
+        if (Selected is not { } row) return;
+        await OpenMapInPro.RunAsync(Session, row.Item, t => Status = t, ct);
+        Status = "";
+    }
 
     private async Task ShowUsageAsync(CancellationToken ct)
     {
@@ -220,7 +229,7 @@ internal sealed class CatalogViewModel : DockPane
     }
 
     /// <summary>True when the layer's data can be opened. A layer Pro made without a working sign-in has no feature class.</summary>
-    private static bool CanOpen(FeatureLayer layer)
+    internal static bool CanOpen(FeatureLayer layer)
     {
         try { using var fc = layer.GetFeatureClass(); return fc is not null; }
         catch (Exception) { return false; }

@@ -1238,3 +1238,99 @@ public class MapUpdateTests
         await Assert.ThrowsAsync<PortalException>(() => new MapUpdateApi(Client(h)).ReadAsync("m1"));
     }
 }
+
+public class MapOpenTests
+{
+    private static System.Text.Json.JsonElement J(string s) => System.Text.Json.JsonDocument.Parse(s).RootElement.Clone();
+
+    private const string Doc = "{\"center\":[-80.1,39.2],\"zoom\":12,\"layers\":["
+        + "{\"id\":\"g1\",\"title\":\"Utilities\",\"source\":{\"kind\":\"group\"}},"
+        + "{\"id\":\"a\",\"title\":\"Hydrants\",\"visible\":false,\"opacity\":0.5,\"groupId\":\"g1\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i1\",\"layerKey\":\"k1\"}},"
+        + "{\"id\":\"b\",\"title\":\"Aerial\",\"source\":{\"kind\":\"tile\",\"itemId\":\"t1\"}},"
+        + "{\"id\":\"c\",\"title\":\"Roads\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i2\",\"layerKey\":\"k2\"}},"
+        + "{\"id\":\"d\",\"title\":\"No key\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i3\"}}]}";
+
+    [Fact]
+    public void Layers_come_in_order_with_group_visibility_and_opacity_and_the_rest_is_skipped_with_a_reason()
+    {
+        var plan = MapOpen.Plan("Water", J(Doc));
+        Assert.Equal(new[] { "Hydrants", "Roads", "No key" }, plan.Layers.Select(l => l.Title).ToArray());
+        Assert.Null(plan.Layers[2].LayerKey);
+        Assert.Equal("g1", plan.Layers[0].GroupId);
+        Assert.Equal("Utilities", plan.Layers[0].Group);
+        Assert.False(plan.Layers[0].Visible);
+        Assert.Equal(0.5, plan.Layers[0].Opacity);
+        Assert.Null(plan.Layers[1].Group);
+        Assert.Equal(new[] { "Aerial" }, plan.Skipped.Select(s => s.Title).ToArray());
+        Assert.NotNull(plan.View);
+        Assert.Equal(-80.1, plan.View!.Longitude);
+    }
+
+    [Fact]
+    public void The_report_always_says_what_was_not_brought_across()
+    {
+        var r = MapOpen.Plan("Water", J(Doc)).Report();
+        Assert.Contains("Opened \"Water\" with 3 layers.", r);
+        Assert.Contains("Aerial: Image layers are not opened in Pro yet.", r);
+        Assert.Contains("Not brought across: symbols and colours, labels, pop-ups, layer filters, scale limits, field marks, drawings and the basemap.", r);
+        Assert.Contains("Not brought across", MapOpen.Plan("Empty", J("{\"layers\":[]}")).Report());
+    }
+
+    [Fact]
+    public void The_scale_for_a_zoom_undoes_the_zoom_for_a_scale()
+    {
+        var scale = MapOpen.ScaleForZoom(13.2, 40);
+        Assert.InRange(GratisGIS.Client.Publish.MapBuilder.ZoomForScale(scale, 40), 13.19, 13.21);
+        Assert.InRange(MapOpen.ScaleForZoom(99, 0), 1, 200000);
+    }
+
+    [Fact]
+    public void A_map_with_no_center_has_no_view()
+    {
+        Assert.Null(MapOpen.Plan("X", J("{\"layers\":[]}")).View);
+        Assert.Null(MapOpen.Plan("X", J("{\"center\":[1],\"zoom\":3,\"layers\":[]}")).View);
+    }
+
+    private static PortalClient Client(FakeHandler h) => new(new HttpClient(h), "https://portal.test", T.Info, new ApiKeyCredential("k"));
+
+    [Fact]
+    public async Task Layers_are_found_through_the_portals_numbering_and_unreachable_or_unnumbered_ones_are_skipped()
+    {
+        var name1 = FeatureServer.ServiceName("i1", "Hydrant data");
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"title\":\"Hydrant data\"}"))
+            .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name1}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":7,\"name\":\"Hydrants\",\"gratisLayerId\":\"k1\"}]}"))
+            .On(HttpMethod.Get, "/api/items/i2", _ => FakeHandler.Json("{\"message\":\"gone\"}", HttpStatusCode.NotFound));
+        var plan = MapOpen.Plan("Water", J(Doc));
+        var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), plan);
+        Assert.Single(ok);
+        Assert.Equal($"https://portal.test/api/geoservices/rest/services/{name1}/FeatureServer/7", ok[0].Url);
+        Assert.Contains(skipped, s => s.Title == "Roads" && s.Reason.Contains("not reachable"));
+    }
+
+    [Fact]
+    public async Task A_layer_key_the_portal_has_no_number_for_is_skipped_never_guessed()
+    {
+        var name1 = FeatureServer.ServiceName("i1", "Hydrant data");
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/i1", _ => FakeHandler.Json("{\"title\":\"Hydrant data\"}"))
+            .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name1}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":0,\"name\":\"Other\",\"gratisLayerId\":\"zzz\"}]}"));
+        var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), MapOpen.Plan("W", J(Doc.Replace("\"itemId\":\"i2\"", "\"itemId\":\"i1\""))));
+        Assert.Empty(ok);
+        Assert.All(skipped, s => Assert.True(s.Reason.Contains("not guessed") || s.Reason.Contains("not reachable"), s.Reason));
+        Assert.Equal(3, skipped.Count);
+    }
+
+    [Fact]
+    public async Task A_layer_with_no_key_is_opened_only_when_the_portal_leaves_one_possibility()
+    {
+        var name = FeatureServer.ServiceName("i3", "Solo");
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/i3", _ => FakeHandler.Json("{\"title\":\"Solo\",\"data\":{\"layers\":[{\"id\":\"only\"}]}}"))
+            .On(HttpMethod.Get, $"/api/geoservices/rest/services/{name}/FeatureServer/layers", _ => FakeHandler.Json("{\"layers\":[{\"id\":4,\"name\":\"Solo\",\"gratisLayerId\":\"only\"}]}"));
+        var plan = MapOpen.Plan("W", J("{\"layers\":[{\"id\":\"d\",\"title\":\"No key\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i3\"}}]}"));
+        var (ok, skipped) = await MapOpenResolver.ResolveAsync(Client(h), plan);
+        Assert.Empty(skipped);
+        Assert.EndsWith("/FeatureServer/4", ok.Single().Url);
+    }
+}

@@ -121,7 +121,8 @@
             <Button Content="Add to map" Command="{Binding AddCommand}" Style="{StaticResource Gg.PrimaryButton}" Margin="0,0,6,0" />
             <Button Content="Open in portal" Command="{Binding OpenCommand}" Margin="0,0,6,0" />
             <Button Content="Sharing..." Command="{Binding SharingCommand}" Margin="0,0,6,0" />
-            <Button Content="Used by..." Command="{Binding UsageCommand}" Margin="0,0,6,0" />
+            <Button Content="What uses this..." Command="{Binding UsageCommand}" Margin="0,0,6,0" />
+            <Button Content="Open map in Pro" Command="{Binding OpenMapCommand}" Margin="0,0,6,0" />
             <Button Content="Update from Pro map..." Command="{Binding UpdateMapCommand}" Margin="0,0,6,0" />
             <Button Content="More" Command="{Binding MoreCommand}" />
           </WrapPanel>
