@@ -520,10 +520,10 @@ internal sealed class PublishMapButton : ProButton
                     var plan = MapUpdate.Plan(storedMap.Data, mapLayers, lng, lat, zoom);
                     await new MapUpdateApi(session.Client!).WriteAsync(storedMap.Id, plan.Data, storedMap.UpdatedAt, ct);
                     // The written map draws the uploaded layers now: from here a cancel or a failure must never delete them.
-                    var madeHere = created.ToList();
+                    var madeForUpdate = created.ToList();
                     created.Clear();
                     // Layers uploaded for this update follow the map's current groups, so those groups see the updated map whole.
-                    if (madeHere.Count > 0)
+                    if (madeForUpdate.Count > 0)
                     {
                         try
                         {
@@ -537,7 +537,7 @@ internal sealed class PublishMapButton : ProButton
                                 IReadOnlyDictionary<string, string> gnames;
                                 try { gnames = PublishGroups.Names(await new GroupsApi(session.Client!).MineAsync(ct)); } catch (PortalException) { gnames = new Dictionary<string, string>(); }
                                 var allShared = true;
-                                foreach (var layerId in madeHere)
+                                foreach (var layerId in madeForUpdate)
                                 {
                                     var r = await sharingApi.ApplyAsync(layerId, "", "", new ShareChange(live, Array.Empty<string>()), gnames, "view", ct);
                                     if (!r.AllDone) allShared = false;
