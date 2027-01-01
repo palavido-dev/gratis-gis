@@ -830,6 +830,25 @@ public class SharingTests
     }
 
     [Fact]
+    public void Only_a_shown_group_is_removed_and_a_group_with_no_box_is_never_touched()
+    {
+        var current = new[] { new GroupShare("mine", "view"), new GroupShare("other", "edit") };
+        var c = ShareChange.Plan(current, Array.Empty<string>(), new[] { "mine" });
+        Assert.Equal(new[] { "mine" }, c.Remove.ToArray());
+        Assert.Empty(c.Add);
+    }
+
+    [Fact]
+    public void When_the_groups_could_not_be_read_nothing_is_removed()
+    {
+        var current = new[] { new GroupShare("a", "view"), new GroupShare("b", "view") };
+        var c = ShareChange.Plan(current, Array.Empty<string>(), Array.Empty<string>());
+        Assert.Empty(c.Remove);
+        Assert.Empty(c.Add);
+        Assert.True(c.IsEmpty);
+    }
+
+    [Fact]
     public async Task One_refused_step_is_reported_and_the_others_still_run()
     {
         var h = new FakeHandler()

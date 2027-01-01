@@ -17,12 +17,16 @@ public sealed record ShareChange(IReadOnlyList<string> Add, IReadOnlyList<string
 {
     public bool IsEmpty => Add.Count == 0 && Remove.Count == 0;
 
-    /// <summary>Groups already shared keep the level they have. Only groups missing are added, only groups unticked are removed.</summary>
-    public static ShareChange Plan(IEnumerable<GroupShare> current, IEnumerable<string> wanted)
+    /// <summary>
+    /// Groups already shared keep the level they have. Only groups missing are added, and only a group that was SHOWN (had a tick box) and was
+    /// unticked is removed. A group the person cannot see a box for, for example one they are not a member of, is never touched.
+    /// </summary>
+    public static ShareChange Plan(IEnumerable<GroupShare> current, IEnumerable<string> wanted, IEnumerable<string>? shown = null)
     {
         var have = current.Select(g => g.GroupId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var want = wanted.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new ShareChange(want.Where(w => !have.Contains(w)).ToList(), have.Where(h => !want.Contains(h)).ToList());
+        var boxes = shown?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(have, StringComparer.OrdinalIgnoreCase);
+        return new ShareChange(want.Where(w => !have.Contains(w)).ToList(), have.Where(h => boxes.Contains(h) && !want.Contains(h)).ToList());
     }
 }
 
