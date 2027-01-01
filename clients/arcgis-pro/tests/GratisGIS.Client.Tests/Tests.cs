@@ -862,12 +862,54 @@ public class SharingTests
     public async Task A_layer_the_group_cannot_open_and_one_the_portal_did_not_answer_for_both_count_as_unreadable()
     {
         var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
             .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"type\":\"data_layer\",\"title\":\"Roads\"},{\"id\":\"l2\",\"type\":\"data_layer\",\"title\":\"Parks\"},{\"id\":\"l3\",\"type\":\"data_layer\",\"title\":\"Trails\"}]"))
             .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false}}"));
         var bad = await new SharingApi(Client(h)).UnreadableByGroupAsync("m1", "g");
         Assert.Equal(new[] { "l2", "l3" }, bad.Select(b => b.Id).ToArray());
         Assert.Contains("ids=l1%2Cl2%2Cl3", h.Calls.Last().Url.Replace(",", "%2C"));
         Assert.Contains("Parks, Trails", SharingApi.UnreadableNote("Randolph", bad));
+    }
+
+    [Fact]
+    public async Task A_layer_the_map_names_but_the_portal_did_not_list_is_one_this_person_cannot_open()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"hidden\"}}]}}"))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"type\":\"data_layer\",\"title\":\"Roads\",\"access\":\"org\"}]"))
+            .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true}}"));
+        var bad = await new SharingApi(Client(h)).UnreadableByGroupAsync("m1", "g");
+        Assert.Equal(new[] { "hidden" }, bad.Select(b => b.Id).ToArray());
+        Assert.Contains("a layer you cannot open yourself", SharingApi.UnreadableNote("Randolph", bad));
+    }
+
+    [Fact]
+    public async Task A_map_opened_to_the_organization_or_the_public_names_the_layers_that_would_not_open()
+    {
+        var h = new FakeHandler()
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"a\"}},{\"source\":{\"itemId\":\"b\"}},{\"source\":{\"itemId\":\"c\"}}]}}"))
+            .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"a\",\"title\":\"Roads\",\"type\":\"data_layer\",\"access\":\"public\"},{\"id\":\"b\",\"title\":\"Parks\",\"type\":\"data_layer\",\"access\":\"org\"}]"));
+        var api = new SharingApi(Client(h));
+        var org = await api.UnreadableForAccessAsync("m1", "org");
+        Assert.Equal(new[] { "c" }, org.Select(x => x.Id).ToArray());
+        var pub = await api.UnreadableForAccessAsync("m1", "public");
+        Assert.Equal(new[] { "b", "c" }, pub.Select(x => x.Id).ToArray());
+        Assert.Empty(await api.UnreadableForAccessAsync("m1", "private"));
+        Assert.StartsWith("Anyone on the internet cannot open these layers", SharingApi.UnreadableAccessNote("public", pub));
+        Assert.StartsWith("Everyone in your organization cannot open this layer", SharingApi.UnreadableAccessNote("org", org));
+        var lines = await api.AccessLinesAsync("m1", "public");
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: Anyone on the internet", lines[0]);
+        Assert.Empty(await api.AccessLinesAsync("m1", "private"));
+    }
+
+    [Fact]
+    public async Task If_the_layer_check_fails_for_an_opened_map_it_says_so()
+    {
+        var h = new FakeHandler().On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"message\":\"boom\"}", HttpStatusCode.InternalServerError));
+        var lines = await new SharingApi(Client(h)).AccessLinesAsync("m1", "org");
+        Assert.Single(lines);
+        Assert.StartsWith("Not done: could not check the layers of the map", lines[0]);
     }
 }
 
@@ -883,6 +925,7 @@ public class ShareNewTests
             .On(HttpMethod.Post, "/api/items/m1/share", _ => FakeHandler.Json("{}"))
             .On(HttpMethod.Post, "/api/items/l2/share", _ => FakeHandler.Json("{}"))
             .On(HttpMethod.Post, "/api/items/l3/share", _ => FakeHandler.Json("{\"message\":\"Only the owner can change sharing\"}", HttpStatusCode.Forbidden))
+            .On(HttpMethod.Get, "/api/items/m1", _ => FakeHandler.Json("{\"data\":{\"layers\":[{\"source\":{\"itemId\":\"l1\"}},{\"source\":{\"itemId\":\"l2\"}},{\"source\":{\"itemId\":\"l3\"}}]}}"))
             .On(HttpMethod.Get, "/api/items/m1/dependencies", _ => FakeHandler.Json("[{\"id\":\"l1\",\"title\":\"Roads\",\"type\":\"data_layer\"},{\"id\":\"l2\",\"title\":\"Parks\",\"type\":\"data_layer\"},{\"id\":\"l3\",\"title\":\"Trails\",\"type\":\"data_layer\"}]"))
             .On(HttpMethod.Get, "/api/items/principal-access", _ => FakeHandler.Json("{\"l1\":{\"group:g\":true},\"l2\":{\"group:g\":false},\"l3\":{\"group:g\":false}}"));
         var lines = await new SharingApi(Client(h)).ShareNewAsync("m1", true, new[] { "g" }, new Dictionary<string, string> { ["g"] = "Randolph" });

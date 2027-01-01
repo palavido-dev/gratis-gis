@@ -101,18 +101,42 @@ public sealed class SharingApi
         await _c.JsonAsync(HttpMethod.Delete, $"/items/{Uri.EscapeDataString(itemId)}/share",
             new { principalType = "group", principalId = groupId }, null, ct).ConfigureAwait(false);
 
+    private sealed record DepRow(string Id, string Title, string Type, string Access);
+
     /// <summary>
-    /// The items this one draws on (a map's layers) that the group cannot open. An item the portal did not answer for counts as unreadable:
-    /// a check that cannot be done never says "fine". Only the items the portal names as direct dependencies are looked at.
+    /// What the portal lists as this map's direct dependencies, and the layer ids the map itself names. The portal leaves out what the
+    /// asking person cannot open, so a layer the map names that is not listed is one this person cannot see.
+    /// </summary>
+    private async Task<(List<DepRow> Deps, List<string> Named)> MapLayersAsync(string itemId, CancellationToken ct)
+    {
+        var item = await _c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(itemId)}", null, null, ct).ConfigureAwait(false);
+        var named = new List<string>();
+        if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty("layers", out var layers) && layers.ValueKind == JsonValueKind.Array)
+            foreach (var l in layers.EnumerateArray())
+                if (l.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.Object
+                    && src.TryGetProperty("itemId", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { } sid && !named.Contains(sid, StringComparer.OrdinalIgnoreCase))
+                    named.Add(sid);
+        var deps = await _c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(itemId)}/dependencies", null, null, ct).ConfigureAwait(false);
+        var rows = new List<DepRow>();
+        if (deps.ValueKind == JsonValueKind.Array)
+            foreach (var d in deps.EnumerateArray())
+            {
+                string? S(string n) => d.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                if (S("id") is { } did) rows.Add(new DepRow(did, S("title") ?? "", S("type") ?? "", S("access") ?? "private"));
+            }
+        return (rows, named);
+    }
+
+    private const string CannotSee = "a layer you cannot open yourself";
+
+    /// <summary>
+    /// The items this map draws on that the group cannot open. An item the portal did not answer for counts as unreadable, and so does a layer the map
+    /// names that this person cannot see: a check that cannot be done never says "fine".
     /// </summary>
     public async Task<IReadOnlyList<UnreadableLayer>> UnreadableByGroupAsync(string itemId, string groupId, CancellationToken ct = default)
     {
-        var deps = await _c.JsonAsync(HttpMethod.Get, $"/items/{Uri.EscapeDataString(itemId)}/dependencies", null, null, ct).ConfigureAwait(false);
-        if (deps.ValueKind != JsonValueKind.Array) return Array.Empty<UnreadableLayer>();
-        var rows = deps.EnumerateArray().Select(d => (
-            Id: d.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() : null,
-            Title: d.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "",
-            Type: d.TryGetProperty("type", out var ty) && ty.ValueKind == JsonValueKind.String ? ty.GetString()! : "")).Where(r => r.Id is not null).ToList();
+        var (rows, named) = await MapLayersAsync(itemId, ct).ConfigureAwait(false);
         var unreadable = new List<UnreadableLayer>();
         foreach (var chunk in rows.Chunk(40))
         {
@@ -124,13 +148,36 @@ public sealed class SharingApi
             }, ct).ConfigureAwait(false);
             foreach (var r in chunk)
             {
-                var ok = res.ValueKind == JsonValueKind.Object && res.TryGetProperty(r.Id!, out var per) && per.ValueKind == JsonValueKind.Object
+                var ok = res.ValueKind == JsonValueKind.Object && res.TryGetProperty(r.Id, out var per) && per.ValueKind == JsonValueKind.Object
                          && per.TryGetProperty("group:" + groupId, out var yes) && yes.ValueKind == JsonValueKind.True;
-                if (!ok) unreadable.Add(new UnreadableLayer(r.Id!, r.Title.Length > 0 ? r.Title : r.Id!, r.Type));
+                if (!ok) unreadable.Add(new UnreadableLayer(r.Id, r.Title.Length > 0 ? r.Title : r.Id, r.Type));
             }
         }
+        foreach (var n in named)
+            if (!rows.Any(r => string.Equals(r.Id, n, StringComparison.OrdinalIgnoreCase))) unreadable.Add(new UnreadableLayer(n, CannotSee, ""));
         return unreadable;
     }
+
+    /// <summary>
+    /// The items this map draws on that the whole organization ("org") or anyone ("public") could not open, judged by each layer's own setting.
+    /// A layer shared only with groups or people does not count as open to the whole organization.
+    /// </summary>
+    public async Task<IReadOnlyList<UnreadableLayer>> UnreadableForAccessAsync(string itemId, string access, CancellationToken ct = default)
+    {
+        if (!string.Equals(access, "org", StringComparison.OrdinalIgnoreCase) && !string.Equals(access, "public", StringComparison.OrdinalIgnoreCase)) return Array.Empty<UnreadableLayer>();
+        var needPublic = string.Equals(access, "public", StringComparison.OrdinalIgnoreCase);
+        var (rows, named) = await MapLayersAsync(itemId, ct).ConfigureAwait(false);
+        var bad = rows.Where(r => needPublic ? r.Access != "public" : r.Access != "org" && r.Access != "public")
+            .Select(r => new UnreadableLayer(r.Id, r.Title.Length > 0 ? r.Title : r.Id, r.Type)).ToList();
+        foreach (var n in named)
+            if (!rows.Any(r => string.Equals(r.Id, n, StringComparison.OrdinalIgnoreCase))) bad.Add(new UnreadableLayer(n, CannotSee, ""));
+        return bad;
+    }
+
+    /// <summary>The words shown when a map's layers cannot be opened by everyone it is being opened to.</summary>
+    public static string UnreadableAccessNote(string access, IReadOnlyList<UnreadableLayer> layers) =>
+        UnreadableNote(string.Equals(access, "public", StringComparison.OrdinalIgnoreCase) ? "the public" : "your organization", layers)
+            .Replace("People in the public", "Anyone on the internet").Replace("People in your organization", "Everyone in your organization");
 
     /// <summary>The words shown when a map's layers cannot be opened by the group that is getting the map.</summary>
     public static string UnreadableNote(string groupName, IReadOnlyList<UnreadableLayer> layers) =>
@@ -143,9 +190,10 @@ public sealed class SharingApi
     /// cannot open them sees an empty map. Never throws for a refusal: the publish has happened, so what did not work comes back as lines to show.
     /// </summary>
     public async Task<IReadOnlyList<string>> ShareNewAsync(string itemId, bool isMap, IReadOnlyCollection<string> groupIds,
-        IReadOnlyDictionary<string, string> groupNames, CancellationToken ct = default)
+        IReadOnlyDictionary<string, string> groupNames, CancellationToken ct = default, string access = "private")
     {
         var lines = new List<string>();
+        if (isMap) lines.AddRange(await AccessLinesAsync(itemId, access, ct).ConfigureAwait(false));
         if (groupIds.Count == 0) return lines;
         string Name(string id) => groupNames.TryGetValue(id, out var n) ? n : "a group";
         var main = await ApplyAsync(itemId, "", "", new ShareChange(groupIds.ToList(), Array.Empty<string>()), groupNames, "view", ct).ConfigureAwait(false);
@@ -170,5 +218,17 @@ public sealed class SharingApi
             catch (PortalException ex) { lines.Add($"Not done: could not check the layers for {Name(gid)}: {ex.Message}"); }
         }
         return lines;
+    }
+
+    /// <summary>Lines for a map opened to the whole organization or the public: layers that would not open. A check that fails says so.</summary>
+    public async Task<IReadOnlyList<string>> AccessLinesAsync(string mapId, string access, CancellationToken ct = default)
+    {
+        if (!string.Equals(access, "org", StringComparison.OrdinalIgnoreCase) && !string.Equals(access, "public", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
+        try
+        {
+            var bad = await UnreadableForAccessAsync(mapId, access, ct).ConfigureAwait(false);
+            return bad.Count == 0 ? Array.Empty<string>() : new[] { "Not done: " + UnreadableAccessNote(access, bad) };
+        }
+        catch (PortalException ex) { return new[] { $"Not done: could not check the layers of the map: {ex.Message}" }; }
     }
 }

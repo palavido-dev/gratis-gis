@@ -502,7 +502,7 @@ internal sealed class PublishMapButton : ProButton
                 progress.Report((90, "Creating the map"));
                 var item = await api.CreateAsync("map", title, MapBuilder.Build(mapLayers, lng, lat, zoom), null, access, ct);
                 // The map exists now, so a refusal here is reported, never rolled back: the person can fix sharing from the catalog.
-                var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct);
+                var shared = await new SharingApi(session.Client!).ShareNewAsync(item.Id, true, choice.GroupIds, PublishGroups.Names(myGroups), ct, access);
                 notes.AddRange(shared);
                 progress.Report((100, "Published."));
                 PublishReportWindow.Show($"\"{item.Title}\" is on the portal.", item.Title, styled, reused, notes, uploaded);

@@ -130,6 +130,9 @@ internal static class SharingDialog
                         catch (PortalException ex) { problems.Add($"Could not check the layers for {name}: {ex.Message}"); }
                     }
 
+                if (item.IsMap && !string.Equals(newAccess, "private", StringComparison.OrdinalIgnoreCase))
+                    problems.AddRange((await api.AccessLinesAsync(item.Id, newAccess)).Select(l => l.StartsWith("Not done: ", StringComparison.Ordinal) ? l.Substring("Not done: ".Length) : l));
+
                 try { state = await api.GetAsync(item.Id, myId); } catch (PortalException) { /* the saved state stays as it was shown */ }
                 msg.Foreground = problems.Count == 0 ? B("Text2") : B("ErrBorder");
                 msg.Text = problems.Count == 0
