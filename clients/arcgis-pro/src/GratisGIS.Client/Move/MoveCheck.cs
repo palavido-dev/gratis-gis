@@ -320,7 +320,20 @@ public static class MoveCheck
 
         // Room for the copy: checked before anything is written, so a run does not fail hours in.
         if (f.Environment is null)
-            NotChecked("room-not-read", "Room for the copy was not checked", "Free disk space, the organization's storage and the upload limit were not read.");
+        {
+            // Storage in the organization and the upload limit cannot be read before a move starts (the start gate reads them and refuses to move if it cannot).
+            // The disk is read here, against a rough estimate, and only a clear shortfall is warned about.
+            if (f.Disk is { } d)
+            {
+                if (d.FreeBytes < d.EstimatedExportBytes)
+                    Warn("disk-estimate", "This computer may not have enough room", $"The export is roughly {Size(d.EstimatedExportBytes)} (an estimate of rows and shapes only; attachments are not counted) and {Size(d.FreeBytes)} is free.", "Free some space, or pick another drive for the export.");
+                Info("room-at-start", "Storage and the upload limit are checked when the move starts",
+                    "Storage in your organization and the upload limit are checked when the move starts. If there is not enough room, or it cannot be read, nothing is moved.");
+            }
+            else
+                Info("room-at-start", "Room is checked when the move starts",
+                    "Free space on this computer, storage in your organization and the upload limit are checked when the move starts. If there is not enough room, or it cannot be read, nothing is moved.");
+        }
         if (f.Environment is { } e)
         {
             if (e.FreeDiskBytes < e.EstimatedExportBytes)

@@ -70,6 +70,8 @@ public sealed record IssueAdvice(FixKind Kind, string? ActionLabel, string? What
         ["pick-list-permission"] = new(FixKind.You, null, null),
         ["disk-space"] = new(FixKind.You, "Choose another folder", "The export goes to the folder you pick, for this move.", IssuePlace.ExportFolder),
         ["quota"] = new(FixKind.You, null, null),
+        ["disk-estimate"] = new(FixKind.You, "Choose another folder", "The export goes to the folder you pick, for this move.", IssuePlace.ExportFolder),
+        ["room-at-start"] = new(FixKind.Info, null, null),
         ["topology"] = new(FixKind.You, "Open layer properties", "Opens the layer's properties. The pane changes nothing.", IssuePlace.LayerProperties),
         ["network"] = new(FixKind.You, "Open layer properties", "Opens the layer's properties. The pane changes nothing.", IssuePlace.LayerProperties),
         ["archive"] = new(FixKind.You, "Open layer properties", "Opens the layer's properties. The pane changes nothing.", IssuePlace.LayerProperties),

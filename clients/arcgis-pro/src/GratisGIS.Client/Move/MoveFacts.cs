@@ -91,6 +91,9 @@ public sealed record ExistingCopy(string ItemId, string Title, string MovedBy, D
     }
 }
 
+/// <summary>Free space where the export is written, and a rough estimate of the zipped export. Only the disk is read before a move starts.</summary>
+public sealed record DiskFacts(long FreeBytes, long EstimatedExportBytes);
+
 /// <param name="FreeDiskBytes">Space on the drive the export will be written to.</param>
 /// <param name="EstimatedExportBytes">The zipped geodatabase size, estimated.</param>
 /// <param name="QuotaRemainingBytes">The organization's storage left, or null when the portal has no limit.</param>
@@ -144,6 +147,9 @@ public sealed record LayerFacts
     public bool SourceIsLocal { get; init; }
     /// <summary>Null: disk space, storage and upload limits were not read.</summary>
     public EnvironmentFacts? Environment { get; init; }
+
+    /// <summary>Free disk space against a rough estimate of the export, read before the move. Null when the drive could not be read.</summary>
+    public DiskFacts? Disk { get; init; }
     /// <summary>True once each pick list was compared with the portal's.</summary>
     public bool PortalListsCompared { get; init; }
     /// <summary>The person's right to create org-wide pick lists, when the portal says. Null: not known.</summary>

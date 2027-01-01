@@ -31,6 +31,20 @@ internal static class MoveCheckReader
     public const string ConnectionNote =
         "The check reads every row of the layer with one database connection for as long as it takes. It takes only short read locks and does not block anyone who is editing, but it keeps that connection busy. You can cancel at any time.";
 
+    /// <summary>Free space on the drive the export goes to (the temporary folder by default) and a rough estimate of the export. Null when the drive cannot be read.</summary>
+    private static DiskFacts? ReadDisk(long rows, IReadOnlyList<FieldFacts> fields, GeometryType shape)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetTempPath());
+            if (string.IsNullOrEmpty(root)) return null;
+            var free = new DriveInfo(root).AvailableFreeSpace;
+            var hasGeometry = shape != GeometryType.Unknown;
+            return new DiskFacts(free, ExportEstimate.Bytes(rows, fields, hasGeometry, shape == GeometryType.Point));
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>The factory, connection string and dataset of a layer's own data source (a plain class, or one inside a feature dataset), or null for anything else.</summary>
     internal static (string Factory, string Connection, string Dataset)? Source(CIMDataConnection? c) => c switch
     {
@@ -162,6 +176,7 @@ internal static class MoveCheckReader
                 SourceIdentity = src is { } srcId ? SourceKey.Identity(srcId.Factory, srcId.Connection, srcId.Dataset) : null,
                 SourceIsLocal = src is { } srcLoc && SourceKey.IsLocal(srcLoc.Factory, srcLoc.Connection),
                 FeatureCount = rows,
+                Disk = ReadDisk(rows, fieldFacts, def.GetShapeType()),
                 Fields = fieldFacts,
                 Domains = domainFacts,
                 HasGeometry = def.GetShapeType() != GeometryType.Unknown,
