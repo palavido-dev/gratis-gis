@@ -157,6 +157,8 @@ public static class SwitchPlans
         if (applyWhere is not null && applyWhere.Length > 0)
         {
             var q = i.QueryProof!;
+            // GratisGIS compares text exactly. The rows matched today, but later edits may differ from what SDE would have shown.
+            if (applyWhere.Contains('\'')) warnings.Add("GratisGIS compares text exactly (capital letters, spaces at the end). The rows matched today, but rows added later may show differently from what SDE showed.");
             steps.Insert(2, new(SwitchStepKind.ApplyDefinitionQuery,
                 $"Give this map's layer the definition query {applyWhere}, so it shows the same rows as before. Both sides showed the same {q.SourceWith:N0} rows with it and {q.SourceWithout:N0} without it. The portal layer itself is not filtered."));
         }

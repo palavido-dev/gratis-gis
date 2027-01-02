@@ -55,6 +55,8 @@ public class DefinitionQueryTests
     [InlineData("LABEL = N'a'")]
     [InlineData("LABEL = 'a' -- note")]
     [InlineData("LABEL = KIND")]
+    [InlineData("LABEL = \u0001")]
+    [InlineData("LABEL IN \u0002")]
     public void Other_text_queries_are_still_refused(string where)
     {
         var t = T(where);
@@ -191,6 +193,16 @@ public class DefinitionQueryTests
         Assert.Equal(new[] { SwitchStepKind.RecordOldConnection, SwitchStepKind.Repoint, SwitchStepKind.ApplyDefinitionQuery, SwitchStepKind.RecordSwitched, SwitchStepKind.ShowRetirementChecklist }, plan.Steps.Select(s => s.Kind));
         Assert.Equal("\"status_code\" = 2", plan.ApplyWhere);
         Assert.Contains("portal layer itself is not filtered", plan.Steps[2].Text);
+    }
+
+    [Fact]
+    public void A_carried_text_condition_warns_that_the_portal_compares_text_exactly_and_a_number_query_does_not()
+    {
+        var text = SwitchPlans.ForSwitch(Inputs("LABEL = 'Open'", proof: Proof(where: "\"label_text\" = 'Open'", src: "LABEL = 'Open'")));
+        Assert.True(text.Allowed);
+        Assert.Contains(text.Warnings, w => w.Contains("compares text exactly"));
+        var number = SwitchPlans.ForSwitch(Inputs("status = 2", proof: Proof(where: "\"status_code\" = 2", src: "status = 2")));
+        Assert.DoesNotContain(number.Warnings, w => w.Contains("compares text exactly"));
     }
 
     [Fact]

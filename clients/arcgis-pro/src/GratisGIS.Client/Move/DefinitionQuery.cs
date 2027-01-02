@@ -52,6 +52,7 @@ public static class DefinitionQueryTranslator
         if (fields is null) return Refuse("The fields of the copy were not read, so the names in it cannot be matched.");
         var byName = new Dictionary<string, CopyQueryField>(fields, StringComparer.OrdinalIgnoreCase);
         var text = where.Trim();
+        if (text.Any(char.IsControl)) return Refuse("It holds control characters.");
         // Text values are taken out first, so that brackets, comments, AND and OR inside a value are not read as the language. A quote left over has no partner.
         var literals = new List<string>();
         text = Regex.Replace(text, @"'(?:[^']|'')*'", m => { literals.Add(m.Value); return $"\u0001{literals.Count - 1}\u0001"; }, RegexOptions.CultureInvariant);
