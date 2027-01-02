@@ -205,7 +205,7 @@ internal static class MoveCopy
             var state = await new MoveApi(client).GetAsync(target.ItemId, target.LayerId, ct);
             if (state.State is not (MoveState.Copied or MoveState.Verified) || state.RunId != saved.RunId)
             { GgUi.Tell("The copy is not finished", "The portal does not show this run as copied. Finish the copy first, then check it."); return; }
-            if (!GgUi.Ask($"Check the copy of {row.LayerName}?", RowComparison.AskNoEdits, "The check reads every row of the source and of the copy and compares them. It changes nothing in either.", "Check", "Not now")) return;
+            if (!GgUi.Ask($"Check the copy of {row.LayerName}?", ComparisonReport.AskNoEdits, "The check reads every row of the source and of the copy and compares them. It changes nothing in either.", "Check", "Not now")) return;
 
             dialog.Show();
             var notCarried = (await ProSourceExporter.ReadFieldDefinitionsAsync(row.Layer)).Where(d => d.Drop).Select(d => d.Name).ToList();
