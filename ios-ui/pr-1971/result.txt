@@ -1,24 +1,12 @@
-iOS UI tests, 2027-01-02T07:01:15Z, commit 9117d1b87635a7c3cdd5ded3394cbff42f83e583
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+iOS UI tests, 2027-01-02T07:08:09Z, commit 0e95bc6c67a0a97f998d4410126343a72af401f7
 
 Notes from the tests (a green run can still carry warnings):
 (none)
 
 App log (the map opening, last 400 lines):
-2027-01-02T06:59:01.909Z ==== fixture portal reachable from the test runner after 1 try, 4 s
-2027-01-02T06:59:02.112Z ==== test starts: -[CollectionPageShotsTests testEveryStateInLightAndDark]
+(none)
 
 Portal requests seen:
-[]
+
 Fixture portal log (last 120 lines):
-fixture portal on https://localhost:8443
-06:54:12.331 connection from ::1
-06:54:12.415 GET /api/portal-info 200 16ms from ::1
-06:59:01.408 connection from ::1
-06:59:01.959 GET /__fixture/requests?callid=37261D40-ECB9-400A-99A6-21012EFD845C 200 408ms from ::1
-06:59:02.076 TLS handshake failed from : ECONNRESET
-06:59:02.098 connection from ::1
-06:59:02.119 POST /__fixture/reset?callid=58BDCEA6-DE50-4282-98E8-E478E68A1E74 200 19ms from ::1
-07:01:15.857 connection from ::1
-07:01:15.921 GET /__fixture/requests 200 21ms from ::1
+(no portal.log)
