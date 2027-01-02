@@ -113,4 +113,13 @@ public class TargetSchemaTests
         Assert.Throws<MoveTargetException>(() => TargetSchema.Apply(Layer(("A", "string")), new FieldDefinition[]
         { new("A", null, FieldKind.Text, 1, 0, 0, true), new("a", null, FieldKind.Text, 1, 0, 0, true) }));
     }
+
+    [Fact]
+    public void What_is_not_carried_is_named_in_the_notes()
+    {
+        var (_, notes) = TargetSchema.Apply(Layer(("Seen", "date")), new FieldDefinition[]
+        { new("Seen", null, FieldKind.Date, 0, 0, 0, true) { NotCarried = "The allowed range on this field is not carried." } });
+        Assert.Single(notes);
+        Assert.StartsWith("\"Seen\":", notes[0]);
+    }
 }

@@ -7,7 +7,11 @@ namespace GratisGIS.Client.Move;
 public sealed record DomainDef(bool IsRange, IReadOnlyList<(string Code, string Label)> Values, double Min = 0, double Max = 0);
 
 /// <param name="Drop">True for the fields Pro keeps by itself (shape length and area): they are not data and do not come across.</param>
-public sealed record FieldDefinition(string Name, string? Alias, FieldKind Kind, int Length, int Precision, int Scale, bool Nullable, DomainDef? Domain = null, bool Drop = false);
+public sealed record FieldDefinition(string Name, string? Alias, FieldKind Kind, int Length, int Precision, int Scale, bool Nullable, DomainDef? Domain = null, bool Drop = false)
+{
+    /// <summary>What on this field does not come across, in plain words (a range on a date field, for one). It is listed in the notes.</summary>
+    public string? NotCarried { get; init; }
+}
 
 /// <summary>
 /// Sets a portal layer's fields from what Pro says the source fields are. The portal's own probe of a file returns only a name and a coarse
@@ -38,6 +42,7 @@ public static class TargetSchema
             }
             seen.Add(d.Name);
             if (d.Drop) continue;
+            if (d.NotCarried is { Length: > 0 } nc) notes.Add($"\"{name}\": {nc}");
             fields.Add(Build(p, d));
         }
         // A source field that the file does not carry would be lost in the copy.

@@ -61,17 +61,22 @@ internal sealed class ProSourceExporter : ISourceExporter
             {
                 if (f.FieldType == FieldType.Geometry) continue;
                 DomainDef? dom = null;
+                string? notCarried = null;
+                var numeric = f.FieldType is FieldType.SmallInteger or FieldType.Integer or FieldType.BigInteger or FieldType.Single or FieldType.Double;
                 switch (f.GetDomain())
                 {
                     case CodedValueDomain cv:
                         dom = new DomainDef(false, cv.GetCodedValuePairs().Select(p => (Convert.ToString(p.Key, CultureInfo.InvariantCulture) ?? "", p.Value)).ToList());
+                        break;
+                    case RangeDomain rd when !numeric:
+                        notCarried = "The allowed range on this field is not carried, because it is not a number field.";
                         break;
                     case RangeDomain rd:
                         dom = new DomainDef(true, Array.Empty<(string, string)>(), Convert.ToDouble(rd.GetMinValue(), CultureInfo.InvariantCulture), Convert.ToDouble(rd.GetMaxValue(), CultureInfo.InvariantCulture));
                         break;
                 }
                 var drop = string.Equals(f.Name, lengthField, StringComparison.OrdinalIgnoreCase) || string.Equals(f.Name, areaField, StringComparison.OrdinalIgnoreCase);
-                list.Add(new FieldDefinition(f.Name, f.AliasName, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.IsNullable, dom, drop));
+                list.Add(new FieldDefinition(f.Name, f.AliasName, MoveCheckReader.Kind(f.FieldType), f.Length, f.Precision, f.Scale, f.IsNullable, dom, drop) { NotCarried = notCarried });
             }
             return list;
         });

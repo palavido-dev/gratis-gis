@@ -4,7 +4,11 @@ using GratisGIS.Client.Publish;
 namespace GratisGIS.Client.Move;
 
 /// <summary>The portal item and layer a move copies into. The layer is empty: the rows come in with the copy.</summary>
-public sealed record MoveTargetLayer(string ItemId, string LayerId, string Title);
+public sealed record MoveTargetLayer(string ItemId, string LayerId, string Title)
+{
+    /// <summary>What did not come across to the new layer, in plain words.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>The empty target could not be made. Nothing was copied and nothing in the source was changed.</summary>
 public sealed class MoveTargetException : Exception
@@ -36,11 +40,11 @@ public static class MoveTarget
             throw new MoveTargetException($"The portal found {staged.Layers.Count} layers in the schema file and the move expects exactly one, \"{className}\". Nothing was created.");
 
         // The portal's probe gives only names and coarse types: the fields, lists, lengths and aliases are set from Pro's own definition.
-        var (layer, _) = TargetSchema.Apply(DataLayerEnvelope.LayerFromProbe(matches[0]), fields ?? throw new ArgumentNullException(nameof(fields)));
+        var (layer, notes) = TargetSchema.Apply(DataLayerEnvelope.LayerFromProbe(matches[0]), fields ?? throw new ArgumentNullException(nameof(fields)));
         try
         {
             var item = await new ItemsApi(client).CreateAsync("data_layer", title.Trim(), DataLayerEnvelope.Build(new[] { layer }), null, "private", ct).ConfigureAwait(false);
-            return new MoveTargetLayer(item.Id, (string)layer["id"]!, item.Title);
+            return new MoveTargetLayer(item.Id, (string)layer["id"]!, item.Title) { Notes = notes };
         }
         catch (OperationCanceledException) { throw; }
         catch (PortalException ex) { throw new MoveTargetException("The portal could not create the layer: " + ex.Message, ex); }
