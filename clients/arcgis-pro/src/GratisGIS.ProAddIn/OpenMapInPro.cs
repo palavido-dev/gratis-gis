@@ -57,7 +57,7 @@ internal static class OpenMapInPro
                 if (!CatalogViewModel.CanOpen(made))
                 {
                     try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
-                    failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was cancelled or refused."));
+                    failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was canceled or refused."));
                     continue;
                 }
                 if (r.Layer.Opacity < 1) made.SetTransparency((1 - r.Layer.Opacity) * 100);
@@ -65,7 +65,7 @@ internal static class OpenMapInPro
         });
         if (failed.Count == resolved.Count)
         {
-            throw new PortalException("Pro could not open any layer of this map, most likely because the sign-in box was cancelled or refused. Try again and sign in with your user name and a personal API key.");
+            throw new PortalException("Pro could not open any layer of this map, most likely because the sign-in box was canceled or refused. Try again and sign in with your user name and a personal API key.");
         }
         var view = pane?.MapView ?? MapView.Active;
         if (plan.View is { } v && view is not null)
@@ -80,7 +80,10 @@ internal static class OpenMapInPro
             });
             if (cam is not null) await view.ZoomToAsync(cam, TimeSpan.Zero);
         }
-        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View);
-        ProMessageBox.Show(all.Report(), "GratisGIS");
+        var all = new MapOpenPlan(plan.Title, plan.Layers.Where(l => !failedKeys.Contains(l)).ToList(), skipped.Concat(failed).ToList(), plan.View, plan.Lost);
+        // Nothing to decide when it all opened: Pro's own notification says so. A window only when a layer did not open.
+        if (all.NeedsWindow)
+            GgUi.Tell(all.Headline(), $"{all.Skipped.Count} layer{(all.Skipped.Count == 1 ? " was" : "s were")} not opened.", all.Report(), Tone.Warn, string.Join("; ", all.Skipped.Take(3).Select(x => $"{x.Title}: {x.Reason}")));
+        else GgUi.Notify("Map opened", all.Notice());
     }
 }

@@ -231,7 +231,7 @@ internal sealed class MovePaneViewModel : DockPane
         try { File.WriteAllText(dlg.FileName, sb.ToString()); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ProMessageBox.Show("Could not save the report: " + ex.Message, "GratisGIS");
+            GgUi.Tell("Could not save the report", ex.Message);
         }
     }
 }
@@ -292,7 +292,7 @@ internal sealed class LayerRow : INotifyPropertyChanged
     private void ShowLayer()
     {
         try { MapView.Active?.SelectLayers(new List<Layer> { Layer }); }
-        catch (Exception) { ProMessageBox.Show("That layer is no longer in the map.", "GratisGIS"); }
+        catch (Exception) { GgUi.Tell("That layer is no longer in the map"); }
     }
 }
 
@@ -331,7 +331,7 @@ internal sealed class IssueRow : INotifyPropertyChanged
         OpenTableCommand = new RelayCommand(() =>
         {
             try { FrameworkApplication.Panes.OpenTablePane(owner.Layer, TableViewMode.eAllRecords); }
-            catch (Exception) { ProMessageBox.Show("Could not open the table for that layer.", "GratisGIS"); }
+            catch (Exception) { GgUi.Tell("Could not open the table for that layer"); }
         });
         HasZones = f.Code == "date-zone" && f.Subject is not null;
         UseZoneCommand = new RelayCommand(() => { if (FixOptions.ForZone(_finding, SelectedZone) is { } z) Pick(z, null); }, () => SelectedZone.Length > 0);

@@ -207,7 +207,7 @@ public class FileCheckTests
         var cancelled = new Source { Fail = new OperationCanceledException() };
         var o2 = await new FileCheck(Api("")).RunAsync(cancelled, "item-1", "main", Copy);
         Assert.Null(o2.Comparison);
-        Assert.Equal("it was cancelled.", o2.DidNotFinish);
+        Assert.Equal("it was canceled.", o2.DidNotFinish);
     }
 
     [Fact]

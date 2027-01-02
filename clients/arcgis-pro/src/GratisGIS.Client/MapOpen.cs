@@ -14,23 +14,42 @@ public sealed record SkippedLayer(string Title, string Reason);
 /// <summary>The camera of the portal map: where it looks and the Pro scale for its zoom.</summary>
 public sealed record OpenView(double Longitude, double Latitude, double Scale);
 
-public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View)
+public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, IReadOnlyList<SkippedLayer> Skipped, OpenView? View, IReadOnlyList<string>? LostList = null)
 {
-    /// <summary>What opening does not bring across. Always said, whether or not the map used it: the person cannot see what the portal map had.</summary>
-    public const string NotBroughtAcross =
-        "Not brought across: symbols and colours, labels, pop-ups, layer filters, scale limits, field marks, drawings and the basemap. Layers draw with Pro's own default look. The portal map keeps all of these, and updating it from Pro keeps them as they are.";
+    /// <summary>What this map really had that Pro does not show. Only things the portal map uses are listed, so a map without labels never mentions labels.</summary>
+    public IReadOnlyList<string> Lost => LostList ?? Array.Empty<string>();
+
+    /// <summary>One plain line, for Pro's notification when everything opened.</summary>
+    public string Headline() => $"Opened \"{Title}\" with {Layers.Count} layer{(Layers.Count == 1 ? "" : "s")}";
+
+    /// <summary>The notification text: the headline, and one short note when something is not shown in Pro.</summary>
+    public string Notice()
+    {
+        if (Lost.Count == 0) return Headline() + ".";
+        var named = Lost.Count <= 3 ? JoinWords(Lost) : string.Join(", ", Lost.Take(3)) + " and more";
+        return $"{Headline()}. {Capitalize(named)} are not shown in Pro. The portal map keeps everything.";
+    }
+
+    /// <summary>Only when a layer could not be opened is a window needed.</summary>
+    public bool NeedsWindow => Skipped.Count > 0;
 
     public string Report()
     {
-        var lines = new List<string> { $"Opened \"{Title}\" with {Layers.Count} layer{(Layers.Count == 1 ? "" : "s")}." };
+        var lines = new List<string> { Headline() + "." };
         if (Skipped.Count > 0)
         {
             lines.Add("These layers were not opened:");
             lines.AddRange(Skipped.Select(s => $"  {s.Title}: {s.Reason}"));
         }
-        lines.Add(NotBroughtAcross);
+        lines.Add("Came across: the layer order and groups, what is on or off, transparency and the starting view.");
+        if (Lost.Count > 0) lines.Add("Not shown in Pro: " + JoinWords(Lost) + ".");
+        lines.Add("The portal map keeps everything.");
         return string.Join("\n", lines);
     }
+
+    private static string Capitalize(string t) => t.Length == 0 ? t : char.ToUpperInvariant(t[0]) + t.Substring(1);
+
+    private static string JoinWords(IReadOnlyList<string> w) => w.Count switch { 0 => "", 1 => w[0], _ => string.Join(", ", w.Take(w.Count - 1)) + " and " + w[^1] };
 }
 
 /// <summary>
@@ -87,7 +106,45 @@ public static class MapOpen
             var lng = c[0].GetDouble(); var lat = c[1].GetDouble();
             view = new OpenView(lng, lat, ScaleForZoom(z.GetDouble(), lat));
         }
-        return new MapOpenPlan(title, layers, skipped, view);
+        return new MapOpenPlan(title, layers, skipped, view, LostFor(data));
+    }
+
+    /// <summary>
+    /// What the map has that opening does not bring across. Each look-alike the add-in learns to translate comes off this list, so the
+    /// notice never names a thing that did come across. Only data layers that open are looked at.
+    /// </summary>
+    internal static IReadOnlyList<string> LostFor(JsonElement data)
+    {
+        var lost = new List<string>();
+        if (data.ValueKind != JsonValueKind.Object) return lost;
+        bool labels = false, popups = false, filters = false, scale = false, marks = false, styled = false;
+        if (data.TryGetProperty("layers", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var e in list.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object || Source(e) is not { } src || Str(src, "kind") != "data-layer") continue;
+                styled = true;
+                if (e.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty("enabled", out var le) && le.ValueKind == JsonValueKind.True) labels = true;
+                if (e.TryGetProperty("popup", out var p) && p.ValueKind == JsonValueKind.Object)
+                {
+                    var custom = (p.TryGetProperty("fields", out var pf) && pf.ValueKind == JsonValueKind.Array && pf.GetArrayLength() > 0)
+                        || !string.IsNullOrEmpty(Str(p, "titleTemplate")) || !string.IsNullOrEmpty(Str(p, "bodyTemplate"))
+                        || (Str(p, "mode") is { } m && m != "all")
+                        || (p.TryGetProperty("enabled", out var pe) && pe.ValueKind == JsonValueKind.False);
+                    if (custom) popups = true;
+                }
+                if (e.TryGetProperty("filter", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("clauses", out var fc) && fc.ValueKind == JsonValueKind.Array && fc.GetArrayLength() > 0) filters = true;
+                if (e.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Object
+                    && ((sc.TryGetProperty("minZoom", out var mn) && mn.ValueKind == JsonValueKind.Number) || (sc.TryGetProperty("maxZoom", out var mx) && mx.ValueKind == JsonValueKind.Number))) scale = true;
+                if (e.TryGetProperty("interactions", out var ia) && ia.ValueKind == JsonValueKind.Object && ia.TryGetProperty("editingEnabled", out var ee) && ee.ValueKind == JsonValueKind.True) marks = true;
+            }
+        if (styled) lost.Add("symbols and colors");
+        if (labels) lost.Add("labels");
+        if (popups) lost.Add("pop-ups");
+        if (filters) lost.Add("layer filters");
+        if (scale) lost.Add("scale limits");
+        if (marks) lost.Add("field marks");
+        if (data.TryGetProperty("drawings", out var d) && d.ValueKind == JsonValueKind.Array && d.GetArrayLength() > 0) lost.Add("drawings");
+        return lost;
     }
 
     private static JsonElement? Source(JsonElement e) => e.TryGetProperty("source", out var s) && s.ValueKind == JsonValueKind.Object ? s : null;

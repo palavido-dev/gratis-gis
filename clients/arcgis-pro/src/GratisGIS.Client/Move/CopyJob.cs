@@ -126,7 +126,7 @@ public sealed class CopyJobs
     private static ImportJob Finish(ImportJob job) => job.Status switch
     {
         "succeeded" => job,
-        "cancelled" => throw new CopyJobFailedException(job.Id, job.ErrorMessage is { Length: > 0 } c ? c : "The copy was cancelled. The layer is as it was before.", cancelled: true),
+        "cancelled" => throw new CopyJobFailedException(job.Id, job.ErrorMessage is { Length: > 0 } c ? c : "The copy was canceled. The layer is as it was before.", cancelled: true),
         _ => throw new CopyJobFailedException(job.Id, job.ErrorMessage is { Length: > 0 } m ? m : "The portal could not copy the layer. The layer is as it was before."),
     };
 

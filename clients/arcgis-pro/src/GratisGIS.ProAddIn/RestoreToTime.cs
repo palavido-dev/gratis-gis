@@ -23,19 +23,19 @@ internal sealed class RestoreToTimeButton : ProButton
             if (session.Client is null || session.PortalUrl is null)
             {
                 CatalogViewModel.Show();
-                ProMessageBox.Show("Sign in to your GratisGIS portal first, in the GratisGIS Catalog pane.", "GratisGIS");
+                GgUi.Tell("Sign in first", "Use the GratisGIS Catalog pane.");
                 return;
             }
             var layer = MapView.Active?.GetSelectedLayers().OfType<FeatureLayer>().FirstOrDefault();
             if (layer is null)
             {
-                ProMessageBox.Show("Select a GratisGIS layer in the Contents pane first.", "GratisGIS");
+                GgUi.Tell("Select a layer first", "Pick a GratisGIS layer in the Contents pane.");
                 return;
             }
             var source = await LayerExport.PortalSourceAsync(layer, session.PortalUrl);
             if (source is null)
             {
-                ProMessageBox.Show($"\"{layer.Name}\" is not a layer from your GratisGIS portal. Restore works on a layer you added from the GratisGIS Catalog.", "GratisGIS");
+                GgUi.Tell($"\"{layer.Name}\" is not from your portal", "Restore works on a layer you added from the GratisGIS Catalog.");
                 return;
             }
             // Pro stores the portal's own layer number, which is not the layer's place in the item's list.
@@ -45,18 +45,18 @@ internal sealed class RestoreToTimeButton : ProButton
             var layerId = LayerNumbering.Resolve(numbering, source.Value.LayerIndex, item);
             if (layerId is null)
             {
-                ProMessageBox.Show(LayerNumbering.NotFoundMessage(layer.Name, numbering), "GratisGIS");
+                GgUi.Tell("Could not find the layer", LayerNumbering.NotFoundMessage(layer.Name, numbering));
                 return;
             }
             // Say why in Pro rather than opening a page that answers "not found".
             if (await RestoreLink.CheckAsync(session.Client!, source.Value.ItemId, layerId, layer.Name) is { } why)
             {
-                ProMessageBox.Show(why, "GratisGIS");
+                GgUi.Tell("Restore is not available", why);
                 return;
             }
             var url = RestoreLink.PageUrl(session.PortalUrl, source.Value.ItemId, layerId);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        catch (Exception ex) { ProMessageBox.Show("Could not open the restore page: " + ex.Message, "GratisGIS"); }
+        catch (Exception ex) { GgUi.Tell("Could not open the restore page", ex.Message); }
     }
 }
