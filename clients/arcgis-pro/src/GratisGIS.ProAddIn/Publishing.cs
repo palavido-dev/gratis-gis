@@ -510,6 +510,7 @@ internal sealed class PublishMapButton : ProButton
                     if (choice.Left.Contains(planIndex)) { if (found.Count > 0) offerIndex++; continue; }
                     var (visible, opacity) = await QueuedTask.Run(() => (layer.IsVisible, 1.0 - layer.Transparency / 100.0));
                     string itemId, layerKey;
+                    var uploadedNow = false;
                     if (source is { } k)
                     {
                         var detail = await api.GetAsync(k.ItemId, ct);
@@ -541,6 +542,7 @@ internal sealed class PublishMapButton : ProButton
                             var o = await pipeline.PublishFileAsync(file, layer.Name, null, access, null, null, ct, created.Add);
                             itemId = o.ItemId; layerKey = o.LayerIds[0];
                             uploaded.Add(layer.Name);
+                            uploadedNow = true;
                             // Recorded so the next map that holds this feature class finds it.
                             if (identity is not null) await sourcesApi.TrySetAsync(o.ItemId, identity, ct);
                         }
@@ -549,7 +551,7 @@ internal sealed class PublishMapButton : ProButton
                     // Symbols, labels, pop-up and scale limits come from the layer's definition. A failure here costs the styling, never the publish.
                     string? cim = null;
                     try { cim = await QueuedTask.Run(() => layer.GetDefinition()?.ToJson()); } catch (Exception) { /* reported below as unreadable */ }
-                    var styling = GratisGIS.Client.Style.StyleReport.TranslateSafely(cim, lat);
+                    var styling = GratisGIS.Client.Style.StyleReport.TranslateSafely(cim, lat, uploadedNow);
                     styled.Add((layer.Name, styling));
                     mapLayers.Add(new MapBuilder.MapLayer(layer.Name, itemId, layerKey, visible, opacity, styling));
                     done++;
