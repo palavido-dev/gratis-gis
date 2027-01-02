@@ -58,7 +58,7 @@ public class MapColorTests
         Assert.Null(LayerColors.Read(J("{\"style\":{\"point\":{\"color\":\"nope\"}}}")));
     }
 
-    private static readonly LayerField[] Fields = { new("TYPE", "Type", false), new("N", null, true) };
+    private static readonly LayerField[] Fields = { new("TYPE", "Type", FilterFieldKind.Text), new("N", null, FilterFieldKind.Number) };
 
     [Fact]
     public void Colors_by_value_need_a_field_that_is_really_there_and_the_right_kind()

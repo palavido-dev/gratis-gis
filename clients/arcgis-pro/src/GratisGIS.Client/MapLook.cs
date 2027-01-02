@@ -17,7 +17,13 @@ public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? Max
     public bool IsEmpty => Filter is null && MinZoom is null && MaxZoom is null && (NotCopied is null || NotCopied.Count == 0);
 
     /// <summary>Reads the filter and scale of a portal map layer entry. Anything that is not clearly there is left out.</summary>
-    public static LayerLook? Read(JsonElement entry)
+    public static LayerLook? Read(JsonElement entry) => Read(entry, Array.Empty<JsonElement>());
+
+    /// <summary>
+    /// As above, and the zoom limits are narrowed by every group the layer sits in, as the portal does: the highest of the minimums and the
+    /// lowest of the maximums. <paramref name="parentGroups"/> runs from the layer's own group outward.
+    /// </summary>
+    public static LayerLook? Read(JsonElement entry, IReadOnlyList<JsonElement> parentGroups)
     {
         LayerFilter? filter = null;
         if (entry.TryGetProperty("filter", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("clauses", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0)
@@ -37,6 +43,12 @@ public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? Max
             if (sc.TryGetProperty("minZoom", out var mn) && mn.ValueKind == JsonValueKind.Number) min = mn.GetDouble();
             if (sc.TryGetProperty("maxZoom", out var mx) && mx.ValueKind == JsonValueKind.Number) max = mx.GetDouble();
         }
+        foreach (var g in parentGroups)
+            if (g.ValueKind == JsonValueKind.Object && g.TryGetProperty("scale", out var gs) && gs.ValueKind == JsonValueKind.Object)
+            {
+                if (gs.TryGetProperty("minZoom", out var gmn) && gmn.ValueKind == JsonValueKind.Number) min = min is null ? gmn.GetDouble() : Math.Max(min.Value, gmn.GetDouble());
+                if (gs.TryGetProperty("maxZoom", out var gmx) && gmx.ValueKind == JsonValueKind.Number) max = max is null ? gmx.GetDouble() : Math.Min(max.Value, gmx.GetDouble());
+            }
         var other = new List<string>();
         if (entry.TryGetProperty("timeFilter", out var tf) && tf.ValueKind == JsonValueKind.Object) other.Add("time window not copied: Pro shows every feature whatever its time");
         if (entry.TryGetProperty("boundaryFilterItemId", out var bf) && bf.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(bf.GetString())) other.Add("boundary clip not copied: Pro also shows features outside the boundary");
@@ -47,7 +59,13 @@ public sealed record LayerLook(LayerFilter? Filter, double? MinZoom, double? Max
 }
 
 /// <summary>A field of the layer as Pro sees it.</summary>
-public sealed record LayerField(string Name, string? Alias, bool Numeric);
+public sealed record LayerField(string Name, string? Alias, FilterFieldKind Kind)
+{
+    public bool Numeric => Kind == FilterFieldKind.Number;
+}
+
+/// <summary>What a layer field holds, as far as a filter needs to know. Dates and anything else are "Other": the portal compares those its own way.</summary>
+public enum FilterFieldKind { Text, Number, Other }
 
 /// <summary>The where clause for Pro, or the plain reason the filter cannot be copied. Never both.</summary>
 public sealed record FilterOutcome(string? Where, string? Problem);
@@ -65,12 +83,17 @@ public static class FilterToSql
         var parts = new List<string>();
         foreach (var c in filter.Clauses)
         {
+            // The portal ignores a test that names no field, so a blank test adds nothing there and must add nothing here.
+            if (string.IsNullOrWhiteSpace(c.Field)) continue;
             var matches = fields.Where(f => string.Equals(f.Name, c.Field, StringComparison.OrdinalIgnoreCase)).ToList();
             if (matches.Count == 0) matches = fields.Where(f => f.Alias is not null && string.Equals(f.Alias, c.Field, StringComparison.OrdinalIgnoreCase)).ToList();
             if (matches.Count != 1 || !Column(matches[0].Name)) return Fail($"the field \"{c.Field}\" could not be found on the layer in Pro");
             var f = matches[0];
             var col = f.Name;
             var raw = c.Value ?? "";
+            // The portal compares dates and other kinds of field by its own rules (text, or by day). Only text and numbers are copied exactly.
+            if (f.Kind == FilterFieldKind.Other && c.Op is not ("is-null" or "is-not-null"))
+                return Fail($"\"{c.Field}\" is not a text or number field, and the portal compares it its own way");
             var isNumber = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) && double.IsFinite(num) && raw.Trim().Length > 0;
             switch (c.Op)
             {
@@ -78,6 +101,8 @@ public static class FilterToSql
                 case "!=":
                 {
                     if (f.Numeric && !isNumber) return Fail($"\"{c.Field}\" is a number field but the filter compares it to \"{raw}\"");
+                    // The portal matches the stored text exactly, so "5.0" never equals 5. Only a number written the plain way is the same test.
+                    if (f.Numeric && num.ToString("R", CultureInfo.InvariantCulture) != raw) return Fail($"\"{raw}\" is not written the way the portal stores the number, so the portal's text match cannot be copied exactly");
                     var lit = f.Numeric ? num.ToString("R", CultureInfo.InvariantCulture) : Quote(raw);
                     // "is not" includes features with no value; SQL <> does not.
                     parts.Add(c.Op == "==" ? $"{col} = {lit}" : $"({col} <> {lit} OR {col} IS NULL)");
@@ -89,16 +114,22 @@ public static class FilterToSql
                     parts.Add($"{col} {c.Op} {num.ToString("R", CultureInfo.InvariantCulture)}");
                     break;
                 case "contains":
-                    parts.Add($"UPPER({col}) LIKE UPPER({Quote("%" + Escape(raw) + "%")}) ESCAPE '\\'");
-                    break;
                 case "not-contains":
-                    parts.Add($"({col} IS NULL OR UPPER({col}) NOT LIKE UPPER({Quote("%" + Escape(raw) + "%")}) ESCAPE '\\')");
+                {
+                    // The portal's own feature server takes LIKE on text fields only, and UPPER on a field, never on text.
+                    if (f.Kind != FilterFieldKind.Text) return Fail($"\"{c.Field}\" is not a text field, and a \"contains\" test on it cannot be copied");
+                    var pattern = Quote("%" + Escape(raw.ToUpperInvariant()) + "%");
+                    parts.Add(c.Op == "contains"
+                        ? $"UPPER({col}) LIKE {pattern} ESCAPE '\\'"
+                        : $"({col} IS NULL OR UPPER({col}) NOT LIKE {pattern} ESCAPE '\\')");
                     break;
+                }
                 case "is-null": parts.Add($"{col} IS NULL"); break;
                 case "is-not-null": parts.Add($"{col} IS NOT NULL"); break;
                 default: return Fail($"the \"{c.Op}\" test cannot be copied");
             }
         }
+        if (parts.Count == 0) return new FilterOutcome(null, null);
         var glue = filter.Combinator == "any" ? " OR " : " AND ";
         return new FilterOutcome(parts.Count == 1 ? parts[0] : string.Join(glue, parts.Select(p => "(" + p + ")")), null);
     }

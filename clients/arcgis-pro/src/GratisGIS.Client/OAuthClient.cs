@@ -18,14 +18,38 @@ public sealed class OAuthClient
     private readonly HttpClient _http;
     private readonly PortalInfo _info;
     private readonly Func<DateTimeOffset> _now;
+    private readonly Action<string> _log;
     private (string Authorize, string Token)? _endpoints;
     private string? _revocation;
 
-    public OAuthClient(HttpClient http, PortalInfo info, Func<DateTimeOffset>? now = null)
+    /// <param name="log">Receives one plain line per sign-in step. Never given a token, a code or a state value.</param>
+    public OAuthClient(HttpClient http, PortalInfo info, Func<DateTimeOffset>? now = null, Action<string>? log = null)
     {
         _http = http;
         _info = info;
         _now = now ?? (() => DateTimeOffset.UtcNow);
+        _log = log ?? (_ => { });
+    }
+
+    /// <summary>"10 minutes", "1 minute", "30 seconds": how long a wait was, for a message a person reads.</summary>
+    public static string Describe(TimeSpan t) =>
+        t.TotalSeconds < 90 ? $"{Math.Max(1, (int)Math.Round(t.TotalSeconds))} seconds"
+        : Math.Round(t.TotalMinutes) == 1 ? "1 minute" : $"{(int)Math.Round(t.TotalMinutes)} minutes";
+
+    /// <summary>What the token service said, as "error: description" (either part may be missing). Empty when the body is not the usual JSON error.</summary>
+    public static string ReadTokenError(string body, out string? error)
+    {
+        error = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object) return "";
+            error = r.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : null;
+            var d = r.TryGetProperty("error_description", out var ed) && ed.ValueKind == JsonValueKind.String ? ed.GetString() : null;
+            return string.Join(": ", new[] { error, d }.Where(x => !string.IsNullOrEmpty(x)));
+        }
+        catch (JsonException) { return ""; }
     }
 
     private async Task<(string Authorize, string Token)> EndpointsAsync(CancellationToken ct)
@@ -60,13 +84,30 @@ public sealed class OAuthClient
         var pkce = PkceChallenge.Generate();
         var state = PkceChallenge.B64Url(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
         using var listener = LoopbackListener.Start();
+        var started = _now();
+        _log($"Sign-in started. Waiting up to {Describe(timeout)} for the browser to come back.");
         openBrowser(BuildAuthorizeUrl(authorize, listener.RedirectUri, state, pkce));
-        var code = await listener.WaitForCodeAsync(state, timeout, ct).ConfigureAwait(false);
-        return await PostTokenAsync(token, new()
+        string code;
+        try { code = await listener.WaitForCodeAsync(state, timeout, ct, _log).ConfigureAwait(false); }
+        catch (OperationCanceledException) { _log($"Sign-in cancelled after {(_now() - started).TotalSeconds:0} s."); throw; }
+        catch (PortalException ex) { _log($"Sign-in ended after {(_now() - started).TotalSeconds:0} s: {ex.Message}"); throw; }
+        _log($"The browser came back after {(_now() - started).TotalSeconds:0} s. Exchanging the code.");
+        var exchangeStarted = _now();
+        try
         {
-            ["grant_type"] = "authorization_code", ["client_id"] = ClientId, ["code"] = code,
-            ["code_verifier"] = pkce.Verifier, ["redirect_uri"] = listener.RedirectUri,
-        }, ct).ConfigureAwait(false);
+            var tokens = await PostTokenAsync(token, new()
+            {
+                ["grant_type"] = "authorization_code", ["client_id"] = ClientId, ["code"] = code,
+                ["code_verifier"] = pkce.Verifier, ["redirect_uri"] = listener.RedirectUri,
+            }, false, ct).ConfigureAwait(false);
+            _log($"Signed in. The exchange took {(_now() - exchangeStarted).TotalSeconds:0.0} s.");
+            return tokens;
+        }
+        catch (PortalException ex)
+        {
+            _log($"The code exchange failed after {(_now() - exchangeStarted).TotalSeconds:0.0} s: {ex.Message}");
+            throw;
+        }
     }
 
     /// <summary>End the sign-in on the server too, so the saved refresh token stops working. Best effort.</summary>
@@ -89,20 +130,31 @@ public sealed class OAuthClient
     {
         if (string.IsNullOrEmpty(current.RefreshToken)) throw new PortalException("Your sign-in has expired. Sign in again.");
         var (_, token) = await EndpointsAsync(ct).ConfigureAwait(false);
-        return await PostTokenAsync(token, new()
+        try
         {
-            ["grant_type"] = "refresh_token", ["client_id"] = ClientId, ["refresh_token"] = current.RefreshToken!,
-        }, ct).ConfigureAwait(false);
+            return await PostTokenAsync(token, new()
+            {
+                ["grant_type"] = "refresh_token", ["client_id"] = ClientId, ["refresh_token"] = current.RefreshToken!,
+            }, true, ct).ConfigureAwait(false);
+        }
+        catch (PortalException ex) { _log($"Refreshing the sign-in failed: {ex.Message}"); throw; }
     }
 
-    private async Task<TokenSet> PostTokenAsync(string endpoint, Dictionary<string, string> form, CancellationToken ct)
+    private async Task<TokenSet> PostTokenAsync(string endpoint, Dictionary<string, string> form, bool refreshing, CancellationToken ct)
     {
         using var res = await _http.PostAsync(endpoint, new FormUrlEncodedContent(form), ct).ConfigureAwait(false);
         var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!res.IsSuccessStatusCode)
-            throw new PortalException(res.StatusCode == HttpStatusCode.BadRequest
-                ? "Sign-in was refused or has expired. Sign in again."
-                : $"The sign-in service answered HTTP {(int)res.StatusCode}.", (int)res.StatusCode);
+        {
+            var said = ReadTokenError(body, out var error);
+            if (res.StatusCode != HttpStatusCode.BadRequest)
+                throw new PortalException($"The sign-in service answered HTTP {(int)res.StatusCode}.{(said.Length > 0 ? " It said: " + said : "")}", (int)res.StatusCode);
+            if (refreshing) throw new PortalException("Your sign-in has expired. Sign in again.", 400);
+            // The browser did come back, so this is not a timeout: the portal turned the code down. Say what it said.
+            throw new PortalException(error == "invalid_grant"
+                ? $"The portal turned down the sign-in code ({(said.Length > 0 ? said : "invalid_grant")}). It may have run out or been used already. Press Sign in to try again."
+                : $"The portal refused the sign-in{(said.Length > 0 ? " (" + said + ")" : "")}. Press Sign in to try again.", 400);
+        }
         return TokenSet.FromTokenResponse(body, _now());
     }
 }
@@ -130,8 +182,9 @@ public sealed class LoopbackListener : IDisposable
         return new LoopbackListener(l, ((IPEndPoint)l.LocalEndpoint).Port);
     }
 
-    public async Task<string> WaitForCodeAsync(string expectedState, TimeSpan timeout, CancellationToken ct)
+    public async Task<string> WaitForCodeAsync(string expectedState, TimeSpan timeout, CancellationToken ct, Action<string>? log = null)
     {
+        log ??= _ => { };
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
         while (true)
@@ -141,7 +194,7 @@ public sealed class LoopbackListener : IDisposable
             catch (OperationCanceledException)
             {
                 ct.ThrowIfCancellationRequested();
-                throw new PortalException("Sign-in timed out. Try again.");
+                throw new PortalException($"Sign-in timed out: the browser did not come back within {OAuthClient.Describe(timeout)}. Press Sign in to try again.");
             }
             using (client)
             {
@@ -149,16 +202,18 @@ public sealed class LoopbackListener : IDisposable
                 if (target is null) continue;
                 var qm = target.IndexOf('?');
                 var path = qm < 0 ? target : target[..qm];
-                if (path != "/callback") { Respond(client, 404, "Not found."); continue; }
+                if (path != "/callback") { log($"Ignored a request for {path}."); Respond(client, 404, "Not found."); continue; }
                 var q = ParseQuery(qm < 0 ? "" : target[qm..]);
                 // Anything without our state is not from the sign-in we started, error or not.
                 if (!q.TryGetValue("state", out var st) || st != expectedState)
                 {
+                    log("Ignored a callback that was not from this sign-in (wrong or missing state).");
                     Respond(client, 400, "This sign-in link is not valid. Close this tab and try again from ArcGIS Pro.");
                     continue;
                 }
                 if (q.TryGetValue("error", out var err))
                 {
+                    log($"The browser came back with an error: {err}.");
                     Respond(client, 400, "Sign-in was not completed. You can close this tab.");
                     throw new PortalException($"Sign-in failed: {q.GetValueOrDefault("error_description") ?? err}");
                 }
@@ -167,6 +222,7 @@ public sealed class LoopbackListener : IDisposable
                     Respond(client, 400, "This sign-in link is not valid. Close this tab and try again from ArcGIS Pro.");
                     continue;
                 }
+                log("The callback carried a code. Answering the browser.");
                 Respond(client, 200, "You are signed in. You can close this tab and go back to ArcGIS Pro.");
                 return code;
             }

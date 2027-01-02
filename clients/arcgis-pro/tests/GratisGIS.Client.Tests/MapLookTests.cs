@@ -9,7 +9,8 @@ public class MapLookTests
 {
     private static readonly LayerField[] Fields =
     {
-        new("STATUS", "Status", false), new("SIZE_MM", "Size", true), new("NOTES", null, false),
+        new("STATUS", "Status", FilterFieldKind.Text), new("SIZE_MM", "Size", FilterFieldKind.Number), new("NOTES", null, FilterFieldKind.Text),
+        new("INSTALLED", "Installed", FilterFieldKind.Other),
     };
 
     private static FilterOutcome T(string comb, params (string F, string Op, string V)[] c) =>
@@ -28,15 +29,16 @@ public class MapLookTests
     [Fact]
     public void Contains_ignores_case_and_escapes_wildcards()
     {
-        Assert.Equal("UPPER(NOTES) LIKE UPPER('%50\\%\\_a%') ESCAPE '\\'", T("all", ("NOTES", "contains", "50%_a")).Where);
-        Assert.Equal("(NOTES IS NULL OR UPPER(NOTES) NOT LIKE UPPER('%x%') ESCAPE '\\')", T("all", ("NOTES", "not-contains", "x")).Where);
+        // The value is upper-cased here: the portal's feature server takes UPPER on a field only, never on a quoted value.
+        Assert.Equal("UPPER(NOTES) LIKE '%50\\%\\_A%' ESCAPE '\\'", T("all", ("NOTES", "contains", "50%_a")).Where);
+        Assert.Equal("(NOTES IS NULL OR UPPER(NOTES) NOT LIKE '%X%' ESCAPE '\\')", T("all", ("NOTES", "not-contains", "x")).Where);
     }
 
     [Fact]
     public void A_field_can_be_found_by_its_alias_but_only_when_exactly_one_matches()
     {
         Assert.Equal("STATUS = 'a'", T("all", ("Status", "==", "a")).Where);
-        var twice = new[] { new LayerField("A", "Same", false), new LayerField("B", "Same", false) };
+        var twice = new[] { new LayerField("A", "Same", FilterFieldKind.Text), new LayerField("B", "Same", FilterFieldKind.Text) };
         Assert.NotNull(FilterToSql.Translate(new LayerFilter("all", new[] { new FilterClause("Same", "==", "x") }), twice).Problem);
     }
 
@@ -47,11 +49,54 @@ public class MapLookTests
     [InlineData("SIZE_MM", ">", "abc", "not a number")]
     [InlineData("STATUS", "equals-loose", "x", "cannot be copied")]
     [InlineData("STATUS", "in", "a,b", "cannot be copied")]
+    [InlineData("INSTALLED", "==", "2020-01-01", "its own way")]
+    [InlineData("INSTALLED", ">", "2020-01-01", "its own way")]
+    [InlineData("INSTALLED", "contains", "2020", "its own way")]
+    [InlineData("SIZE_MM", "contains", "15", "not a text field")]
+    [InlineData("SIZE_MM", "==", "5.0", "written the way")]
     public void A_test_that_cannot_be_said_exactly_applies_nothing_and_says_why(string field, string op, string value, string why)
     {
         var o = T("all", ("STATUS", "==", "Open"), (field, op, value));
         Assert.Null(o.Where);
         Assert.Contains(why, o.Problem);
+    }
+
+    [Fact]
+    public void A_date_field_can_still_be_tested_for_empty()
+    {
+        Assert.Equal("INSTALLED IS NULL", T("all", ("INSTALLED", "is-null", "")).Where);
+    }
+
+    [Fact]
+    public void A_blank_test_is_skipped_like_the_portal_does()
+    {
+        Assert.Equal("STATUS = 'Open'", T("all", ("", "==", "x"), ("STATUS", "==", "Open")).Where);
+        var only = T("all", ("", "==", "x"));
+        Assert.Null(only.Where);
+        Assert.Null(only.Problem);
+    }
+
+    [Fact]
+    public void A_number_written_the_plain_way_is_a_number_match()
+    {
+        Assert.Equal("SIZE_MM = 150", T("all", ("SIZE_MM", "==", "150")).Where);
+    }
+
+    [Fact]
+    public void Zoom_limits_are_narrowed_by_every_group_the_layer_sits_in()
+    {
+        var doc = JsonDocument.Parse("{\"layers\":[" +
+            "{\"id\":\"g1\",\"source\":{\"kind\":\"group\"},\"scale\":{\"minZoom\":9,\"maxZoom\":20}}," +
+            "{\"id\":\"g2\",\"groupId\":\"g1\",\"source\":{\"kind\":\"group\"},\"scale\":{\"minZoom\":11,\"maxZoom\":null}}," +
+            "{\"id\":\"a\",\"groupId\":\"g2\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"},\"scale\":{\"minZoom\":10,\"maxZoom\":18}}," +
+            "{\"id\":\"b\",\"groupId\":\"g1\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}").RootElement;
+        var plan = MapOpen.Plan("M", doc);
+        var a = plan.Layers.Single(l => l.GroupId == "g2").Look!;
+        Assert.Equal(11, a.MinZoom);   // the highest minimum of layer 10, group 11, outer group 9
+        Assert.Equal(18, a.MaxZoom);   // the lowest maximum of layer 18 and outer group 20
+        var b = plan.Layers.Single(l => l.GroupId == "g1").Look!;
+        Assert.Equal(9, b.MinZoom);
+        Assert.Equal(20, b.MaxZoom);
     }
 
     [Fact]
