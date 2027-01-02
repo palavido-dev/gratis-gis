@@ -57,7 +57,9 @@ A layer is never matched when it has a filter (definition query), hidden fields,
 
 ## Look and feel
 
-The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog, Sign out and the Publish buttons. Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.
+In the catalog, every item has a "..." button at the right of its row and the same menu on right-click (or the Menu key). The menu lists only what applies to that item, with the main action first ("Add to map" for a layer, "Open in Pro" for a map); double-click or Enter does the main action. The note about signing in to Pro appears only for a layer that is not shared with everyone, and only until one layer has been added.
+
+The ribbon, catalog panel and publish dialog follow Pro's light or dark theme (the choice is read when the pane or dialog opens). While nobody is signed in the ribbon shows only **Sign in**; once signed in it shows Catalog and the Publish buttons (Sign out is in the menu at the right of the account row in the catalog pane, away from the working buttons, because the ribbon cannot pin a button to its right edge). Publishing sends the whole layer by default, with a choice to send only the selected features. A layer filter (definition query) always applies.
 
 Left out for now: item thumbnails. Most portal thumbnails are SVG, which WPF cannot draw, so catalog rows use a type icon instead.
 

@@ -25,8 +25,8 @@ internal sealed class CatalogViewModel : DockPane
         Session.Changed += () =>
         {
             NotifyPropertyChanged(nameof(IsSignedIn)); NotifyPropertyChanged(nameof(IsSignedOut)); NotifyPropertyChanged(nameof(CredentialHint));
-            NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
-            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1); }); _searched = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); }
+            NotifyPropertyChanged(nameof(UserName)); NotifyPropertyChanged(nameof(SignOutLabel)); NotifyPropertyChanged(nameof(Initial)); NotifyPropertyChanged(nameof(PortalHost));
+            if (!Session.IsSignedIn) { System.Windows.Application.Current?.Dispatcher.Invoke(() => { Items.Clear(); while (Scopes.Count > 3) Scopes.RemoveAt(Scopes.Count - 1); }); _searched = false; _addedOnce = false; Selected = null; Status = ""; _groupsFor = null; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); }
             Recount();
         };
         PortalAddress = PortalSession.LastPortalUrl ?? "";
@@ -34,12 +34,13 @@ internal sealed class CatalogViewModel : DockPane
         SignInKeyCommand = new RelayCommand(async () => await RunAsync(SignInWithKeyAsync), () => !Busy && PortalAddress.Trim().Length > 0 && ApiKey.Trim().Length > 0);
         SearchCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(null)), () => IsSignedIn && !Busy);
         MoreCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(_next)), () => IsSignedIn && !Busy && _next is not null);
-        AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true });
+        PrimaryCommand = new RelayCommand(async () => await RunAsync(IsMapSelected ? OpenMapAsync : AddSelectedAsync),
+            () => IsSignedIn && !Busy && Selected is { Item.IsDataLayer: true } or { Item.IsMap: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Item.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         SharingCommand = new RelayCommand(async () => await ShareSelectedAsync(), () => IsSignedIn && !Busy && Selected is not null);
-        OpenMapCommand = new RelayCommand(async () => await RunAsync(OpenMapAsync), () => IsSignedIn && !Busy && Selected is { Item.IsMap: true });
         UpdateMapCommand = new RelayCommand(async () => { if (Selected is { Item.IsMap: true } r) await PublishMapButton.UpdateAsync(r.Item); }, () => IsSignedIn && !Busy && Selected is { Item.IsMap: true });
         UsageCommand = new RelayCommand(async () => await RunAsync(ShowUsageAsync), () => IsSignedIn && !Busy && Selected is { Item: { IsDataLayer: true } or { IsMap: true } });
+        SignOutCommand = new RelayCommand(async () => await Session.SignOutAsync(), () => IsSignedIn);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
         ClearSearchCommand = new RelayCommand(async () => { Query = ""; _scope = CatalogScope.Everything; NotifyPropertyChanged(nameof(Scope)); await RunAsync(_ => SearchAsync(null)); }, () => IsSignedIn && !Busy);
         _ = ResumeAsync();
@@ -51,7 +52,7 @@ internal sealed class CatalogViewModel : DockPane
     private string _portalAddress = ""; public string PortalAddress { get => _portalAddress; set { SetProperty(ref _portalAddress, value); Refresh(); } }
     private string _apiKey = ""; public string ApiKey { get => _apiKey; set { SetProperty(ref _apiKey, value); Refresh(); } }
     private string _query = ""; public string Query { get => _query; set => SetProperty(ref _query, value); }
-    private string _status = ""; public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    private string _status = ""; public string Status { get => _status; private set { SetProperty(ref _status, value); NotifyPropertyChanged(nameof(FooterNote)); } }
     private bool _keyOpen; public bool KeyOptionOpen { get => _keyOpen; set => SetProperty(ref _keyOpen, value); }
     private bool _busy; public bool Busy { get => _busy; private set { SetProperty(ref _busy, value); NotifyPropertyChanged(nameof(NotBusy)); Refresh(); } }
     private string _error = ""; public string ErrorText { get => _error; private set { SetProperty(ref _error, value); NotifyPropertyChanged(nameof(HasError)); } }
@@ -65,6 +66,7 @@ internal sealed class CatalogViewModel : DockPane
     {
         NotifyPropertyChanged(nameof(IsLoading)); NotifyPropertyChanged(nameof(ShowEmpty));
         NotifyPropertyChanged(nameof(EmptyTitle)); NotifyPropertyChanged(nameof(CountText));
+        NotifyPropertyChanged(nameof(HasMore)); NotifyPropertyChanged(nameof(FooterNote));
     }
     private ItemRow? _selected; public ItemRow? Selected { get => _selected; set { SetProperty(ref _selected, value); Refresh(); } }
     // A real click, the space bar and a screen reader all end here, so the list follows the two drop-downs without pressing Search.
@@ -96,12 +98,15 @@ internal sealed class CatalogViewModel : DockPane
     public ICommand SignInKeyCommand { get; }
     public ICommand SearchCommand { get; }
     public ICommand MoreCommand { get; }
-    public ICommand AddCommand { get; }
+    /// <summary>The main action for the selected row: Add to map for a layer, Open in Pro for a map.</summary>
+    public ICommand PrimaryCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand SharingCommand { get; }
     public ICommand UsageCommand { get; }
     public ICommand UpdateMapCommand { get; }
-    public ICommand OpenMapCommand { get; }
+    public ICommand SignOutCommand { get; }
+    /// <summary>The entry in the account menu: names who is being signed out.</summary>
+    public string SignOutLabel => string.IsNullOrEmpty(Session.Username) ? "Sign out" : $"Sign out {Session.Username}";
     public ICommand CancelCommand { get; }
     public ICommand ClearSearchCommand { get; }
 
@@ -139,14 +144,29 @@ internal sealed class CatalogViewModel : DockPane
         catch (Exception ex) { ErrorText = "Something went wrong: " + ex.Message; }
     }
 
-    private void Refresh() { CommandManager.InvalidateRequerySuggested(); NotifyPropertyChanged(nameof(AddHint)); NotifyPropertyChanged(nameof(CredentialHint)); }
+    private void Refresh()
+    {
+        CommandManager.InvalidateRequerySuggested();
+        foreach (var n in new[] { nameof(CredentialHint), nameof(FooterNote), nameof(IsMapSelected), nameof(PrimaryLabel) }) NotifyPropertyChanged(n);
+    }
 
-    /// <summary>Why "Add to map" is off, in a few words, or empty when it is on.</summary>
-    public string AddHint => CatalogHints.Add(IsSignedIn, Busy, Selected is not null, Selected is { Item.IsDataLayer: true });
+    public bool IsMapSelected => Selected is { Item.IsMap: true };
+    /// <summary>The first entry of an item's menu: what double-click does.</summary>
+    public string PrimaryLabel => IsMapSelected ? "Open in Pro" : "Add to map";
+    public bool HasMore => _next is not null;
 
-    /// <summary>Said before the layer is added, so a Pro sign-in box never comes as a surprise: what to type in it.</summary>
-    public string CredentialHint => IsSignedIn && !string.IsNullOrEmpty(Session.Username)
-        ? $"When Pro adds a layer it may ask you to sign in. Type your user name ({Session.Username}) and a personal API key as the password." : "";
+    private bool _addedOnce;
+
+    /// <summary>
+    /// Said only when it is needed: a layer that is not shared with everyone, before Pro has been through its sign-in box once.
+    /// A layer shared with everyone loads without it, and after one successful add Pro has remembered the sign-in.
+    /// </summary>
+    public string CredentialHint => IsSignedIn && !_addedOnce && !string.IsNullOrEmpty(Session.Username)
+        && Selected is { Item: { IsDataLayer: true } i } && !string.Equals(i.Access, "public", StringComparison.OrdinalIgnoreCase)
+        ? $"Pro may ask for a sign-in when it adds this layer: user name {Session.Username} and a personal API key as the password." : "";
+
+    /// <summary>The one line under the list: what is happening or what to know, else the sign-in note when it applies.</summary>
+    public string FooterNote => !_searching && Status.Length > 0 ? Status : CredentialHint;
 
     // ---- actions ----
     private async Task RunAsync(Func<CancellationToken, Task> work)
@@ -283,7 +303,9 @@ internal sealed class CatalogViewModel : DockPane
             }
         });
         if (trialKey is not null) { Status = $"TRIAL route: added {item.Title} with the user name and key given in code. Note whether Pro showed a sign-in box."; return; }
+        _addedOnce = true;
         Status = $"Added {item.Title} to the map.";
+        Refresh();
     }
 }
 
@@ -296,6 +318,8 @@ internal sealed class ItemRow
     private string TypeName => Item.IsMap ? "Map" : Item.IsDataLayer ? "Data layer" : Item.Type;
     /// <summary>What a screen reader and UI Automation call the row: the title and the type, never the class name.</summary>
     public string AutomationName => CatalogHints.RowName(Item.Title, TypeName);
+    /// <summary>The name a screen reader gives the row's "..." button.</summary>
+    public string ActionsName => $"Actions for {Item.Title}";
     public override string ToString() => AutomationName;
     public string IconKey => Item.IsMap ? "map" : "feature";
     public string Subtitle

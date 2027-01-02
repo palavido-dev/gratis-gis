@@ -37,13 +37,11 @@ internal sealed class GratisModule : Module
         catch (Exception) { /* offline, timed out, or portal down */ }
     }
 
-    /// <summary>The ribbon enables its buttons from a state; the sign-out caption names who is signed in.</summary>
+    /// <summary>The ribbon enables its buttons from a state. Sign out is in the catalog pane, in the menu at the right of the account row.</summary>
     private void SyncRibbon()
     {
         if (Session.IsSignedIn) FrameworkApplication.State.Activate("gratis_signed_in_state");
         else FrameworkApplication.State.Deactivate("gratis_signed_in_state");
-        if (FrameworkApplication.GetPlugInWrapper("GratisGIS_SignOut") is IPlugInWrapper w)
-            w.Caption = Session.IsSignedIn && Session.Username is { Length: > 0 } u ? $"Sign out {u}" : "Sign out";
     }
 }
 
@@ -57,9 +55,4 @@ internal sealed class ShowCatalogButton : Button
 {
     protected override void OnClick() =>
         FrameworkApplication.DockPaneManager.Find("GratisGIS_Catalog")?.Activate();
-}
-
-internal sealed class SignOutButton : Button
-{
-    protected override async void OnClick() => await GratisModule.Current.Session.SignOutAsync();
 }
