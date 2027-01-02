@@ -75,12 +75,16 @@ public static class MapOpen
         var layers = new List<OpenLayer>();
         var skipped = new List<SkippedLayer>();
         var groups = new Dictionary<string, (string Title, bool Visible)>();
+        var groupEntries = new Dictionary<string, JsonElement>();
         JsonElement list = default;
         var hasList = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("layers", out list) && list.ValueKind == JsonValueKind.Array;
         if (hasList)
             foreach (var e in list.EnumerateArray())
                 if (e.ValueKind == JsonValueKind.Object && Source(e) is { } s && Str(s, "kind") == "group")
+                {
                     groups[Str(e, "id") ?? ""] = (Str(e, "title") ?? "Group", !(e.TryGetProperty("visible", out var gv) && gv.ValueKind == JsonValueKind.False));
+                    groupEntries[Str(e, "id") ?? ""] = e;
+                }
         if (hasList)
             foreach (var e in list.EnumerateArray())
             {
@@ -108,7 +112,7 @@ public static class MapOpen
                 var visible = !(e.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False);
                 var gid = Str(e, "groupId");
                 var known = gid is not null && groups.TryGetValue(gid, out var gt);
-                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible, LayerLook.Read(e)));
+                layers.Add(new OpenLayer(name, item, string.IsNullOrEmpty(key) ? null : key, visible, opacity, known ? groups[gid!].Title : null, known ? gid : null, !known || groups[gid!].Visible, LayerLook.Read(e, GroupChain(e, groupEntries))));
             }
         OpenView? view = null;
         if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("center", out var c) && c.ValueKind == JsonValueKind.Array && c.GetArrayLength() == 2
@@ -119,6 +123,20 @@ public static class MapOpen
             view = new OpenView(lng, lat, ScaleForZoom(z.GetDouble(), lat));
         }
         return new MapOpenPlan(title, layers, skipped, view, LostFor(data));
+    }
+
+    /// <summary>The groups a layer sits in, its own group first and then the group that holds that one. Stops on a cycle or an unknown group.</summary>
+    private static IReadOnlyList<JsonElement> GroupChain(JsonElement entry, Dictionary<string, JsonElement> groups)
+    {
+        var chain = new List<JsonElement>();
+        var seen = new HashSet<string>();
+        var id = Str(entry, "groupId");
+        while (id is not null && seen.Add(id) && groups.TryGetValue(id, out var g))
+        {
+            chain.Add(g);
+            id = Str(g, "groupId");
+        }
+        return chain;
     }
 
     /// <summary>

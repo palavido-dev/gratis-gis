@@ -26,7 +26,9 @@ internal static class OpenMapInPro
             using var def = fc.GetDefinition();
             return def.GetFields().Select(f => new LayerField(f.Name, f.AliasName,
                 f.FieldType is ArcGIS.Core.Data.FieldType.Integer or ArcGIS.Core.Data.FieldType.SmallInteger or ArcGIS.Core.Data.FieldType.BigInteger
-                    or ArcGIS.Core.Data.FieldType.Double or ArcGIS.Core.Data.FieldType.Single)).ToList();
+                    or ArcGIS.Core.Data.FieldType.Double or ArcGIS.Core.Data.FieldType.Single ? FilterFieldKind.Number
+                : f.FieldType == ArcGIS.Core.Data.FieldType.String ? FilterFieldKind.Text
+                : FilterFieldKind.Other)).ToList();
         }
         catch (Exception) { return Array.Empty<LayerField>(); }
     }
