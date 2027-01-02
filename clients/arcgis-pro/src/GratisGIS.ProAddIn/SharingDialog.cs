@@ -73,6 +73,10 @@ internal static class SharingDialog
         // The matches are a list: arrow keys move through it, Enter or a click adds the group.
         var results = new ListBox { Margin = new Thickness(0, 4, 0, 0), MaxHeight = 150, DisplayMemberPath = nameof(GroupSummary.Title), Visibility = Visibility.Collapsed };
         System.Windows.Automation.AutomationProperties.SetName(results, "Groups you can add");
+        // A screen reader names each row from the row's data object, which reads as the record's text. Name it from the group's title.
+        var rowStyle = new Style(typeof(ListBoxItem));
+        rowStyle.Setters.Add(new Setter(System.Windows.Automation.AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(GroupSummary.Title))));
+        results.ItemContainerStyle = rowStyle;
         var resultsNote = GgUi.Line("", true, 2);
         resultsNote.Visibility = Visibility.Collapsed;
         if (groupsProblem is not null) form.Children.Add(GgUi.Banner(Tone.Stop, groupsProblem, 4));
