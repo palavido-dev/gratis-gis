@@ -1,6 +1,4 @@
-iOS UI tests, 2027-01-02T07:53:36Z, commit 395c1149ea822257355b84875e56a57b9218a801
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+iOS UI tests, 2027-01-02T08:05:48Z, commit ebe75f00ee5ce2d556cc824a63b911d8cd711883
 
 Notes from the tests (a green run can still carry warnings):
 (none)
@@ -12,7 +10,7 @@ Portal requests seen:
 [{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
 Fixture portal log (last 120 lines):
 fixture portal on https://localhost:8443
-07:49:49.178 connection from ::1
-07:49:49.229 GET /api/portal-info 200 11ms from ::1
-07:53:36.724 connection from ::1
-07:53:36.846 GET /__fixture/requests 200 62ms from ::1
+08:05:21.109 connection from ::1
+08:05:21.144 GET /api/portal-info 200 18ms from ::1
+08:05:48.906 connection from ::1
+08:05:48.910 GET /__fixture/requests 200 2ms from ::1
