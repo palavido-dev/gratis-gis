@@ -167,7 +167,7 @@ internal sealed class MovePaneViewModel : DockPane
         var coded = facts.Domains.Where(d => d.Kind == DomainKind.Coded).ToList();
         if (coded.Count == 0) return facts with { PortalListsCompared = true };
         var client = GratisModule.Current.Session.Client;
-        if (client is null) return facts with { PortalListsCompared = false, PickListsNotComparedBecause = "You are not signed in to a portal." };
+        if (client is null) return facts with { PortalListsCompared = false, PickListsNotComparedBecause = "You are not signed in to GratisGIS. Sign in, then press Check again." };
         var api = new PickListApi(client);
         var domains = new List<DomainFacts>();
         foreach (var d in facts.Domains)
