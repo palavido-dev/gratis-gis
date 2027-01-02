@@ -1291,6 +1291,15 @@ public class MapOpenTests
     }
 
     [Fact]
+    public void The_basemap_is_named_as_staying_in_the_portal()
+    {
+        var plan = MapOpen.Plan("Water", J("{\"basemap\":\"b-1\",\"layers\":[{\"id\":\"a\",\"title\":\"A\",\"source\":{\"kind\":\"data-layer\",\"itemId\":\"i\",\"layerKey\":\"k\"}}]}"));
+        Assert.Contains("the basemap", plan.Lost);
+        Assert.Equal("1 layer. The basemap stays in the portal.", plan.Notice());
+        Assert.Contains("Not shown in Pro: the basemap.", plan.Report());
+    }
+
+    [Fact]
     public void The_report_names_what_opened_and_what_was_not_opened()
     {
         var r = MapOpen.Plan("Water", J(Doc)).Report();

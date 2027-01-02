@@ -40,7 +40,7 @@ public sealed record MapOpenPlan(string Title, IReadOnlyList<OpenLayer> Layers, 
         var count = $"{Layers.Count} layer{(Layers.Count == 1 ? "" : "s")}.";
         if (Lost.Count == 0) return count;
         var named = Lost.Count <= 3 ? JoinWords(Lost) : string.Join(", ", Lost.Take(3)) + " and more";
-        return $"{count} {Capitalize(named)} stay in the portal.";
+        return $"{count} {Capitalize(named)} {(Lost.Count == 1 && Lost[0] == "the basemap" ? "stays" : "stay")} in the portal.";
     }
 
     /// <summary>Only when a layer could not be opened is a window needed.</summary>
@@ -201,6 +201,8 @@ public static class MapOpen
         if (popups) lost.Add("pop-ups");
         if (marks) lost.Add("field marks");
         if (data.TryGetProperty("drawings", out var d) && d.ValueKind == JsonValueKind.Array && d.GetArrayLength() > 0) lost.Add("drawings");
+        // Pro's map is opened with no basemap. The portal's basemap (a tile map, imagery) stays in the portal, and the map only holds its id, not a name.
+        if (data.TryGetProperty("basemap", out var bm) && bm.ValueKind == JsonValueKind.String) lost.Add("the basemap");
         return lost;
     }
 

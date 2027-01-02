@@ -67,6 +67,8 @@ internal static class OpenMapInPro
                 {
                     parent = GroupFor(pid, null, true);
                     making.Remove(groupId);
+                    // A cycle can make this group while its parent was being made. One group per id.
+                    if (groups.TryGetValue(groupId, out var again)) return again;
                 }
                 var created = LayerFactory.Instance.CreateGroupLayer(parent, 0, info?.Title ?? fallbackTitle ?? "Group");
                 if (!(info?.Visible ?? fallbackVisible)) created.SetVisibility(false);
@@ -92,7 +94,7 @@ internal static class OpenMapInPro
                 }
                 if (!CatalogViewModel.CanOpen(made))
                 {
-                    try { container.RemoveLayer(made); } catch (Exception) { /* already gone */ }
+                    try { (made.Parent as ILayerContainerEdit ?? map).RemoveLayer(made); } catch (Exception) { /* already gone */ }
                     failedKeys.Add(r.Layer); failed.Add(new SkippedLayer(r.Layer.Title, "Pro could not open it, most likely because the sign-in box was canceled or refused."));
                     continue;
                 }
