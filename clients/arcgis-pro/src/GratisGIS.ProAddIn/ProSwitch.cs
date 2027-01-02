@@ -23,6 +23,130 @@ internal static class ProSwitch
     /// <summary>The test build answers the database administrator's read-only question with this setting. On a real layer it is a question for a person, never a default.</summary>
     private static bool TestDbaConfirmed => Environment.GetEnvironmentVariable("GRATIS_MOVE_TEST_DBA_READONLY") == "1";
 
+    // What a switch leaves behind so it can be undone: where the old connection was saved and where the portal layer is. Kept per map layer. Nothing secret.
+    internal sealed record SwitchedLayer(string ItemId, string LayerId, string Title, string RunId, string ServiceUrl, int Number, string SavedFile, string DefinitionQuery, string LayerName);
+    private static string SwitchedFile => Path.Combine(Folder, "switched.json");
+
+    private static Dictionary<string, SwitchedLayer> LoadSwitched()
+    {
+        try { return File.Exists(SwitchedFile) ? JsonSerializer.Deserialize<Dictionary<string, SwitchedLayer>>(File.ReadAllText(SwitchedFile)) ?? new() : new(); }
+        catch (Exception) { return new(); }
+    }
+
+    private static void SaveSwitched(string layerUri, SwitchedLayer v)
+    {
+        // Written only after the switch was recorded. If this cannot be written the layer stays switched and switching back is refused with a reason, never guessed.
+        var all = LoadSwitched();
+        all[layerUri] = v;
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(SwitchedFile, JsonSerializer.Serialize(all));
+    }
+
+    private static void ForgetSwitched(string layerUri)
+    {
+        try { var all = LoadSwitched(); if (all.Remove(layerUri)) File.WriteAllText(SwitchedFile, JsonSerializer.Serialize(all)); } catch (Exception) { }
+    }
+
+    private static CIMDataConnection ServiceConnection(SwitchedLayer s) => new CIMStandardDataConnection
+    {
+        WorkspaceConnectionString = "URL=" + s.ServiceUrl,
+        WorkspaceFactory = WorkspaceFactory.FeatureService,
+        Dataset = s.Number.ToString(),
+        DatasetType = esriDatasetType.esriDTFeatureClass,
+    };
+
+    /// <summary>
+    /// Points a switched layer back at its old SDE source, from the connection saved when it was switched. Allowed only when the layer still points at the GratisGIS copy, the portal
+    /// still says switched for this run, and nobody has edited the copy since (the portal's version is the version of the copy). Edits made in GratisGIS cannot be exported yet,
+    /// so with edits the switch back is refused and the layer stays as it is. It changes this project's map only: nothing is written to SDE or to the portal's data.
+    /// </summary>
+    public static async Task SwitchBackAsync(LayerRow row)
+    {
+        if (!MoveSwitch.Gate.IsOn) return;
+        var client = GratisModule.Current.Session.Client;
+        if (client is null) { GgUi.Tell("Sign in first", "Sign in to GratisGIS, then switch the layer back."); return; }
+        try
+        {
+            var ct = CancellationToken.None;
+            if (!LoadSwitched().TryGetValue(row.Layer.URI, out var sw))
+            { GgUi.Tell("This layer was not switched by this add-in", "There is no saved old connection for it on this computer, so it cannot be switched back from here. Nothing was changed."); return; }
+            var points = await QueuedTask.Run(() => row.Layer.GetDataConnection() is CIMStandardDataConnection d && d.WorkspaceConnectionString.Contains(sw.ServiceUrl, StringComparison.OrdinalIgnoreCase));
+            if (!points) { GgUi.Tell("This layer no longer uses the GratisGIS copy", "It was pointed somewhere else since the switch, so nothing was changed."); return; }
+
+            var api = new MoveApi(client);
+            var state = await api.GetAsync(sw.ItemId, sw.LayerId, ct);
+            var facts = await api.FactsAsync(sw.ItemId, sw.LayerId, ct);
+            var now = (await new RowHashClient(client).FieldsAsync(sw.ItemId, sw.LayerId, null, ct)).SyncVersion;
+            // No edits only when the portal's version is the version of the copy and nothing was added to the files. Anything else is not "no edits".
+            var edits = facts?.CopyPoint is { } cp && cp.SyncVersion == now && cp.AttachmentEdits == 0
+                ? EditsSinceMove.FromHistory(false, 0, 0, 0, 0, 0) : EditsSinceMove.Unknown;
+            var plan = SwitchPlans.ForSwitchBack(sw.LayerName, state.RunId == sw.RunId ? state.State : null, edits, File.Exists(sw.SavedFile), null, DateTimeOffset.UtcNow);
+            if (!plan.Allowed) { GgUi.Tell($"{sw.LayerName} cannot be switched back yet", plan.Blocks.FirstOrDefault() ?? plan.Summary, string.Join("\n", plan.Blocks)); return; }
+            if (!edits.IsNone)
+            { GgUi.Tell("The layer in GratisGIS has changed since the copy", "Exporting the changes made in GratisGIS before switching back is not built in this version, so the layer stays as it is. Nothing was changed."); return; }
+
+            // The old connection, read back from the file it was saved to. A file that cannot be read means nothing is changed.
+            var saved = JsonDocument.Parse(await File.ReadAllTextAsync(sw.SavedFile, ct)).RootElement;
+            var oldJson = saved.TryGetProperty("connection", out var cj) && cj.ValueKind == JsonValueKind.String ? cj.GetString() : null;
+            if (string.IsNullOrWhiteSpace(oldJson)) { GgUi.Tell("The saved old connection could not be read", "Nothing was changed.", sw.SavedFile); return; }
+            var oldConn = CIMObject.FromJson(oldJson) as CIMDataConnection;
+            if (oldConn is null) { GgUi.Tell("The saved old connection could not be read", "Nothing was changed.", sw.SavedFile); return; }
+
+            if (!GgUi.Ask($"Switch {sw.LayerName} back to SDE?", plan.Summary, string.Join("\n", plan.Steps.Select(s => "• " + s.Text).Concat(plan.Warnings)), "Switch back", "Not now")) return;
+
+            var nowFile = Path.Combine(Folder, $"{sw.ItemId}-{sw.LayerId}-copy-{DateTime.UtcNow:yyyyMMddHHmmss}.json");
+            string? nowText = null;
+            CIMDataConnection? current = null;
+            var actions = new SwitchActions(
+                SaveOldConnection: async c =>
+                {
+                    // What the layer points at now (the GratisGIS copy) is kept too, so the switch back can itself be undone.
+                    current = await QueuedTask.Run(() => row.Layer.GetDataConnection());
+                    Directory.CreateDirectory(Folder);
+                    nowText = JsonSerializer.Serialize(new { layer = sw.LayerName, layerUri = row.Layer.URI, connection = current?.ToJson(), savedAt = DateTimeOffset.UtcNow });
+                    await File.WriteAllTextAsync(nowFile, nowText, c);
+                },
+                ReadBackOldConnection: async c => current is not null && nowText is not null && string.Equals(await File.ReadAllTextAsync(nowFile, c), nowText, StringComparison.Ordinal),
+                PortalStateStillAllows: async c => (await api.GetAsync(sw.ItemId, sw.LayerId, c)) is { State: MoveState.Switched } a && a.RunId == sw.RunId,
+                Repoint: async c =>
+                {
+                    await QueuedTask.Run(() =>
+                    {
+                        row.Layer.SetDataConnection(oldConn);
+                        // The layer's own definition query comes back with its old source.
+                        row.Layer.SetDefinitionQuery(sw.DefinitionQuery ?? "");
+                    });
+                    // A source that does not open is not a switch back: this throws, and the executor points the layer at the copy again.
+                    if (!await QueuedTask.Run(() => CatalogViewModel.CanOpen(row.Layer)))
+                        throw new InvalidOperationException("The old SDE source could not be opened from this computer.");
+                },
+                RepointBack: c => QueuedTask.Run(() => { if (current is not null) row.Layer.SetDataConnection(current); }),
+                RecordSwitched: c => api.StepAsync(sw.ItemId, sw.LayerId, MoveState.SwitchedBack, MoveState.Switched, sw.RunId, ct: c),
+                AskPortalState: async (t, c) =>
+                {
+                    var a = await api.GetAsync(sw.ItemId, sw.LayerId, c);
+                    return a.State == t && a.RunId == sw.RunId ? PortalSwitchState.AtTarget : PortalSwitchState.NotAtTarget;
+                },
+                LayerPointsAtNewSource: c => QueuedTask.Run(() => !(row.Layer.GetDataConnection() is CIMStandardDataConnection d && d.WorkspaceConnectionString.Contains(sw.ServiceUrl, StringComparison.OrdinalIgnoreCase))),
+                ExportChanges: c => Task.FromResult<ExportResult?>(null));
+
+            await SwitchExecutor.RunSwitchBackAsync(plan, edits, null, actions, ct);
+            ForgetSwitched(row.Layer.URI);
+            GgUi.Tell($"{sw.LayerName} uses its SDE source again", "Only this map changed. Nothing was written to SDE or to the GratisGIS copy, which stays on the portal.", $"The GratisGIS connection was saved at {nowFile}.");
+        }
+        catch (SwitchRefusedException ex) { GgUi.Tell("Nothing was changed", ex.Message); }
+        catch (SwitchFailedException ex) { GgUi.Tell("The switch back did not finish", ex.Message, StandsText(ex.Stands)); }
+        catch (Exception ex) { GgUi.Tell("The switch back did not finish", ex.Message.Length > 0 ? ex.Message : "Something went wrong.", "Nothing was changed in SDE."); }
+    }
+
+    private static string StandsText(WhereThingsStand s) => s switch
+    {
+        WhereThingsStand.RestoredToOriginal => "The layer points where it did before.",
+        WhereThingsStand.LeftOnNewSource => "The layer points at the other source and the portal does not say so. Switch it by hand in the layer's properties, or run the switch again.",
+        WhereThingsStand.PortalUnknown => "The portal did not say whether it recorded the move. The layer was left as it is.",
+        _ => "The layer points where it did before.",
+    };
+
     public static async Task SwitchAsync(LayerRow row)
     {
         if (!MoveSwitch.Gate.IsOn) return;
@@ -109,17 +233,12 @@ internal static class ProSwitch
                 ExportChanges: c => Task.FromResult<ExportResult?>(null));
 
             await SwitchExecutor.RunSwitchAsync(plan, actions, ct);
+            SaveSwitched(row.Layer.URI, new SwitchedLayer(verified.ItemId, verified.LayerId, verified.Title, verified.RunId, serviceUrl, number.Value, savedFile, query, row.LayerName));
             GgUi.Tell($"{row.LayerName} now uses the GratisGIS copy", "Only this map changed. Your SDE data was not touched.",
                 $"The old connection is saved at {savedFile}.\n" + string.Join("\n", SwitchPlans.RetirementChecklist(row.LayerName, hasVersions: false)));
         }
         catch (SwitchRefusedException ex) { GgUi.Tell("Nothing was changed", ex.Message); }
-        catch (SwitchFailedException ex) { GgUi.Tell("The switch did not finish", ex.Message, ex.Stands switch
-        {
-            WhereThingsStand.RestoredToOriginal => "The layer points where it did before.",
-            WhereThingsStand.LeftOnNewSource => "The layer points at the GratisGIS copy and the portal does not say so. Switch it back by hand in the layer's properties, or run the switch again.",
-            WhereThingsStand.PortalUnknown => "The portal did not say whether it recorded the switch. The layer was left as it is.",
-            _ => "The layer points where it did before.",
-        }); }
+        catch (SwitchFailedException ex) { GgUi.Tell("The switch did not finish", ex.Message, StandsText(ex.Stands)); }
         catch (Exception ex) { GgUi.Tell("The switch did not finish", ex.Message.Length > 0 ? ex.Message : "Something went wrong.", "Nothing was changed in SDE."); }
     }
 }

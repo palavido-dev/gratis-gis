@@ -83,6 +83,7 @@
             <Button Content="Copy to GratisGIS" Command="{Binding CopyCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
             <Button Content="Check the copy (test)" Command="{Binding CheckCopyCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
             <Button Content="Switch to GratisGIS (test)" Command="{Binding SwitchCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
+            <Button Content="Switch back to SDE (test)" Command="{Binding SwitchBackCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" Margin="0,0,6,0" />
             <Button Content="Export probe (test)" Command="{Binding ProbeCommand}" Visibility="{Binding CopyShown, Converter={StaticResource B2V}}" />
           </StackPanel>
           <TextBlock Text="{Binding CopyWhyNot}" Visibility="{Binding ShowCopyWhyNot, Converter={StaticResource B2V}}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Gg.Text2}" />
