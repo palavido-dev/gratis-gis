@@ -153,7 +153,12 @@ internal static class SharingDialog
                 (results.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
                 e.Handled = true;
             }
-            else if (e.Key == System.Windows.Input.Key.Enter && search.Text.Trim().Length > 0 && results.Items.Count > 0) { AddGroup(results.Items[0] as GroupSummary); e.Handled = true; }
+            else if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                // Enter here adds the top match. With no match it does nothing, and never falls through to Save.
+                if (search.Text.Trim().Length > 0 && results.Items.Count > 0) AddGroup(results.Items[0] as GroupSummary);
+                e.Handled = true;
+            }
         };
         search.TextChanged += (_, _) => Rebuild();
         Rebuild();
@@ -235,8 +240,8 @@ internal static class SharingDialog
         bool Dirty()
         {
             var saved = groups.Where(g => state.Groups.Any(x => string.Equals(x.GroupId, g.Id, StringComparison.OrdinalIgnoreCase))).Select(g => g.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var level = levels[Math.Max(0, Array.FindIndex(radios, r => r.IsChecked == true))];
-            if (!string.Equals(state.Access, level, StringComparison.OrdinalIgnoreCase) && !(string.IsNullOrEmpty(state.Access) && level == "private")) return true;
+            // An access word the window does not know was shown as Private, so it only counts as changed when the person picked something else.
+            if (Math.Max(0, Array.FindIndex(radios, r => r.IsChecked == true)) != Math.Max(0, Array.FindIndex(levels, l => string.Equals(l, state.Access, StringComparison.OrdinalIgnoreCase)))) return true;
             return !saved.SetEquals(selected);
         }
         var askedToClose = false;
