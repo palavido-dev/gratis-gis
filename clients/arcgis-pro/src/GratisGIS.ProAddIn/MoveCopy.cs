@@ -35,13 +35,38 @@ internal static class MoveCopy
     // The portal layer made for a source layer is remembered (item and layer ids and the title, nothing secret) so that a second try continues into it
     // instead of making another. It is kept per portal, person and source.
     private static string TargetsFile => Path.Combine(Folder("copyruns"), "targets.json");
-    private sealed record Remembered(string ItemId, string LayerId, string Title);
+    internal sealed record Remembered(string ItemId, string LayerId, string Title);
 
     private static Dictionary<string, Remembered> LoadTargets()
     {
         try { return File.Exists(TargetsFile) ? JsonSerializer.Deserialize<Dictionary<string, Remembered>>(File.ReadAllText(TargetsFile)) ?? new() : new(); }
         catch (Exception) { return new(); }
     }
+
+    // What a verified copy leaves behind for the switch: the run, the source's digest as the check saw it, and where the portal layer is. Nothing secret.
+    internal sealed record VerifiedCopy(string ItemId, string LayerId, string Title, string RunId, string Digest, string VerifiedAt);
+    internal static string VerifiedFile => Path.Combine(Folder("copyruns"), "verified.json");
+
+    internal static Dictionary<string, VerifiedCopy> LoadVerified()
+    {
+        try { return File.Exists(VerifiedFile) ? JsonSerializer.Deserialize<Dictionary<string, VerifiedCopy>>(File.ReadAllText(VerifiedFile)) ?? new() : new(); }
+        catch (Exception) { return new(); }
+    }
+
+    private static void SaveVerified(string key, VerifiedCopy v)
+    {
+        try
+        {
+            var all = LoadVerified();
+            all[key] = v;
+            Directory.CreateDirectory(Path.GetDirectoryName(VerifiedFile)!);
+            File.WriteAllText(VerifiedFile, JsonSerializer.Serialize(all));
+        }
+        catch (Exception) { /* without this the switch is refused ("no record of a verified copy"), never guessed */ }
+    }
+
+    internal static string KeyFor(PortalClient client, string userId, string sourceIdentity) => CopyRunner.NormalizePortal(client.PortalUrl) + "|" + userId + "|" + sourceIdentity;
+    internal static Remembered? TargetFor(string key) => LoadTargets().TryGetValue(key, out var r) ? r : null;
 
     private static void ForgetTarget(string key)
     {
@@ -187,6 +212,8 @@ internal static class MoveCopy
                         c => new FileCheck(new AttachmentApi(client, new HttpPartPutter(Http))).RunAsync(attach, result.Target.ItemId, result.Target.LayerId, copyId, c),
                         (summary, c) => new MoveApi(client).StepAsync(result.Target.ItemId, result.Target.LayerId, MoveState.Verified, MoveState.Copied, result.Copy.RunId, summary: summary, ct: c),
                         ct);
+                    if (verified is { Recorded: true } && key is not null)
+                        SaveVerified(key, new VerifiedCopy(result.Target.ItemId, result.Target.LayerId, result.Target.Title, result.Copy.RunId, fingerprint, DateTimeOffset.UtcNow.ToString("o")));
                 }
                 else verifyFailure = "The copy did not give what the check needs (the photo step's result, the source fingerprint or the copy job), so it was not checked.";
             }
